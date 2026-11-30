@@ -83,13 +83,14 @@ The [mocking example](examples/mocking/) shows how to generate `public/payment_m
 
 ## Why gentest
 
-- **No registration macros.** Tests, benchmarks, parameters, templates,
-  fixture lifetimes and declared metadata use attributes.
+- **Native feel and modern syntax.** Tests, benchmarks, parameters, templates,
+  fixture lifetimes and declared metadata use c++ attributes.
 - **Matrices from one declaration.** Value axes, row tables and template
   parameters expand into one case per combination.
 - **Fixtures from the signature.** Declare fixtures as function parameters,
   several per case. Local fixtures are fresh for each case; suite and global
-  fixtures are shared, with optional setup and teardown.
+  fixtures are shared between tests. Any number or combination is supported. 
+  Inspired by pytest fixtures.
 - **Generated mocks.** Mock classes with virtual or non-virtual methods,
   including static members and member templates. See [Mocks](docs/mock_generation.md).
 - **More than pass or fail.** Declare benchmarks, jitter measurements and
