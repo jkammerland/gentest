@@ -36,6 +36,7 @@ add_library(gentest_runtime ${_gentest_runtime_libtype}
     ${PROJECT_SOURCE_DIR}/src/context_api.cpp
     ${PROJECT_SOURCE_DIR}/src/death_watchdog.cpp
     ${PROJECT_SOURCE_DIR}/src/framework_events.cpp
+    ${PROJECT_SOURCE_DIR}/src/golden_file.cpp
     ${PROJECT_SOURCE_DIR}/src/recording.cpp
     ${PROJECT_SOURCE_DIR}/src/recording_report.cpp
     ${PROJECT_SOURCE_DIR}/src/log_sink.cpp

@@ -173,6 +173,15 @@ gentest_add_python_program_test(NAME regression_temporary_directory
     PROG gentest_regression_temporary_directory
     SCRIPT ${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_temporary_directory.py)
 
+gentest_add_suite(regression_golden_file
+    TARGET gentest_regression_golden_file
+    CASES ${CMAKE_CURRENT_SOURCE_DIR}/regressions/golden_file.cpp
+    OUTPUT_DIR regressions/golden_file
+    NO_CTEST)
+gentest_add_python_program_test(NAME regression_golden_file
+    PROG gentest_regression_golden_file
+    SCRIPT ${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_golden_file.py)
+
 gentest_add_suite(regression_parameter_row_ids
     TARGET gentest_regression_parameter_row_ids
     CASES ${CMAKE_CURRENT_SOURCE_DIR}/regressions/parameter_row_ids.cpp

@@ -1,6 +1,7 @@
 #include "runner_orchestrator.h"
 
 #include "benchmark_internal.h"
+#include "golden_file_internal.h"
 #include "runner_debug.h"
 #include "runner_fixture_runtime.h"
 #include "runner_json.h"
@@ -611,6 +612,7 @@ int write_empty_execution_reports(const CliOptions &opt) {
 
 int run_from_options(std::span<const gentest::Case> kCases, const CliOptions &opt) {
     switch (opt.mode) {
+    case Mode::ApproveGolden: return approveGoldenFile(opt.golden_actual, opt.golden_baseline, opt.utf8_paths);
     case Mode::Help:
 #ifdef GENTEST_VERSION_STR
         fmt::print("gentest v{}\n", GENTEST_VERSION_STR);
@@ -625,6 +627,7 @@ int run_from_options(std::span<const gentest::Case> kCases, const CliOptions &op
         fmt::print("  --list-tags           List distinct available tags (ASCII lowercase)\n");
         fmt::print("  --list-json           List test inventory as JSON\n");
         fmt::print("  --records=DIR         Export runtime records to a fresh run bundle\n");
+        fmt::print("  --approve-golden <actual-file> <baseline-file>  Approve one golden file outside CI\n");
         fmt::print("  --list-death          List death test names (one per line)\n");
         fmt::print("  --list-benches        List benchmark/jitter names (one per line)\n");
         fmt::print("  --run=<name>          Run one case by full name or unique suffix\n");

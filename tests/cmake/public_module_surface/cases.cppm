@@ -5,6 +5,7 @@ module;
 #include <cmath>
 #include <coroutine>
 #include <fmt/format.h>
+#include <fstream>
 #include <memory>
 #include <optional>
 #include <ostream>
@@ -71,6 +72,12 @@ void benchmark_measurement(BenchmarkFixture &sample) {
 [[using gentest: test("expect_true")]]
 void expect_true_case(gentest::TemporaryDirectory &directory) {
     gentest::expect_true(directory.path().is_absolute());
+
+    const auto actual   = directory.path() / "actual.txt";
+    const auto baseline = directory.path() / "baseline.txt";
+    std::ofstream(actual, std::ios::binary) << "module output\n";
+    std::ofstream(baseline, std::ios::binary) << "module output\n";
+    gentest::expect_golden_file(actual, baseline);
 }
 
 [[using gentest: test("format_value")]]

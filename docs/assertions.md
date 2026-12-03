@@ -1,8 +1,8 @@
 # Assertions
 
-Checks report failures from inside a case. This page covers value checks,
-exception checks, explicit failures, skips and expected failures. To add context
-to a failure or to check values with matchers, see
+Checks report failures from inside a case. This page covers value and file
+checks, exception checks, explicit failures, skips and expected failures. To add
+context to a failure or to check values with matchers, see
 [Failure diagnostics](failure_diagnostics.md).
 
 ## Check values
@@ -111,6 +111,65 @@ inline void circle_area() {
 
 A failure prints the target and tolerances, for example
 `Approx(target=1, abs=0.25, rel=2%)`.
+
+## Compare golden files
+
+A golden file is a reviewed baseline for output such as a generated source file
+or a CLI report. Keep baselines with your test data and pass both paths to
+`gentest::expect_golden_file(actual, baseline)`. Include
+`gentest/golden_file.h` or use `import gentest;`.
+
+The check compares file bytes exactly, including whitespace, line endings and
+the final newline. Normalize variable data in your generator before writing the
+actual file. Relative paths resolve from the working directory. Use a source or
+test data path for the baseline when the working directory varies.
+
+A mismatch reports both paths and shows the first differing line with the byte
+position. A missing or unreadable file also records a failure. The case
+continues after the check.
+
+```cpp
+#pragma once
+
+#include "gentest/golden_file.h"
+#include "gentest/temporary_directory.h"
+#include "gentest/test.h"
+
+#include <filesystem>
+#include <fstream>
+
+namespace reports {
+
+[[gentest::test]] inline void summary(gentest::TemporaryDirectory &workspace) {
+    workspace.keepOnFailure();
+    const auto actual = workspace.path() / "summary.txt";
+    const auto baseline = std::filesystem::path(__FILE__).parent_path() / "golden" / "summary.txt";
+
+    std::ofstream output(actual, std::ios::binary);
+    output << "items: 2\n";
+    output.close();
+    gentest::require(output.good(), "write the summary");
+    gentest::expect_golden_file(actual, baseline);
+}
+
+} // namespace reports
+```
+
+The [temporary directory fixture](fixtures.md#temporary-directories) prints its
+retained path on failure. Review the saved output and approve it with a
+separate invocation of the test executable. Substitute the actual and baseline
+paths from the failure.
+
+```bash
+./my_tests --approve-golden /tmp/gentest-123-456/summary.txt tests/golden/summary.txt
+./my_tests --run=reports/summary
+```
+
+Approval copies the reviewed file into place atomically. The baseline must be
+a regular file or a new path in an existing directory. Run the command by
+itself. Gentest refuses approval when `CI`, `GITHUB_ACTIONS`, or `CODEX_CI` has
+a value. Include the approved baseline in the same version-control change as
+the test or generator.
 
 ## Fail explicitly
 

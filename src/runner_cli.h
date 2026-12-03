@@ -11,6 +11,7 @@ namespace gentest::runner {
 
 enum class Mode {
     Execute,
+    ApproveGolden,
     Help,
     ListTests,
     ListSelected,
@@ -89,6 +90,8 @@ struct CliOptions {
     const char *allure_dir        = nullptr;
     const char *records_dir       = nullptr;
     const char *death_test_marker = nullptr;
+    const char *golden_actual     = nullptr;
+    const char *golden_baseline   = nullptr;
     bool        utf8_paths        = false;
 
     // Include tags are alternatives; exclusions remove any matching case.

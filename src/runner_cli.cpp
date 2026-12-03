@@ -113,6 +113,24 @@ static std::uint64_t make_random_seed() {
 } // namespace
 
 bool parse_cli(std::span<const char *> args, CliOptions &out_opt) {
+    if (args.size() > 1 && args[1] && std::string_view(args[1]) == "--approve-golden") {
+        const auto is_path = [](const char *argument) { return argument && *argument && !std::string_view(argument).starts_with("--"); };
+        if (args.size() != 4 || !is_path(args[2]) || !is_path(args[3])) {
+            fmt::print(stderr, "error: use --approve-golden <actual-file> <baseline-file> on its own\n");
+            return false;
+        }
+        if (env_has_value("CI") || env_github_actions() || env_has_value("CODEX_CI")) {
+            fmt::print(stderr, "error: golden file approval is disabled in CI\n");
+            return false;
+        }
+
+        out_opt                 = {};
+        out_opt.mode            = Mode::ApproveGolden;
+        out_opt.golden_actual   = args[2];
+        out_opt.golden_baseline = args[3];
+        return true;
+    }
+
     CliOptions        opt{};
     std::vector<bool> omit_replay_argument(args.size(), false);
 

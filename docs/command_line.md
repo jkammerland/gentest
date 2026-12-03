@@ -18,7 +18,7 @@ arguments to `gentest::run_all_tests()` or `gentest::run_cases()` (see
 | `./my_tests --output=failures-only --junit=results.xml` | Prints only failures and writes a JUnit report. |
 | `./my_tests --include-death --run=crash/fatal_path` | Runs one death test in this process. |
 
-Options that take a value accept both `--name=value` and `--name value`.
+Options that take one value accept both `--name=value` and `--name value`.
 `./my_tests --help` prints the runtime version (for example `gentest v2.0.0`)
 and a short summary of the options.
 
@@ -84,6 +84,12 @@ the same process. The summary line counts occurrences.
 [Running, debugging, and replaying tests](runner_workflows.md) shows how to
 replay a shuffled run and debug a failing case. Skipping is described on
 [Assertions](assertions.md).
+
+## Approving golden files
+
+`--approve-golden <actual-file> <baseline-file>` approves one reviewed file
+without running any cases. Use it by itself outside CI. See
+[Compare golden files](assertions.md#compare-golden-files) for the review workflow.
 
 ## Console output
 

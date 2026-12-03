@@ -156,6 +156,7 @@ libgentest_runtime = static_library(
     'src/context_api.cpp',
     'src/death_watchdog.cpp',
     'src/framework_events.cpp',
+    'src/golden_file.cpp',
     'src/recording.cpp',
     'src/recording_report.cpp',
     'src/log_sink.cpp',

@@ -227,6 +227,8 @@ cc_library(
         'src/benchmark_internal.h',
         'src/context_api.cpp',
         'src/framework_events.cpp',
+        'src/golden_file.cpp',
+        'src/golden_file_internal.h',
         'src/recording.cpp',
         'src/recording_report.cpp',
         'src/recording_internal.h',

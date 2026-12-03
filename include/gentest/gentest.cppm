@@ -1,6 +1,7 @@
 module;
 
 #include "gentest/benchmark.h"
+#include "gentest/golden_file.h"
 #include "gentest/runner.h"
 #include "gentest/temporary_directory.h"
 // Installed interfaces have adjacent headers; build-system staging may copy only module files.
@@ -63,6 +64,7 @@ using ::gentest::expect;
 using ::gentest::expect_eq;
 using ::gentest::expect_false;
 using ::gentest::expect_ge;
+using ::gentest::expect_golden_file;
 using ::gentest::expect_gt;
 using ::gentest::expect_le;
 using ::gentest::expect_lt;

@@ -209,6 +209,9 @@ or an unhandled exception, including failures in teardown and expected failures.
 Gentest prints retained paths to stderr and reports cleanup errors as case
 failures. A process killed before cleanup can leave its directory behind.
 
+For comparing generated output against a reviewed baseline, see
+[Compare golden files](assertions.md#compare-golden-files).
+
 ## When shared fixtures are set up
 
 - A shared fixture is created and set up, or activated, the first time a
