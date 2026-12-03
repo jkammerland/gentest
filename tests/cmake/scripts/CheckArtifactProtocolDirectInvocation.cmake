@@ -281,7 +281,9 @@ project(gentest_artifact_protocol_direct_consumer LANGUAGES CXX)
 
 set(gentest_BUILD_TESTING OFF CACHE BOOL "" FORCE)
 set(GENTEST_BUILD_CODEGEN OFF CACHE BOOL "" FORCE)
-add_subdirectory("__GENTEST_SOURCE_ROOT__" gentest-src EXCLUDE_FROM_ALL)
+
+include("${GENTEST_SOURCE_DIR}/tests/cmake/GentestFixtureDependency.cmake")
+gentest_fixture_add_gentest(gentest-src EXCLUDE_FROM_ALL)
 
 add_executable(protocol_direct "__GENTEST_OWNER_SOURCE__" "__GENTEST_REGISTRATION_SOURCE__")
 target_include_directories(protocol_direct PRIVATE "__GENTEST_SOURCE_DIR__")
@@ -291,7 +293,6 @@ enable_testing()
 add_test(NAME protocol_direct COMMAND protocol_direct --run=protocol/direct_textual)
 ]=])
 file(READ "${_consumer_dir}/CMakeLists.txt" _consumer_cmake)
-string(REPLACE "__GENTEST_SOURCE_ROOT__" "${SOURCE_DIR}" _consumer_cmake "${_consumer_cmake}")
 string(REPLACE "__GENTEST_OWNER_SOURCE__" "${_owner_source}" _consumer_cmake "${_consumer_cmake}")
 string(REPLACE "__GENTEST_REGISTRATION_SOURCE__" "${_registration_source}" _consumer_cmake "${_consumer_cmake}")
 string(REPLACE "__GENTEST_SOURCE_DIR__" "${_source_dir}" _consumer_cmake "${_consumer_cmake}")
@@ -300,6 +301,7 @@ file(WRITE "${_consumer_dir}/CMakeLists.txt" "${_consumer_cmake}")
 set(_consumer_configure_args
   -S "${_consumer_dir}"
   -B "${_consumer_build_dir}"
+  "-DGENTEST_SOURCE_DIR=${SOURCE_DIR}"
   -Dgentest_BUILD_TESTING=OFF
   -DGENTEST_BUILD_CODEGEN=OFF)
 if(DEFINED GENERATOR AND NOT "${GENERATOR}" STREQUAL "")
@@ -333,8 +335,11 @@ if(DEFINED Clang_DIR AND NOT "${Clang_DIR}" STREQUAL "")
   list(APPEND _consumer_configure_args "-DClang_DIR=${Clang_DIR}")
 endif()
 
+include("${CMAKE_CURRENT_LIST_DIR}/FixturePrefixContext.cmake")
+gentest_fixture_prefix_cache_args(_prefix_cache_args _consumer_configure_args)
+
 gentest_check_run_or_fail(
-  COMMAND "${CMAKE_COMMAND}" ${_consumer_configure_args}
+  COMMAND "${CMAKE_COMMAND}" ${_consumer_configure_args} ${_prefix_cache_args}
   STRIP_TRAILING_WHITESPACE)
 gentest_check_run_or_fail(
   COMMAND "${CMAKE_COMMAND}" --build "${_consumer_build_dir}" --target protocol_direct
