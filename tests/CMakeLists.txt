@@ -4663,7 +4663,8 @@ _gentest_add_cmake_helper_test(
     -DTARGET_ARG=${_gentest_codegen_cross_target_arg})
 set_property(TEST gentest_codegen_module_mock_registration_manifest APPEND PROPERTY LABELS "codegen;modules")
 
-_gentest_add_cmake_helper_test(
+gentest_add_fixture_prefix_test(
+    DEFAULT
     gentest_codegen_artifact_protocol_direct_invocation
     ${PROJECT_SOURCE_DIR}
     ${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckArtifactProtocolDirectInvocation.cmake
