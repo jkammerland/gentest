@@ -149,6 +149,15 @@ gentest_add_python_program_test(NAME runner_workflow_contract
     SCRIPT ${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_runner_workflow.py)
 set_tests_properties(runner_workflow_contract PROPERTIES LABELS "public-api;runner")
 
+gentest_add_suite(regression_output_capture
+    TARGET gentest_regression_output_capture
+    CASES ${CMAKE_CURRENT_SOURCE_DIR}/regressions/output_capture.cpp
+    OUTPUT_DIR regressions/output_capture
+    NO_CTEST)
+gentest_add_python_program_test(NAME regression_output_capture
+    PROG gentest_regression_output_capture
+    SCRIPT ${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_output_capture.py)
+
 gentest_add_suite(regression_local_fixture_teardown
     TARGET gentest_regression_local_fixture_teardown
     CASES ${CMAKE_CURRENT_SOURCE_DIR}/regressions/local_fixture_teardown_on_throw.cpp

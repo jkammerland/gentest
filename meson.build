@@ -159,6 +159,7 @@ libgentest_runtime = static_library(
     'src/recording.cpp',
     'src/recording_report.cpp',
     'src/log_sink.cpp',
+    'src/output_capture.cpp',
     'src/runtime_context.cpp',
     'src/runner_async_executor.cpp',
     'src/runner_async_scheduler.cpp',

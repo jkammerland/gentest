@@ -1,6 +1,7 @@
 #include "gentest/log_sink.h"
 
 #include "gentest/detail/runtime_context.h"
+#include "output_capture_internal.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -88,7 +89,7 @@ auto default_stdout_writer_state() -> DefaultStdoutWriterState & {
     return state;
 }
 
-void write_stdout_fallback(std::string_view message) noexcept { write_line(std::cout, message); }
+void write_stdout_fallback(std::string_view message) noexcept { write_line(detail::frameworkStdout(), message); }
 
 auto sink_active(std::size_t id) noexcept -> bool {
     if (id == 0) {

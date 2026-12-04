@@ -49,6 +49,8 @@ using ::gentest::assertion;
 using ::gentest::AsyncFixtureSetup;
 using ::gentest::AsyncFixtureTearDown;
 using ::gentest::awaitable;
+using ::gentest::capture_output;
+using ::gentest::CapturedOutput;
 using ::gentest::Case;
 using ::gentest::CurrentContext;
 using ::gentest::CurrentContextLease;

@@ -39,6 +39,7 @@ add_library(gentest_runtime ${_gentest_runtime_libtype}
     ${PROJECT_SOURCE_DIR}/src/recording.cpp
     ${PROJECT_SOURCE_DIR}/src/recording_report.cpp
     ${PROJECT_SOURCE_DIR}/src/log_sink.cpp
+    ${PROJECT_SOURCE_DIR}/src/output_capture.cpp
     ${PROJECT_SOURCE_DIR}/src/runtime_context.cpp
     ${PROJECT_SOURCE_DIR}/src/runner_async_executor.cpp
     ${PROJECT_SOURCE_DIR}/src/runner_async_scheduler.cpp

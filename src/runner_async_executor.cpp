@@ -1,6 +1,7 @@
 #include "runner_async_executor.h"
 
 #include "gentest/detail/runtime_context.h"
+#include "output_capture_internal.h"
 #include "runner_async_scheduler.h"
 #include "runner_async_state.h"
 #include "runner_async_status_renderer.h"
@@ -13,7 +14,6 @@
 #include <atomic>
 #include <chrono>
 #include <fmt/format.h>
-#include <iostream>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -165,7 +165,8 @@ bool run_tests_async_batch(TestRunContext &state, std::span<const gentest::Case>
     const auto                                   renderer_mode = state.output_mode == OutputMode::Full && !state.failure_logs
                                                                      ? AsyncStatusRenderer::terminal_mode(state.color_output)
                                                                      : AsyncStatusRenderer::Mode::Disabled;
-    AsyncStatusRenderer                          renderer(std::cout, renderer_mode, state.color_output, {}, state.async_log_tail);
+    AsyncStatusRenderer                          renderer(gentest::detail::frameworkStdout(), renderer_mode, state.color_output,
+                                                          {.query = &gentest::detail::frameworkTerminalSize}, state.async_log_tail);
     gentest::detail::DefaultStdoutLogWriterScope log_writer_scope(renderer.enabled() ? &renderer : nullptr,
                                                                   &write_async_log_through_renderer);
     TestRunContext                               final_state = state;

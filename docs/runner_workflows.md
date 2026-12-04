@@ -78,14 +78,70 @@ Use `--log-output=all` to print every message as it happens, also with
 - Log sinks that your program installs receive every message immediately.
 - JUnit, Allure and runtime records are unaffected; Allure log attachments
   include the messages of cases that passed.
-- Capture covers `gentest::log()` only, not your program's own writes to stdout
-  or stderr.
+- Use [scoped output capture](#capture-a-calls-output) to check writes to
+  stdout or stderr from the code you are testing.
 - The live output for coroutine cases is off with `compact`, `failures-only` or
   `--log-output=failures`; see [Logging and threads](logging_and_threads.md).
 
 With `--report-format=json` or `csv`, stdout contains only the measured report,
 and failure details and captured logs go to stderr; see
 [Benchmarks](benchmarks.md).
+
+## Capture a call's output
+
+Use `gentest::capture_output` when a call writes directly to stdout or stderr
+and your test needs to check what it printed. Include
+`gentest/output_capture.h` or use `import gentest;`. Pass a synchronous
+callback that returns `void`. Gentest returns a `CapturedOutput` with
+`stdout_text` and `stderr_text` as separate strings.
+
+```cpp
+#pragma once
+
+#include "gentest/output_capture.h"
+#include "gentest/test.h"
+
+#include <iostream>
+#include <string_view>
+
+namespace cli {
+
+inline int run(std::string_view flag) {
+    std::cerr << "error: unknown option " << flag << '\n';
+    return 2;
+}
+
+[[gentest::test]] inline void unknownOptionGoesToStderr() {
+    int status = 0;
+    const auto output = gentest::capture_output([&] { status = run("--bogus"); });
+
+    gentest::expect_eq(status, 2);
+    gentest::expect_true(output.stdout_text.empty());
+    gentest::expect_eq(output.stderr_text, "error: unknown option --bogus\n");
+}
+
+} // namespace cli
+```
+
+Gentest redirects the process's standard descriptors, so C stdio and C++
+streams attached to them write to the capture. On Windows, capture uses
+binary mode and also redirects the handles returned by `GetStdHandle`. The
+caller and Gentest must share the same C runtime standard streams. Native
+writers should get the current standard handles at the point of use.
+
+Each nested capture on the same thread collects its own bytes. Gentest
+restores both streams when the callback returns or throws, and propagates
+any exception from the callback. Keep stdout and stderr open throughout the
+call.
+
+Writes by other threads and by children that inherit the redirected streams can
+also enter the capture. Join those threads and wait for those children within
+the callback so their writes finish before restoration. An attempt to start a
+capture on another thread during an active capture throws `std::logic_error`.
+
+The default Gentest log sink, the live async view, and the enclosing case's
+result go to their normal destinations. Custom log sinks that write to stdout
+or stderr follow the same rules as other application writes.
 
 ## Shuffle and repeat
 
