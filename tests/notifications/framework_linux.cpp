@@ -107,13 +107,23 @@ auto drain(int socket) -> Received {
     }
 }
 
-// Nothing reads the socket while the case runs. The writer therefore stalls on
-// a full socket and every further record has to fit the 256-slot queue: the
-// outcome does not depend on how fast any thread happens to run. Before
-// coalescing this overflowed after a few hundred yields.
-void yieldLoopCannotOverflow(std::size_t yields, std::optional<std::chrono::nanoseconds> interval) {
-    auto                      channel = gentest::LinuxNotificationChannel::create();
-    auto                      sink    = gentest::LinuxNotificationSink::attach(channel.releaseProducer(), identity);
+void yieldLoopCannotOverflow(std::optional<std::chrono::nanoseconds> interval) {
+    constexpr std::size_t queueCapacity = 256;
+    auto                  channel       = gentest::LinuxNotificationChannel::create();
+    const int             producer      = channel.producer().socket;
+
+    // Nothing reads the socket during the case. Limit its send buffer so the
+    // writer reaches backpressure with a small number of suspensions.
+    int       sendBuffer = 1024;
+    socklen_t bufferSize = sizeof(sendBuffer);
+    check(::setsockopt(producer, SOL_SOCKET, SO_SNDBUF, &sendBuffer, bufferSize) == 0, "cannot limit notification socket send buffer");
+    check(::getsockopt(producer, SOL_SOCKET, SO_SNDBUF, &sendBuffer, &bufferSize) == 0 && sendBuffer > 0,
+          "cannot read notification socket send buffer");
+
+    // Each pending packet uses at least one byte. Exceed the socket and queue
+    // capacities plus the one record that the writer can hold in flight.
+    const auto                yields = static_cast<std::size_t>(sendBuffer) + queueCapacity + 2;
+    auto                      sink   = gentest::LinuxNotificationSink::attach(channel.releaseProducer(), identity, queueCapacity);
     gentest::RunConfiguration configuration{.notifier = gentest::Notifier(sink, identity, 0)};
     if (interval) {
         configuration.suspendProgressInterval = *interval;
@@ -174,8 +184,8 @@ void watchdogSemantics(bool stall) {
 int main() {
     try {
         // Every suspension reaches the transport; the queue alone must hold.
-        yieldLoopCannotOverflow(300000, 0ns);
-        yieldLoopCannotOverflow(50000, std::nullopt);
+        yieldLoopCannotOverflow(0ns);
+        yieldLoopCannotOverflow(std::nullopt);
         watchdogSemantics(false);
         watchdogSemantics(true);
     } catch (const std::exception &error) {
