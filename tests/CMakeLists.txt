@@ -147,6 +147,13 @@ if(_gentest_host_supervisor AND (NOT CMAKE_CROSSCOMPILING OR CMAKE_CROSSCOMPILIN
     set_tests_properties(death_supervisor PROPERTIES LABELS "runner;death")
 endif()
 
+if(TARGET gentest_supervise)
+    gentest_add_python_program_test(NAME process_supervisor NO_EMULATOR
+        PROG gentest_supervise
+        SCRIPT ${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_process_supervisor.py)
+    set_tests_properties(process_supervisor PROPERTIES LABELS "runner" TIMEOUT 60)
+endif()
+
 add_executable(gentest_recording_tests recording/main.cpp recording/cases.hpp)
 target_link_libraries(gentest_recording_tests PRIVATE gentest::gentest)
 target_compile_features(gentest_recording_tests PRIVATE cxx_std_20)

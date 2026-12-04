@@ -186,9 +186,12 @@ auto runChild(const std::vector<std::string> &command, const std::filesystem::pa
         terminate(SIGTERM, interruptSupervisor), childExit(SIGCHLD, SIG_DFL);
 
     SpawnActions actions;
-    check(::posix_spawn_file_actions_addopen(&actions.value, STDOUT_FILENO, output.c_str(), O_CREAT | O_EXCL | O_WRONLY, S_IRUSR | S_IWUSR),
-          "redirect child stdout");
-    check(::posix_spawn_file_actions_adddup2(&actions.value, STDOUT_FILENO, STDERR_FILENO), "redirect child stderr");
+    if (!output.empty()) {
+        check(::posix_spawn_file_actions_addopen(&actions.value, STDOUT_FILENO, output.c_str(), O_CREAT | O_EXCL | O_WRONLY,
+                                                 S_IRUSR | S_IWUSR),
+              "redirect child stdout");
+        check(::posix_spawn_file_actions_adddup2(&actions.value, STDOUT_FILENO, STDERR_FILENO), "redirect child stderr");
+    }
 
     ChildGroup      group;
     SpawnAttributes attributes;
@@ -223,14 +226,13 @@ auto runChild(const std::vector<std::string> &command, const std::filesystem::pa
         }
         if (info.si_pid == child) {
             check(group.stop(), "clean up supervised process group");
-            return {.abnormal  = info.si_code != CLD_EXITED || info.si_status != 0,
-                    .status    = static_cast<unsigned long>(info.si_status),
-                    .timed_out = false};
+            return {.exit   = info.si_code == CLD_EXITED ? ChildExit::exited : ChildExit::signaled,
+                    .status = static_cast<unsigned long>(info.si_status)};
         }
 
         if (expired()) {
             check(group.stop(), "terminate timed-out process group");
-            return {.abnormal = false, .status = 0, .timed_out = true};
+            return {.exit = ChildExit::timedOut, .status = 0};
         }
         std::this_thread::sleep_for(pollInterval);
     }

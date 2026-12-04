@@ -134,6 +134,28 @@ with its own `TEST_FILTER`. See [Death tests](death_tests.md) for the pass crite
 When cross-compiling, set `GENTEST_SUPERVISE_EXECUTABLE` to the host tool if it
 is outside the host codegen directory and search path.
 
+## Supervise a standalone program
+
+Use `gentest_supervise run` to run a helper with startup and work deadlines.
+Pass the same readiness path to the supervisor and the helper. The caller
+supplies a fresh path in a private directory, and the helper creates a regular
+file there once it is ready.
+
+```sh
+gentest_supervise run --ready-file "$work/ready" --startup-timeout-ms 5000 --timeout-ms 3000 -- ./helper "$work/ready"
+```
+
+The helper inherits the supervisor's environment, working directory, and
+standard streams. The work deadline starts when the supervisor observes the
+file. When the helper exits or a deadline expires, the supervisor terminates
+the child's job on Windows. On POSIX, it signals the child's process group
+and reaps the direct child.
+
+The supervisor returns 0 for a successful exit after readiness, 1 for an early
+or unsuccessful exit, 124 when either deadline expires, and 125 for invocation
+or supervision errors. Failure diagnostics include the child's status when
+available. The caller can inspect and remove the readiness file after the run.
+
 ## Discovery modes
 
 | Mode | When CTest discovery runs |
