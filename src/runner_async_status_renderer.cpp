@@ -500,7 +500,8 @@ auto async_live_status_color_name(AsyncLiveStatus status) -> std::string_view {
 AsyncStatusRenderer::AsyncStatusRenderer(std::ostream &out, Mode mode, bool color_output, AsyncTerminalSizeOverride size_override,
                                          std::size_t log_tail_limit, MonotonicNow monotonic_now)
     : out_(&out), mode_(mode), color_output_(color_output && mode != Mode::Disabled), width_override_(size_override.width),
-      height_override_(size_override.height), log_tail_limit_(log_tail_limit), monotonic_now_(std::move(monotonic_now)) {
+      height_override_(size_override.height), terminal_size_(size_override.query ? size_override.query : &indicators::terminal_size),
+      log_tail_limit_(log_tail_limit), monotonic_now_(std::move(monotonic_now)) {
     if (!monotonic_now_) {
         monotonic_now_ = [] { return MonotonicClock::now(); };
     }
@@ -704,7 +705,7 @@ auto AsyncStatusRenderer::output_width() const -> std::size_t {
     if (mode_ != Mode::Terminal) {
         return 80;
     }
-    const auto [terminal_rows_raw, terminal_cols_raw] = indicators::terminal_size();
+    const auto [terminal_rows_raw, terminal_cols_raw] = terminal_size_();
     static_cast<void>(terminal_rows_raw);
     return terminal_cols_raw == 0 ? 80 : terminal_cols_raw;
 }
@@ -713,7 +714,7 @@ auto AsyncStatusRenderer::terminal_rows() const -> std::size_t {
     if (height_override_ != 0) {
         return height_override_;
     }
-    const auto [terminal_rows_raw, terminal_cols_raw] = indicators::terminal_size();
+    const auto [terminal_rows_raw, terminal_cols_raw] = terminal_size_();
     static_cast<void>(terminal_cols_raw);
     return terminal_rows_raw == 0 ? 24 : terminal_rows_raw;
 }

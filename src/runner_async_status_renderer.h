@@ -10,6 +10,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace gentest::runner {
@@ -41,9 +42,12 @@ struct AsyncLiveRowSnapshot {
     bool                     final        = false;
 };
 
+using TerminalSizeQuery = std::pair<std::size_t, std::size_t> (*)();
+
 struct AsyncTerminalSizeOverride {
-    std::size_t width  = 0;
-    std::size_t height = 0;
+    std::size_t       width  = 0;
+    std::size_t       height = 0;
+    TerminalSizeQuery query  = nullptr;
 };
 
 class AsyncStatusRenderer {
@@ -94,7 +98,8 @@ class AsyncStatusRenderer {
     std::size_t                       visible_lines_   = 0;
     std::size_t                       width_override_  = 0;
     std::size_t                       height_override_ = 0;
-    std::size_t                       log_tail_limit_  = 5;
+    TerminalSizeQuery                 terminal_size_;
+    std::size_t                       log_tail_limit_ = 5;
     MonotonicNow                      monotonic_now_;
     MonotonicClock::time_point        last_terminal_refresh_{};
     bool                              has_terminal_refresh_     = false;

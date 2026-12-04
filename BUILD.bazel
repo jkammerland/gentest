@@ -231,6 +231,8 @@ cc_library(
         'src/recording_report.cpp',
         'src/recording_internal.h',
         'src/log_sink.cpp',
+        'src/output_capture.cpp',
+        'src/output_capture_internal.h',
         'src/runtime_context.cpp',
         'src/runner_async_executor.cpp',
         'src/runner_async_executor.h',

@@ -2,6 +2,7 @@
 
 #include "gentest/detail/fixture_runtime.h"
 #include "gentest/runner.h"
+#include "output_capture_internal.h"
 #include "runner_context_scope.h"
 
 #include <algorithm>
@@ -615,9 +616,9 @@ bool setup_shared_fixture_runtime(std::vector<std::string> &errors, SharedFixtur
     // concurrent runs must not disturb its route, and custom sinks stay intact.
     if (machine_report) {
         session.diagnostic_log_route.emplace(
-            stderr, +[](void *stream, std::string_view message) noexcept {
+            stderr, +[](void *, std::string_view message) noexcept {
                 try {
-                    fmt::print(static_cast<FILE *>(stream), "{}\n", message);
+                    gentest::detail::writeFrameworkStderrLine(message);
                 } catch (...) {
                     // Logging is best-effort, matching the default sink.
                     return;
