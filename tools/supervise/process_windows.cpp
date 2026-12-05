@@ -81,10 +81,8 @@ auto duplicateForChild(HANDLE source) -> Handle {
     return Handle(duplicate, "duplicate child standard handle");
 }
 
-auto childStdio(DWORD standardHandle, SECURITY_ATTRIBUTES &attributes) -> Handle {
-    const HANDLE source = GetStdHandle(standardHandle);
+auto childStdio(HANDLE source, DWORD access, SECURITY_ATTRIBUTES &attributes) -> Handle {
     if (source == nullptr || source == INVALID_HANDLE_VALUE) {
-        const DWORD access = standardHandle == STD_INPUT_HANDLE ? GENERIC_READ : GENERIC_WRITE;
         return Handle(CreateFileW(L"NUL", access, FILE_SHARE_READ | FILE_SHARE_WRITE, &attributes, OPEN_EXISTING, 0, nullptr),
                       "open child null device");
     }
@@ -94,7 +92,7 @@ auto childStdio(DWORD standardHandle, SECURITY_ATTRIBUTES &attributes) -> Handle
 auto childStdout(const std::filesystem::path &output, SECURITY_ATTRIBUTES &attributes) -> Handle {
     // Use separate returns so MSVC constructs the owning handle directly.
     if (output.empty())
-        return childStdio(STD_OUTPUT_HANDLE, attributes);
+        return childStdio(GetStdHandle(STD_OUTPUT_HANDLE), GENERIC_WRITE, attributes);
 
     return Handle(CreateFileW(output.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, &attributes,
                               CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr),
@@ -177,9 +175,10 @@ auto runChild(const std::vector<std::string> &command, const std::filesystem::pa
         appendArgument(line, wide(command[i]));
 
     SECURITY_ATTRIBUTES inheritance{.nLength = sizeof(SECURITY_ATTRIBUTES), .lpSecurityDescriptor = nullptr, .bInheritHandle = TRUE};
-    const Handle        input = childStdio(STD_INPUT_HANDLE, inheritance);
-    const Handle        out   = childStdout(output, inheritance);
-    const Handle        error = output.empty() ? childStdio(STD_ERROR_HANDLE, inheritance) : duplicateForChild(out.get());
+    const Handle        input       = childStdio(GetStdHandle(STD_INPUT_HANDLE), GENERIC_READ, inheritance);
+    const Handle        out         = childStdout(output, inheritance);
+    const HANDLE        errorSource = output.empty() ? GetStdHandle(STD_ERROR_HANDLE) : out.get();
+    const Handle        error       = childStdio(errorSource, GENERIC_WRITE, inheritance);
 
     // Associate the process with the job at creation. If the supervisor itself
     // is killed, closing its private job handle terminates the entire tree.
