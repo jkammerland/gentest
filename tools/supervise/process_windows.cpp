@@ -91,6 +91,16 @@ auto childStdio(DWORD standardHandle, SECURITY_ATTRIBUTES &attributes) -> Handle
     return duplicateForChild(source);
 }
 
+auto childStdout(const std::filesystem::path &output, SECURITY_ATTRIBUTES &attributes) -> Handle {
+    // Use separate returns so MSVC constructs the owning handle directly.
+    if (output.empty())
+        return childStdio(STD_OUTPUT_HANDLE, attributes);
+
+    return Handle(CreateFileW(output.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, &attributes,
+                              CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr),
+                  "create child output file");
+}
+
 class StartupAttributes {
   public:
     StartupAttributes() {
@@ -168,12 +178,8 @@ auto runChild(const std::vector<std::string> &command, const std::filesystem::pa
 
     SECURITY_ATTRIBUTES inheritance{.nLength = sizeof(SECURITY_ATTRIBUTES), .lpSecurityDescriptor = nullptr, .bInheritHandle = TRUE};
     const Handle        input = childStdio(STD_INPUT_HANDLE, inheritance);
-    const Handle out   = output.empty()
-                             ? childStdio(STD_OUTPUT_HANDLE, inheritance)
-                             : Handle(CreateFileW(output.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                                                  &inheritance, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr),
-                                      "create child output file");
-    const Handle error = output.empty() ? childStdio(STD_ERROR_HANDLE, inheritance) : duplicateForChild(out.get());
+    const Handle        out   = childStdout(output, inheritance);
+    const Handle        error = output.empty() ? childStdio(STD_ERROR_HANDLE, inheritance) : duplicateForChild(out.get());
 
     // Associate the process with the job at creation. If the supervisor itself
     // is killed, closing its private job handle terminates the entire tree.
