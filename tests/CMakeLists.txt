@@ -5755,19 +5755,35 @@ if(GENTEST_ENABLE_PACKAGE_TESTS)
         _gentest_package_test_compiler_args
         _gentest_package_test_module_compiler_args)
 
+    set(_gentest_include_only_package_args
+        -DPACKAGE_NAME=${PROJECT_NAME}
+        -DBUILD_CONFIG=${_gentest_package_test_config}
+        -DPACKAGE_TEST_USE_MODULES=OFF
+        -DPACKAGE_TEST_INJECT_CODEGEN_EXECUTABLE=ON
+        ${_gentest_package_test_compiler_args})
     _gentest_add_cmake_helper_test(
         gentest_package_consumer_include_only
         ${PROJECT_SOURCE_DIR}
         ${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckPackageConsumer.cmake
         package
-        -DPACKAGE_NAME=${PROJECT_NAME}
-        -DBUILD_CONFIG=${_gentest_package_test_config}
         -DCONSUMER_LINK_MODE=main_only
-        -DPACKAGE_TEST_USE_MODULES=OFF
-        -DPACKAGE_TEST_INJECT_CODEGEN_EXECUTABLE=ON
         -DPACKAGE_TEST_BUILD_EXAMPLES=ON
-        ${_gentest_package_test_compiler_args})
+        ${_gentest_include_only_package_args})
     set_property(TEST gentest_package_consumer_include_only APPEND PROPERTY LABELS "examples")
+
+    if(TARGET gentest_supervise)
+        # Reuse the include-only package producer for the relocated supervisor consumer.
+        gentest_register_package_fixture(_gentest_supervision_fixture _gentest_supervision_root
+            "${PROJECT_SOURCE_DIR}" ${_gentest_include_only_package_args})
+        _gentest_add_cmake_helper_test(
+            gentest_package_process_supervision
+            ${PROJECT_SOURCE_DIR}/tests/downstream/process_supervision
+            ${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckInstalledProcessSupervision.cmake
+            package
+            ${_gentest_include_only_package_args}
+            "-DPACKAGE_PRODUCER_ROOT=${_gentest_supervision_root}")
+        set_tests_properties(gentest_package_process_supervision PROPERTIES FIXTURES_REQUIRED "${_gentest_supervision_fixture}")
+    endif()
 
     _gentest_add_cmake_helper_test(
         gentest_package_install_layout
