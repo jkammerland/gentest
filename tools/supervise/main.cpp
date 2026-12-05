@@ -33,8 +33,13 @@ namespace {
 namespace fs       = std::filesystem;
 using Clock        = std::chrono::steady_clock;
 using Milliseconds = std::chrono::milliseconds;
+using gentest::supervisor::ChildExit;
 
-constexpr std::string_view usage = "gentest_supervise --case NAME [--expect TEXT] [--timeout-ms N] [--inactivity-ms N] -- PROGRAM [ARG...]";
+constexpr std::string_view deathUsage =
+    "gentest_supervise --case NAME [--expect TEXT] [--timeout-ms N] [--inactivity-ms N] -- PROGRAM [ARG...]";
+constexpr std::string_view runUsage = "gentest_supervise run --ready-file PATH --startup-timeout-ms N --timeout-ms N -- PROGRAM [ARG...]";
+constexpr int              deadlineExitCode        = 124;
+constexpr int              supervisorErrorExitCode = 125;
 
 struct Options {
     std::string                 name;
@@ -54,7 +59,7 @@ auto duration(std::string_view value) -> Milliseconds {
     return Milliseconds(count);
 }
 
-auto parse(std::span<const std::string> args) -> Options {
+auto parseDeath(std::span<const std::string> args) -> Options {
     Options options;
     while (!args.empty()) {
         const auto &key = args.front();
@@ -72,7 +77,7 @@ auto parse(std::span<const std::string> args) -> Options {
             continue;
         }
         if (args.empty())
-            throw std::runtime_error(std::string(usage));
+            throw std::runtime_error(std::string(deathUsage));
         const auto &value = args.front();
         args              = args.subspan(1);
         if (key == "--case")
@@ -87,8 +92,78 @@ auto parse(std::span<const std::string> args) -> Options {
             throw std::runtime_error("unknown option: " + key);
     }
     if (options.name.empty() || options.command.empty())
-        throw std::runtime_error(std::string(usage));
+        throw std::runtime_error(std::string(deathUsage));
     return options;
+}
+
+struct RunOptions {
+    fs::path                 readyFile;
+    Milliseconds             startupTimeout{};
+    Milliseconds             timeout{};
+    std::vector<std::string> command;
+};
+
+auto parseRun(std::span<const std::string> args) -> RunOptions {
+    RunOptions options;
+    while (!args.empty() && args.front() != "--") {
+        if (args.size() < 2 || args[1] == "--")
+            throw std::runtime_error(std::string(runUsage));
+        const auto &key   = args[0];
+        const auto &value = args[1];
+        if (key == "--ready-file")
+            options.readyFile = fs::path(std::u8string(value.begin(), value.end()));
+        else if (key == "--startup-timeout-ms")
+            options.startupTimeout = duration(value);
+        else if (key == "--timeout-ms")
+            options.timeout = duration(value);
+        else
+            throw std::runtime_error("unknown run option: " + key);
+        args = args.subspan(2);
+    }
+
+    if (args.size() < 2 || args[1].empty() || options.readyFile.empty() || options.startupTimeout == Milliseconds::zero() ||
+        options.timeout == Milliseconds::zero())
+        throw std::runtime_error(std::string(runUsage));
+    options.command.assign(args.begin() + 1, args.end());
+    return options;
+}
+
+auto runCommand(const RunOptions &options) -> int {
+    if (fs::exists(fs::symlink_status(options.readyFile)))
+        throw std::runtime_error("Child readiness file already exists");
+
+    // The child acknowledges readiness by creating a file. Start the work
+    // deadline when the supervisor first observes it.
+    bool       ready            = false;
+    auto       deadline         = Clock::now() + options.startupTimeout;
+    const auto observeReadiness = [&] {
+        if (!ready && fs::is_regular_file(fs::symlink_status(options.readyFile))) {
+            ready    = true;
+            deadline = Clock::now() + options.timeout;
+        }
+    };
+    const auto expired = [&] {
+        if (Clock::now() >= deadline)
+            return true;
+        observeReadiness();
+        return false;
+    };
+    const auto pollInterval = std::clamp(std::min(options.startupTimeout, options.timeout) / 4, Milliseconds(1), Milliseconds(10));
+    const auto child        = gentest::supervisor::runChild(options.command, {}, expired, pollInterval);
+    if (child.exit == ChildExit::timedOut) {
+        std::cerr << (ready ? "Child timed out after readiness\n" : "Child timed out waiting for readiness\n");
+        return deadlineExitCode;
+    }
+
+    // A short-lived child can create the file and exit between polls.
+    observeReadiness();
+    if (ready && child.exit == ChildExit::exited && child.status == 0)
+        return 0;
+    std::cerr << (child.exit == ChildExit::signaled ? "Child terminated by signal " : "Child exited with status ") << child.status;
+    if (!ready)
+        std::cerr << " before readiness";
+    std::cerr << '\n';
+    return 1;
 }
 
 class TemporaryDirectory {
@@ -167,7 +242,7 @@ void printOutput(const fs::path &path) {
         std::cerr << log.rdbuf();
 }
 
-auto execute(Options options) -> int {
+auto runDeath(Options options) -> int {
     TemporaryDirectory tmp;
     const auto         marker      = tmp.path / "body";
     const auto         output      = tmp.path / "output";
@@ -201,7 +276,7 @@ auto execute(Options options) -> int {
     try {
         child = gentest::supervisor::runChild(options.command, output, expired, pollInterval);
     } catch (const std::system_error &e) { throw std::runtime_error(std::string("Death test process could not execute: ") + e.what()); }
-    if (child.timed_out || timedOut())
+    if (child.exit == ChildExit::timedOut || timedOut())
         throw std::runtime_error("Death test timed out: " + options.name);
     // Drain progress published immediately before death. The selected body can end with an active subject.
     if (watchdog)
@@ -230,7 +305,7 @@ auto execute(Options options) -> int {
         std::cout << "[ SKIP ] " << options.name << (missing ? " is not present in this build\n" : "\n");
         return options.skip_as_pass ? 0 : 77;
     }
-    if (!child.abnormal)
+    if (child.exit == ChildExit::exited && child.status == 0)
         return fail("Expected process to abort/exit non-zero, but exit code was 0.");
     if (completed)
         return fail("Death test body completed without the expected termination.");
@@ -252,15 +327,24 @@ auto arguments(int argc, char **argv) -> std::vector<std::string> { return {argv
 } // namespace
 
 int main(int argc, char **argv) {
+    bool ordinary = false;
     try {
         auto args = arguments(argc, argv);
         if (args.size() == 1 && args.front() == "--help") {
-            std::cout << usage << '\n';
+            std::cout << deathUsage << '\n' << runUsage << '\n';
             return 0;
         }
-        return execute(parse(args));
+        ordinary = !args.empty() && args.front() == "run";
+        if (ordinary) {
+            if (args.size() == 2 && args[1] == "--help") {
+                std::cout << runUsage << '\n';
+                return 0;
+            }
+            return runCommand(parseRun(std::span<const std::string>(args).subspan(1)));
+        }
+        return runDeath(parseDeath(args));
     } catch (const std::exception &e) {
         std::cerr << e.what() << '\n';
-        return 1;
+        return ordinary ? supervisorErrorExitCode : 1;
     }
 }

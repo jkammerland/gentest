@@ -74,16 +74,29 @@ void appendArgument(std::wstring &line, std::wstring_view argument) {
     line.push_back(L'"');
 }
 
-auto childInput(SECURITY_ATTRIBUTES &attributes) -> Handle {
-    const HANDLE source = GetStdHandle(STD_INPUT_HANDLE);
-    if (source == nullptr || source == INVALID_HANDLE_VALUE)
-        return Handle(CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &attributes, OPEN_EXISTING, 0, nullptr),
-                      "open child stdin");
-
+auto duplicateForChild(HANDLE source) -> Handle {
     HANDLE duplicate{};
     if (!DuplicateHandle(GetCurrentProcess(), source, GetCurrentProcess(), &duplicate, 0, TRUE, DUPLICATE_SAME_ACCESS))
-        check(GetLastError(), "duplicate child stdin");
-    return Handle(duplicate, "duplicate child stdin");
+        check(GetLastError(), "duplicate child standard handle");
+    return Handle(duplicate, "duplicate child standard handle");
+}
+
+auto childStdio(HANDLE source, DWORD access, SECURITY_ATTRIBUTES &attributes) -> Handle {
+    if (source == nullptr || source == INVALID_HANDLE_VALUE) {
+        return Handle(CreateFileW(L"NUL", access, FILE_SHARE_READ | FILE_SHARE_WRITE, &attributes, OPEN_EXISTING, 0, nullptr),
+                      "open child null device");
+    }
+    return duplicateForChild(source);
+}
+
+auto childStdout(const std::filesystem::path &output, SECURITY_ATTRIBUTES &attributes) -> Handle {
+    // Use separate returns so MSVC constructs the owning handle directly.
+    if (output.empty())
+        return childStdio(GetStdHandle(STD_OUTPUT_HANDLE), GENERIC_WRITE, attributes);
+
+    return Handle(CreateFileW(output.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, &attributes,
+                              CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr),
+                  "create child output file");
 }
 
 class StartupAttributes {
@@ -162,16 +175,16 @@ auto runChild(const std::vector<std::string> &command, const std::filesystem::pa
         appendArgument(line, wide(command[i]));
 
     SECURITY_ATTRIBUTES inheritance{.nLength = sizeof(SECURITY_ATTRIBUTES), .lpSecurityDescriptor = nullptr, .bInheritHandle = TRUE};
-    const Handle capture(CreateFileW(output.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, &inheritance,
-                                     CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr),
-                         "create child output file");
-    const Handle input = childInput(inheritance);
+    const Handle        input       = childStdio(GetStdHandle(STD_INPUT_HANDLE), GENERIC_READ, inheritance);
+    const Handle        out         = childStdout(output, inheritance);
+    const HANDLE        errorSource = output.empty() ? GetStdHandle(STD_ERROR_HANDLE) : out.get();
+    const Handle        error       = childStdio(errorSource, GENERIC_WRITE, inheritance);
 
     // Associate the process with the job at creation. If the supervisor itself
     // is killed, closing its private job handle terminates the entire tree.
     ChildJob              job;
     HANDLE                jobHandle = job.get();
-    std::array<HANDLE, 2> handles{input.get(), capture.get()};
+    std::array<HANDLE, 3> handles{input.get(), out.get(), error.get()};
     StartupAttributes     attributes;
     if (!UpdateProcThreadAttribute(attributes.get(), 0, PROC_THREAD_ATTRIBUTE_JOB_LIST, &jobHandle, sizeof(jobHandle), nullptr, nullptr))
         check(GetLastError(), "assign supervised process job at launch");
@@ -183,8 +196,8 @@ auto runChild(const std::vector<std::string> &command, const std::filesystem::pa
     startup.StartupInfo.cb         = sizeof(startup);
     startup.StartupInfo.dwFlags    = STARTF_USESTDHANDLES;
     startup.StartupInfo.hStdInput  = input.get();
-    startup.StartupInfo.hStdOutput = capture.get();
-    startup.StartupInfo.hStdError  = capture.get();
+    startup.StartupInfo.hStdOutput = out.get();
+    startup.StartupInfo.hStdError  = error.get();
     startup.lpAttributeList        = attributes.get();
 
     // A bare command uses the system executable search. Explicit paths are
@@ -204,14 +217,14 @@ auto runChild(const std::vector<std::string> &command, const std::filesystem::pa
             if (!GetExitCodeProcess(process.get(), &status))
                 check(GetLastError(), "get supervised process exit code");
             check(job.stop(), "clean up supervised process job");
-            return {.abnormal = status != 0, .status = status, .timed_out = false};
+            return {.exit = ChildExit::exited, .status = status};
         }
         if (wait != WAIT_TIMEOUT)
             check(GetLastError(), "wait for supervised command");
 
         if (expired()) {
             check(job.stop(), "terminate timed-out process job");
-            return {.abnormal = false, .status = 0, .timed_out = true};
+            return {.exit = ChildExit::timedOut, .status = 0};
         }
     }
 }
