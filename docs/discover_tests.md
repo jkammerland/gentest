@@ -156,18 +156,6 @@ or unsuccessful exit, 124 when either deadline expires, and 125 for invocation
 or supervision errors. Failure diagnostics include the child's status when
 available. The caller can inspect and remove the readiness file after the run.
 
-The [downstream CTest example](../tests/downstream/process_supervision) starts
-a standalone HTTP server through an installed supervisor. The test requests a
-file from the server and checks that the supervisor stops it at the work
-deadline. With Python 3 available, configure the example with the Gentest
-install prefix.
-
-```sh
-cmake -S tests/downstream/process_supervision -B build/process-supervision \
-  -G Ninja -DCMAKE_PREFIX_PATH=/path/to/gentest-install
-ctest --test-dir build/process-supervision --output-on-failure --no-tests=error
-```
-
 ## Discovery modes
 
 | Mode | When CTest discovery runs |
