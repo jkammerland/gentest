@@ -1,0 +1,254 @@
+#include "../../examples/notifications/native_child.h"
+
+#include <chrono>
+#include <iostream>
+#include <thread>
+#include <utility>
+
+#ifdef GENTEST_WRAP_RECV
+// Interrupt only the calling thread, leaving any concurrent transport alone.
+static thread_local bool interruptRead;
+extern "C" ssize_t       GENTEST_REAL_RECV(int, void *, std::size_t, int);
+extern "C" ssize_t       GENTEST_WRAP_RECV(int fd, void *buffer, std::size_t size, int flags) {
+    if (std::exchange(interruptRead, false)) {
+        errno = EINTR;
+        return -1;
+    }
+    return GENTEST_REAL_RECV(fd, buffer, size, flags);
+}
+#endif
+
+namespace {
+using namespace std::chrono_literals;
+using namespace gentest;
+constexpr ProducerIdentity identity{.id = 11, .generation = 12};
+
+void require(bool condition, const char *why) {
+    if (!condition)
+        throw std::runtime_error(why);
+}
+
+void admitted(NotifyResult result) { require(result == NotifyResult::accepted, "notification rejected"); }
+
+[[noreturn]] void hang() {
+    // No cooperative yield or deadline check. Only external enforcement can
+    // retire this child during the test.
+    for (;;)
+        std::this_thread::sleep_for(1h);
+}
+
+int runChild(std::string_view mode, NativeNotificationEndpoint endpoint) {
+    if (mode == "silent")
+        hang();
+    if (mode == "disconnect") {
+        endpoint = {};
+        hang();
+    }
+    if (mode == "early")
+        return 0;
+
+    auto     producer = mode == "identity" ? ProducerIdentity{.id = 11, .generation = 13} : identity;
+    auto     sink     = NativeNotificationSink::attach(std::move(endpoint), producer);
+    Notifier request(sink, producer, 42);
+    admitted(request.start("request"));
+    admitted(request.progress("validated"));
+    if (mode == "stall" || mode == "identity")
+        hang();
+    if (mode == "cooperate") {
+        while (!sink->stopRequested())
+            std::this_thread::yield();
+    }
+    if (mode == "work") {
+        admitted(request.allowSilenceFor(10s, "still working"));
+        hang();
+    }
+    if (mode == "observer") {
+        for (int i = 0; i < 10; ++i)
+            admitted(request.notify("status", "running"));
+        hang();
+    }
+    if (mode == "other-subject") {
+        const auto sibling = request.forSubject(55);
+        admitted(sibling.start("sibling"));
+        admitted(sibling.allowSilenceFor(10s, "independent allowance"));
+        hang();
+    }
+    admitted(request.finish());
+    if (mode == "cleanup")
+        hang();
+    require(sink->close(), "cleanup acknowledgment failed");
+    if (mode == "after-close")
+        hang();
+    return 0;
+}
+
+struct Observer final : NotificationObserver {
+    NativeProcessHandle            process{};
+    bool                           block{};
+    std::uint64_t                  received{};
+    std::string                    label;
+    std::optional<WatchdogFailure> failure;
+
+    void onNotification(const Notification &event) override {
+        require(event.producer == identity && event.sequence == ++received, "incorrect record ordering");
+        if (event.kind == NotificationKind::progress)
+            label = event.payload;
+        if (!block || received != 1)
+            return;
+        // Hold the callback until the watched process exits. No reaping and
+        // no timer can free this observer if it blocks watchdog enforcement.
+#ifdef _WIN32
+        require(WaitForSingleObject(process, INFINITE) == WAIT_OBJECT_0, "observer process wait failed");
+#else
+        siginfo_t info{};
+        while (::waitid(P_PID, static_cast<id_t>(process), &info, WEXITED | WNOWAIT) != 0)
+            require(errno == EINTR, "observer process wait failed");
+#endif
+    }
+
+    void onExpired(const WatchdogFailure &expired) override { failure = expired; }
+};
+
+NativeWatchdogOutcome watch(std::span<char *> executable, std::string_view mode) {
+    auto           channel = NativeNotificationChannel::create();
+    example::Child child(executable, mode, channel.producer.get());
+    // Retaining a writer for this scenario isolates premature process exit
+    // from EOF, even if the child has already returned.
+    if (mode != "early")
+        channel.producer = {};
+#ifdef GENTEST_WRAP_RECV
+    if (mode == "interrupt") {
+        // Queue the complete stream before the first drain. EINTR must not
+        // be treated as an empty channel after observing process exit.
+        siginfo_t info{};
+        while (::waitid(P_PID, static_cast<id_t>(child.get()), &info, WEXITED | WNOWAIT) != 0)
+            require(errno == EINTR, "waiting for completed producer failed");
+        interruptRead = true;
+    }
+#endif
+    auto observer     = std::make_shared<Observer>();
+    observer->process = child.get();
+    observer->block   = mode == "observer" || mode == "stall";
+
+    NativeWatchdogOptions options;
+    if (mode == "silent")
+        options.startupTimeout = 500ms;
+    if (mode == "observer")
+        options.observerCapacity = 1;
+    if (mode == "work")
+        options.workTimeout = 500ms;
+    if (mode == "cleanup" || mode == "after-close")
+        options.cleanupTimeout = 500ms;
+    if (mode == "cooperate")
+        options.shutdownGrace = 1s;
+    auto result = monitorNativeProcess(std::move(channel.monitor), child.get(), identity, {.inactivityTimeout = 500ms}, options, observer);
+    const bool success = child.succeeded();
+    require(result.processExited && !result.shutdownTimedOut, "watchdog did not observe child exit");
+    if (mode == "complete" || mode == "interrupt") {
+        require(success && !result.failure && !result.killSent && !result.stopRequested, "normal child failed");
+        require(result.cleanupAcknowledged && result.transportClosed && result.subjectsFinished, "missing final shutdown evidence");
+        require(observer->received == 3 && observer->label == "validated" && !observer->failure, "wrong observer history");
+    } else {
+        require(result.failure && observer->failure && result.failure->code == observer->failure->code, "lost terminal failure");
+        if (mode == "early" || mode == "cooperate")
+            require(success && !result.killSent, "natural exit must not become forced termination");
+        else
+            require(!success && result.killSent, "did not forcibly terminate stalled process");
+    }
+    return result;
+}
+
+void checkOverflow(std::span<char *> executable) {
+    auto           channel = NativeNotificationChannel::create();
+    example::Child child(executable, "silent", channel.producer.get());
+
+    // Hold off all reads while filling the local transport. Once the buffer
+    // fills, the one-slot queue cannot accept another distinct record.
+    auto     sink = NativeNotificationSink::attach(std::move(channel.producer), identity, 1);
+    Notifier producer(sink, identity, 42);
+    admitted(producer.start());
+    const std::string payload(4000, 'x');
+    auto              status = NotifyResult::accepted;
+    for (int i = 0; i < 10000 && status == NotifyResult::accepted; ++i)
+        status = producer.notify("pressure", payload);
+    require(status == NotifyResult::queue_overflow && sink->status() == status, "producer queue failed to report saturation");
+
+    auto outcome = monitorNativeProcess(std::move(channel.monitor), child.get(), identity, {.inactivityTimeout = 2s});
+    require(outcome.failure && outcome.failure->code == WatchdogFailureCode::producer_overload && outcome.killSent && outcome.processExited,
+            "monitor missed producer overload");
+    require(!sink->close(), "close hid producer overflow");
+}
+
+void checkIdentity() {
+    auto channel = NativeNotificationChannel::create();
+#ifdef _WIN32
+    const auto self = GetCurrentProcess();
+#else
+    const auto self = ::getpid();
+#endif
+    try {
+        (void)monitorNativeProcess(std::move(channel.monitor), self, identity, {.inactivityTimeout = 1s});
+    } catch (const std::invalid_argument &) { return; }
+    throw std::runtime_error("accepted a non-child process identity");
+}
+
+const WatchdogFailure &verdict(const NativeWatchdogOutcome &outcome) {
+    if (!outcome.failure)
+        throw std::runtime_error("expected a failure");
+    return *outcome.failure;
+}
+
+void checkWatchdog(std::span<char *> executable) {
+    checkIdentity();
+#ifdef GENTEST_WRAP_RECV
+    (void)watch(executable, "interrupt");
+    require(!interruptRead, "interrupted drain path was not exercised");
+#endif
+    checkOverflow(executable);
+    (void)watch(executable, "complete");
+
+    const auto silent = watch(executable, "silent");
+    require(verdict(silent).code == WatchdogFailureCode::inactivity && verdict(silent).detail.find("startup") != std::string::npos,
+            "missing startup verdict");
+    for (const auto *mode : {"stall", "other-subject", "cooperate"}) {
+        const auto idle = watch(executable, mode);
+        require(verdict(idle).code == WatchdogFailureCode::inactivity && verdict(idle).subject == 42 && verdict(idle).sequence == 2 &&
+                    verdict(idle).label == "validated",
+                "missing subject diagnostics");
+        require(idle.stopRequested, "stop request not delivered");
+        if (std::string_view(mode) == "cooperate")
+            require(!idle.subjectsFinished && idle.cleanupAcknowledged && idle.transportClosed,
+                    "clean stop lost the pre-failure subject state");
+    }
+    const auto work = watch(executable, "work");
+    require(verdict(work).code == WatchdogFailureCode::inactivity && verdict(work).detail.find("work") != std::string::npos,
+            "silence allowance extended work deadline");
+    const auto cleanup = watch(executable, "cleanup");
+    require(verdict(cleanup).code == WatchdogFailureCode::shutdown_timeout && cleanup.subjectsFinished && !cleanup.cleanupAcknowledged,
+            "finish incorrectly acknowledged cleanup");
+    const auto closed = watch(executable, "after-close");
+    require(verdict(closed).code == WatchdogFailureCode::shutdown_timeout && closed.cleanupAcknowledged && closed.transportClosed,
+            "channel close incorrectly marked child exit");
+    const auto early = watch(executable, "early");
+    require(verdict(early).code == WatchdogFailureCode::process_exited && !early.transportClosed, "lost early exit");
+    const auto lost = watch(executable, "disconnect");
+    require(verdict(lost).code == WatchdogFailureCode::transport_error && lost.transportClosed, "lost transport error");
+    require(verdict(watch(executable, "observer")).code == WatchdogFailureCode::observation_failure, "lost observer overflow");
+    require(verdict(watch(executable, "identity")).code == WatchdogFailureCode::invalid_record, "wrong producer accepted");
+}
+} // namespace
+
+int main(int argc, char **argv) {
+    try {
+        if (argc > 2 && std::string_view(argv[1]) == "--launch")
+            checkWatchdog(std::span(argv + 2, static_cast<std::size_t>(argc - 2)));
+        else if (argc == 3)
+            return runChild(argv[1], example::inheritedEndpoint(argv[2]));
+        else
+            checkWatchdog(std::span(argv, 1));
+        return 0;
+    } catch (const std::exception &error) {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
+}

@@ -163,7 +163,7 @@ if(NOT CMAKE_CROSSCOMPILING AND (WIN32 OR UNIX))
     # Discovery runs the supervisor on the build host, even when the test itself needs an emulator.
     add_subdirectory(tools/supervise)
 endif()
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND gentest_BUILD_TESTING)
+if(TARGET gentest_notifications_native AND gentest_BUILD_TESTING)
     add_subdirectory(examples/notifications)
 endif()
 
@@ -244,6 +244,13 @@ if(${PROJECT_NAME}_INSTALL)
         ${_gentest_package_metadata_args})
     if(TARGET gentest_notifications_linux)
         target_install_package(gentest_notifications_linux
+            EXPORT_NAME ${PROJECT_NAME}
+            PUBLIC_DEPENDENCIES "Threads"
+            ${_gentest_package_metadata_args})
+    endif()
+
+    if(TARGET gentest_notifications_native)
+        target_install_package(gentest_notifications_native
             EXPORT_NAME ${PROJECT_NAME}
             PUBLIC_DEPENDENCIES "Threads"
             ${_gentest_package_metadata_args})
