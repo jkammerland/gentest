@@ -1,546 +1,343 @@
 # Notifications and progress watchdogs
 
-A progress watchdog stops a test run, or any other process, that hangs. Code
-reports progress through a `gentest::Notifier`. A watchdog tracks each piece of
-work, called a subject, on its own monotonic clock, and fails when a subject
-reports no progress for too long.
+Use a watchdog when a test or worker can hang. If a worker reports
+`request validated` and then stalls, its parent can stop it and tell you
+the last step it reached.
 
-The portable library works without the test runner. Applications can use a
-native transport and process monitor on macOS, Windows and Linux.
-Supervised death tests can also use an [inactivity timeout](death_tests.md).
+A `gentest::Notifier` reports progress. A monitor in another process enforces
+the timeout, even if the worker blocks. Each unit of work, called a *subject*,
+has its own deadline. One busy case cannot keep a stalled sibling alive.
 
-| What | Header | CMake target |
-| --- | --- | --- |
-| `Notifier`, the wire format, the watchdog model | `gentest/notification.h` | `gentest::notifications` |
-| Run configuration and framework events | `gentest/framework_events.h` | `gentest::gentest_runtime` |
-| The current case's notifier, `gentest::currentNotifier()` | `gentest/context.h` | `gentest::gentest_runtime` |
-| Native transport and process monitor | `gentest/notification_native.h` | `gentest::notifications_native` |
-| Linux pidfd transport and process monitor | `gentest/notification_linux.h` | `gentest::notifications_linux` (Linux only) |
+- For a [death test](death_tests.md#run-a-death-test), pass `--inactivity-ms`
+  to `gentest_supervise` and [report progress from the case](#report-progress-from-a-case).
+- For ordinary tests, [connect the runner to a monitor](#watch-a-test-run).
+- For a standalone program on macOS, Windows or Linux,
+  [launch a watched process](#launch-a-watched-process). Neither side needs
+  the test runner.
 
-`import gentest;` exports the portable and framework APIs. Include the transport header separately.
+## Report progress from a case
+
+Call `gentest::currentNotifier()` inside the case. Report completed work,
+such as a batch of decoded records. A periodic heartbeat can hide a hang.
+
+```cpp
+#include <gentest/test.h>
+#include <sstream>
+
+[[gentest::test("import/total")]]
+inline void import_total() {
+    using namespace gentest::asserts;
+    const auto events = gentest::currentNotifier();
+    std::istringstream input("12 18 25 45");
+
+    int total = 0;
+    for (int first, second; input >> first >> second;) {
+        total += first + second;
+        (void)events.progress("pair imported");
+    }
+    EXPECT_EQ(total, 100);
+}
+```
+
+With no notifier configured, calls return `NotifyResult::disabled`. The same
+case runs normally on its own. With a monitor, the last nonempty progress label
+helps locate a stall. Logs, stdout, stderr and custom `notify()` messages
+never renew a deadline.
+
+### What the runner reports
+
+The runner calls `start()` and `finish()` for each
+[case occurrence](command_line.md) and for each shared fixture setup and
+teardown. Use the handle you receive without changing its subject. Local
+fixtures, nested async work and [adopted threads](logging_and_threads.md)
+report for their owning case or fixture. After the case finishes, calls on a retained
+handle return `closed` without failing the run.
+
+By default, fixture and measured phase boundaries report progress, as do
+[async suspensions](#framework-events). A measurement loop counts as a
+single phase. Report milestones inside long phases and synchronous work.
+
+You can discard notification results in a case. For any rejection other than
+`closed`, the runner finishes teardown and reports an infrastructure failure,
+even for an `xfail` case.
+
+### Quiet periods
+
+If a step can legitimately take eight seconds without a progress report,
+call `(void)events.allowSilenceFor(8s, "waiting for transfer")` before it
+with `using namespace std::chrono_literals;` in scope. The next progress
+report, including automatic progress, restores the normal timeout.
+
+An allowance **replaces** the current deadline. If the monitor receives a
+request for eight seconds with two seconds left, the subject has eight
+seconds left. A record received exactly at the deadline is too late.
+Keep a separate [operation deadline](async.md#3-cancellation-and-deadlines)
+to cancel the transfer itself.
 
 ## Watch a test run
 
-On Linux, give the test executable its own `main()` that hands the runner a
-notifier from the environment.
+Pass an unstarted notifier in `gentest::RunConfiguration` as the last
+argument to `run_all_tests()` or `run_cases()`. On Linux, this `main.cpp`
+connects to a [launcher that provides a pidfd channel](#linux-pidfd-channel).
+Without the launcher's environment variables it runs the suite normally.
 
 ```cpp
-// main.cpp
 #include <gentest/framework_events.h>
 #include <gentest/notification_linux.h>
 #include <gentest/runner.h>
 
 int main(int argc, char **argv) {
-    gentest::RunConfiguration configuration;
-    configuration.notifier = gentest::notifierFromEnvironment();
-    return gentest::run_all_tests(argc, argv, configuration);
+    gentest::RunConfiguration config;
+    config.notifier = gentest::notifierFromEnvironment();
+    return gentest::run_all_tests(argc, argv, config);
 }
 ```
 
-Link `gentest::gentest` instead of `gentest::gentest_main`, plus the Linux transport:
+For the [test target](writing_tests.md#a-first-test-file), supply your own
+`main()` and replace the `gentest::gentest_main` link with these lines.
 
 ```cmake
-target_link_libraries(my_tests PRIVATE gentest::gentest gentest::gentest_runtime gentest::notifications_linux)
+target_sources(my_tests PRIVATE main.cpp)
+target_link_libraries(my_tests PRIVATE
+    gentest::gentest
+    gentest::gentest_runtime
+    gentest::notifications_linux)
 ```
 
-Started on its own, the program runs as usual: without the notification
-environment variables, `notifierFromEnvironment()` returns a disabled notifier.
-Started by a launcher that provides a channel and a watchdog (see
-[Linux pidfd channel](#linux-pidfd-channel)), the runner reports each
-case to the watchdog. When a case makes no progress for the configured time, the
-watchdog stops the process. The `WatchdogFailure` it reports has the code
-`inactivity`, the detail `no observed progress before inactivity deadline`, and
-a label: the case name, or the label of the last progress record on the case's
-subject. The default hooks report progress labelled `fixture start`,
-`fixture finish`, `phase start`, `phase finish` and `suspend`, so after a
-fixture hook, a measured phase or an async suspension the label is that hook's
-name. Report progress with your own label to name the step that hung.
-
-The runtime never reads the notification environment variables by itself; the
-`main()` above opts in. A program that uses another transport passes its own
-`Notifier`.
-
-## Report progress from a case
-
-The runner reports some progress by itself (see
-[What the runner reports](#what-the-runner-reports)). A case that works for a
-long time without suspending reports its own progress, or allows a quiet
-period:
-
-```cpp
-#include "gentest/test.h"
-
-#include <chrono>
-
-[[gentest::test("transfer/bounded_quiet_period")]]
-inline void bounded_quiet_period() {
-    using namespace std::chrono_literals;
-
-    const auto notifications = gentest::currentNotifier();
-    (void)notifications.allowSilenceFor(8s, "waiting for a bounded transfer");
-    // Perform the transfer with its own deadline and cancellation handling.
-    (void)notifications.progress("transfer complete");
-}
-```
-
-`gentest::currentNotifier()` returns a handle for the current case's subject
-(in a shared fixture's setup or teardown, the fixture's subject):
-
-- Use it for `progress()`, `notify()` and `allowSilenceFor()`. Don't call
-  `start()` or `finish()`; the runner starts and finishes each case's subject.
-- An [adopted](logging_and_threads.md) worker's handle reports for the owning
-  case. A handle never reports for a sibling case.
-- Without a notifier in the run configuration, or on a thread without a test
-  context, the handle is disabled and its calls return `NotifyResult::disabled`.
-- A handle kept after its case has finished returns `closed`, so it can't renew
-  a later case. Pointing it at another subject with `forSubject()` is rejected.
-
-You can discard the results inside a case, as above. The runner treats every
-rejected notification except `closed` as an infrastructure failure, including
-results the case ignored. It finishes teardown, prints `gentest: notification infrastructure failed`
-and returns failure. `xfail` can't turn that into a passing run.
-
-## What the runner reports
-
-With a notifier in the run configuration:
-
-- Each case [occurrence](command_line.md) gets a distinct subject, started
-  before the case's setup and finished after the case, once its adopted
-  contexts are released and its coroutine frames are destroyed.
-- Shared fixture setup and teardown each get a subject of their own.
-- Local fixtures, nested async work and benchmark phases report under the
-  subject of the case or fixture phase that runs them.
-- By default, fixture setup and teardown, the phases of a measured case, and
-  each async suspension renew the subject's progress. Suspensions are
-  rate-limited: see [Framework events](#framework-events).
-
-Nothing else renews progress. A synchronous case that computes for longer than
-the inactivity timeout expires unless it reports progress or allows a quiet
-period. Measured-case phase hooks surround setup, the whole measurement and
-teardown, so a long measurement needs its own progress reports or an allowance.
-
-## Notifier operations
-
-A `Notifier` binds a producer identity, a producer generation and a subject ID.
-Copies report for the same subject.
-
-| Operation | Watchdog effect |
-| --- | --- |
-| `start(label)` | Arms this subject with the normal inactivity timeout. |
-| `progress(label)` | Renews this subject's deadline. A non-empty label replaces the subject's diagnostic label. |
-| `notify(topic, payload)` | Delivers application data; doesn't renew progress. `topic` must not be empty. |
-| `allowSilenceFor(duration, reason)` | Sets this subject's deadline to receipt time plus `duration`. |
-| `finish()` | Disarms this subject. |
-
-Each call returns a `gentest::NotifyResult`. `accepted` means admitted locally,
-not received by the monitor. A default-constructed notifier returns `disabled`
-and costs nothing. The strings in a notification are borrowed for the duration
-of the call, so a custom sink must copy them.
-
-The watchdog applies these rules:
-
-- `gentest::log()`, stdout and stderr don't renew progress.
-- Progress from one subject can't extend another subject's deadline.
-- Delayed or duplicate sequence numbers and older producer generations can't
-  renew current work.
-
-Report progress when the work actually advances; a periodic heartbeat can keep
-a broken operation alive.
-
-## Quiet periods
-
-A quiet period is an intentional, finite exception to the inactivity timeout.
-Its duration must be positive, finite and at most the watchdog's
-`WatchdogConfig::maximumSilence`.
-
-An allowance replaces the subject's current deadline; it isn't added to the time
-left. The next progress record restores the normal inactivity timeout. The
-watchdog uses the time it receives a record, and a record that arrives exactly
-at the deadline is too late.
-
-An allowance doesn't cancel work when it ends, and it doesn't replace an
-operation deadline such as `async::wait_until()`. Nothing grants an allowance
-implicitly: not a timer wait, a benchmark duration or a log message.
+With a [native channel](#launch-a-watched-process), use
+`gentest::notifications_native` for the transport. In the child, assign
+`config.notifier = gentest::Notifier(sink, identity, 1);` and call
+`sink->close()` after the runner returns. Check both the runner result
+and the return value of `close()`.
 
 ## Launch a watched process
 
-### Native channel on macOS, Windows and Linux
-
-Use `gentest::notifications_native` when you own the watched child. The
-[standalone example](../examples/notifications/native.cpp) uses the same
-producer and monitor on all three platforms. Its
-[launcher](../examples/notifications/native_child.h) passes a local stream
-socket on macOS and Linux, or one end of a local duplex pipe on Windows.
-
-The parent creates a channel, passes just the producer endpoint to its child
-and closes its own copy. Both sides use the same nonzero producer ID and
-generation. The example uses a `Child` owner to launch the same executable
-as a worker.
-
-```cpp
-using namespace std::chrono_literals;
-constexpr gentest::ProducerIdentity identity{1, 1};
-auto channel = gentest::NativeNotificationChannel::create();
-example::Child child(std::span(argv, 1), "--run", channel.producer.get());
-channel.producer = {};
-auto outcome = gentest::monitorNativeProcess(
-    std::move(channel.monitor), child.get(), identity, {.inactivityTimeout = 500ms},
-    {.startupTimeout = 5s, .workTimeout = 30s, .cleanupTimeout = 2s});
-const bool success = child.succeeded();
-return success && !outcome.failure ? 0 : 1;
-```
-
-The child adopts the inherited endpoint once, attaches a sink and reports
-progress through an ordinary `Notifier`.
-
-```cpp
-auto sink = gentest::NativeNotificationSink::attach(
-    gentest::NativeNotificationEndpoint(inheritedHandle), identity);
-gentest::Notifier request(sink, identity, 1);
-if (request.start("request") != gentest::NotifyResult::accepted)
-    return 1;
-// Process the request and release its resources.
-return request.finish() == gentest::NotifyResult::accepted && sink->close() ? 0 : 1;
-```
-
-`monitorNativeProcess()` enforces deadlines on the calling thread. Set
-`WatchdogConfig::inactivityTimeout` for each active subject.
-`NativeWatchdogOptions` adds limits for the whole child.
-
-| Option | Default | Scope |
-| --- | --- | --- |
-| `startupTimeout` | 5 s | From starting the monitor until the first subject starts. |
-| `workTimeout` | 60 s | From the first start through the last finish. Progress and silence allowances cannot extend it. |
-| `cleanupTimeout` | 2 s | After all subjects finish, the child must close the sink and exit or start another subject within this time. |
-| `shutdownGrace` | 250 ms | Time for cooperative stop after a failure, before forced termination. |
-| `shutdownCutoff` | 2 s | Total time allowed for enforcement after failure, including the grace period. |
-
-Deadlines must be positive and at most 365 days. The grace period can be
-zero and must be shorter than the cutoff. The monitor asks the producer to
-stop through the channel. The producer can check `sink->stopRequested()`
-during work and clean up early. After the grace period the monitor uses
-`SIGKILL` or `TerminateProcess`, even when the child is blocked.
-
-The owner launches, contains and collects the child. Keep it alive as a
-waitable direct child on macOS and Linux. Leave `SIGCHLD` enabled and defer
-reaping until the monitor returns, so the PID cannot be reused. On Windows,
-pass a process handle with query, synchronize and terminate access. The
-monitor duplicates it. Only that process is supervised. Its descendants and
-cleanup after setup exceptions or a shutdown cutoff belong to the owner.
-
-Check the exit status and the watchdog verdict separately. The outcome keeps
-the first failure and distinguishes finished subjects, the sink's cleanup
-acknowledgment, transport EOF and process exit. `subjectsFinished` describes
-the last subject state before failure. A producer can still acknowledge
-cleanup during the grace period. `shutdownTimedOut` reports a cutoff even
-if another failure triggered shutdown.
-
-Each producer and observer queue holds 256 records by default. Set the third
-argument of `attach()` for the producer and `observerCapacity` for the observer.
-A writer drains admitted records in order. `close()` drains for up to one
-second by default and sends the acknowledgment on success. A full producer
-queue latches `queue_overflow` and reports `producer_overload` when the stream
-can drain. Losing the stream before acknowledgment fails supervision.
-
-Pass an optional `NotificationObserver` after the monitor options. Its callbacks
-run on another thread. Overflow or an exception fails observation. A blocked
-callback cannot delay termination, but it must return before the monitor can
-finish draining callbacks.
-
-### Linux pidfd channel
-
-A launcher creates a channel, starts the watched program with one end of it,
-and runs a `gentest::WatchdogMonitor` on the other end. The program finds its
-end through two environment variables:
-
-| Variable | Value |
-| --- | --- |
-| `GENTEST_NOTIFY_FDS` | `<socket>,<fault>`: the inherited descriptor numbers of the producer's `AF_UNIX` `SOCK_SEQPACKET` socket and of its fault eventfd. |
-| `GENTEST_NOTIFY_ID` | `<id>,<generation>`: the producer identity, both non-zero. The monitor must use the same identity. |
-
-`gentest::notifierFromEnvironment()` reads them in the watched program:
-
-- With neither variable set, it returns a disabled notifier.
-- With only one set, or with a malformed value, it throws
-  `std::invalid_argument`.
-- It checks that the descriptor numbers name an `AF_UNIX` `SOCK_SEQPACKET`
-  socket and an eventfd. If not, for example because a wrapper closed the
-  inherited descriptors and the numbers were reused, it throws and leaves those
-  descriptors open and unmodified.
-- On success, it takes over the descriptors, marks them close-on-exec and
-  removes both variables. Call it once and keep the handle; a second call
-  returns a disabled notifier.
-- Its optional argument is the subject ID for the returned handle (default 1).
-- Don't use a live Linux sink after `fork()`; attach fresh descriptors in the
-  child instead.
-
-The launcher in [examples/notifications/service.cpp](../examples/notifications/service.cpp)
-does the following:
-
-1. Creates the channel with `gentest::LinuxNotificationChannel::create()`.
-2. Starts the child with `channel.producer()` mapped to known descriptor numbers
-   and both variables set, after dropping any inherited values of them. Then it
-   closes its own copies of the producer descriptors
-   (`channel.releaseProducer()`).
-3. Opens a pidfd for the child and starts the monitor:
-
-   ```cpp
-   gentest::WatchdogMonitor monitor(
-       channel.releaseMonitor(), identity, {.inactivityTimeout = 500ms, .maximumSilence = 2s, .maximumSubjects = 16},
-       std::make_shared<ConsoleObserver>(), {.observerCapacity = 256, .shutdownGrace = 100ms, .shutdownCutoff = 1s});
-   monitor.setProcessOwner(pidfd);
-   ::close(pidfd);
-   monitor.start();
-   ```
-
-4. Waits for the child with `waitpid()`, then calls `monitor.finish()` and
-   `monitor.close()`, and fails if `monitor.outcome().failure` is set or the
-   child failed. A process that exits normally can fail its watchdog too, so
-   check both.
-
-The experimental [network harness](../experimental/harness/README.md) does this
-for each of its programs when you set `Program::watchdog`.
-
-`gentest::WatchdogConfig` sets the watchdog policy:
-
-| Field | Meaning |
-| --- | --- |
-| `inactivityTimeout` | How long a started subject may go without progress. It has no usable default: set it to a positive duration, or the watchdog fails with `invalid_configuration` and the `WatchdogMonitor` constructor throws `std::invalid_argument`. |
-| `maximumSilence` | The longest duration `allowSilenceFor()` may request. Default 5 minutes. A longer request fails the watchdog with `invalid_record`. |
-| `maximumSubjects` | The most subjects tracked at once, and the most producer IDs remembered. Default 256. More fails with `capacity_exceeded`. |
-
-`gentest::WatchdogMonitorOptions` sets how the monitor stops a process:
-
-| Field | Meaning |
-| --- | --- |
-| `observerCapacity` | Length of the observer queue. Default 256. |
-| `shutdownGrace` | Time between the stop request and `SIGKILL`. Default 1000 ms. |
-| `shutdownCutoff` | Time after the stop request when supervision ends even if the process is alive, failing with `shutdown_timeout`. Default 2000 ms; it must be longer than `shutdownGrace`. |
-
-## Report progress from any program
-
-The same notifier works in a program that has nothing to do with the test
-runner. A standalone program starts and finishes its own subjects:
-
-```cpp
-#include <gentest/notification_linux.h>
-
-#include <cstdint>
-#include <stdexcept>
-
-void requireAdmission(gentest::NotifyResult result) {
-    if (result != gentest::NotifyResult::accepted &&
-        result != gentest::NotifyResult::disabled) {
-        throw std::runtime_error("notification admission failed");
-    }
-}
-
-const gentest::Notifier &processNotifier() {
-    static const auto notifier = gentest::notifierFromEnvironment(); // attach once
-    return notifier;
-}
-
-void handleRequest(std::uint64_t requestId) { // a fresh, non-zero ID per request
-    const auto notifications = processNotifier().forSubject(requestId);
-    requireAdmission(notifications.start("request"));
-
-    requireAdmission(notifications.notify("status", "decoding request"));
-    // Decode and validate the request here.
-    requireAdmission(notifications.progress("request validated"));
-
-    // Publish the result here.
-    requireAdmission(notifications.finish());
-}
-```
-
-Each request uses its own subject ID. To report without the environment
-variables, attach a sink to descriptors you own:
-`gentest::Notifier(gentest::LinuxNotificationSink::attach(descriptors, identity), identity, subject)`.
-
-## How the watchdog decides
-
-`gentest::WatchdogModel` is the portable, deterministic core. Its owner passes
-monotonic time to `accept(record, now)` and `advance(now)`; the model never
-reads a clock or creates a thread. `nextDeadline()` returns the next active
-deadline, and `failure()` keeps the first failure.
-
-A producer generation identifies one incarnation of a producer ID. When the
-model accepts a `start()` from a newer generation, it retires every subject the
-older generation left unfinished, so they neither expire nor fail the newer
-generation. Only a start record advances the generation. The Linux `WatchdogMonitor` supervises exactly one
-identity and treats records from any other as `invalid_record`.
-
-## The Linux process monitor
-
-`gentest::WatchdogMonitor` owns the receiving descriptors and enforces the model
-on a thread of its own. It also watches startup and gaps with no active subject,
-so a process that never starts a subject fails the inactivity check too. A
-process that exits while subjects are active, or before it started any, fails
-too: with `transport_error` (`notification channel closed before subjects
-finished`) when its exit closes the channel, as with the launcher in
-[Linux pidfd channel](#linux-pidfd-channel), or with `process_exited`
-when another process holds the producer descriptors.
-
-`setProcessOwner(pidfd, stopEventFd)` registers the supervised process; the
-monitor duplicates the pidfd, and the launcher keeps owning the child and must
-reap it. On failure, the monitor requests stop: through the optional stop
-eventfd, which hands cooperative cleanup to a session owner, or with `SIGTERM`.
-After `shutdownGrace` it sends `SIGKILL` to the process pidfd or, if you
-registered pidfds with `addEscalationPidfd()` (for example a process that
-contains the service), to those instead. `shutdownCutoff` bounds the whole
-shutdown.
-
-A `gentest::NotificationObserver` receives what the monitor sees:
-
-```cpp
-struct Observer final : gentest::NotificationObserver {
-    void onNotification(const gentest::Notification &event) override {
-        // Copy needed fields into application-owned storage before returning.
-        // This callback runs on the observer dispatcher, not the runner.
-        (void)event;
-    }
-    void onExpired(const gentest::WatchdogFailure &failure) override {
-        // Inspect failure.code, producer, subject, sequence, label, and detail.
-        (void)failure;
-    }
-};
-```
-
-Observer callbacks run one at a time on a separate dispatcher with a bounded
-queue, never on the enforcement thread. `onExpired` reports every terminal
-monitor failure: inactivity, transport and observation failures. An observer
-exception or a full observer queue is an observation failure. A blocked observer
-can't delay enforcement, but `close()` waits for its callback while it drains
-the dispatcher, so return promptly. Read `outcome().failure` for the verdict.
-
-These calls end supervision:
-
-- `disarm()` stops inactivity enforcement but keeps receiving, for a shutdown
-  that the owner directs.
-- `finish()`, after the owner has collected its process, requests a final
-  receive drain.
-- `close()` completes enforcement, then drains the observer callbacks.
-
-Closing or destroying a started monitor without a preceding `finish()` is a stop
-request: the registered process is asked to stop, and killed if it outlives
-`shutdownGrace`. Call `finish()` first whenever the supervised process must
-outlive the monitor.
-
-## Framework events
-
-`gentest::RunConfiguration`, from `gentest/framework_events.h`, tells the runner
-where to report:
-
-| Field | Meaning |
-| --- | --- |
-| `notifier` | The base handle. Leave it unstarted: the runner derives a distinct subject from it for each case occurrence and shared fixture phase. |
-| `frameworkEvents` | An optional `std::shared_ptr<gentest::FrameworkEventVisitor>` that receives framework hooks. The run and its contexts keep it alive. |
-| `suspendProgressInterval` | The minimum time between two progress records that the default `onSuspend` publishes for one subject. Default 1 ms; zero publishes every suspension. |
-
-Pass it as the last argument of `run_cases(cases, arguments, configuration)`,
-`run_all_tests(arguments, configuration)` or
-`run_all_tests(argc, argv, configuration)`. The overloads without a
-configuration run with no notifier and no visitor.
-
-A `gentest::FrameworkEventVisitor` receives these hooks synchronously:
-`onRunStart` and `onRunFinish`, which have no case subject, `onCaseStart` and
-`onCaseFinish`, `onFixtureStart` and `onFixtureFinish`, `onPhaseStart` and
-`onPhaseFinish`, and `onSuspend`. Each gets a `gentest::FrameworkEvent` with
-`notifier`, `name`, `phase`, `suspension` and `location`; its string views are
-valid only during the callback. The default fixture and phase hooks, and the
-default `onSuspend`, publish progress on the event's notifier.
-
-A polling loop such as `while (!ready) co_await yield();` suspends on every
-iteration, so the default `onSuspend` publishes at most one progress record per
-subject within `suspendProgressInterval`. A renewal can be up to one interval
-older than the latest suspension, so keep the interval far below the inactivity
-timeout. A custom visitor gets the same limit by calling
-`FrameworkEventVisitor::onSuspend`. The runner always starts and finishes case
-subjects, even when a visitor filters the hooks:
-
-```cpp
-#include <gentest/framework_events.h>
-#include <memory>
-
-struct SelectiveProgress final : gentest::FrameworkEventVisitor {
-    void onSuspend(const gentest::FrameworkEvent &event) noexcept override {
-        if (event.suspension == gentest::SuspensionKind::yield) {
-            return;
-        }
-        FrameworkEventVisitor::onSuspend(event);
-    }
-};
-
-void selectVisitor(gentest::RunConfiguration &configuration) {
-    configuration.frameworkEvents = std::make_shared<SelectiveProgress>();
-}
-```
-
-A suspension event means a coroutine reached a framework registration point in
-`await_suspend`: yield, timer, event, value and void future, custom continuation
-registration, composition, or the transfer to a child coroutine
-(`gentest::SuspensionKind`). An `await_ready` that returns `true` produces no
-event. The event doesn't mean the coroutine stayed suspended: a ready race or a
-later `false` return counts too.
-
-Hooks must be short, non-blocking and `noexcept`, and must not call back into
-the runner or wait for delivery. Adopted threads may call hooks at the same
-time, so synchronize any state the visitor owns. A visitor without a notifier
-is supported and gets a distinct subject ID per case. With neither a notifier
-nor a visitor, the runner creates no threads or queues for events.
-
-## Transport limits and wire format
-
-The Linux producer uses a bounded local queue and a writer thread of its own.
-Admission never waits for queue space, and accepted records are written in
-order. A separate fault eventfd reports a terminal producer failure even when
-the socket is backpressured. Queue overflow, invalid records, oversized
-payloads, transport failure and a failed bounded close are explicit errors;
-the queue never grows unbounded or drops records silently.
-
-The producer queue holds 256 records by default;
-`LinuxNotificationSink::attach(descriptors, producer, queueCapacity)` sets it
-(`notifierFromEnvironment()` uses the default).
-
-While a progress record waits in the queue, another `progress()` for the same
-subject with the same label is accepted without taking a second slot; the queued
-record renews the deadline when it arrives. Any other record is queued
-separately, so many distinct pending records can overflow the queue.
-`LinuxNotificationSink::close(timeout)` drains with a bound (default 1 s); keep
-the receiver running while it drains.
-
-The versioned wire format is little-endian with fixed-width fields, and a record
-is at most 4096 bytes including its 52-byte header. It carries no native
-structures, descriptors, pointers or producer timestamps. Use `encodeNotification()` and
-`decodeNotification()` rather than sending a C++ object's bytes. A custom
-`NotificationSink` receives records with sequence zero and assigns a strictly
-increasing sequence per producer incarnation when it serializes admitted
-records. `NotificationSink::onError()` lets a sink latch validation failures
-that happen before `submit()`.
-
-## Run the standalone examples
-
-Build [native.cpp](../examples/notifications/native.cpp) on macOS, Windows or
-Linux with repository tests enabled. Run the executable with no arguments
-for a completed request or with `--stall` to see the watchdog report the last
-progress label and end the child.
-
-```bash
-cmake --build build/debug-system --target gentest_native_notifications_example
+### Run the native example
+
+The [native example](../examples/notifications/native.cpp) launches itself
+as a worker. From a repository build with tests enabled, run it once normally
+and once with `--stall`.
+
+```sh
+cmake --build build/debug-system \
+    --target gentest_native_notifications_example
 build/debug-system/examples/notifications/gentest_native_notifications_example
 build/debug-system/examples/notifications/gentest_native_notifications_example --stall
 ```
 
-[examples/notifications/service.cpp](../examples/notifications/service.cpp)
-links only `gentest::notifications_linux` and launches itself as a watched
-child. A Linux build of this repository with tests enabled builds it; its
-[README](../examples/notifications/README.md) shows the output:
+The first run exits successfully. In the second, the worker stalls after
+validating a request. After 500 ms without progress, the parent asks it to
+stop, terminates it after the grace period and exits with status 1.
 
-```bash
-cmake --build build/debug-system --target gentest_notifications_example
-build/debug-system/examples/notifications/gentest_notifications_example
-build/debug-system/examples/notifications/gentest_notifications_example --stall
+```text
+request validated no observed progress before inactivity deadline
 ```
 
-The ordinary run succeeds. With `--stall`, the child stops reporting, and the
-parent's watchdog ends it and exits with a failure.
+### Native channel on macOS, Windows and Linux
+
+Include `<gentest/notification_native.h>` and link
+`gentest::notifications_native` in the parent and child. The example uses
+a small [launcher](../examples/notifications/native_child.h) called
+`example::Child` to transfer the producer endpoint to the worker in
+`argv[2]`. Both sides use the same nonzero producer ID and generation.
+
+The parent closes its copy of the producer endpoint after launch so it can
+detect a disconnect. `monitorNativeProcess()` runs on the calling thread.
+Collect the child afterwards and check both its status and the watchdog
+verdict. The child starts and finishes its own subject, then closes the
+sink to acknowledge cleanup.
+
+```cpp
+#include "native_child.h"
+#include <chrono>
+#include <utility>
+
+int main(int argc, char **argv) {
+    using namespace std::chrono_literals;
+    constexpr gentest::ProducerIdentity identity{1, 1};
+
+    if (argc == 3) {
+        auto sink = gentest::NativeNotificationSink::attach(
+            example::inheritedEndpoint(argv[2]), identity);
+        gentest::Notifier request(sink, identity, 1);
+        if (request.start("request") != gentest::NotifyResult::accepted ||
+            request.progress("request validated") != gentest::NotifyResult::accepted)
+            return 1;
+        return request.finish() == gentest::NotifyResult::accepted && sink->close() ? 0 : 1;
+    }
+
+    auto channel = gentest::NativeNotificationChannel::create();
+    example::Child child(std::span(argv, 1), "--run", channel.producer.get());
+    channel.producer = {};
+
+    auto outcome = gentest::monitorNativeProcess(
+        std::move(channel.monitor), child.get(), identity, {.inactivityTimeout = 500ms},
+        {.startupTimeout = 5s, .workTimeout = 30s, .cleanupTimeout = 2s});
+    const bool success = child.succeeded();
+    return success && !outcome.failure ? 0 : 1;
+}
+```
+
+For concurrent requests in a standalone worker, use `request.forSubject(id)`
+with a fresh nonzero ID for each request. Runner-owned case handles reject
+changes of subject. Copies of a handle share its subject. To send data
+without renewing a deadline, use `request.notify("status", "decoding")`
+with a nonempty topic.
+
+#### Process ownership
+
+The launcher owns the child and any descendants.
+On macOS and Linux, keep the direct child waitable. Do not ignore `SIGCHLD`
+or let another thread reap it while the monitor runs. On Windows, pass a
+process handle with query, synchronize and terminate access. The monitor
+supervises only that process. The launcher must still clean up if setup
+throws or shutdown reaches its cutoff.
+
+### Choose timeouts
+
+Both transports use `gentest::WatchdogConfig`. Set a positive
+`inactivityTimeout` longer than the expected gap between milestones.
+`maximumSilence` caps each quiet period at five minutes by default.
+`maximumSubjects` limits active subjects and remembered producer IDs to
+256 each by default.
+
+`gentest::NativeWatchdogOptions` also limits the whole worker.
+
+| Option | Default | What must happen within the interval |
+| --- | --- | --- |
+| `startupTimeout` | 5 s | The first subject must start. |
+| `workTimeout` | 60 s | Finish work, measured from the first start. Progress and quiet periods cannot extend this limit. |
+| `cleanupTimeout` | 2 s | After the last subject finishes, close the sink and exit or start another subject. |
+| `shutdownGrace` | 250 ms | After a failure, stop cooperatively before forced termination. |
+| `shutdownCutoff` | 2 s | Complete shutdown after failure, including the grace period. |
+
+Use positive intervals up to 365 days. Only the grace period can be zero,
+and it must be shorter than the cutoff. Check
+`sink->stopRequested()` during work to clean up cooperatively. After the
+grace period the monitor uses `SIGKILL` or `TerminateProcess` to end a
+blocked child.
+
+### Linux pidfd channel
+
+Use `gentest::notifications_linux` and `<gentest/notification_linux.h>`
+when the launcher already manages Linux process descriptors or needs
+a monitor on a separate thread. The [Linux example](../examples/notifications/README.md)
+shows the commands and output. Its [launcher](../examples/notifications/service.cpp)
+also demonstrates descriptor transfer and collection.
+
+1. Create a `gentest::LinuxNotificationChannel` with `create()`. Map the
+   producer descriptors into the child and set both variables below,
+   replacing inherited values.
+2. After launching, close both descriptors returned by `channel.releaseProducer()`
+   in the parent. Open a pidfd for the child.
+3. Start the monitor. It duplicates the pidfd. The launcher keeps
+   responsibility for reaping the child.
+
+```cpp
+using namespace std::chrono_literals;
+gentest::WatchdogMonitor monitor(
+    channel.releaseMonitor(), identity, {.inactivityTimeout = 500ms});
+monitor.setProcessOwner(pidfd);
+::close(pidfd);
+monitor.start();
+```
+
+| Child variable | Example | Meaning |
+| --- | --- | --- |
+| `GENTEST_NOTIFY_FDS` | `200,201` | Inherited `AF_UNIX` `SOCK_SEQPACKET` socket and fault eventfd. |
+| `GENTEST_NOTIFY_ID` | `1,1` | Producer ID and generation matching the monitor. |
+
+In the child, call `gentest::notifierFromEnvironment()` once and keep the
+result. It adopts the descriptors, marks them close-on-exec and removes
+the variables. Missing both variables disables reporting. Partial or
+malformed configuration throws. After `fork()`, attach a new sink to fresh
+descriptors. The experimental [network harness](../experimental/harness/README.md)
+sets up this channel for programs with `Program::watchdog`.
+
+### The Linux process monitor
+
+After `waitpid()`, call `monitor.finish()` and then `monitor.close()` to
+drain pending records. Check `monitor.outcome().failure` and the child's
+exit status. **Closing or destroying a started monitor without first calling
+`finish()` requests stop.** Use `disarm()` to suspend inactivity enforcement
+during owner-directed shutdown while still receiving records.
+
+The Linux monitor applies the inactivity timeout during startup and gaps
+between subjects. On failure it sends `SIGTERM` or signals the optional
+stop eventfd passed to `setProcessOwner(pidfd, stopEventFd)`. After
+`shutdownGrace` (default 1 s) it sends `SIGKILL` to the process or to
+the targets registered with `addEscalationPidfd()`. Set `shutdownCutoff`
+(default 2 s) longer than the grace period.
+
+## Diagnose a failed run
+
+Start with `WatchdogFailure::code` and `detail`. For a stalled subject,
+`subject`, `sequence` and `label` identify the last observed progress.
+Check whether the worker finished its subjects and closed the channel before
+exiting. A clean process exit alone cannot establish that the work finished.
+
+The native outcome keeps the first failure. `subjectsFinished` reflects the
+state at that point. `cleanupAcknowledged`, `transportClosed` and
+`processExited` can still become true during shutdown. `shutdownTimedOut`
+indicates the launcher needs to check for a surviving child.
+
+For live diagnostics, pass a `gentest::NotificationObserver` to the monitor.
+Copy any data you need from `onNotification()` before returning.
+`onExpired()` receives the failure. Callbacks run serially on a separate
+thread. A full observer queue or an exception fails observation. A blocked
+callback cannot delay enforcement, but it can delay the monitor's return.
+Never call `close()` from a callback.
+
+## Framework events
+
+To customize automatic progress, set `RunConfiguration::frameworkEvents`.
+For example, a polling loop that repeatedly yields could keep a stalled
+case alive. This visitor excludes yields while keeping the default progress
+reports for other suspensions.
+
+```cpp
+#include <gentest/framework_events.h>
+
+struct SelectiveProgress final : gentest::FrameworkEventVisitor {
+    void onSuspend(const gentest::FrameworkEvent &event) noexcept override {
+        if (event.suspension != gentest::SuspensionKind::yield)
+            FrameworkEventVisitor::onSuspend(event);
+    }
+};
+```
+
+Assign `config.frameworkEvents = std::make_shared<SelectiveProgress>();`
+before starting the run. The default `onSuspend` reports at most once per
+subject per `suspendProgressInterval` (default 1 ms). Keep the interval well
+below the inactivity timeout. Zero reports every suspension. A suspension
+means the coroutine reached a registration point, even if it resumed
+immediately.
+
+The [visitor hooks](../include/gentest/framework_events.h) for runs, cases,
+fixtures, phases and suspensions execute synchronously. Keep them short,
+nonblocking and `noexcept`. Do not reenter the runner. Event views last
+only for the callback, and adopted threads can invoke hooks concurrently.
+
+## Transport limits and wire format
+
+Both transports queue 256 records per producer and observer by default.
+Set the producer capacity in `attach()` and `observerCapacity` in the monitor
+options. `accepted` means queued locally. Keep the receiver running while
+`close()` drains the producer (default 1 s). Check the sink's `status()`
+for errors such as `queue_overflow`. The Linux sink can combine identical
+pending progress reports for the same subject.
+
+For a custom transport, include `<gentest/notification.h>` and link
+`gentest::notifications`. `import gentest;` exports the portable and
+framework APIs. Include platform transport headers separately.
+
+- A `NotificationSink` must copy borrowed data before accepting a record
+  and assign increasing sequence numbers per producer generation. Use
+  `encodeNotification()` and `decodeNotification()` for the
+  [wire format](../include/gentest/notification.h). Each record fits in
+  4096 bytes including the header.
+- To track deadlines yourself, feed `WatchdogModel::accept()` and
+  `advance()` monotonic time. Schedule the next check with `nextDeadline()`.
+  The model retains the first failure but cannot stop a process on its own.
+  A newer generation's `start()` retires the previous generation's subjects.
+  Both process monitors expect one fixed identity.
