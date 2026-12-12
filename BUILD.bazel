@@ -187,6 +187,45 @@ cc_library(
     visibility = ['//visibility:public'],
 )
 
+_gentest_native_platforms = select({
+    '@platforms//os:linux': [],
+    '@platforms//os:macos': [],
+    '@platforms//os:windows': [],
+    '//conditions:default': ['@platforms//:incompatible'],
+})
+_gentest_threads = select({
+    '@platforms//os:linux': ['-pthread'],
+    '@rules_cc//cc/compiler:mingw-gcc': ['-pthread'],
+    '//conditions:default': [],
+})
+_gentest_process_backend = select({
+    '@platforms//os:windows': ['tools/supervise/process_windows.cpp'],
+    '//conditions:default': ['tools/supervise/process_posix.cpp'],
+})
+
+cc_library(
+    name = 'gentest_process',
+    srcs = ['tools/supervise/process.cpp', 'tools/supervise/process.h'] + _gentest_process_backend,
+    hdrs = ['include/gentest/process.h'],
+    copts = _gentest_public_copts + _gentest_threads,
+    includes = ['include'],
+    linkopts = _gentest_threads,
+    target_compatible_with = _gentest_native_platforms,
+    visibility = ['//visibility:public'],
+)
+
+cc_library(
+    name = 'gentest_notifications_native',
+    srcs = ['src/notification_native.cpp'],
+    hdrs = ['include/gentest/notification_native.h'],
+    copts = _gentest_public_copts + _gentest_threads,
+    includes = ['include'],
+    linkopts = _gentest_threads,
+    deps = [':gentest_notifications'],
+    target_compatible_with = _gentest_native_platforms,
+    visibility = ['//visibility:public'],
+)
+
 cc_library(
     name = 'gentest_death_watchdog',
     srcs = ['src/death_watchdog.cpp'],
@@ -205,13 +244,10 @@ cc_library(
 
 cc_binary(
     name = 'gentest_supervise',
-    srcs = ['tools/supervise/main.cpp', 'tools/supervise/process.h', 'include/gentest/process.h'] + select({
-        '@platforms//os:windows': ['tools/supervise/process_windows.cpp'],
-        '//conditions:default': ['tools/supervise/process_posix.cpp'],
-    }),
-    copts = _gentest_public_copts,
+    srcs = ['tools/supervise/main.cpp', 'tools/supervise/process.h', 'include/gentest/process.h'] + _gentest_process_backend,
+    copts = _gentest_public_copts + _gentest_threads,
     features = _gentest_static_link_features,
-    linkopts = _gentest_linkopts,
+    linkopts = _gentest_linkopts + _gentest_threads,
     deps = [':gentest_death_watchdog'],
     visibility = ['//visibility:public'],
 )
@@ -493,4 +529,20 @@ gentest_death_test(
     suite = ':gentest_death_probe',
     case = 'probe/death',
     expect = 'fatal diagnostic',
+)
+
+cc_test(
+    name = 'gentest_process_smoke',
+    srcs = ['tests/process_owner/standalone.cpp'],
+    copts = _gentest_public_copts,
+    deps = [':gentest_process'],
+    target_compatible_with = _gentest_native_platforms,
+)
+
+cc_test(
+    name = 'gentest_notifications_native_smoke',
+    srcs = ['examples/notifications/native.cpp', 'examples/notifications/native_child.h'],
+    copts = _gentest_public_copts,
+    deps = [':gentest_notifications_native'],
+    target_compatible_with = _gentest_native_platforms,
 )

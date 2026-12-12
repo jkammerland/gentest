@@ -56,18 +56,51 @@ target("gentest_notifications")
     add_includedirs("include", {public = true})
     add_cxxflags(table.unpack(gentest_common_cxxflags), {force = true})
 
+local process_backend = is_plat("windows", "mingw") and "tools/supervise/process_windows.cpp" or "tools/supervise/process_posix.cpp"
+if is_plat("linux", "macosx", "windows", "mingw") then
+    target("gentest_process")
+        set_kind("static")
+        gentest_apply_windows_llvm_toolchain()
+        add_files("tools/supervise/process.cpp", process_backend)
+        add_includedirs("include", {public = true})
+        if is_plat("linux", "mingw") then
+            add_syslinks("pthread", {public = true})
+        end
+
+    target("gentest_notifications_native")
+        set_kind("static")
+        gentest_apply_windows_llvm_toolchain()
+        add_files("src/notification_native.cpp")
+        add_deps("gentest_notifications", {public = true})
+        if is_plat("linux", "mingw") then
+            add_syslinks("pthread", {public = true})
+        end
+
+    target("gentest_process_smoke")
+        set_kind("binary")
+        gentest_apply_windows_llvm_toolchain()
+        add_files("tests/process_owner/standalone.cpp")
+        add_deps("gentest_process")
+
+    target("gentest_notifications_native_smoke")
+        set_kind("binary")
+        gentest_apply_windows_llvm_toolchain()
+        add_files("examples/notifications/native.cpp")
+        add_deps("gentest_notifications_native")
+end
+
 target("gentest_supervise")
     set_kind("binary")
     set_default(false)
     gentest_apply_windows_llvm_toolchain()
-    add_files("tools/supervise/main.cpp", "src/death_watchdog.cpp")
+    add_files("tools/supervise/main.cpp", process_backend, "src/death_watchdog.cpp")
     add_includedirs("src")
     add_deps("gentest_notifications")
     if is_plat("windows", "mingw") then
-        add_files("tools/supervise/process_windows.cpp")
         add_syslinks("shell32")
-    else
-        add_files("tools/supervise/process_posix.cpp")
+    end
+    if is_plat("linux", "mingw") then
+        add_syslinks("pthread")
     end
 
 target("gentest_runtime")

@@ -28,6 +28,8 @@ class SuiteContracts(unittest.TestCase):
         self.assertEqual(len(builds), 3)
         self.assertIn("//:codegen_check_invalid", builds[0].args)
         self.assertIn("//:gentest_death", builds[0].args)
+        self.assertIn("//:gentest_process_smoke", builds[0].args)
+        self.assertIn("//:gentest_notifications_native_smoke", builds[0].args)
         for command in builds:
             self.assertIn("--repo_contents_cache=", command.args)
             self.assertIn("--repo_env=GENTEST_BAZEL_LOCAL_CLANG", command.args)
@@ -68,6 +70,8 @@ class SuiteContracts(unittest.TestCase):
         for target in ("unit", "integration", "fixtures", "skiponly"):
             self.assertIn(["xmake", "r", "-y", f"gentest_{target}_xmake"], [c.args for c in commands])
         self.assertIn(["xmake", "test", "-y", "gentest_death/death"], [c.args for c in commands])
+        for target in ("gentest_process_smoke", "gentest_notifications_native_smoke"):
+            self.assertIn(["xmake", "r", "-y", target], [c.args for c in commands])
         self.assertTrue(commands[-1].args[-1].endswith("CheckXmakeXrepoConsumer.cmake"))
 
     def test_meson_keeps_repo_tests_and_downstream_wrap_acceptance(self):

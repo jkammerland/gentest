@@ -301,6 +301,8 @@ The gentest subproject also defines variables that you can read with
 | --- | --- |
 | `gentest_dep` | The runtime plus gentest's `main()`. `dependency('gentest')` returns it once the subproject is configured. |
 | `gentest_runtime_dep` | The runtime library. |
+| `gentest_process_dep` | [Child process ownership](../process.md) on Linux, macOS and Windows. |
+| `gentest_notifications_native_dep` | The [native watchdog](../notifications.md#launch-a-watched-process) and portable notification model on Linux, macOS and Windows. |
 | `gentest_main_dep` | gentest's `main()` (`gentest_main`); use it together with `gentest_runtime_dep`. |
 | `gentest_codegen` | The resolved path of `gentest_codegen`. |
 | `gentest_codegen_tool_args` | Extra codegen arguments: `--host-clang <path>` when `codegen_host_clang` is set. |
@@ -311,7 +313,8 @@ The gentest subproject also defines variables that you can read with
 
 A full gentest checkout works as the subproject, and so does a Meson wrap that
 places gentest in `subprojects/gentest`. A trimmed copy needs `meson.build`,
-`meson_options.txt`, `meson/`, `include/`, `src/` and `third_party/include/`.
+`meson_options.txt`, `meson/`, `include/`, `src/`, `tools/supervise/` and
+`third_party/include/`.
 It also needs a `tests/` directory, which may be empty: gentest's `meson.build`
 names it as an include directory even when `build_self_tests` is `false`.
 

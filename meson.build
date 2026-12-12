@@ -130,7 +130,8 @@ gentest_notifications_dep = declare_dependency(
 )
 
 # The supervisor and the suite run on the same test platform.
-supervisor_dependencies = [gentest_notifications_dep]
+thread_dep = dependency('threads')
+supervisor_dependencies = [gentest_notifications_dep, thread_dep]
 if host_machine.system() == 'windows'
   supervisor_process = 'tools/supervise/process_windows.cpp'
   shell32 = cpp.find_library('shell32')
@@ -146,6 +147,33 @@ gentest_supervise = executable(
   dependencies: supervisor_dependencies,
   build_by_default: false,
 )
+
+native_services = host_machine.system() in ['linux', 'darwin', 'windows']
+if native_services
+  libgentest_process = static_library(
+    'gentest_process',
+    ['tools/supervise/process.cpp', supervisor_process],
+    include_directories: gentest_public_include,
+    dependencies: thread_dep,
+    build_by_default: false,
+  )
+  gentest_process_dep = declare_dependency(
+    include_directories: gentest_public_include,
+    link_with: libgentest_process,
+    dependencies: thread_dep,
+  )
+
+  libgentest_notifications_native = static_library(
+    'gentest_notifications_native',
+    'src/notification_native.cpp',
+    dependencies: [gentest_notifications_dep, thread_dep],
+    build_by_default: false,
+  )
+  gentest_notifications_native_dep = declare_dependency(
+    link_with: libgentest_notifications_native,
+    dependencies: [gentest_notifications_dep, thread_dep],
+  )
+endif
 
 libgentest_runtime = static_library(
   'gentest_runtime',
@@ -246,6 +274,15 @@ if use_fmt_fallback
   clang_args += ['-I@0@'.format(fmt_fallback_include_path)]
 endif
 if get_option('build_self_tests')
+  if native_services
+    process_smoke = executable('gentest_process_smoke', 'tests/process_owner/standalone.cpp',
+                               dependencies: gentest_process_dep)
+    native_smoke = executable('gentest_notifications_native_smoke', 'examples/notifications/native.cpp',
+                              dependencies: gentest_notifications_native_dep)
+    test('meson_process', process_smoke)
+    test('meson_notifications_native', native_smoke)
+  endif
+
   tests_suites = ['unit', 'integration', 'fixtures', 'skiponly']
 # The repo-local Meson integration keeps the explicit 2-step model:
 # generate mocks first, then attach codegen to the consuming test surface.
