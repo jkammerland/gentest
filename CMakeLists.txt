@@ -231,6 +231,13 @@ if(${PROJECT_NAME}_INSTALL)
             SBOM_HOMEPAGE_URL "${PROJECT_HOMEPAGE_URL}")
     endif()
 
+    if(TARGET gentest_process)
+        target_install_package(gentest_process
+            EXPORT_NAME ${PROJECT_NAME}
+            PUBLIC_DEPENDENCIES "Threads"
+            ${_gentest_package_metadata_args})
+    endif()
+
     # Export standalone notifications alongside the runtime without imposing a runtime dependency.
     target_install_package(gentest_notifications
         EXPORT_NAME ${PROJECT_NAME}

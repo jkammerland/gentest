@@ -124,7 +124,7 @@ class StartupAttributes {
 
 class ChildJob {
   public:
-    ChildJob() : job_(CreateJobObjectW(nullptr, nullptr), "create supervised process job") {
+    explicit ChildJob(Owner *owner) : owner_(owner), job_(CreateJobObjectW(nullptr, nullptr), "create supervised process job") {
         JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
         limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
         if (!SetInformationJobObject(job_.get(), JobObjectExtendedLimitInformation, &limits, sizeof(limits)))
@@ -139,6 +139,16 @@ class ChildJob {
     // Descendants may still hold output and marker files after the selected
     // process exits. Allow the caller to read and remove them after cleanup.
     auto stop() noexcept -> DWORD {
+        const auto error = terminate();
+        if (error && owner_) {
+            owner_->cleanupErrors.emplace_back(static_cast<int>(error), std::system_category());
+            return ERROR_SUCCESS;
+        }
+        return error;
+    }
+
+  private:
+    auto terminate() noexcept -> DWORD {
         if (stopped_)
             return ERROR_SUCCESS;
         stopped_ = true;
@@ -158,7 +168,7 @@ class ChildJob {
         }
     }
 
-  private:
+    Owner *owner_;
     Handle job_;
     bool   stopped_ = false;
 };
@@ -166,7 +176,7 @@ class ChildJob {
 } // namespace
 
 auto runChild(const std::vector<std::string> &command, const std::filesystem::path &output, const std::function<bool()> &expired,
-              std::chrono::milliseconds pollInterval) -> ChildResult {
+              std::chrono::milliseconds pollInterval, Owner *owner) -> ChildResult {
     if (command.empty() || command.front().empty())
         throw std::invalid_argument("empty supervised command");
 
@@ -185,7 +195,7 @@ auto runChild(const std::vector<std::string> &command, const std::filesystem::pa
 
     // Associate the process with the job at creation. If the supervisor itself
     // is killed, closing its private job handle terminates the entire tree.
-    ChildJob              job;
+    ChildJob              job(owner);
     HANDLE                jobHandle = job.get();
     std::array<HANDLE, 3> handles{input.get(), out.get(), error.get()};
     StartupAttributes     attributes;
@@ -212,6 +222,8 @@ auto runChild(const std::vector<std::string> &command, const std::filesystem::pa
         check(GetLastError(), "launch supervised command");
     const Handle process(child.hProcess, "open supervised process"), thread(child.hThread, "open supervised thread");
 
+    if (owner)
+        owner->launched();
     const auto waitMs = std::clamp(pollInterval.count(), std::chrono::milliseconds::rep{0}, std::chrono::milliseconds::rep{INFINITE - 1});
     for (;;) {
         const DWORD wait = WaitForSingleObject(process.get(), static_cast<DWORD>(waitMs));
