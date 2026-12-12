@@ -37,9 +37,10 @@ using gentest::supervisor::ChildExit;
 
 constexpr std::string_view deathUsage =
     "gentest_supervise --case NAME [--expect TEXT] [--timeout-ms N] [--inactivity-ms N] -- PROGRAM [ARG...]";
-constexpr std::string_view runUsage = "gentest_supervise run --ready-file PATH --startup-timeout-ms N --timeout-ms N -- PROGRAM [ARG...]";
-constexpr int              deadlineExitCode        = 124;
-constexpr int              supervisorErrorExitCode = 125;
+constexpr std::string_view runUsage =
+    "gentest_supervise run --ready-file PATH --startup-timeout-ms N --timeout-ms N [--stop-file PATH --grace-ms N] -- PROGRAM [ARG...]";
+constexpr int deadlineExitCode        = 124;
+constexpr int supervisorErrorExitCode = 125;
 
 struct Options {
     std::string                 name;
@@ -98,6 +99,8 @@ auto parseDeath(std::span<const std::string> args) -> Options {
 
 struct RunOptions {
     fs::path                 readyFile;
+    fs::path                 stopFile;
+    Milliseconds             grace{};
     Milliseconds             startupTimeout{};
     Milliseconds             timeout{};
     std::vector<std::string> command;
@@ -112,6 +115,12 @@ auto parseRun(std::span<const std::string> args) -> RunOptions {
         const auto &value = args[1];
         if (key == "--ready-file")
             options.readyFile = fs::path(std::u8string(value.begin(), value.end()));
+        else if (key == "--stop-file") {
+            if (value.empty())
+                throw std::runtime_error(std::string(runUsage));
+            options.stopFile = fs::path(std::u8string(value.begin(), value.end()));
+        } else if (key == "--grace-ms")
+            options.grace = duration(value);
         else if (key == "--startup-timeout-ms")
             options.startupTimeout = duration(value);
         else if (key == "--timeout-ms")
@@ -121,7 +130,10 @@ auto parseRun(std::span<const std::string> args) -> RunOptions {
         args = args.subspan(2);
     }
 
-    if (args.size() < 2 || args[1].empty() || options.readyFile.empty() || options.startupTimeout == Milliseconds::zero() ||
+    if (options.stopFile.empty() != (options.grace == Milliseconds::zero()) ||
+        (!options.stopFile.empty() &&
+         fs::absolute(options.stopFile).lexically_normal() == fs::absolute(options.readyFile).lexically_normal()) ||
+        args.size() < 2 || args[1].empty() || options.readyFile.empty() || options.startupTimeout == Milliseconds::zero() ||
         options.timeout == Milliseconds::zero())
         throw std::runtime_error(std::string(runUsage));
     options.command.assign(args.begin() + 1, args.end());
@@ -131,6 +143,9 @@ auto parseRun(std::span<const std::string> args) -> RunOptions {
 auto runCommand(const RunOptions &options) -> int {
     if (fs::exists(fs::symlink_status(options.readyFile)))
         throw std::runtime_error("Child readiness file already exists");
+
+    if (!options.stopFile.empty() && fs::exists(fs::symlink_status(options.stopFile)))
+        throw std::runtime_error("Child stop file already exists");
 
     // The child acknowledges readiness by creating a file. Start the work
     // deadline when the supervisor first observes it.
@@ -142,21 +157,39 @@ auto runCommand(const RunOptions &options) -> int {
             deadline = Clock::now() + options.timeout;
         }
     };
-    const auto expired = [&] {
-        if (Clock::now() >= deadline)
+    const auto validateMarkers = [&] {
+        if (ready && !options.stopFile.empty() && fs::is_regular_file(fs::symlink_status(options.stopFile)) &&
+            fs::equivalent(options.readyFile, options.stopFile))
+            throw std::runtime_error("Readiness and stop files must be distinct");
+    };
+
+    // A cooperative stop can shorten either deadline. Readiness must never
+    // restart the grace period, even if cancellation arrives during startup.
+    auto       stopDeadline = Clock::time_point::max();
+    const auto expired      = [&] {
+        const auto now = Clock::now();
+        if (now >= std::min(deadline, stopDeadline))
             return true;
         observeReadiness();
+        validateMarkers();
+        if (!options.stopFile.empty() && stopDeadline == Clock::time_point::max() &&
+            fs::is_regular_file(fs::symlink_status(options.stopFile)))
+            stopDeadline = now + options.grace;
         return false;
     };
     const auto pollInterval = std::clamp(std::min(options.startupTimeout, options.timeout) / 4, Milliseconds(1), Milliseconds(10));
     const auto child        = gentest::supervisor::runChild(options.command, {}, expired, pollInterval);
     if (child.exit == ChildExit::timedOut) {
-        std::cerr << (ready ? "Child timed out after readiness\n" : "Child timed out waiting for readiness\n");
+        if (stopDeadline <= deadline)
+            std::cerr << "Child exceeded stop grace period\n";
+        else
+            std::cerr << (ready ? "Child timed out after readiness\n" : "Child timed out waiting for readiness\n");
         return deadlineExitCode;
     }
 
     // A short-lived child can create the file and exit between polls.
     observeReadiness();
+    validateMarkers();
     if (ready && child.exit == ChildExit::exited && child.status == 0)
         return 0;
     std::cerr << (child.exit == ChildExit::signaled ? "Child terminated by signal " : "Child exited with status ") << child.status;

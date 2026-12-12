@@ -104,11 +104,18 @@ auto killAndReap(pid_t child) noexcept -> int {
     int error = 0;
     if (::kill(child, SIGKILL) == -1 && errno != ESRCH)
         error = errno;
-    pid_t reaped;
-    do {
-        reaped = ::waitpid(child, nullptr, error == 0 ? 0 : WNOHANG);
-    } while (reaped == -1 && errno == EINTR);
-    return reaped == -1 ? errno : error;
+    // A process in uninterruptible kernel work may outlive SIGKILL.
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    for (;;) {
+        const auto reaped = ::waitpid(child, nullptr, WNOHANG);
+        if (reaped == child)
+            return error;
+        if (reaped == -1 && errno != EINTR)
+            return errno;
+        if (std::chrono::steady_clock::now() >= deadline)
+            return ETIMEDOUT;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
 }
 
 class ChildGroup {

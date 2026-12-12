@@ -145,12 +145,15 @@ class ChildJob {
         if (!TerminateJobObject(job_.get(), 1))
             return GetLastError();
 
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
         for (;;) {
             JOBOBJECT_BASIC_ACCOUNTING_INFORMATION accounting{};
             if (!QueryInformationJobObject(job_.get(), JobObjectBasicAccountingInformation, &accounting, sizeof(accounting), nullptr))
                 return GetLastError();
             if (accounting.ActiveProcesses == 0)
                 return ERROR_SUCCESS;
+            if (std::chrono::steady_clock::now() >= deadline)
+                return ERROR_TIMEOUT;
             Sleep(1);
         }
     }

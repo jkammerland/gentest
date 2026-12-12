@@ -151,8 +151,17 @@ file. When the helper exits or a deadline expires, the supervisor terminates
 the child's job on Windows. On POSIX, it signals the child's process group
 and reaps the direct child.
 
+For cooperative shutdown, pass `--stop-file PATH --grace-ms N` before `--` and
+give the helper that same stop path. Use a fresh path distinct from the readiness
+file. To stop the service, create a regular file there and leave it in place.
+The helper should detect it, finish its work and exit. The supervisor starts
+the grace period when it sees the file and forces cleanup at the earlier of
+grace expiry and the active startup or work deadline. After forced termination
+it waits up to two seconds per direct child and guardian on POSIX or two seconds
+for the Windows job to empty. Failure to confirm cleanup is a supervision error.
+
 The supervisor returns 0 for a successful exit after readiness, 1 for an early
-or unsuccessful exit, 124 when either deadline expires, and 125 for invocation
+or unsuccessful exit, 124 when a deadline or grace period expires, and 125 for invocation
 or supervision errors. Failure diagnostics include the child's status when
 available. The caller can inspect and remove the readiness file after the run.
 
