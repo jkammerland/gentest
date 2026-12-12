@@ -368,13 +368,30 @@ Codegen rejects these inputs. [Writing tests](writing_tests.md) and
 
 ## Worker threads
 
-`--jobs=<N>` sets the number of threads that scan slots and write registration
-sources. 0, the default, uses the number of hardware threads. Without `--jobs`,
-codegen reads `GENTEST_CODEGEN_JOBS`. The outputs are the same for any number
-of threads.
+Each `gentest_codegen` process can scan several inputs in parallel.
+Use `--jobs=N` to cap its threads or `--jobs=0` to use the available
+hardware threads, up to the number of inputs. Without `--jobs`, the
+generator reads `GENTEST_CODEGEN_JOBS` and defaults to automatic selection.
 
-## Design history
+CMake defaults to one worker per process because Ninja can already run
+several generators at once. For a single target with many inputs, try
+more workers. From a configured gentest checkout, run the following.
 
-The design notes for [artifact manifests and module registration](stories/034_codegen_owned_artifact_manifest_and_module_registration.md)
-and for [header registration](stories/036_textual_declaration_only_registration.md)
-record why the protocol looks the way it does.
+```bash
+cmake --preset=debug-system \
+    -DGENTEST_CODEGEN_JOBS=4
+GENTEST_CODEGEN_LOG_PARSE_POLICY=1 cmake --build --preset=debug-system \
+    --target gentest_codegen_parallel_bench
+```
+
+To compare serial and parallel output, reconfigure the same build with
+`GENTEST_CODEGEN_JOBS=1` and then `AUTO`. Rebuild the target after each
+change and compare the generated files. CMake passes the cached value
+as `--jobs`, which takes precedence over the environment settings in
+`scripts/verify_codegen_parallel.py` and `scripts/bench_compile.py`.
+
+To isolate a parsing failure, set `GENTEST_CODEGEN_FORCE_SERIAL_PARSE=1`
+when running codegen. This leaves parallel output generation enabled.
+On Linux, if Clang exhausts the worker stack on deeply nested templates,
+configure `GENTEST_CODEGEN_DEFAULT_THREAD_STACK_SIZE` in bytes when
+building the generator.

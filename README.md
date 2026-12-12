@@ -198,8 +198,7 @@ uses `import gentest;`. See [Named modules](docs/modules.md) for setup.
 
 ## Documentation
 
-The [docs index](docs/index.md) lists every page, including reference,
-contributor and design-history pages.
+The [docs index](docs/index.md) lists the guides, API references and contributor resources.
 
 ### Write tests
 
