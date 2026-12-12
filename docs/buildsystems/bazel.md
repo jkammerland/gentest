@@ -103,6 +103,14 @@ set those variables and forward them to the tool build, for example with
 The fallback's codegen actions don't use remote execution or any action cache;
 see [Local fallback](#local-fallback).
 
+## Standalone process libraries
+
+On Linux, macOS and Windows, add `@gentest//:gentest_process` to a
+C++20 target's `deps` to [own child processes](../process.md).
+For a [native watchdog](../notifications.md#launch-a-watched-process),
+use `@gentest//:gentest_notifications_native`. It brings in the portable
+notification model. Neither library requires a test runner or code generation.
+
 ## Rules
 
 | Rule | Creates |

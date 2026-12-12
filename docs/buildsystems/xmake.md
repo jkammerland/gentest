@@ -145,6 +145,15 @@ overrides from the shell. On Windows the code generator is
 `gentest_codegen.exe`. To build for another target, see
 [Host toolchains and cross-compiling](host_toolchain_sysroots.md).
 
+## Standalone libraries in the source checkout
+
+When defining a target in the repository's `xmake.lua` on Linux, macOS or
+Windows, use `add_deps("gentest_process")` for [child process ownership](../process.md)
+or `add_deps("gentest_notifications_native")` for the
+[native watchdog](../notifications.md#launch-a-watched-process).
+These targets work independently of the test runner. The installed Lua
+helper does not define the checkout's targets.
+
 ## Test targets
 
 `gentest_attach_codegen({...})` turns the current target into a gentest test
