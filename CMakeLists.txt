@@ -160,6 +160,15 @@ include(GentestCodegen)
 find_package(Threads REQUIRED)
 add_subdirectory(src)
 if(NOT CMAKE_CROSSCOMPILING AND (WIN32 OR UNIX))
+    add_library(gentest_process STATIC tools/supervise/process.cpp)
+    add_library(gentest::process ALIAS gentest_process)
+    set_target_properties(gentest_process PROPERTIES EXPORT_NAME process POSITION_INDEPENDENT_CODE ON
+        SPDX_LICENSE "${gentest_SPDX_LICENSE}")
+    target_compile_features(gentest_process PUBLIC cxx_std_20)
+    target_link_libraries(gentest_process PUBLIC Threads::Threads)
+    target_sources(gentest_process PUBLIC FILE_SET public_headers TYPE HEADERS
+        BASE_DIRS ${PROJECT_SOURCE_DIR}/include FILES ${PROJECT_SOURCE_DIR}/include/gentest/process.h)
+
     # Discovery runs the supervisor on the build host, even when the test itself needs an emulator.
     add_subdirectory(tools/supervise)
 endif()
