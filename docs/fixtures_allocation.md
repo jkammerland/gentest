@@ -1,16 +1,14 @@
 # Fixture allocation hooks
 
-By default gentest creates each fixture with `new T()` and owns the instance.
-Give the fixture type a static `gentest_allocate()` function when you need to
-construct it differently: pass constructor arguments, release it with your own
-deleter, or share ownership. The hook decides how an instance is created and
-released. The fixture's lifetime (local, suite or global) decides how long it
-lives; see [Fixtures](fixtures.md).
+If a fixture needs constructor arguments, supply a static
+`gentest_allocate()` function. Use the same hook for custom cleanup
+or shared ownership. [Fixture lifetime](fixtures.md#lifetimes) still
+determines when gentest requests and releases the instance.
 
-## Add a hook
+## Pass constructor arguments
 
-`Connection` has no default constructor, so gentest can't create it with
-`new T()`. The hook constructs it instead:
+`Connection` needs a host name. Return a `std::unique_ptr` to give
+gentest ownership of the new connection.
 
 ```cpp
 #pragma once
@@ -39,21 +37,12 @@ inline void connects_to_localhost(Connection &connection) {
 } // namespace alloc
 ```
 
-## Hook signatures
+## Choose ownership
 
-The hook is a static member function of the fixture type, in one of two forms:
-
-- `static R gentest_allocate();`
-- `static R gentest_allocate(std::string_view suite);`
-
-`R` is one of the return types in the next section. gentest looks the hook up by
-calling `T::gentest_allocate()` or `T::gentest_allocate(std::string_view{})`. A
-function it can't call that way, for example a non-static member function or
-one that takes a `const std::string&`, is ignored without a diagnostic: gentest
-falls back to `new T()`, which fails to compile only if `T` has no default
-constructor.
-
-## Return types
+The hook's return type controls how gentest releases the object.
+A case can use [any fixture parameter form](fixtures.md#fixture-parameters).
+Even if the hook returns a unique pointer, a `std::shared_ptr<T>`
+parameter shares ownership and preserves your deleter.
 
 | Return type | Ownership |
 |---|---|
@@ -65,109 +54,12 @@ constructor.
 The pointer may point to a class derived from `T`. gentest destroys the object
 through the type the hook returned, so a hook that returns `Derived*` for a
 fixture `Base` deletes a `Derived`, even if `Base` has no virtual destructor.
-Any other return type fails to compile with
-`gentest_allocate must return std::unique_ptr<T, D>, std::shared_ptr<T>, or T*`.
 
-## Which hook gentest calls
+## Choose settings by suite
 
-| Lifetime | Only `gentest_allocate()` | Only `gentest_allocate(std::string_view)` | Both |
-|---|---|---|---|
-| local | `gentest_allocate()` | called with an empty string | `gentest_allocate()` |
-| suite | `gentest_allocate()` | called with the fixture's suite name | `gentest_allocate(std::string_view)`, with the suite name |
-| global | `gentest_allocate()` | called with an empty string | `gentest_allocate()` |
-
-So a single suite-aware hook serves every lifetime. The suite name is the
-fixture's namespace path joined with `/`, for example `fx/shared` for a fixture
-in `namespace fx::shared`; see [Writing tests](writing_tests.md).
-
-## Null results and exceptions
-
-A null result (an empty `std::unique_ptr` or `std::shared_ptr`, or `nullptr`) is
-an allocation failure, and so is an exception from the hook or the constructor:
-
-- For a local fixture, the case fails with
-  `fixture allocation failed for '<type>': returned null`, or with
-  `unexpected std::exception: <message>` for an exception.
-- For a shared fixture, gentest prints
-  `gentest: fixture '<type>' fixture allocation returned null` or
-  `gentest: fixture '<type>' fixture construction threw std::exception: <message>`,
-  reports every case that needs the fixture as blocked, and fails the run.
-
-There is no instance, so nothing is torn down. [Fixtures](fixtures.md) lists
-the other ways a fixture can fail.
-
-## How parameters receive the instance
-
-Every [parameter form](fixtures.md) works with every return type:
-
-- `T&` and `T*` refer to the instance the hook created.
-- `std::shared_ptr<T>` shares ownership of it. If the hook returned unique
-  ownership (`std::unique_ptr` or `T*`), gentest converts it to shared
-  ownership the first time a `std::shared_ptr<T>` parameter needs it, and keeps
-  your deleter.
-
-This is the same for local, suite and global fixtures, and for the fixture
-class of a deprecated member test.
-
-## Examples
-
-### `shared_ptr` allocation
-
-```cpp
-#pragma once
-
-#include "gentest/runner.h"
-
-#include <memory>
-
-namespace alloc_shared {
-
-struct SharedFx {
-    static std::shared_ptr<SharedFx> gentest_allocate() { return std::make_shared<SharedFx>(); }
-};
-
-[[gentest::test]]
-inline void shared_instance(std::shared_ptr<SharedFx> fx) {
-    gentest::expect(fx != nullptr, "the case shares ownership of the instance");
-}
-
-} // namespace alloc_shared
-```
-
-### `unique_ptr` with a custom deleter
-
-```cpp
-#pragma once
-
-#include "gentest/runner.h"
-
-#include <memory>
-
-namespace alloc_deleter {
-
-struct CustomFx {
-    struct Deleter {
-        // Runs when gentest releases the fixture.
-        void operator()(CustomFx *ptr) const { delete ptr; }
-    };
-
-    static std::unique_ptr<CustomFx, Deleter> gentest_allocate() {
-        return std::unique_ptr<CustomFx, Deleter>(new CustomFx(), Deleter{});
-    }
-};
-
-[[gentest::test]]
-inline void custom_deleter(CustomFx &fx) {
-    static_cast<void>(fx);
-}
-
-} // namespace alloc_deleter
-```
-
-### Suite-aware allocation
-
-A suite fixture must be declared in a named namespace; see
-[Fixtures](fixtures.md).
+Accept a `std::string_view` when construction depends on the fixture's
+declaring suite. A fixture in `namespace fx::shared` receives `"fx/shared"`.
+Local and global fixtures receive an empty string.
 
 ```cpp
 #pragma once
@@ -199,24 +91,20 @@ inline void knows_its_suite(SuiteFx &fx) {
 } // namespace suite_fx
 ```
 
-### Raw pointer allocation
+## Check which hook runs
 
-```cpp
-#pragma once
+- With both overloads, suite fixtures use `gentest_allocate(std::string_view)`.
+  Local and global fixtures use `gentest_allocate()`.
+- A single valid overload serves all lifetimes.
+- If neither static call is valid, gentest falls back to `new T()`.
+  For example, a hook taking `const std::string&` can be silently ignored
+  when the fixture has a default constructor.
+- A callable hook must return one of the pointer types above.
 
-#include "gentest/runner.h"
+## Handle allocation failures
 
-namespace alloc_raw {
-
-struct RawFx {
-    // gentest adopts the object and deletes it.
-    static RawFx *gentest_allocate() { return new RawFx(); }
-};
-
-[[gentest::test]]
-inline void raw_pointer(RawFx *fx) {
-    gentest::expect(fx != nullptr, "gentest passes the adopted instance");
-}
-
-} // namespace alloc_raw
-```
+A null pointer or an exception from construction or allocation leaves
+no instance to tear down. A local failure fails the case. A shared
+failure blocks dependent cases and fails the run. See
+[fixture failures](fixtures.md#when-a-fixture-fails) for cleanup after
+a failed `setUp()`.

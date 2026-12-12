@@ -1,69 +1,64 @@
 # Fixtures
 
-A fixture is an object that gentest creates, sets up, passes to a case as a
-parameter and tears down afterwards. Use fixtures for setup that many cases
-need, either fresh for every case or shared by a group of cases.
+Use a **fixture** when several tests need the same preparation.
+Start with a fresh object per test. Share expensive state only when the
+tests can use it in any order.
 
 ## A first example
 
-A fixture is an ordinary type. Name it as a parameter of a test, benchmark or
-jitter function and gentest provides an instance. This header uses a fixture of
-each lifetime:
+Give each checkout test an empty shopping cart by taking a `Cart &`
+parameter. The two tests can run in either order.
 
 ```cpp
 #pragma once
 
-#include "gentest/runner.h"
+#include "gentest/test.h"
 
-#include <cstddef>
-#include <string>
 #include <vector>
 
 namespace shop {
 
-// Global fixture: one instance for the whole run.
-struct [[gentest::fixture(global)]] Config : gentest::FixtureSetup {
-    std::string currency;
-
-    void setUp() override { currency = "EUR"; }
-};
-
-// Suite fixture: one instance for the cases in shop and its nested namespaces.
-struct [[gentest::fixture(suite)]] Catalog : gentest::FixtureSetup, gentest::FixtureTearDown {
-    std::vector<int> prices;
-
-    void setUp() override { prices = {10, 20}; }
-    void tearDown() override { prices.clear(); }
-};
-
-// Local fixture (no attribute): a fresh instance for every case.
 struct Cart {
     std::vector<int> items;
+};
+
+[[gentest::test]]
+inline void add_item(Cart &cart) {
+    cart.items.push_back(10);
+    gentest::expect_eq(cart.items.size(), 1u);
+}
+
+[[gentest::test]]
+inline void starts_empty(Cart &cart) {
+    gentest::expect_true(cart.items.empty());
+}
+
+} // namespace shop
+```
+
+A fresh object like `Cart` is a **local fixture**. To reuse a catalog
+across tests, add a **suite fixture** in the same header.
+
+```cpp
+namespace shop {
+
+struct [[gentest::fixture(suite)]] Catalog {
+    std::vector<int> prices{10, 20};
 };
 
 namespace checkout {
 
 [[gentest::test]]
-inline void add_item(Cart &cart, Catalog &catalog) {
+inline void add_from_catalog(Cart &cart, Catalog &catalog) {
     cart.items.push_back(catalog.prices.front());
-    gentest::expect_eq(cart.items.size(), std::size_t{1});
-}
-
-[[gentest::test]]
-inline void starts_empty(Cart &cart, Config &config) {
-    gentest::expect_true(cart.items.empty());
-    gentest::expect_eq(config.currency, "EUR");
+    gentest::expect_eq(cart.items.front(), 10);
 }
 
 } // namespace checkout
 } // namespace shop
 ```
 
-`add_item` and `starts_empty` each get their own `Cart`. `Catalog` and `Config`
-are set up when the first case that needs them runs, and torn down once at the
-end of the run. `gentest::FixtureSetup` and `gentest::FixtureTearDown` come from
-`gentest/runner.h`. [examples/fixtures](../examples/fixtures) is a complete
-project with a local and a suite fixture.
+[Build the fixtures example](../examples/fixtures) to try both lifetimes.
 
 ## Lifetimes
 
@@ -73,19 +68,19 @@ project with a local and a suite fixture.
 | suite | `[[gentest::fixture(suite)]]` on the type | One instance per run, shared by the cases in the fixture's namespace and its nested namespaces. |
 | global | `[[gentest::fixture(global)]]` on the type | One instance per run, shared by every case that uses it. |
 
-Suite and global fixtures are called shared fixtures. Cases share them within
-one runner invocation. Each [supervised death test](death_tests.md) runs in a
-fresh process.
+Suite and global fixtures are **shared fixtures**. Sharing ends when
+the runner returns. [CTest discovery](discover_tests.md) and
+[supervised death tests](death_tests.md) run cases in separate processes,
+so a shared fixture cannot persist across them.
 
 ## Fixture parameters
 
-Codegen decides what each parameter of a case is:
+A parameter receives [generated values](parameters.md) if you supply
+them. Otherwise it keeps its default argument if it has one. All other
+parameters are fixtures.
 
-1. A parameter named in `parameters`, `parameters_pack`, `range`, `linspace`,
-   `geom` or `logspace` receives generated values; see
-   [Parameters and templates](parameters.md).
-2. A parameter with a default argument keeps its default.
-3. Every other parameter is a fixture.
+Use free functions with fixture parameters. For existing member tests,
+see [Deprecations](../DEPRECATIONS.md).
 
 Declare a fixture parameter in one of these forms:
 
@@ -114,10 +109,32 @@ export the fixture type.
 
 ## Setup and teardown
 
-Derive a fixture from `gentest::FixtureSetup`, `gentest::FixtureTearDown` or
-both, and override `setUp()` and `tearDown()`. Put work that can fail there
-rather than in the constructor and destructor: the hooks can use assertions,
-and gentest reports their failures.
+To prepare inputs or check the final state, include `gentest/runner.h`
+and implement `gentest::FixtureSetup`, `gentest::FixtureTearDown` or both.
+Hooks can use assertions. For example, verify that each test returns any
+borrowed items before it finishes.
+
+```cpp
+#include "gentest/runner.h"
+
+namespace shop {
+
+struct Stock : gentest::FixtureSetup, gentest::FixtureTearDown {
+    int available = 0;
+
+    void setUp() override { available = 10; }
+    void tearDown() override { gentest::expect_eq(available, 10); }
+};
+
+[[gentest::test]]
+inline void return_item(Stock &stock) {
+    --stock.available;
+    gentest::expect_eq(stock.available, 9);
+    ++stock.available;
+}
+
+} // namespace shop
+```
 
 For coroutine hooks, derive from `gentest::AsyncFixtureSetup` or
 `gentest::AsyncFixtureTearDown` and return `gentest::awaitable<void>`.
@@ -125,18 +142,10 @@ Shared fixtures run these hooks for any case. Synchronous cases skip the
 async hooks of local fixtures, so use synchronous hooks for local fixtures
 that both kinds of cases need.
 
-Each time a case runs, gentest:
-
-1. Gets the case's shared fixtures, setting up any that aren't set up yet, and
-   creates its local fixtures.
-2. Calls `setUp()` on each local fixture, in parameter order.
-3. Runs the case.
-4. Calls `tearDown()` on the local fixtures in reverse order, then destroys
-   them.
-
-A local fixture's `tearDown()` runs even when the case or the fixture's own
-`setUp()` fails. Local fixtures after a failed `setUp()` are never set up, so
-they aren't torn down either.
+The runner prepares shared fixtures before the case and calls local
+`setUp()` hooks in parameter order. After the case it calls local
+`tearDown()` hooks in reverse order. A failed setup still gets teardown.
+Later fixtures that never entered setup get neither hook.
 
 If fail-fast cancels an async case during setup or the case body, the local
 fixtures that entered setup run their normal teardown hooks, including timer
@@ -191,28 +200,17 @@ failures. A process killed before cleanup can leave its directory behind.
 
 ## When shared fixtures are set up
 
-- A shared fixture is created and set up, or activated, the first time a
-  selected case needs it, before that case starts and outside any benchmark or
-  jitter timing. A run that never needs a fixture doesn't create it, so a
-  broken or slow fixture doesn't affect a selection that doesn't use it.
-- A shared fixture is activated at most once per run and kept across `--repeat`
-  occurrences. If activation fails, gentest doesn't retry it in that run.
-- At the end of the run, gentest tears down each activated fixture once, in
-  reverse activation order, and destroys each instance right after its
-  `tearDown()`. This includes fixtures of cases that skipped at run time.
-- A [static skip](assertions.md) acquires no fixtures.
-- [Hand-written cases](runner_api.md) that name a fixture in their `gentest::Case`
-  metadata follow the same rules.
+The first selected case that needs a shared fixture triggers its setup.
+A [static skip](assertions.md) needs no fixtures. A runtime skip can
+leave an initialized fixture for later cases, including repeats.
 
-Each run starts with no shared fixtures, so another `gentest::run_all_tests()`
-call in the same process creates fresh ones. `gentest_discover_tests()` runs
-every case in its own process, so under CTest each process sets up only the
-shared fixtures its case needs.
+Setup runs at most once per invocation, even if it fails. At the end
+of the invocation, gentest tears down the fixtures in reverse setup
+order and releases each instance after its hook. [Hand-written cases](runner_api.md)
+participate when their metadata names the fixtures they use.
 
-For setup that every invocation needs, whatever the selection, write your own
-`main()` that does the work before calling `gentest::run_all_tests()` or
-`gentest::run_cases()`, and link `gentest::gentest` instead of
-`gentest::gentest_main`; see [Embedding the runner](runner_api.md).
+For preparation that must run even when no case needs a fixture, put it
+in [your own main](runner_api.md) before calling the runner.
 
 ## When a fixture fails
 
@@ -272,17 +270,10 @@ inline void cached_lookup(Cache &cache) {
 } // namespace app
 ```
 
-- The dependency is activated first, so it is ready inside the dependent's
-  `setUp()`. It is torn down after the dependent is torn down and destroyed,
-  so the dependent can use it until then.
-- Asking for a fixture whose setup is in progress, for example in a dependency
-  cycle, returns a null pointer with the error
-  `fixture initialization in progress`.
-- No fixture is activated during teardown.
-- Activating a fixture for the first time inside a timed benchmark or jitter
-  call fails with
-  `fixture initialization is not allowed during a measured call; acquire it during setup`.
-  Acquire fixtures in setup, or give a hand-written case its fixture metadata.
+The database finishes setup before the cache uses it and remains
+available through cache teardown. A dependency cycle returns a null
+pointer and an error. Acquire dependencies during setup. Neither teardown
+nor a timed call can initialize another shared fixture.
 
 ## Case order with shared fixtures
 
@@ -291,12 +282,3 @@ shared fixtures follow, grouped by their first shared fixture parameter: the
 groups of suite fixtures, then the groups of global fixtures. `--shuffle`
 shuffles the cases within each group and never mixes groups; see
 [Running, debugging, and replaying tests](runner_workflows.md).
-
-## Member tests
-
-Member tests are deprecated; see [DEPRECATIONS.md](../DEPRECATIONS.md). Write
-a free function with fixture parameters instead. In a member test, the class is
-the fixture: an unannotated class gets a fresh instance for each member test,
-and with `fixture(suite)` or `fixture(global)` the member tests share one
-instance. Other fixtures come from the member function's parameters, as for a
-free function.

@@ -1,100 +1,103 @@
 # Parameters and templates
 
-Write one test function and let codegen expand it into many cases: give its
-parameters lists of values, or give a function template lists of template
-arguments. Each combination becomes a case with its own name.
+| What varies? | Use |
+|---|---|
+| Independent inputs | [`parameters`](#value-parameters) for every combination |
+| Inputs paired with expected results | [`parameters_pack`](#rows-instead-of-combinations) for specific rows |
+| Numeric bounds or sample counts | [Generated ranges](#generated-number-ranges) |
+| Types or compile-time values | [`template`](#templates) |
 
 ## Value parameters
 
+To check a string at several lengths with different fill characters,
+give each parameter a list of values. Each list is an **axis**.
+
 ```cpp
 #pragma once
 
 #include "gentest/test.h"
 
+#include <string>
+
 namespace params {
 
-[[gentest::test("pairs")]]
-[[gentest::parameters(a, 1, 2)]]
-[[gentest::parameters(b, 10, 20)]]
-inline void pairs(int a, int b) {
-    gentest::expect((a == 1 || a == 2) && (b == 10 || b == 20), "values from axes");
+[[using gentest: test, parameters(size, 1, 3), parameters(fill, 'a', 'b')]]
+inline void repeat(int size, char fill) {
+    const std::string text(size, fill);
+    gentest::expect_eq(text.size(), static_cast<std::size_t>(size));
+    gentest::expect_eq(text.back(), fill);
 }
 
 } // namespace params
 ```
 
-This declares four cases:
-
-```text
-params/pairs(1, 10)
-params/pairs(1, 20)
-params/pairs(2, 10)
-params/pairs(2, 20)
-```
-
-`parameters(name, values...)` names one function parameter and lists its
-values; this is called an axis. With several axes, codegen generates every
-combination. A case's name is its base name followed by its values, in
-parameter order. Quote such names for the shell:
+Two lengths and two characters produce four cases. Values appear in
+function parameter order. Quote the full name when running one combination.
 
 ```bash
-./my_tests --run='params/pairs(1, 10)'
-./my_tests --filter='params/pairs(*'
+./my_tests --filter='params/repeat(*'
+./my_tests --run="params/repeat(1, 'a')"
 ```
-
-[examples/parameterized](../examples/parameterized) is a complete project with
-axes, rows and templates.
 
 ### Rows instead of combinations
 
-`parameters_pack` lists rows of values that belong together:
+When each input has one expected result, pair them with `parameters_pack`.
+The first tuple names the parameters. Each following tuple supplies one row.
 
 ```cpp
 #pragma once
 
 #include "gentest/test.h"
 
+#include <string_view>
+
 namespace params {
 
-[[using gentest: test("rows"), parameters_pack((a, b), (1, 10), (2, 20))]]
-inline void rows(int a, int b) {
-    gentest::expect((a == 1 && b == 10) || (a == 2 && b == 20), "row values");
+[[using gentest: test, parameters_pack((input, expected), ("", 0), ("abc", 3))]]
+inline void length(std::string_view input, int expected) {
+    gentest::expect_eq(input.size(), static_cast<std::size_t>(expected));
 }
 
 } // namespace params
 ```
 
-This declares two cases, `params/rows(1, 10)` and `params/rows(2, 20)`. The
-first tuple names the parameters; every further tuple is one row with one value
-per name. Several packs, and packs together with axes, combine as every
-combination of their rows and values.
+This generates two cases. Combine a pack with another pack or axis to
+run every combination of their rows and values.
 
 ### Name parameter rows
 
-To give each row a stable case name, place a string ID before its values.
-Every row in that pack needs its own ID.
+Give each row an ID to keep the case name stable when its values change.
+Add a string before the values in every row.
 
 ```cpp
-[[using gentest: test("accepts"), parameters_pack((input, accepted),
+#pragma once
+
+#include "gentest/test.h"
+
+#include <string_view>
+
+namespace params {
+
+[[using gentest: test, parameters_pack((input, accepted),
     ("empty input", "", false), ("decimal", "42", true))]]
 inline void accepts(std::string_view input, bool accepted) {
     gentest::expect_eq(!input.empty(), accepted);
 }
+
+} // namespace params
 ```
 
-These cases are `accepts[empty input]` and `accepts[decimal]`. The name keeps
-the ID when you edit the row's values. A namespace qualifies the name as usual.
-Use `--run='accepts[empty input]'` to run one row.
+```bash
+./my_tests --run='params/accepts[empty input]'
+```
 
-Template arguments appear before the IDs. Each named pack adds its own
-bracketed ID, in attribute order. Values from axes and unnamed packs appear
-in parentheses after the IDs, in function parameter order. CTest discovery and
-JUnit use the same full case names as the runner.
+The runner, CTest and JUnit use the same name. Template arguments come
+first, then each `[ID]` in attribute order, then values from axes and
+unnamed packs in parentheses.
 
-Use nonblank ordinary string literals with valid UTF-8 and no control
-characters. Gentest diagnoses duplicate IDs within a pack and duplicate full
-case names. In generated names, `[` and `]` appear as `%5B` and `%5D`, and
-`%`, `;`, `/`, and `\` appear as `%25`, `%3B`, `%2F`, and `%5C`.
+Use unique, nonblank UTF-8 string literals without control characters.
+Names encode `[`, `]`, `%`, `;`, `/` and `\` as `%5B`, `%5D`, `%25`,
+`%3B`, `%2F` and `%5C`. Copy the full name from `--list`.
 
 ### How values are written
 
@@ -153,22 +156,15 @@ Codegen computes these values while it generates code, so:
 - Floating-point values appear in names with up to 17 significant digits, so
   `logspace(f, -3, 3, 7)` includes a case ending in `(0.10000000000000001)`.
 
-### What codegen checks
+### Mix values with fixtures
 
-| Problem | Codegen message |
-|---|---|
-| An axis names no parameter of the function. | `unknown parameter name 'x' in parameters(...)`; for the other attributes the message names `parameters_pack(...)`, `parameters_range(...)` (for `range`), `parameters_linspace(...)`, `parameters_geom(...)` or `logspace(...)` |
-| Two axes name the same parameter. | `duplicate parameter axis for 'x'` |
-| A pack and another axis or pack name the same parameter. | `parameter 'x' supplied by multiple parameter sets/packs` |
-| A row has the wrong number of values. | `'parameters_pack' value tuple arity mismatch` |
+Name each parameter in at most one axis or pack. Supply one value per
+name in each row. A parameter without generated values keeps its default
+argument or, if it has none, receives a [fixture](fixtures.md).
 
-A parameter that no axis names follows the fixture rules: it keeps its default
-argument if it has one, and is a fixture otherwise. Fixture and value
-parameters can appear in any order. Supply values for earlier defaulted
-parameters when an axis binds a later parameter. For an overloaded case,
-supply all defaulted arguments so codegen can call the selected signature.
-Give annotated function templates distinct C++ names when multiple templates
-would form an overload set. See [Fixtures](fixtures.md).
+If you bind a later parameter, supply earlier defaulted arguments too.
+For overloaded cases supply every defaulted argument. Give annotated
+function templates distinct C++ names to avoid overload ambiguity.
 
 ## Templates
 
@@ -187,8 +183,8 @@ namespace parameterized {
 
 // Two element types x two container templates produce four concrete cases.
 template <typename T, template <class...> class Container>
-[[using gentest: test("push_pop"), template(T, int, long), template(Container, std::vector, std::deque)]]
-void pushPop() {
+[[using gentest: test, template(T, int, long), template(Container, std::vector, std::deque)]]
+void push_pop() {
     Container<T> values;
     gentest::expect_true(values.empty());
     values.push_back(T{7});
@@ -207,18 +203,14 @@ parameterized/push_pop<long,std::deque>
 parameterized/push_pop<long,std::vector>
 ```
 
-- Give every template parameter its own `template(...)` attribute. Codegen
-  reports a missing one as
-  `missing 'template(T, ...)' attribute for template parameter 'T'`.
-- A function template without any `template(...)` attribute is accepted only
-  if each template parameter has a default argument, is a pack, or is deduced
-  from the case's value parameters. Otherwise codegen reports
-  `function template requires a 'template(T, ...)' attribute: template parameter 'T' has no default argument and cannot be deduced from the generated call`.
-- Template arguments combine as every combination, also with value axes:
-  `template(T, int, long)` together with `parameters(v, 2, 4)` gives four cases,
-  such as `typed_values<int>(2)`.
-- The name lists the template arguments in the order the template declares its
-  parameters, separated by `,` without spaces, before any values.
+Provide a `template(...)` attribute for every template parameter.
+You can omit them all if each parameter has a default, is a pack or
+can be deduced from the generated call.
+
+Each template combination runs with every set of value parameters.
+For example, `template(T, int, long)` and `parameters(v, 2, 4)` generate
+four cases, including `typed_values<int>(2)`. See the
+[parameterized project](../examples/parameterized) for a complete example.
 
 ### Template parameter packs
 
@@ -231,18 +223,16 @@ row in the same `template(...)` attribute; `()` is the empty pack:
 #include "gentest/test.h"
 
 #include <list>
-#include <string>
 #include <tuple>
 #include <vector>
 
 namespace packs {
 
 template <template <class...> class... Cs>
-[[using gentest: template(Cs, (), (std::vector), (std::vector, std::list))]]
+[[using gentest: test, template(Cs, (), (std::vector), (std::vector, std::list))]]
 void tt_pack() {
     using tuple_t    = std::tuple<Cs<int>...>;
     const auto arity = std::tuple_size_v<tuple_t>;
-    gentest::log(std::string("template-template pack arity = ") + std::to_string(arity));
     gentest::expect_eq(arity, sizeof...(Cs), "template-template pack arity");
 }
 
@@ -280,7 +270,7 @@ struct LargeBuffer {
 };
 
 template <typename Buffer>
-[[using gentest: test("filled"), template(Buffer, SmallBuffer, LargeBuffer)]]
+[[using gentest: test, template(Buffer, SmallBuffer, LargeBuffer)]]
 void filled(Buffer &buffer) {
     gentest::expect(!buffer.data.empty());
 }
