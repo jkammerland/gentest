@@ -150,23 +150,20 @@ token; there is no separate cancellation-status API.
 
 ## 4. Fixtures own shared infrastructure
 
-[04_fixtures.hpp](../examples/async/04_fixtures.hpp) shows a local connection
-with async setup and teardown, and a shared server with async setup.
+In [04_fixtures.hpp](../examples/async/04_fixtures.hpp), each case gets a
+fresh connection and shares a server with its suite.
 
-Implement `gentest::AsyncFixtureSetup::setUp()`,
-`gentest::AsyncFixtureTearDown::tearDown()` or both, returning `awaitable<>`.
-A fixture without an attribute is local to a case.
-`[[gentest::fixture(suite)]]` shares a fixture with the cases in its namespace
-and its child namespaces, and `[[gentest::fixture(global)]]` keeps it until the
-end of the run. [Fixtures](fixtures.md) covers lifetimes and scoping.
+```cpp
+[[gentest::test("local_connection")]]
+inline auto localConnection(Connection &connection, Server &server) -> awaitable<> {
+    EXPECT_TRUE(connection.connected);
+    EXPECT_EQ(server.port, 8080);
+    co_return;
+}
+```
 
-Two rules apply to async cases:
-
-- An async case can take at most one suite or global fixture parameter. Codegen
-  rejects more: `async tests may depend on at most one suite/global fixture parameter; multiple shared fixture parameters would make execution order parameter-dependent`.
-- A local fixture's async `setUp()` and `tearDown()` run only for async cases.
-  A synchronous case that takes the same fixture doesn't call them; give such a
-  fixture `gentest::FixtureSetup` or `gentest::FixtureTearDown` instead.
+See [fixture setup and teardown](fixtures.md#setup-and-teardown) for the
+hooks to use when synchronous and async cases share a fixture.
 
 Use these fixtures to own an Asio `io_context`, an executor or another shared
 service, and shut down backend work and join owned threads before the fixture is

@@ -11,12 +11,12 @@ with tempfile.TemporaryDirectory(prefix="gentest process ") as root, socket.sock
     command = [sys.argv[1], root, str(listener.getsockname()[1]), os.environ.get("SystemRoot", "")]
     with subprocess.Popen(command, env=dict(os.environ, SHOULD_NOT_INHERIT="1")) as owner:
         try:
-            # The root waits for this handshake before exiting. Verify descendant
+            # The worker stays connected through cleanup. Verify its
             # retirement independently of the captured output and owner status.
             with listener.accept()[0] as peer:
                 peer.settimeout(5)
                 if peer.recv(1) != b"R":
-                    raise AssertionError("missing descendant handshake")
+                    raise AssertionError("missing worker handshake")
                 peer.sendall(b"A")
                 try:
                     if peer.recv(1):

@@ -1,5 +1,27 @@
 # Changelog
 
+## 2.2.0 - 2026-12-12
+
+### Added
+
+- `gentest::capture_output` captures stdout and stderr separately around a
+  synchronous call, including nested calls on the same thread (#380).
+- `gentest_supervise run` starts a standalone helper, waits for readiness and
+  enforces startup, work and cooperative shutdown deadlines (#382, #384).
+- `gentest::Process` owns child processes in synchronous and async tests on
+  Linux, macOS and Windows. Configure the working directory, environment and
+  standard streams, capture bounded output and inspect cleanup errors alongside
+  the child's exit status (#385, #386).
+- Native notification channels and watchdogs enforce startup, progress, work
+  and cleanup deadlines on Linux, macOS and Windows (#388).
+- The repository’s Bazel, Meson and Xmake builds expose standalone process
+  and native notification libraries alongside the CMake targets.
+
+### Changed
+
+- The [CTest guide](docs/discover_tests.md#share-a-service-across-ctest-entries)
+  explains how to share a supervised service across independent tests (#387).
+
 ## 2.1.0 - 2026-11-26
 
 ### Added

@@ -1,39 +1,27 @@
 # Meson
 
-This page shows how to use gentest in a Meson project. You add gentest as a
-subproject, describe your test executables and mock targets in Meson
-dictionaries, and load a helper that runs `gentest_codegen` for them.
-
-Meson supports header registration only (see
-[Writing tests](../writing_tests.md)); named modules are not supported. In
-gentest's Meson API, `textual` (as in `gentest_textual_suites`) means header
-registration. To compare Meson with the other integrations, see
-[Choosing a build system](downstream_consumers.md).
+Use Meson for [tests declared in headers](../writing_tests.md).
+The `textual` helper builds one executable per suite and registers it with
+`meson test`. For named modules, [choose another integration](downstream_consumers.md).
 
 ## Quick start
 
-You need:
-
-- a gentest source checkout at `subprojects/gentest`;
-- a `gentest_codegen` built from that checkout, which needs CMake and the
-  LLVM/Clang development packages (see [Install gentest on Linux](../install/linux.md));
-- a host Clang for `gentest_codegen` to use. Your test code can use any
-  C++20 compiler.
-
-Add gentest and build its code generator with the `host-codegen` CMake preset:
+Install a C++20 compiler, CMake, Clang and the
+[LLVM/Clang development packages](../install/linux.md).
+From your project root, add gentest as a subproject and build the host
+generator in its default location.
 
 ```bash
 git clone https://github.com/jkammerland/gentest.git subprojects/gentest
-cd subprojects/gentest
-cmake --preset=host-codegen
-cmake --build --preset=host-codegen
-cd ../..
+(
+  cd subprojects/gentest &&
+  cmake --workflow \
+    --preset=host-codegen
+)
 ```
 
-The preset writes `subprojects/gentest/build/host-codegen/tools/gentest_codegen`.
-That is where gentest's Meson build looks when you don't set `codegen_path`. If
-CMake can't find LLVM, pass `-DLLVM_DIR=...` and `-DClang_DIR=...` to the first
-`cmake` command.
+If you already have a matching generator, [set `codegen_path`](#gentests-meson-options)
+and skip the CMake step.
 
 `meson.build`:
 
@@ -72,25 +60,22 @@ inline void addition() {
 } // namespace demo
 ```
 
-Build and run:
+Build your project, run all suites, then select just the addition case
+with a [runner option](../command_line.md).
 
 ```bash
 meson setup build
 meson compile -C build
-meson test -C build --print-errorlogs
-build/subprojects/gentest/meson/textual/my_tests --list
+meson test \
+  -C build \
+  --print-errorlogs
+build/subprojects/gentest/meson/textual/my_tests --run=demo/addition
 ```
 
-`meson test` runs each test executable as one Meson test. The helper builds its
-targets in `build/subprojects/gentest/meson/textual/`; run an executable from
-that directory directly to pass runner options such as `--list` or
-`--run=demo/addition` (see [Command-line options](../command_line.md)).
+## Define suites and mocks
 
-## How the helper works
-
-Meson has no user-defined functions, so gentest's Meson API is a `subdir()`
-fragment. Before `subdir('subprojects/gentest/meson/textual')`, your
-`meson.build` defines these variables:
+Set these variables in the root `meson.build` before calling
+`subdir('subprojects/gentest/meson/textual')`.
 
 | Variable | Contents |
 | --- | --- |
@@ -98,13 +83,7 @@ fragment. Before `subdir('subprojects/gentest/meson/textual')`, your
 | `gentest_textual_suites` | A list with one dictionary per test executable. Optional. |
 | `gentest_textual_mocks` | A list with one dictionary per mock target. Optional. |
 
-Without `gentest_sp`, configuration stops with:
-
-```text
-gentest Meson textual helper requires gentest_sp = subproject('gentest', ...) before subdir('subprojects/gentest/meson/textual')
-```
-
-Rules for the dictionaries:
+For multiple suites, follow the [complete Meson example](../../tests/downstream/meson_wrap_consumer).
 
 - Call `subdir()` once, after you have defined every entry. Meson doesn't enter
   the same directory twice.
@@ -143,10 +122,7 @@ gentest_sp = subproject(
 
 Use a `gentest_codegen` built from the same gentest version as the subproject.
 To build for another target, see
-[Host toolchains and cross-compiling](host_toolchain_sysroots.md). The options
-`gentest_codegen_path` and `gentest_codegen_host_clang` in
-[`tests/downstream/meson_wrap_consumer`](../../tests/downstream/meson_wrap_consumer)
-are that example's own, forwarded to the two options above.
+[Host toolchains and cross-compiling](host_toolchain_sysroots.md).
 
 ### fmt
 
@@ -301,47 +277,40 @@ The gentest subproject also defines variables that you can read with
 | --- | --- |
 | `gentest_dep` | The runtime plus gentest's `main()`. `dependency('gentest')` returns it once the subproject is configured. |
 | `gentest_runtime_dep` | The runtime library. |
+| `gentest_process_dep` | [Child process ownership](../process.md) on Linux, macOS and Windows. |
+| `gentest_notifications_native_dep` | The [native watchdog](../notifications.md#launch-a-watched-process) and portable notification model on Linux, macOS and Windows. |
 | `gentest_main_dep` | gentest's `main()` (`gentest_main`); use it together with `gentest_runtime_dep`. |
 | `gentest_codegen` | The resolved path of `gentest_codegen`. |
 | `gentest_codegen_tool_args` | Extra codegen arguments: `--host-clang <path>` when `codegen_host_clang` is set. |
 | `gentest_public_include`, `gentest_public_include_path` | gentest's `include` directory, as an `include_directories()` object and as an absolute path. |
 | `gentest_third_party_include`, `gentest_third_party_include_path` | gentest's bundled `third_party/include` directory, in the same two forms. |
 
+For example, link the process library into a standalone worker without
+calling the test helper.
+
+```meson
+executable(
+  'worker',
+  'worker.cpp',
+  dependencies: gentest_sp.get_variable('gentest_process_dep'),
+)
+```
+
 ## Providing the subproject
 
 A full gentest checkout works as the subproject, and so does a Meson wrap that
 places gentest in `subprojects/gentest`. A trimmed copy needs `meson.build`,
-`meson_options.txt`, `meson/`, `include/`, `src/` and `third_party/include/`.
+`meson_options.txt`, `meson/`, `include/`, `src/`, `tools/supervise/` and
+`third_party/include/`.
 It also needs a `tests/` directory, which may be empty: gentest's `meson.build`
 names it as an include directory even when `build_self_tests` is `false`.
 
-## Generated files and rebuilds
+## Adding headers
 
-The codegen target `gen_<id>` writes the registration sources
-(`*.header_registration.gentest.cpp`), a depfile and the artifact manifest
-`<name>.artifact_manifest.json` (see
-[Codegen artifact protocols](../codegen_artifact_protocols.md)). The
-registration sources never include your `source`; the linker resolves your
-definitions.
-
-Codegen writes depfiles, so Meson and Ninja rerun it when a header it read
-changes. The helper also passes the header files (`.h`, `.hh`, `.hpp`, `.hxx`,
-`.inc`) in the directories of `defs`, `source`, `declaration_headers` and
-`source_includes` to codegen as inputs. That list is fixed at `meson setup`:
-run `meson setup --reconfigure` after you add header files.
-
-## Limitations and tested example
-
-A `kind` other than `'textual'` stops configuration with
-`gentest Meson helper is textual-only; named modules are intentionally unsupported`.
-Meson on Windows is untested: the consumer test skips there.
-
-[`tests/downstream/meson_wrap_consumer`](../../tests/downstream/meson_wrap_consumer)
-is a complete consumer project with a mock target, an out-of-line test
-executable and a header-only one. The CTest test `gentest_meson_wrap_consumer`
-builds and runs it, and CI runs it on Ubuntu 24.04 and Fedora 43. To run that
-test in a gentest build tree:
+Ninja reruns code generation when an existing input changes. Refresh Meson's
+list of inputs after adding header files.
 
 ```bash
-ctest --preset=debug-system --output-on-failure -R '^gentest_meson_wrap_consumer$'
+meson setup --reconfigure build
+meson compile -C build
 ```

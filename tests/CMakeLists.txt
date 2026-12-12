@@ -156,6 +156,20 @@ if(TARGET gentest_supervise)
         "$<TARGET_FILE:gentest_process_checks>")
     set_tests_properties(process_owner PROPERTIES LABELS "runner" TIMEOUT 60)
 
+    add_executable(gentest_process_cleanup_checks process_owner/cleanup.cpp)
+    target_link_libraries(gentest_process_cleanup_checks PRIVATE gentest::process)
+    target_compile_definitions(gentest_process_cleanup_checks PRIVATE PROCESS_PYTHON="${Python3_EXECUTABLE}")
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        target_compile_definitions(gentest_process_cleanup_checks PRIVATE
+            GENTEST_WRAP_KILL=__wrap_kill GENTEST_REAL_KILL=__real_kill
+            GENTEST_WRAP_WAITPID=__wrap_waitpid GENTEST_REAL_WAITPID=__real_waitpid)
+        target_link_options(gentest_process_cleanup_checks PRIVATE "LINKER:--wrap=kill" "LINKER:--wrap=waitpid")
+    endif()
+    add_dependencies(gentest_test_suites gentest_process_cleanup_checks)
+    add_test(NAME process_cleanup_failures COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/process_owner/run.py"
+        "$<TARGET_FILE:gentest_process_cleanup_checks>")
+    set_tests_properties(process_cleanup_failures PROPERTIES LABELS "runner" TIMEOUT 60)
+
     gentest_add_python_program_test(NAME process_supervisor NO_EMULATOR
         PROG gentest_supervise
         SCRIPT ${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_process_supervisor.py)

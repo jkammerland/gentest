@@ -6,8 +6,7 @@ marked with an attribute and run by the same test executable as your tests.
 
 ## Write a benchmark
 
-Declare measured cases where you declare tests (see
-[Writing tests](writing_tests.md)); they need no extra build setup.
+Write a synchronous function in the same header as your [tests](writing_tests.md).
 
 ```cpp
 #pragma once
@@ -89,8 +88,10 @@ run the executable directly for real measurements:
 
 ```cmake
 gentest_discover_tests(my_tests EXTRA_ARGS
-    --bench-epochs=3 --bench-warmup=1
-    --bench-min-epoch-time-s=0.0001 --bench-min-total-time-s=0
+    --bench-epochs=3
+    --bench-warmup=1
+    --bench-min-epoch-time-s=0.0001
+    --bench-min-total-time-s=0
     --bench-max-total-time-s=0.02)
 ```
 
@@ -139,7 +140,11 @@ apply only to tests.
 For example, for more samples and at least 0.2 s of measured time per case:
 
 ```bash
-./my_tests --kind=bench --bench-epochs=20 --bench-warmup=5 --bench-min-total-time-s=0.2 --bench-max-total-time-s=1
+./my_tests --kind=bench \
+    --bench-epochs=20 \
+    --bench-warmup=5 \
+    --bench-min-total-time-s=0.2 \
+    --bench-max-total-time-s=1
 ```
 
 [Command-line options](command_line.md) lists every option for measured runs,
@@ -246,7 +251,6 @@ Jitter summaries add `Baseline SD Δ%` for the standard deviation per item. In
 JSON and CSV the values are `baseline_delta_pct` and
 `baseline_stddev_delta_pct`.
 
-- `baseline` requires `bench` or `jitter` on the same declaration.
 - A case is compared only with a baseline measured the same way (see
   [Measurements that are not comparable](#measurements-that-are-not-comparable));
   otherwise its delta is `-` in tables and `null` in JSON and CSV.
@@ -368,7 +372,8 @@ inline void transfer(TransferFixture &fixture) {
 ```
 
 - Call `setBenchmarkDuration()` exactly once, on the test's own thread, in the
-  timed call or in a local fixture's `tearDown()`.
+  timed call or in a local fixture's `tearDown()`. Supply a positive, finite
+  duration that fits the timer range and a positive item count.
 - gentest doesn't wait for your asynchronous work and takes the interval as you
   pass it, so for an end-to-end time include completion, not just submission.
 - `setBenchmarkDuration(elapsed)` uses the case's `items_per_call` (1 by
@@ -379,15 +384,6 @@ inline void transfer(TransferFixture &fixture) {
   `measured_call_wall_time_s`) next to the supplied time.
 - A supplied time doesn't hide a failure: assertions, exceptions and a failing
   teardown fail the case anyway.
-
-The case fails with one of these messages when the time is missing or invalid:
-
-| Problem | Message |
-|---|---|
-| `setBenchmarkDuration()` wasn't called. | `benchmark duration was not supplied` |
-| It was called a second time. | `benchmark duration was already supplied` |
-| The time is zero, negative, not finite or too large, or the item count is zero. | `benchmark duration and completed items must be positive and representable` |
-| The case isn't `bench_once` with `bench_time("supplied")`, or the call happens outside the timed call and teardown. | `supplied duration requires a once/supplied measured call or local teardown` |
 
 ## Record named timing series
 
@@ -447,12 +443,10 @@ inline void pipeline(PipelineRun &run) { run_pipeline(run); }
 } // namespace pipeline
 ```
 
-- Call `recordTimingSamples()` in the teardown of a measured case, on the
-  test's own thread. Anywhere else the case fails with
-  `timing samples require local benchmark/jitter teardown`. From a worker
-  thread, even an [adopted](logging_and_threads.md) one, it aborts the process
-  (as do `setBenchmarkDuration()` and `currentMeasurement()`), so collect
-  worker observations yourself and publish them after the workers finish.
+- Collect worker observations and publish them with `recordTimingSamples()`
+  in a local fixture's `tearDown()` on the test thread. Calling this function,
+  `setBenchmarkDuration()` or `currentMeasurement()` on a worker thread aborts
+  the process, even on an [adopted thread](logging_and_threads.md).
 - Publish each non-empty name once per case.
 - A range of `std::chrono::duration` values carries its unit. A range of plain
   numbers (integers or floating point, not `bool`) needs a positive, finite unit
@@ -506,17 +500,17 @@ report `median_ns_per_item` of `2e6`.
 nanoseconds or seconds instead of display units:
 
 ```bash
-./my_tests --kind=bench --report-format=json > bench.json
-./my_tests --kind=jitter --report-format=csv > jitter.csv
+./my_tests \
+    --kind=bench \
+    --report-format=json > bench.json
+
+./my_tests \
+    --kind=jitter \
+    --report-format=csv > jitter.csv
 ```
 
-These formats need a selection of measured cases only (`--kind=bench`,
-`--kind=jitter`, or a filter that matches no tests); otherwise the runner exits
-with `1` before it runs anything:
-
-```text
-error: --report-format=json requires a measured-only selection; use --kind=bench, --kind=jitter, or a measured-only filter
-```
+If you select cases with a filter, make sure it matches only benchmarks
+and jitter cases.
 
 The JSON document has three members:
 
@@ -637,46 +631,12 @@ Allure, a passing measured case also carries metrics, plots, the jitter
 histogram and samples, and its named series as attachments; [Reports](reports.md)
 lists them.
 
-## Rules and errors
+## When a measurement fails
 
-Codegen rejects these declarations:
+A failed check stops measurement of that case. The failure identifies the
+case and phase, for example `benchmark setup failed for strings/concat`.
+Teardown still runs after a failed setup or call. The executable exits with
+`1` and runs the remaining cases unless you pass `--fail-fast`.
 
-| Declaration | Error |
-|---|---|
-| `bench` or `jitter` without exactly one non-empty name | `'bench' requires exactly one non-empty string argument` (`'jitter'` likewise) |
-| `baseline` without `bench` or `jitter` | `'baseline' requires 'bench' or 'jitter' on the same declaration` |
-| `items_per_call` without `bench` or `jitter` | `'items_per_call'/'ops_per_call' requires 'bench' or 'jitter' on the same declaration` |
-| `items_per_call` with a value that isn't a plain positive integer | `'items_per_call' requires exactly one positive integer argument` |
-| `bench_once`, `bench_warmup` or `bench_time` without `bench`, or with `test` or `jitter` | `'bench_once', 'bench_warmup', and 'bench_time' require 'bench' without 'test' or 'jitter' on the same declaration` |
-| `bench_warmup` with a value that isn't a plain integer, 0 or more | `'bench_warmup' requires exactly one non-negative canonical decimal integer argument` |
-| `bench_time` with another value than `"runner"` or `"supplied"` | `'bench_time' requires exactly one string argument: 'runner' or 'supplied'` |
-| `bench_time("supplied")` without `bench_once` | `'bench_time("supplied")' requires 'bench_once'` |
-| `bench_once` with a positive `bench_warmup` | `'bench_once' cannot be combined with positive 'bench_warmup'` |
-| A measured case that returns `gentest::awaitable<T>` | `gentest::awaitable<T> return types are supported only for test cases, not bench or jitter cases` |
-
-At run time:
-
-- A failure message names the kind, the phase and the case, for example
-  `benchmark setup failed for strings/concat: <reason>`. The case fails, the
-  executable exits with `1`, and the next case runs unless you pass
-  `--fail-fast`.
-- Teardown runs after a failed setup or call.
-- A failing check in the timed call, such as `EXPECT_EQ`, stops that case's
-  measurement.
-- A [static skip](assertions.md) (`skip("reason")`) prints a `[ SKIP ]` line
-  and acquires no fixtures.
-- Recording in the timed call fails the case with
-  `recording is forbidden in a timed bench/jitter call; use fixture setup/teardown`
-  (see [Runtime properties and structured records](recording.md)).
-- A [hand-written case](runner_api.md) (`gentest::Case`) sets the same options
-  in its fields: `is_benchmark` or `is_jitter`, `is_baseline`, `items_per_call`,
-  and `benchmark`, a `gentest::BenchmarkOptions` with `execution`,
-  `time_source` and `warmup_epochs`. The runner checks them as codegen checks
-  the attributes. An invalid combination stops the run with exit code `1` and
-  `invalid benchmark metadata for <name>: <reason>` before any fixture is set
-  up.
-
-Use `gentest_codegen`, the headers and the runtime from the same release.
-Otherwise the build stops with
-`#error "gentest_codegen output requires benchmark API version 1; use matching gentest headers/runtime"`,
-or an older `gentest_codegen` rejects `--require-benchmark-api-version=1`.
+To [record properties](recording.md), use fixture setup or teardown. Recording
+during a timed call fails the case.

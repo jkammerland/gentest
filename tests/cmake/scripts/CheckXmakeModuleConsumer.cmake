@@ -47,6 +47,7 @@ function(_gentest_prepare_windows_xmake_workspace out_var source_dir workspace_r
       file(COPY "${source_dir}/${_entry}" DESTINATION "${_project_dir}")
     endif()
   endforeach()
+  file(COPY "${source_dir}/examples/notifications" DESTINATION "${_project_dir}/examples")
   set(${out_var} "${_project_dir}" PARENT_SCOPE)
 endfunction()
 

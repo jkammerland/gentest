@@ -1,19 +1,17 @@
 # Mocks
 
-This page shows how to generate mock classes for the types your code depends on
-and set expectations on them. You name the types to mock in a mock definitions
-header, turn it into a mock target with `gentest_add_mocks()`, and link that
-target into your tests.
+Use a mock to control what a dependency returns and check how your code
+calls it. In the [quick start](#quick-start), a mock clock lets you test a
+deadline without waiting.
 
-With gentest mocks (`BACKEND gentest`, the default), gentest's runner reports a
-failed expectation like a failed assertion. With the gMock or Trompeloeil
-backend, gentest only generates the mock classes, and your tests use that
-framework directly.
+Gentest reports unmet expectations as test failures. If you already run
+[gMock or Trompeloeil](#gmock-and-trompeloeil), you can generate classes
+for that framework instead.
 
 ## Quick start
 
-This example mocks a clock and tests a function that reads it.
-[examples/mocking](../examples/mocking) is a complete project.
+Create these four files in one directory. The test should pass if
+`seconds_until` reads the clock exactly once and returns 30.
 
 `clock.hpp` is the production header:
 
@@ -32,9 +30,7 @@ inline int seconds_until(const Clock &clock, int deadline) { return deadline - c
 } // namespace app
 ```
 
-`clock_mocks.hpp` is the mock definitions header. It includes the production
-header and `gentest/mock_fwd.h`, and names each type to mock with a
-`gentest::mock<T>` alias:
+In `clock_mocks.hpp`, name the types to mock.
 
 ```cpp
 #pragma once
@@ -47,11 +43,14 @@ using ClockMock = gentest::mock<app::Clock>;
 } // namespace app::mocks
 ```
 
-`CMakeLists.txt` passes that header as `DEFS` to `gentest_add_mocks()`, which
-creates the mock target `clock_mocks`, and links the mock target into the test
-target:
+In `CMakeLists.txt`, give the generated header a stable include path with
+`HEADER_NAME`. Link the mock target before attaching codegen.
 
 ```cmake
+cmake_minimum_required(VERSION 3.31)
+project(clock_tests LANGUAGES CXX)
+
+include(CTest)
 find_package(gentest CONFIG REQUIRED)
 
 gentest_add_mocks(clock_mocks
@@ -64,8 +63,8 @@ gentest_attach_codegen(clock_tests)
 gentest_discover_tests(clock_tests)
 ```
 
-`cases.hpp` includes the generated header that `HEADER_NAME` names and sets an
-expectation:
+In `cases.hpp`, include the generated header and use the alias from
+`clock_mocks.hpp`.
 
 ```cpp
 #pragma once
@@ -85,19 +84,19 @@ inline void seconds_until_deadline() {
 }
 ```
 
-`EXPECT_CALL(clock, now).returns(100)` expects exactly one call to `now()` and
-makes it return 100. When `clock` goes out of scope, a wrong number of calls
-fails the test.
+Build against your gentest install and run `clock/seconds_until`.
 
-Two rules apply to every mock target:
+```bash
+cmake -S . \
+    -B build \
+    -G Ninja \
+    -DCMAKE_PREFIX_PATH=/path/to/gentest/install
+cmake --build build
+ctest --test-dir build \
+    --output-on-failure
+```
 
-- Link the mock target with `target_link_libraries()` before you call
-  `gentest_attach_codegen()` on the test target, as above, or with
-  [`gentest_link_mocks()`](#link-mock-targets) before or after that call.
-  Either way, the test's codegen runs after the generated mock header exists.
-- `gentest::mock<T>` is a generated class only for the types that a linked mock
-  target names in its `DEFS`. Your alias is a short name for that class:
-  `gentest::mock<app::Clock>` and `app::mocks::ClockMock` are the same type.
+For a complete project using `gentest_link_mocks()`, see [examples/mocking](../examples/mocking).
 
 ## Expectations
 
@@ -222,19 +221,10 @@ EXPECT_CALL(store, load).invokes([](std::string &out) {
   is stored once, so a `mutable` lambda keeps its state between calls, and it
   may be move-only. Argument checks run before the action.
 
-A call without an action returns a value-initialized result, such as `0`,
-`false` or an empty string. If the method returns a reference or a type that
-can't be value-initialized, the mock prints the reason to stderr and calls
-`std::terminate()`, for example after `EXPECT_CALL(store, slot);`:
-
-```text
-gentest: no action is configured for ::app::Store::slot, and no result can be produced: the method returns a reference; configure returns_ref() or invokes() (expectation at <file>:<line>); terminating
-```
-
-An unexpected call in strict mode and an ignored call in nice mode end the same
-way; their messages start `gentest: unexpected call to` and
-`gentest: no expectation is configured for`. Give such a method an action for
-every call the test can make.
+Without an action, a call returns a value-initialized result such as `0`
+or an empty string. **A call that needs a reference or another result that
+cannot be value-initialized terminates the process** if it has no action.
+Provide `.returns_ref()` or `.invokes()` for every such call, even in nice mode.
 
 ### Strict and nice mocks
 
@@ -257,77 +247,56 @@ mode; add `.allow_more()` to accept them.
 
 ### Select the method
 
-- `EXPECT_CALL(mock, name)` takes the bare method name, and the name must not be
-  overloaded. Select one overload by casting the member pointer, for example
-  `write(int)` of an overloaded `app::Logger::write`:
-  `gentest::expect(logger, static_cast<void (app::Logger::*)(int)>(&app::Logger::write))`.
-- Name a member function template with its template arguments:
-  `EXPECT_CALL(codec, encode<int>)`. If the template arguments contain a comma,
-  which a macro argument can't, use
-  `gentest::expect<&T::name<A, B>>(mock, "name")`.
-- With MSVC, `gentest::expect(mock, &T::method)` can't tell apart two mocked
-  methods of `T` that have the same signature, and it fails with
-  `ambiguous mock method pointer`. `EXPECT_CALL` and
-  `gentest::expect<&T::method>(mock, "name")` work with every compiler.
-- `ASSERT_CALL` is another name for `EXPECT_CALL`. Neither one stops the test.
+Use `EXPECT_CALL` for an unambiguous method name. For an overload such as
+`Logger::write(int)`, select the exact signature.
+
+```cpp
+using WriteInt = void (app::Logger::*)(int);
+gentest::expect(logger, static_cast<WriteInt>(&app::Logger::write));
+```
+
+For a method template, select the instantiation your code calls. Use the
+function form when a comma would split a macro argument.
+
+```cpp
+EXPECT_CALL(codec, encode<int>);
+gentest::expect<&T::name<A, B>>(mock, "name");
+```
+
+On MSVC, prefer `EXPECT_CALL` or `gentest::expect<&T::method>(mock, "method")`
+when two methods have identical signatures. `ASSERT_CALL` is an alias of
+`EXPECT_CALL`. Both allow the test to continue.
 
 ### Failure messages
 
-Missing calls, argument mismatches, extra calls and rejected configuration
-changes end with the location where you declared the expectation:
+Use the reported location to find the expectation that failed.
+For example, the second argument here was one less than expected.
 
 ```text
-expected 2 call(s) to get but observed 1 (expectation at <file>:<line>)
-argument[1] mismatch for ::app::Store::put: expected 42, got 41 (expectation at <file>:<line>)
-argument[0] mismatch for ::app::Store::put: expected prefix 'user:', got 'admin' (expectation at <file>:<line>)
-unexpected call to ::app::Store::get (expectation at <file>:<line>)
+argument[1] mismatch for ::app::Store::put: expected 42, got 41 (expectation at cases.hpp:27)
 ```
 
-Call-count and configuration messages name the method as you selected it: `get`
-after `EXPECT_CALL(store, get)`, `::app::Store::get` after
-`gentest::expect(store, &app::Store::get)`. Argument and unexpected-call messages
-always use the qualified name. A call to a method that has no expectations has
-no location, so it reads `unexpected call to ::app::Store::put`. Mock failures
-also carry the scoped context described in
-[Failure diagnostics](failure_diagnostics.md).
+An unexpected call has no source location if the method has no expectations.
+See [failure diagnostics](failure_diagnostics.md) for adding context.
 
 ### Mocks and threads
 
-Configure a mock on the test's own thread before the code under test starts
-other threads. The configuration is frozen at the mock's first call; a later
-`EXPECT_CALL`, `make_nice` or change through a saved handle fails the test and
-leaves the mock as it was:
-
-```text
-Cannot configure mock put after its first invocation or verification. Configure expectations before using the mock. (expectation at <file>:<line>)
-```
-
-After that, any thread can call the mock. Actions aren't synchronized, so a
-stateful action called from several threads must protect its own state.
+Configure expectations on the test thread before starting workers.
+The first call or verification freezes the configuration. Protect any
+mutable state that concurrent actions share.
 
 > [!WARNING]
-> Only the test's own thread can record a failure. A failing mock call on
-> another thread aborts the whole run with
-> `gentest: fatal: assertion/expectation recorded from an adopted test context.`
-> on a thread that [adopted](logging_and_threads.md) the test's context, or
-> `gentest: fatal: assertion/expectation recorded without an active test context.`
-> on any other thread. Configuring a mock on an adopted thread aborts the run
-> too. [Logging and threads](logging_and_threads.md) lists what a worker thread
-> can do.
+> A failed mock call on a worker thread aborts the entire run, even on an
+> [adopted thread](logging_and_threads.md). Configuring a mock on an adopted
+> thread also aborts the run.
 
 ## Non-virtual, static and template members
 
-gentest mocks cover every public and protected member function of the mocked
-type, not only virtual ones:
-
-- If the type has virtual functions, the mock derives from it and overrides
-  them, so code that takes a `T &` or `T *` calls the mock. Non-virtual and
-  static members reach the mock only when called through the mock type.
-- If the type has no virtual functions, the mock doesn't derive from it, so the
-  code under test must accept the mock type, for example as a template
-  parameter.
-- Call a mocked static member through the mock object, as in `sink.scale(7)`.
-  `Sink::scale(7)` calls the real function.
+| Code under test | How to pass the mock |
+|---|---|
+| Calls a virtual method | Pass the mock through a base reference or pointer. A `final` method still runs the real implementation. |
+| Calls a non-virtual method | Accept the mock type directly, for example through a template parameter. |
+| Calls a static method | Call it through the object (`sink.scale(7)`). A qualified call (`Sink::scale(7)`) runs the real function. |
 
 `sink.hpp` has a type without virtual functions and a template that uses it:
 
@@ -367,18 +336,8 @@ inline void emit_scales_then_writes() {
 }
 ```
 
-More rules for members:
-
-- A member function template is mocked per instantiation. Set the expectation
-  on the instantiation that the code calls, such as
-  `EXPECT_CALL(codec, encode<int>)`.
-- The mock has the constructors of the mocked type, with the same `explicit` and
-  `noexcept`. If the type has no default constructor, neither does the mock:
-  `app::mocks::SeededMock seeded{42};`.
-- A `final` virtual function isn't mocked; calls reach the real function.
-
-The gMock and Trompeloeil backends reject static members and member function
-templates; see [Limitations](#limitations).
+If the original type has no default constructor, supply the same constructor
+arguments to the mock, for example `app::mocks::SeededMock seeded{42};`.
 
 ## gMock and Trompeloeil
 
@@ -451,25 +410,19 @@ int main() {
 
 ### Generated class names
 
-The generated class is named after the mocked type, not after your alias:
-`app::Clock` becomes `app::mocks::ClockMock`, and `Clock` at global scope becomes
-`mocks::ClockMock`. Tests never see your alias. Name the alias
-`<namespace>::mocks::<Type>Mock`, as in the quick start, and tests use the same
-name with every backend.
+For both third-party backends, `app::Clock` generates `app::mocks::ClockMock`.
+Use the same name for your alias to keep the test code consistent across
+backends. Set expectations with the framework's own API.
 
-Other differences from gentest mocks:
+For a type with virtual functions the generated class is `final`, so gMock
+cannot wrap it in `testing::NiceMock` or `testing::StrictMock`. Use a runner
+that initializes gMock and choose how to handle calls without expectations.
 
-- The gentest mock API (`.returns(...)`, `.with(...)`, `make_nice` and the
-  rest) doesn't apply.
-- For a type with virtual functions the generated class is `final`, so gMock's
-  `testing::NiceMock` and `testing::StrictMock` can't wrap it. gMock warns about
-  calls to methods that have no expectations; run the tests with
-  `--gmock_default_mock_behavior=2` to make such calls fail, or with
-  `--gmock_default_mock_behavior=0` to allow them without a warning.
-- Calls that rely on default arguments work, because the generated class adds
-  a forwarding overload for each default.
-- The Trompeloeil backend emits explicit-arity `MAKE_MOCKn` and
-  `MAKE_CONST_MOCKn` macros, which older Trompeloeil packages accept.
+| gMock flag | Behavior |
+|---|---|
+| `--gmock_default_mock_behavior=0` | Allow the call silently. |
+| `--gmock_default_mock_behavior=1` | Warn (default). |
+| `--gmock_default_mock_behavior=2` | Fail the test. |
 
 ### Execution and reports
 
@@ -485,21 +438,24 @@ gtest_discover_tests(clock_gtest_tests)
 ```
 
 ```bash
-ctest --test-dir build --output-on-failure
-./build/clock_gtest_tests --gtest_filter=Clock.SecondsUntil --gtest_output=xml:gtest.xml
+ctest --test-dir build \
+    --output-on-failure
+./build/clock_gtest_tests \
+    --gtest_filter=Clock.SecondsUntil \
+    --gtest_output=xml:gtest.xml
 ```
 
-Trompeloeil has no test runner. The standalone `main()` above uses
-Trompeloeil's default reporting of violated expectations; register it as one
-CTest test with `add_test(NAME clock_trompeloeil_tests COMMAND clock_trompeloeil_tests)`.
+Register the standalone Trompeloeil program as one CTest test.
 
-These mocks don't report into gentest's case results or its JUnit and Allure
-reports. A custom runner must initialize the framework, keep its failure status
-and return a nonzero exit code when expectations fail; the
-[doctest and gMock consumer](../tests/cmake/third_party_mock_consumers/doctest_consumer.cpp)
-calls `InitGoogleMock` and checks `testing::Test::HasFailure()` after doctest
-runs. Use gentest mocks when you want gentest's runner and reports to record
-expectations.
+```cmake
+add_test(NAME clock_trompeloeil_tests COMMAND clock_trompeloeil_tests)
+```
+
+With a custom runner, initialize the framework and return a nonzero exit
+code on failure. The [doctest and gMock example](../tests/cmake/third_party_mock_consumers/doctest_consumer.cpp)
+calls `InitGoogleMock` and checks `testing::Test::HasFailure()` after the run.
+Use the gentest backend to include expectations in gentest's JUnit and
+Allure reports.
 
 ## `gentest_add_mocks()` reference
 
@@ -516,51 +472,31 @@ gentest_add_mocks(<target>
     [MODULE_NAME <name>])
 ```
 
-`gentest_add_mocks()` creates `<target>` as a static library that holds the
-generated mocks.
-
-| Argument | Meaning |
+| Argument | What to provide |
 |---|---|
-| `DEFS` | Required. The mock definitions headers or, for [named-module mocks](#named-module-mocks), the module interface units (`.cppm`, `.ccm`, `.cxxm`, `.ixx`, `.mxx`). One mock target takes headers or modules, not both. A file is a module when its last extension is one of those. |
-| `HEADER_NAME` | The path of the generated header, relative to `OUTPUT_DIR`; tests include it by this path. Without it, the name is the target name plus a hash, such as `clock_mocks_8ad56ebb45c0.hpp`, so set it to get a stable include path. Header `DEFS` only. |
-| `OUTPUT_DIR` | Where the generated files go; a relative path is relative to `CMAKE_CURRENT_BINARY_DIR`. Default: `${CMAKE_CURRENT_BINARY_DIR}/gentest_mocks/<target>_<hash>`. Each mock target needs its own directory. With a multi-config generator, the files go to a subdirectory per configuration. |
-| `BACKEND` | `gentest` (the default), `gmock` or `trompeloeil`. |
-| `LINK_LIBRARIES` | Libraries linked `PUBLIC`: the ones whose headers the `DEFS` include, and the gMock or Trompeloeil target. Codegen runs after each entry that is already a target when `gentest_add_mocks()` runs. |
-| `DEPENDS` | More targets or files that codegen must wait for; see [Generated inputs and `DEPENDS`](#generated-inputs-and-depends). |
-| `BASE_DIRS` | The directories that `DEFS` paths are relative to; see [DEFS include paths and `BASE_DIRS`](#defs-include-paths-and-base_dirs). |
-| `CLANG_ARGS` | Extra arguments for the Clang parse that `gentest_codegen` runs over the `DEFS`, such as `-D` flags that only codegen needs. They don't change how the mock library compiles. |
-| `MODULE_NAME` | The name of the generated module that tests import. Required with module `DEFS`, rejected with header `DEFS`. |
-
-`DEFS`, `OUTPUT_DIR` and `BASE_DIRS` don't accept generator expressions. A
-gentest mock target links `gentest::gentest` publicly; a gMock or Trompeloeil
-mock target doesn't.
+| `DEFS` | Headers containing mock aliases or [module interfaces](#named-module-mocks). Use one kind per target. |
+| `HEADER_NAME` | Stable include path under `OUTPUT_DIR` for header mocks. The default name contains a hash. |
+| `MODULE_NAME` | Import name for module mocks. |
+| `OUTPUT_DIR` | A unique output directory per target. Relative paths start at `CMAKE_CURRENT_BINARY_DIR`. Multi-config builds add a directory per configuration. |
+| `BACKEND` | `gentest` (default), `gmock` or `trompeloeil`. |
+| `LINK_LIBRARIES` | Public dependencies, including libraries whose headers the definitions use and any third-party mock framework. |
+| `DEPENDS` | Additional [generated inputs](#generated-inputs-and-depends). |
+| `BASE_DIRS` | [Include roots](#defs-include-paths-and-base_dirs) for the definitions. |
+| `CLANG_ARGS` | Flags for parsing definitions during code generation only. |
 
 ### Link mock targets
 
-`gentest_attach_codegen()` looks at the mock targets linked when you call it.
-It makes the test target's codegen run after theirs, and it fails at configure
-time if two of them would include different `DEFS` files by the same path.
-
-`gentest_link_mocks()` links mock targets and works before or after
-`gentest_attach_codegen()`:
+If you attach codegen before adding mocks, use `gentest_link_mocks()` so
+the test can see the generated files during code generation.
 
 ```cmake
-gentest_link_mocks(<target> [PRIVATE|PUBLIC|INTERFACE] <mock-target>...)
+gentest_attach_codegen(clock_tests)
+gentest_link_mocks(clock_tests PRIVATE clock_mocks)
 ```
 
-It links the mock targets into `<target>` like `target_link_libraries()`,
-`PRIVATE` unless you name another scope, and runs the same `DEFS` check. If
-`gentest_attach_codegen()` already ran for `<target>`, it also gives that
-codegen what it takes from mock targets linked before it: the codegen runs
-after theirs and reads their generated files and named-module sources.
-[examples/mocking](../examples/mocking/CMakeLists.txt) uses it.
-
-A `target_link_libraries()` call after `gentest_attach_codegen()` links the
-mock target, but the test's codegen doesn't wait for the mock target's codegen,
-and the `DEFS` check doesn't run. Use `gentest_link_mocks()` there instead.
-
-A test target can link several mock targets, and several test targets can link
-one mock target.
+This helper also works before codegen attachment. It accepts multiple mock
+targets and defaults to `PRIVATE`. Use `PUBLIC` or `INTERFACE` to propagate
+the dependency to consumers.
 
 ### Other build systems
 
@@ -570,15 +506,9 @@ only; see the Mocks sections of [Meson](buildsystems/meson.md),
 
 ### DEFS are public headers
 
-`gentest_add_mocks()` uses `DEFS` files in place, without copying them. With
-gentest mocks, the generated header includes your `DEFS` file, which includes
-the production headers, so a test can include the production header and the
-mock header in either order.
-
-Whatever a `DEFS` file includes must be reachable by the targets that link the
-mock target. Production headers normally come from a library passed in
-`LINK_LIBRARIES`. A header beside the `DEFS` can join the `DEFS` file set, which
-installs it with them:
+Consumers need access to the headers included by your definitions.
+Pass the production library in `LINK_LIBRARIES`, or install an adjacent
+header with the definitions.
 
 ```cmake
 target_sources(clock_mocks PUBLIC
@@ -587,47 +517,30 @@ target_sources(clock_mocks PUBLIC
 
 ### DEFS include paths and `BASE_DIRS`
 
-Each `DEFS` file has an include path: its path relative to a base directory.
-Each base directory becomes a public include directory of the mock target and a
-base directory of the `gentest_explicit_mock_defs` file set. With gentest mocks,
-the generated header includes each `DEFS` file by its include path, with angle
-brackets.
-
-By default, a `DEFS` file under `CMAKE_CURRENT_BINARY_DIR` is relative to that
-directory, and any other `DEFS` file is relative to `CMAKE_CURRENT_SOURCE_DIR`,
-so `DEFS a/mocks.hpp` is included as `<a/mocks.hpp>`. A `DEFS` file outside both
-directories is a configure error until you name its base directory.
-
-`BASE_DIRS <dir>...` names the base directories yourself, for `DEFS` outside
-those directories or to expose a narrower include directory:
+Use `BASE_DIRS` to control how consumers include the definitions. Here the
+public include root is `include/`, so the definitions are available as
+`<app/clock_mocks.hpp>`.
 
 ```cmake
 gentest_add_mocks(clock_mocks
-    DEFS ${PROJECT_SOURCE_DIR}/include/app/clock_mocks.hpp # included as <app/clock_mocks.hpp>
+    DEFS ${PROJECT_SOURCE_DIR}/include/app/clock_mocks.hpp
     BASE_DIRS ${PROJECT_SOURCE_DIR}/include
     HEADER_NAME public/clock_mocks.hpp)
 ```
 
-Relative `BASE_DIRS` entries are relative to `CMAKE_CURRENT_SOURCE_DIR`. Every
-`DEFS` file must be inside one entry, entries must not contain each other (nor
-may the defaults, when the build directory is inside the source directory and
-`DEFS` come from both), and a filesystem root is rejected. Two `DEFS` files of
-one mock target can't have the same include path.
+By default, paths are relative to the current binary directory for files
+under it and to the current source directory otherwise. Set explicit,
+non-overlapping roots for files outside those directories.
 
-Two gentest mock targets used by one test target must not include different
-`DEFS` files by the same path, because the compiler would find only the first.
-`gentest_attach_codegen()` and `gentest_link_mocks()` report this at configure
-time, and the generated headers refuse to compile together. Give one target a
-different `BASE_DIRS`, or rename a file; the same holds for two mock targets
-installed into one prefix. `HEADER_NAME` may share a `DEFS` file's name in
-another directory, but not its full include path.
+Use distinct include paths across all mock targets that a consumer links
+or installs together. If two definitions both resolve to `<mocks.hpp>`,
+keep a namespace directory in each path, such as `<app/mocks.hpp>` and
+`<db/mocks.hpp>`. Give the generated header its own path too.
 
 ### Generated inputs and `DEPENDS`
 
-Mock codegen parses the `DEFS` and everything they include. It already runs
-after the `DEFS` files themselves and every `LINK_LIBRARIES` entry that is a
-target when `gentest_add_mocks()` runs. For other generated headers, such as
-one from a target defined later, pass the target or file in `DEPENDS`:
+If a definition includes a generated header, list its producer in
+`DEPENDS`. You can omit producers already defined as targets in `LINK_LIBRARIES`.
 
 ```cmake
 gentest_add_mocks(clock_mocks
@@ -637,11 +550,10 @@ gentest_add_mocks(clock_mocks
 
 ## Named-module mocks
 
-To mock types that named modules define, pass the module interface units as
-`DEFS` and set `MODULE_NAME`; tests import the generated module
-(`import my.service_mocks;`) instead of including a header. Module `DEFS` work
-only with gentest mocks, can't be mixed with header `DEFS`, and don't take
-`HEADER_NAME`. [Named modules](modules.md) has the complete example.
+Use the gentest backend. Pass primary interfaces (`.cppm`, `.ccm`, `.cxxm`,
+`.ixx` or `.mxx`) as `DEFS` and set `MODULE_NAME` in place of `HEADER_NAME`.
+[Mock types from modules](modules.md#mock-types-from-modules) shows the
+complete project, including the import in the test.
 
 ## Install and export a mock target
 
@@ -702,52 +614,21 @@ A mock target with module `DEFS` has other file sets; see
 
 ## Limitations
 
-These rules apply to every backend:
+### Choosing a type
 
-- The mocked type must be a class or struct, defined in a header or in a
-  named-module interface unit. A header is any file without a source-file
-  extension (`.c`, `.cc`, `.cp`, `.cpp`, `.cxx`, `.c++`, `.cu`, `.m`, `.mm`), so
-  a header with another extension, such as `.mpp`, works. A type defined in a
-  source file fails with `target definition must be in a header or header module`.
-- The mocked type must be complete where the `gentest::mock<T>` alias names it.
-- Not supported: unions, `final` classes, types in an anonymous namespace,
-  local classes, types with a private destructor, and types that have virtual
-  functions but no accessible constructor other than a copy or move
-  constructor.
-- Only public and protected member functions are mocked. Private and deleted
-  ones are left out, and so are non-pure `final` virtual functions.
-- Rejected member functions: private pure virtual functions, `final` pure
-  virtual functions, conversion operators, C-style variadic functions,
-  `volatile`-qualified functions and pure virtual assignment operators.
+Choose a complete, non-`final` class or struct with an accessible destructor.
+Define it in a header or [module interface](modules.md#rules-for-module-mocks)
+before declaring the alias. Avoid local classes and anonymous namespaces.
+A polymorphic type needs an accessible constructor beyond copy or move.
 
-gentest mocks also have these limits:
+### Choosing methods
 
-- A method named `mock` is rejected, because the generated class is itself
-  named `mock`. Rename the method, or use the gMock or Trompeloeil backend.
-- A type that a named module defines must follow the rules in
-  [Named modules](modules.md): namespace scope, defined in the interface unit
-  itself.
+Mock public and protected methods. Private and deleted methods are omitted.
+Avoid private or `final` pure virtuals, conversion operators, C-style variadics,
+`volatile` methods and pure virtual assignment operators.
 
-The gMock and Trompeloeil backends also have these limits:
-
-- Header `DEFS` only, through CMake only.
-- The `gentest::mock<T>` alias must be in a different header from the definition
-  of `T`. Otherwise codegen fails with
-  `third-party mock targets must be declared in a header separate from the mocked target definition`.
-- Rejected: nested types (a class declared inside a class), class template
-  specializations, static member functions, member function templates,
-  overloaded operators, and default arguments whose forwarding overload would
-  collide with another overload of the method.
-- Trompeloeil only: ref-qualified member functions (`&` or `&&`) are rejected.
-
-## How generated mocks are organized
-
-A mock target writes to `OUTPUT_DIR` the header named by `HEADER_NAME` and the
-headers it includes: `<id>_mock_registry.hpp`, `<id>_mock_impl.hpp`, and one
-`..._domain_<n>_<label>.hpp` pair per visibility domain (one for header-defined
-types, one per named module), where `<id>` is the target name plus a hash. The
-`gentest_explicit_mock_headers` file set installs them. They include each mocked
-type's header relative to the mock target's include directories when they can,
-so they work in the build tree and after installation. Otherwise the include is
-relative to the generated file, or an absolute path when no relative path exists
-(a header on another Windows drive).
+| Backend | Additional constraints |
+|---|---|
+| gentest | The method name `mock` is reserved. |
+| gMock and Trompeloeil | Keep the alias in a separate header. Use namespace-level types without class template specializations, static methods, method templates or overloaded operators. Default arguments must leave forwarding overloads unambiguous. |
+| Trompeloeil | Omit ref-qualified methods (`&` and `&&`). |

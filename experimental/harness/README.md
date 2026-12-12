@@ -1,17 +1,11 @@
 # Experimental Linux network harness
 
-The harness lets an async test run real UDP programs on one Linux machine. Each
-node gets its own network stack, and you can add stateful NAT, firewall rules
-and traffic shaping between nodes. The test talks to its programs over shared
-memory, so blocking the network under test never blocks readiness messages,
-signalling such as Interactive Connectivity Establishment (ICE) candidate
-exchange, or shutdown.
+Run real UDP programs on one Linux machine. Give each peer its own network
+stack and put NAT, firewall rules or traffic shaping between peers. Your test
+can still start and stop the programs when the network drops every packet.
 
-**Status:** experimental and Linux only; the API can change. The harness is
-built from source and is not installed, so `gentest::harness` and
-`gentest::harness_client` exist only in a build of the gentest source tree with
-`GENTEST_BUILD_HARNESS=ON`. [Network harness design](DESIGN.md) explains how it
-works and documents each operation in detail.
+Build the experimental harness from source. Installed packages omit the
+harness targets. Its API may change.
 
 ## Requirements
 
@@ -26,37 +20,30 @@ works and documents each operation in detail.
 
 ## Build and run the harness tests
 
-From the gentest source tree:
+From the gentest source tree, build the tests and their helper programs together.
 
 ```bash
-cmake --preset=debug-system -B build/harness -DGENTEST_BUILD_HARNESS=ON -DGENTEST_ENABLE_PACKAGE_TESTS=OFF -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
-cmake --build build/harness --target experimental/harness/all
-ctest --test-dir build/harness -R '^harness_' --output-on-failure --no-tests=error
+cmake --preset=debug-system \
+    -B build/harness \
+    -DGENTEST_BUILD_HARNESS=ON \
+    -DGENTEST_ENABLE_PACKAGE_TESTS=OFF \
+    -DCMAKE_C_COMPILER=clang \
+    -DCMAKE_CXX_COMPILER=clang++
+
+cmake --build build/harness \
+    --target experimental/harness/all
+ctest --test-dir build/harness \
+    -R '^harness_' \
+    --output-on-failure \
+    --no-tests=error
 ```
 
-`experimental/harness/all` builds everything in this directory, including the
-helper programs the tests launch. Building only `gentest_harness_tests` leaves
-most `harness_*` tests "Not Run".
-
-- `GENTEST_BUILD_HARNESS` and `GENTEST_BUILD_RING_EXAMPLE` default to `OFF`.
-  With both off, the harness adds nothing to the build.
-- `GENTEST_BUILD_HARNESS=ON` fails at configure time on any OS other than
-  Linux. `GENTEST_BUILD_RING_EXAMPLE=ON` requires `GENTEST_BUILD_HARNESS=ON`.
-- The libraries alone don't need codegen. The harness tests and the ring
-  example do: build codegen with `GENTEST_BUILD_CODEGEN=ON` (the default when
-  tests are enabled) or select a host build with `GENTEST_CODEGEN_EXECUTABLE`.
-- A selected network test fails when a prerequisite is missing; it never
-  skips. Without `tc`, for example, the NAT test fails with
-  `namespace command failed: tc: exit status 127: exec tc: No such file or directory`.
-- To run the tests under AddressSanitizer, LeakSanitizer and
-  UndefinedBehaviorSanitizer, use the same commands with
-  `--preset=alusan-system` and a separate build directory.
+To try a network with several peers, [run the UDP ring](#run-the-udp-ring).
 
 ## Write a test
 
-A test describes the network as data, starts a `gentest::harness::Session`,
-launches programs on the nodes and exchanges messages with them. Add the
-gentest source tree to your project with the harness and codegen enabled:
+Link the test to `gentest::harness` and each peer to `gentest::harness_client`.
+Pass the executable paths to the test so it can launch them from any directory.
 
 ```cmake
 include(CTest)
@@ -76,10 +63,6 @@ add_dependencies(network_tests udp_peer)
 gentest_attach_codegen(network_tests)
 gentest_discover_tests(network_tests)
 ```
-
-The child program links only `gentest::harness_client`, which doesn't depend on
-gentest's runtime. The compile definitions pass the paths of the supervisor and
-the child program.
 
 The test in `cases.hpp` connects two nodes, launches a program on each, waits
 until both report ready, tells them to start and checks how they exit:
@@ -147,18 +130,14 @@ int main() {
 [tests/peer.cpp](tests/peer.cpp) is a fuller child program with UDP send and
 receive modes.
 
-The rules most tests need:
-
-- Programs are numbered by their position in `SessionSpec::programs`.
-- `launch()` completes when the process exists. Readiness is an application
-  message, and a failed `exec` shows up as exit code 127 from `wait()`.
-- `wait()` returns the exit code or signal and the last 1500 bytes of stdout
-  and stderr. `inspect()` returns the same snapshot without waiting; check its
-  `running` field first.
-- Each program allows one pending `receive()` at a time.
-- A local variable or a local fixture can own the session. Keep it alive until
-  its operations finish. End with `stop()`: it reports cleanup errors, which
-  the destructor can't.
+- Use each program's index in `SessionSpec::programs`. Each program allows
+  one pending `receive()` at a time.
+- Wait for a readiness message before sending work. A successful `launch()`
+  only means the process exists.
+- Use `wait()` for the exit status and the tail of each output stream.
+  To check a running peer, use `inspect()` and read its `running` field.
+- Keep the session alive until its operations finish. Call `stop()` explicitly
+  to see cleanup errors.
 
 [Session operations](DESIGN.md#session-operations) covers `signal()`,
 `execute()`, cancellation and the other details.
@@ -256,44 +235,35 @@ notification API.
 
 ## Limits
 
-- Run trusted programs only. They keep the calling user's filesystem access:
-  the harness isolates network stacks and process lifetime, not hostile code or
-  files.
-- A session has 1 to 16 nodes and at most 16 programs, and launches each
-  program once. Node and interface names are 1 to 15 lowercase letters, digits
-  or underscores.
-- At most 16 `wait()` calls can be pending at once in a session.
-- Channel messages carry a 32-bit tag and up to 4096 bytes; each direction
-  queues up to 16 messages. The topology and each program description must fit
-  in one 4096-byte control message.
-- `wait()` and `inspect()` keep the last 1500 bytes of each output stream.
-- `execute()` runs only `ip`, `nft` and `tc`, inside a node, with a 5-second
-  deadline. Output larger than 4088 bytes fails the call.
-- Each program takes up to eight inherited descriptors, six with a watchdog.
-- `signal()` reaches the launched process only, not its process group or
-  descendants.
-- The NAT recipe in the tests models one IPv4 NAT and firewall setup, not every
-  consumer router or symmetric NAT, and has no inbound port forwarding.
-- Cancellation can't interrupt code that blocks, and a deadline can't force
-  the kernel to reap a process. Give the test an outer timeout, such as a CTest
-  `TIMEOUT`, longer than its cleanup deadline.
+Run trusted programs only. Each peer keeps your filesystem permissions.
+A session supports up to 16 nodes and 16 programs. Launch each program once.
 
-## Tests and examples in this directory
+Give CTest a `TIMEOUT` longer than the session cleanup deadline. Cancellation
+cannot interrupt blocking code or guarantee that the kernel reaps a process.
 
-- [tests/](tests/) holds the harness tests. The network tests in
-  [tests/cases.cpp](tests/cases.cpp) build two NAT gateways with
-  [examples/support/two_nat.h](examples/support/two_nat.h).
-- [examples/ring/](examples/ring/) is a Boost.Asio UDP ring with 3 to 16 peers.
-  It needs Boost 1.85 or newer headers, but only when you enable it. With
-  vcpkg, select the `harness-asio` manifest feature
-  (`-DVCPKG_MANIFEST_FEATURES=harness-asio`); otherwise install the Boost
-  development headers. Build and run it with:
+For larger workloads, check the [channel limits](DESIGN.md#shared-memory-channels)
+and [descriptor and output limits](DESIGN.md#child-descriptors-output-files-and-resource-limits).
+
+## Run the UDP ring
+
+The [Boost.Asio UDP ring](examples/ring/) connects 3 to 16 peers. Install
+Boost 1.85 or newer headers, then reuse the [harness build](#build-and-run-the-harness-tests).
+For a vcpkg build, select the `harness-asio` manifest feature.
 
 ```bash
-cmake --preset=debug-system -B build/harness -DGENTEST_BUILD_HARNESS=ON -DGENTEST_BUILD_RING_EXAMPLE=ON -DGENTEST_ENABLE_PACKAGE_TESTS=OFF -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
-cmake --build build/harness --target gentest_ring_example
-ctest --test-dir build/harness -R '^harness_asio_ring$' --output-on-failure --no-tests=error
+cmake -S . \
+    -B build/harness \
+    -DGENTEST_BUILD_RING_EXAMPLE=ON
+cmake --build build/harness \
+    --target gentest_ring_example
+ctest --test-dir build/harness \
+    -R '^harness_asio_ring$' \
+    --output-on-failure \
+    --no-tests=error
 ```
 
-[Network harness design](DESIGN.md) describes what the tests and the ring
-example check.
+[How the ring works](DESIGN.md#the-ring-example) explains what each peer
+sends and how the test checks delivery.
+
+For a two-gateway NAT test, see [the test cases](tests/cases.cpp) and
+[their network setup](examples/support/two_nat.h).
