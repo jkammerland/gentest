@@ -5767,7 +5767,6 @@ if(GENTEST_ENABLE_PACKAGE_TESTS)
         -DPACKAGE_NAME=${PROJECT_NAME}
         -DBUILD_CONFIG=${_gentest_package_test_config}
         -DPACKAGE_TEST_USE_MODULES=OFF
-        -DPACKAGE_TEST_INJECT_CODEGEN_EXECUTABLE=ON
         ${_gentest_package_test_compiler_args})
     _gentest_add_cmake_helper_test(
         gentest_package_consumer_include_only
@@ -5776,13 +5775,14 @@ if(GENTEST_ENABLE_PACKAGE_TESTS)
         package
         -DCONSUMER_LINK_MODE=main_only
         -DPACKAGE_TEST_BUILD_EXAMPLES=ON
+        -DPACKAGE_TEST_INJECT_CODEGEN_EXECUTABLE=ON
         ${_gentest_include_only_package_args})
     set_property(TEST gentest_package_consumer_include_only APPEND PROPERTY LABELS "examples")
 
     if(TARGET gentest_supervise)
-        # Reuse the include-only package producer for the relocated supervisor consumer.
+        # The relocated consumer uses both host tools from the shared installation.
         gentest_register_package_fixture(_gentest_supervision_fixture _gentest_supervision_root
-            "${PROJECT_SOURCE_DIR}" ${_gentest_include_only_package_args})
+            "${PROJECT_SOURCE_DIR}" ${_gentest_include_only_package_args} -DPACKAGE_TEST_INJECT_CODEGEN_EXECUTABLE=OFF)
         _gentest_add_cmake_helper_test(
             gentest_package_process_supervision
             ${PROJECT_SOURCE_DIR}/tests/downstream/process_supervision
