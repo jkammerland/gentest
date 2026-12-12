@@ -1,62 +1,39 @@
 # Named modules
 
-This page shows how to write gentest tests as C++20 named modules: use gentest's
-API with `import gentest;`, register cases that you declare in module interface
-units, and mock types that your modules define.
+Use `import gentest;` in a C++20 module and export the cases you want to run.
+[Start with two tests](#quick-start) or [mock a service](#mock-types-from-modules).
 
-Each test target uses one of two ways to register cases:
-
-- **Header registration** (the default): annotated declarations live in headers,
-  and the test code uses gentest with `#include`. See
-  [Writing tests](writing_tests.md).
-- **Module registration** (`MODULE_REGISTRATION`, this page): cases are
-  exported from named-module interface units.
-
-A header registration target can't contain named-module sources or import a
-named module.
+Keep [header-based tests](writing_tests.md) in a separate target. Each target
+uses one registration mode, and only module registration supports imports.
 
 ## Requirements
 
-CMake module registration needs a compiler that supports module dependency
-scanning. To use `import gentest;`, also build gentest with its public module
-interfaces.
+Use CMake 3.31 or newer with Ninja 1.11 or newer (single or multi-config).
+Install `clang-scan-deps` for code generation even if you compile with GCC or MSVC.
 
-| Component | Requirement |
+| Compiler | What to use |
 |---|---|
-| CMake | 3.31 or newer. |
-| Generator | Ninja or Ninja Multi-Config, with Ninja 1.11 or newer. |
-| GCC | 15 or newer. 16 or newer when you build with `-fsanitize=thread`. |
-| Clang | 16 or newer (19.1 or newer for `clang-cl`), with a matching `clang-scan-deps`. CMake looks for it next to the compiler and on `PATH`; set `CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS` if it isn't found. |
-| AppleClang | CMake 4.5 does not support module dependency scanning with AppleClang. The [macOS guide](install/macos.md#use-named-modules) uses LLVM Clang. |
-| MSVC | 19.34 (Visual Studio 2022 17.4) or newer, the oldest version that CMake scans for modules. |
-| `gentest_codegen` | A `clang-scan-deps` executable, whichever compiler builds your code. Codegen uses it for every module registration target and every module mock target. CMake looks for it by itself, or set `GENTEST_CODEGEN_CLANG_SCAN_DEPS`; [Host toolchains and cross-compiling](buildsystems/host_toolchain_sysroots.md) lists where it looks. |
-
-For a separate host toolchain or a cross build, see
-[Host toolchains and cross-compiling](buildsystems/host_toolchain_sysroots.md).
+| GCC | 15 or newer, or 16 or newer for ThreadSanitizer. |
+| Clang | 16 or newer with matching `clang-scan-deps`. For `clang-cl`, use 19.1 or newer. |
+| macOS | [LLVM Clang](install/macos.md#use-named-modules) for module scanning. |
+| MSVC | Visual Studio 2022 17.4 or newer (MSVC 19.34+). |
 
 ### Build gentest with its module interfaces
 
-The `GENTEST_ENABLE_PUBLIC_MODULES` option of the gentest build decides whether
-gentest builds and installs its modules `gentest`, `gentest.mock` and
-`gentest.bench_util`:
+To use `import gentest;`, add this flag when configuring **gentest**.
+For `add_subdirectory()` or `FetchContent`, set it when configuring your project.
 
-| Value | Effect |
-|---|---|
-| `OFF` (default) | Omit the module interfaces. |
-| `ON` | Build the module interfaces. Configuration fails if the toolchain can't build them. |
-| `AUTO` | Build the module interfaces when the toolchain supports them. |
+```text
+-DGENTEST_ENABLE_PUBLIC_MODULES=ON
+```
 
-Add `-DGENTEST_ENABLE_PUBLIC_MODULES=ON` to the gentest configure command on the
-install page for your platform ([Linux](install/linux.md),
-[macOS](install/macos.md) or [Windows](install/windows.md)), or to your
-project's configure command if it builds gentest with `add_subdirectory()` or
-`FetchContent`. `GENTEST_ENABLE_PUBLIC_MODULES=AUTO` suits CI matrices that mix
-toolchains. An install with
-modules contains `include/gentest/gentest.cppm`.
+The default build omits the interfaces. Use `GENTEST_ENABLE_PUBLIC_MODULES=AUTO`
+for builds that can fall back to headers on unsupported toolchains.
 
 ## Quick start
 
-This project builds a test executable from one module interface unit.
+Create these three files in an empty directory. CTest will discover
+`demo/addition` and `demo/fixture`.
 
 `CMakeLists.txt`:
 
@@ -66,8 +43,7 @@ project(my_tests LANGUAGES CXX)
 
 include(CTest)
 
-# Compile as -std=c++20, like gentest's module interfaces.
-# Clang can't import them into gnu++20 code.
+# Match the C++ dialect of the imported modules.
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 find_package(gentest CONFIG REQUIRED)
@@ -77,9 +53,13 @@ target_compile_features(my_tests PRIVATE cxx_std_20)
 target_sources(my_tests PRIVATE
   FILE_SET module_cases TYPE CXX_MODULES FILES
     cases.cppm)
-target_link_libraries(my_tests PRIVATE gentest::gentest gentest::gentest_runtime)
+target_link_libraries(my_tests PRIVATE
+    gentest::gentest
+    gentest::gentest_runtime)
 
-gentest_attach_codegen(my_tests MODULE_REGISTRATION FILE_SET module_cases)
+gentest_attach_codegen(my_tests
+    MODULE_REGISTRATION
+    FILE_SET module_cases)
 gentest_discover_tests(my_tests)
 ```
 
@@ -125,68 +105,40 @@ auto main(int argc, char** argv) -> int {
 Configure, build and run it against your gentest install:
 
 ```bash
-cmake -S . -B build -G Ninja -DCMAKE_PREFIX_PATH=/path/to/gentest/install
+cmake -S . \
+    -B build \
+    -G Ninja \
+    -DCMAKE_PREFIX_PATH=/path/to/gentest/install
 cmake --build build
-ctest --test-dir build --output-on-failure
+ctest --test-dir build \
+    --output-on-failure
 ```
 
-CTest runs `demo/addition` and `demo/fixture`. If CMake selects AppleClang on
-macOS, set `CMAKE_CXX_COMPILER` to LLVM's `clang++`, as in the
-[macOS guide](install/macos.md#use-named-modules).
-
-What each part does:
-
-- `MODULE_REGISTRATION FILE_SET module_cases` tells codegen to register the
-  cases in the interface units of the `CXX_MODULES` file set `module_cases`.
-- The case and the fixture are exported, because codegen can only register what
-  the module exports; see
-  [Export what codegen registers](#export-what-codegen-registers).
-- `gentest::gentest` owns the module interfaces, so link it whenever your code
-  uses `import gentest;`. Linking only `gentest::gentest_main` is not enough.
-- `main.cpp` defines `main()`, so the target links `gentest::gentest_runtime`.
-  To let gentest provide `main()`, remove `main.cpp` and link
-  `gentest::gentest_main` instead, as
-  [examples/hello_modules](../examples/hello_modules/) does.
-- `CMAKE_CXX_EXTENSIONS OFF` compiles your code as `-std=c++20`, the dialect of
-  gentest's module interfaces. With Clang, a `gnu++20` build stops at the
-  codegen step.
-- `gentest_discover_tests()` adds each case to CTest; see
-  [CTest integration](discover_tests.md).
+To let gentest provide `main()`, use `add_executable(my_tests)` without
+`main.cpp` and replace
+`gentest::gentest_runtime` with `gentest::gentest_main`. Keep
+`gentest::gentest` for the module interfaces. See the complete
+[hello_modules project](../examples/hello_modules/).
 
 ## Write cases in a module
 
 ### Export what codegen registers
 
-Codegen registers the cases from a generated source file that imports your
-module, so it can use only what the module exports
-([How module registration works](#how-module-registration-works) shows that
-file). Export:
+Registration imports your module just like another consumer. Export the
+following names from the primary interface, for example in an
+`export namespace` as in the [quick start](#quick-start).
 
-- every annotated case. Put it in an `export namespace`, in an `export { ... }`
-  block, or start its declaration with `export`.
-- every fixture type that a case takes as a parameter, including suite and
-  global fixtures. An exported alias of a type that isn't exported is enough.
-  Codegen rejects a type from the global module fragment used directly as a
-  fixture type.
-- every name used in `template(...)` arguments and in `parameters(...)` values.
-
-Codegen doesn't skip what you forgot to export: it names each declaration and
-stops.
+- Annotated cases.
+- Fixture types, including shared fixtures. You can export an alias for a
+  type from the global module fragment.
+- Names used in `template(...)` arguments and `parameters(...)` values.
 
 ### Where definitions can live
 
-The interface unit must declare each case, but the definition can be:
-
-- at the declaration, as in the quick start;
-- later in the same interface unit;
-- in a module implementation unit (`module my.tests;`) that the target compiles
-  as an ordinary source. Don't add it to the `FILE_SET`.
-
-A function template defined in an implementation unit needs an explicit
-instantiation for every `template(...)` argument, because the generated source
-can't see its body. Keeping template definitions in the interface avoids this.
-
-This interface declares three cases and an implementation unit defines them:
+For a short case, keep the body with its declaration. To put the body in
+an implementation unit, export the declaration in the interface and compile
+the implementation as an ordinary source. If you move a template body there,
+explicitly instantiate every type you test.
 
 `cases.cppm`:
 
@@ -256,25 +208,20 @@ add_executable(my_tests main.cpp cases_impl.cpp)
 
 ### What the file set can contain
 
-The `FILE_SET` that you pass with `MODULE_REGISTRATION` may contain only primary
-module interface units (`export module name;`). Codegen reads annotations only
-from these files and writes one registration source for each, so one file set
-can hold several modules. Codegen stops with an error for:
+Put only primary interfaces (`export module name;`) without private module
+fragments in the registration file set. It can hold several modules.
 
-- a module implementation unit (`module name;`);
-- a module partition (`export module name:part;`);
-- a unit with a private module fragment (`module :private;`).
-
-Declare cases in the primary interface. Put partitions in a second `CXX_MODULES`
-file set of the same target, and re-export them from the primary interface with
-`export import :part;`:
+Give partitions a separate file set and re-export them from the primary
+interface with `export import :part;`.
 
 ```cmake
 target_sources(my_tests PRIVATE
   FILE_SET module_cases TYPE CXX_MODULES FILES cases.cppm
   FILE_SET module_parts TYPE CXX_MODULES FILES helpers.cppm)
 
-gentest_attach_codegen(my_tests MODULE_REGISTRATION FILE_SET module_cases)
+gentest_attach_codegen(my_tests
+    MODULE_REGISTRATION
+    FILE_SET module_cases)
 ```
 
 ### Coroutine cases
@@ -291,14 +238,13 @@ gentest_attach_codegen(my_tests MODULE_REGISTRATION FILE_SET module_cases)
 
 ## Use the gentest modules
 
-| Module | Contents | Header counterpart |
-|---|---|---|
-| `gentest` | Assertions, the matchers in `gentest::match`, `gentest::approx::Approx`, fixture base classes, skip and xfail, logging, the test context, notifications, records and properties, async types, the benchmark measurement API, `gentest::format_value` and the runner entry points such as `gentest::run_all_tests`. | `gentest/runner.h`, `gentest/benchmark.h`, `gentest/record.h` |
-| `gentest.mock` | `gentest::mock`, `gentest::expect` for mocks, `gentest::make_nice`, `gentest::make_strict`, and the matchers in `gentest::match` again. | `gentest/mock.h` |
-| `gentest.bench_util` | `gentest::doNotOptimizeAway` and `gentest::clobberMemory`. | `gentest/bench_util.h` |
+```cpp
+import gentest;            // Tests, assertions, fixtures, async and runner APIs
+import gentest.mock;       // Mock expectations
+import gentest.bench_util; // doNotOptimizeAway and clobberMemory
+```
 
-Suite and global fixtures, benchmarks and jitter cases work in modules as they
-do in headers; see [Fixtures](fixtures.md) and [Benchmarks](benchmarks.md).
+[Fixtures](fixtures.md) and [benchmarks](benchmarks.md) work as in headers.
 
 ### Assertions and other macros
 
@@ -320,20 +266,8 @@ form.
 
 ## Mock types from modules
 
-To mock a type that a named module defines, give `gentest_add_mocks()` module
-`DEFS`. The resulting mock target generates a module that your tests import.
-[Mocks](mock_generation.md) covers expectations, matchers and mocks of
-header-defined types.
-
-The example extends the quick start with a `mocks` directory:
-
-```text
-CMakeLists.txt
-main.cpp
-cases.cppm
-mocks/service.cppm
-mocks/mock_defs.cppm
-```
+Keep `main.cpp` from the [quick start](#quick-start). Add two files in a
+`mocks/` directory, then replace the build file and test module below.
 
 `mocks/service.cppm` defines the type to mock:
 
@@ -391,9 +325,14 @@ target_sources(my_tests PRIVATE
     cases.cppm)
 
 # Link mock targets before gentest_attach_codegen().
-target_link_libraries(my_tests PRIVATE gentest::gentest gentest::gentest_runtime my_service_mocks)
+target_link_libraries(my_tests PRIVATE
+    gentest::gentest
+    gentest::gentest_runtime
+    my_service_mocks)
 
-gentest_attach_codegen(my_tests MODULE_REGISTRATION FILE_SET module_cases)
+gentest_attach_codegen(my_tests
+    MODULE_REGISTRATION
+    FILE_SET module_cases)
 gentest_discover_tests(my_tests)
 ```
 
@@ -425,32 +364,14 @@ void uses_mock() {
 } // namespace demo
 ```
 
-`main.cpp` is the one from the quick start.
-
-`MODULE_NAME my.service_mocks` names the module that the mock target
-generates. It re-exports `gentest`, `gentest.mock` and every `DEFS` module, so
-one `import my.service_mocks;` gives a test the mock, the mocked type and the
-mock API. As with header mocks, link the mock target before you call
-`gentest_attach_codegen()`, or link it with
-[`gentest_link_mocks()`](mock_generation.md#link-mock-targets), which also
-works after that call.
-
 ### Rules for module mocks
 
-- Define each mocked type at namespace scope in a module interface unit that
-  you list in `DEFS`. Nested types are rejected, and so is a type defined in a
-  header that the module includes after its `export module` line.
-- Get the `DEFS` modules only from the mock target. If another target linked
-  into the test also builds `my.service`, the test sees two different modules
-  with that name and the build fails.
-- Create mocks in the test body. In a module that `MODULE_REGISTRATION`
-  registers, don't take a mock as a case parameter, and don't name
-  `gentest::mock<T>` for a type that the module itself defines. Codegen rejects
-  both.
-- A module-registered test can't use a mock target built from header `DEFS`.
-  Mock header-defined types in header-registered tests instead.
-- With GCC, every module that sets mock expectations needs `#include <typeinfo>`
-  in its global module fragment, as in `cases.cppm` above.
+- Define the type at namespace scope in a primary interface listed in `DEFS`.
+  Let the mock target be the only target that builds those modules.
+- Import the generated module named by `MODULE_NAME`. It re-exports the
+  definitions and the gentest mock API. Create the mock in the test body.
+- For types defined in headers, use [header mocks](mock_generation.md)
+  in a header registration target.
 
 ### Install a module mock target
 
@@ -472,10 +393,9 @@ install(EXPORT my_service_mocksTargets
   DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/my_service_mocks)
 ```
 
-The installed module units are the generated copies of your `DEFS`, with their
-global module fragments unchanged, so also install the headers those fragments
-include. The package configuration file must find gentest first with
-`find_dependency(gentest CONFIG REQUIRED)`. [Mocks](mock_generation.md) shows
+Also install any headers included in the global module fragments.
+The package configuration file must find gentest first with
+`find_dependency(gentest CONFIG REQUIRED)`. [Installing mocks](mock_generation.md#install-and-export-a-mock-target) shows
 the rest of the packaging steps.
 
 ## CMake reference
@@ -493,35 +413,16 @@ gentest_attach_codegen(<target>
   [STRICT_FIXTURE])
 ```
 
-- `FILE_SET <name>` is required with `MODULE_REGISTRATION` and valid only with
-  it. It names a `CXX_MODULES` file set of `<target>` with at least one file.
-  `SOURCES` is rejected.
-- `OUTPUT_DIR` defaults to `${CMAKE_CURRENT_BINARY_DIR}/gentest/<target>_<hash>`.
-  It must be a concrete path without generator expressions, and each target
-  needs its own. Multi-config generators write to a subdirectory per
-  configuration, such as `<OUTPUT_DIR>/Debug`.
-- `CLANG_ARGS` adds Clang arguments for the codegen parse only, not for the
-  compiler.
-- `DEPENDS` names targets or files that codegen waits for, such as generated
-  headers.
-- `QUIET_CLANG` hides Clang warnings and remarks during the codegen parse.
-  Errors print and fail the build as usual.
-- `STRICT_FIXTURE` makes codegen reject member tests on suite and global
-  fixtures.
+| Argument | When to use it |
+|---|---|
+| `FILE_SET` | Select the [primary interfaces](#what-the-file-set-can-contain) to scan. |
+| `OUTPUT_DIR` | Choose a unique concrete directory per target. Multi-config builds add a directory per configuration. |
+| `CLANG_ARGS` | Pass extra flags only to the code generator's Clang parser. |
+| `DEPENDS` | Wait for targets or files such as generated headers. |
+| `QUIET_CLANG` | Hide parser warnings and remarks. |
+| `STRICT_FIXTURE` | Reject member tests on shared fixtures. |
 
-### `gentest_add_mocks()` with module `DEFS`
-
-- A `DEFS` file is a module when its last extension is `.cppm`, `.ccm`,
-  `.cxxm`, `.ixx` or `.mxx`; any other file is a mock definitions header.
-- Every `DEFS` module must be a primary module interface unit: partitions,
-  implementation units and private module fragments are rejected. At least one
-  of them must define a mocked type.
-- The generated module is
-  `<OUTPUT_DIR>/<MODULE_NAME with dots replaced by slashes>.cppm`, for example
-  `my/service_mocks.cppm`.
-
-The other arguments, including the `MODULE_NAME`, `HEADER_NAME` and `BACKEND`
-rules for module `DEFS`, are in the
+For mock targets see the
 [`gentest_add_mocks()` reference](mock_generation.md#gentest_add_mocks-reference).
 
 ## Other build systems
@@ -535,40 +436,10 @@ compiler. Meson supports header registration only. See
 
 ## Troubleshooting
 
-| Message or symptom | Fix |
+| Symptom | What to check |
 |---|---|
-| `GENTEST_ENABLE_PUBLIC_MODULES=ON was requested, but the current toolchain cannot support gentest's public modules: <reason>` (configuring gentest) | Meet the [requirements](#requirements) named in the reason. |
-| `fatal error: module 'gentest' not found` (Clang), or another compiler's message that it can't find module `gentest` | Link `gentest::gentest`; linking only `gentest::gentest_main` is not enough. If you do, check that the gentest install contains `include/gentest/gentest.cppm`, and rebuild it with `-DGENTEST_ENABLE_PUBLIC_MODULES=ON` if it doesn't. |
-| `gentest_attach_codegen(<target>): named-module sources require explicit importer registration. ...` | Add `MODULE_REGISTRATION FILE_SET <name>` to the call. |
-| `header-declaration registration does not support textual sources with active named-module imports; use the MODULE_REGISTRATION path for module-authored tests` | A header registration target imports a named module. Use module registration for that code. |
-| `gentest_attach_codegen(<target>): named-module codegen requires clang-scan-deps. ...` | Install `clang-scan-deps` with your LLVM, or set `GENTEST_CODEGEN_CLANG_SCAN_DEPS` to its path. |
-| `error: GNU extensions was disabled in precompiled file '...' but is currently enabled` | Set `CMAKE_CXX_EXTENSIONS OFF`, as in the [quick start](#quick-start). |
-| `Gentest case is not reachable after importing named module '<module>'; MODULE_REGISTRATION uses an ordinary importer translation unit, so export the declaration` | [Export](#export-what-codegen-registers) the case. |
-| `fixture type '<type>' is not reachable after importing named module '<module>'; ...`, or `template binding '...'` / `parameter expression '...'` `names '...' which is not reachable after importing named module '<module>'` | [Export](#export-what-codegen-registers) the fixture type or the named entity, or an alias of it. |
-| `module registration input '<file>' is a module implementation unit` / `declares module partition` / `contains a private module fragment` | Keep only primary interface units in the file set; see [What the file set can contain](#what-the-file-set-can-contain). |
-| `MODULE_REGISTRATION cannot generate direct mocks owned by named module '<module>'; ...` | Move the mock into a [mock target](#mock-types-from-modules) and create it in the test body. |
-| `--mock-registration-manifest does not support header-like mock '<type>' in module registration mode` | A module-registered test uses a mock of a header-defined type; see [Rules for module mocks](#rules-for-module-mocks). |
-| GCC: `must ‘#include <typeinfo>’ before using ‘typeid’` | Add `#include <typeinfo>` to the global module fragment of the unit that sets mock expectations. |
-| GCC 16: `failed to read compiled module cluster 1: Bad file data` when the generated registration source is compiled | Move coroutine case definitions into an implementation unit; see [Coroutine cases](#coroutine-cases). |
-| Codegen fails to import a module that your compiler builds | Codegen reads your module with the host Clang and the flags from the build directory's `compile_commands.json`. Check those flags, and check that Clang accepts the code. |
-
-## How module registration works
-
-For each interface unit in the file set, codegen writes a registration header
-`tu_<NNNN>_<name>.gentest.h` and a source
-`tu_<NNNN>_<name>.registration.gentest.cpp` to `OUTPUT_DIR`. Shortened, the
-source looks like this:
-
-```cpp
-#include "gentest/detail/generated_runtime.h" // gentest's registration support
-import my.tests;
-#include "tu_0000_cases.gentest.h"            // the registrations
-```
-
-It never includes your `.cppm` file; it only imports your module, which is why
-it can name only exported declarations. Your interface unit stays in the target
-and compiles as usual. Codegen parses your module with the host Clang and uses
-`clang-scan-deps` to precompile the modules it imports.
-[Codegen artifact protocols](codegen_artifact_protocols.md) describes the
-manifest codegen writes beside these files, and the
-[design history](stories/README.md) has the background.
+| Cannot import `gentest` | Check for `include/gentest/gentest.cppm` in the install prefix. If missing, [enable modules](#build-gentest-with-its-module-interfaces) and reinstall. Link `gentest::gentest`. |
+| Scanner missing | Set `GENTEST_CODEGEN_CLANG_SCAN_DEPS` for codegen or `CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS` for the Clang build. See [host toolchains](buildsystems/host_toolchain_sysroots.md). |
+| Clang reports a GNU extensions mismatch | Set `CMAKE_CXX_EXTENSIONS OFF` before creating the target. |
+| Only codegen fails to import a module | Check that the host Clang accepts the flags in `compile_commands.json`. |
+| GCC reports bad module data for a coroutine | [Move its body to an implementation unit](#coroutine-cases). |
