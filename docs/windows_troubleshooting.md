@@ -17,6 +17,14 @@ that uses it, on Windows. The setup steps are in
 - With prebuilt release libraries, use `RelWithDebInfo` or `Release`. If gentest
   was built with Clang, use its C runtime settings in your project.
 
+## Module discovery crashes with LLVM 20
+
+Windows builds with LLVM 20.1.8 have hit an access violation
+(`0xC0000005`) during module discovery. This crash has not been confirmed
+with the current generator. If you encounter it, try the
+[LLVM version used for Windows builds](install/windows.md) and regenerate
+the project in a fresh build directory.
+
 ## The developer environment is missing
 
 If CMake can't find `cl`, or the build can't find Windows SDK headers or

@@ -367,8 +367,7 @@ set(_gentest_installed_tool_bindir "@_gentest_layout_bindir@")
         DESTINATION "share/doc/${PROJECT_NAME}/docs"
         COMPONENT Development
         FILES_MATCHING
-        PATTERN "*.md"
-        PATTERN "stories" EXCLUDE)
+        PATTERN "*.md")
     install(DIRECTORY "${PROJECT_SOURCE_DIR}/third_party/licenses/"
         DESTINATION "share/licenses/${PROJECT_NAME}/third_party"
         COMPONENT Development

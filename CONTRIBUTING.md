@@ -401,7 +401,6 @@ these demos use that mode.
 | [Packaging](docs/packaging.md) | Release archives and signatures, and the maintainer steps for cutting a release |
 | [Codegen artifact protocols](docs/codegen_artifact_protocols.md) | What `gentest_codegen` writes, for build-system integrations |
 | [Libclang deferred diagnostic storage leak](docs/issues/libclang_dependent_diagnostic_leak.md), [Clang constraint-deduction failure ownership leak](docs/issues/libclang_deduction_failure_leak.md) | Upstream Clang issues that CI tracks |
-| [Design notes](docs/stories/README.md) | Why past changes were made, with each note's status |
 | [AGENTS.md](AGENTS.md) | Instructions for coding agents working in this repository |
 
 The [documentation index](docs/index.md) lists every page.

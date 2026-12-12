@@ -58,6 +58,3 @@ They are listed here so that maintainers keep them from coming back.
 | The `meson/*.in` generated-source skeletons | Codegen writes the `--textual-registration-output` and `--mock-public-header` files directly. `meson/textual/mock_anchor.cpp.in`, a one-line source that includes the generated mock header, remains. |
 | The `xmake/templates/*.in` generated-source skeletons | Codegen writes the registration sources directly. |
 | Wrapper-source planning in Xmake and Bazel | Both compile your sources unchanged and add the generated registration sources. |
-
-Design history: the [codegen cleanup notes](docs/stories/037_codegen_contract_cleanup_campaign.md)
-and [issue #115](https://github.com/jkammerland/gentest/issues/115).

@@ -289,8 +289,7 @@ gentest_add_cmake_script_test(
     PROG ${CMAKE_COMMAND}
     SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/cmake/scripts/CheckArtifactManifestSchemaContract.cmake"
     DEFINES
-        "SCHEMA=${PROJECT_SOURCE_DIR}/docs/schemas/gentest.artifact_manifest.v1.schema.json"
-        "STORY=${PROJECT_SOURCE_DIR}/docs/stories/034_codegen_owned_artifact_manifest_and_module_registration.md")
+        "SCHEMA=${PROJECT_SOURCE_DIR}/docs/schemas/gentest.artifact_manifest.v1.schema.json")
 
 gentest_add_cmake_script_test(
     NAME regression_mock_manifest_schema_matches_serializer_contract
