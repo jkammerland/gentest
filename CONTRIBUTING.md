@@ -1,38 +1,42 @@
 # Contributing to gentest
 
-This page is for people who change gentest itself: building and testing this
-repository, formatting, linting, coverage, CI and pull requests. To use gentest
-in your own project, start with the [README](README.md).
+To use gentest in a project, start with the [quick start](README.md#quick-start).
 
 ## Build and test
 
-The `debug-system` presets build the repository against the LLVM/Clang
-installed on your machine and run every test:
+Install CMake 3.31 or newer, Ninja, a C++20 compiler and the
+[LLVM 23 development packages](#repository-llvm-toolchain).
+See the setup instructions for [Linux](docs/install/linux.md),
+[macOS](#macos) or [Windows](#windows).
+
+From the repository root, run the full debug suite.
 
 ```bash
 cmake --preset=debug-system
 cmake --build --preset=debug-system
-ctest --preset=debug-system --output-on-failure
+ctest --preset=debug-system \
+  --output-on-failure
 ```
 
-You need CMake 3.31 or newer, Ninja, a C++20 compiler and matching LLVM/Clang
-development packages. The install guides for [Linux](docs/install/linux.md) and
-[macOS](docs/install/macos.md) list the packages; [Windows](#windows) and
-[macOS](#macos) builds of this repository have their own sections below. The
-repository's own toolchain is LLVM 23, see
-[Repository LLVM toolchain](#repository-llvm-toolchain).
+For a shorter edit cycle, rebuild just the unit tests and run their CTest entry.
 
-While you work:
+```bash
+cmake --build --preset=debug-system \
+  --target gentest_unit_tests
+ctest --preset=debug-system \
+  -R '^unit$' \
+  --no-tests=error \
+  --output-on-failure
+```
 
-- Add `-DGENTEST_ENABLE_PACKAGE_TESTS=OFF` to the configure command for faster
-  local runs. The `debug-system` and `release-system` presets turn the
-  installed-package tests on.
-- Run part of the suite with `ctest --preset=debug-system -R <regex>`, or by
-  label with `-L <label>`.
-- Test executables are built under `build/debug-system/tests/`, for example
-  `gentest_unit_tests`; run one with `--list` to see its cases.
-- Rebuilding a test target reruns codegen when its inputs changed:
-  `cmake --build --preset=debug-system --target gentest_unit_tests`.
+The debug and release system presets include installed-package tests.
+If you disable them for local work, restore them before checking packaging
+changes. CMake keeps this setting between builds.
+
+```bash
+cmake --preset=debug-system \
+  -DGENTEST_ENABLE_PACKAGE_TESTS=OFF
+```
 
 Other presets in `CMakePresets.json`:
 
@@ -44,7 +48,7 @@ Other presets in `CMakePresets.json`:
 | `alusan-system` | AddressSanitizer, LeakSanitizer and UndefinedBehaviorSanitizer |
 | `tsan-system` | ThreadSanitizer (Linux only) |
 | `coverage-system` | Coverage instrumentation, see [Coverage](#coverage) |
-| `host-codegen` | Builds only `gentest_codegen`, for cross builds |
+| `host-codegen` | Builds `gentest_codegen` and `gentest_supervise` for cross builds |
 | `aarch64-qemu`, `riscv64-qemu` | Cross builds tested under QEMU, see [Cross-testing gentest under QEMU](docs/cross_compile/linux_qemu.md) |
 | `debug`, `release`, `tidy`, `tidy-fix`, `alusan`, `release-package` | Take dependencies from vcpkg: set `VCPKG_ROOT` to a vcpkg checkout first, or configure fails |
 
@@ -86,11 +90,15 @@ taking the first of these that exists:
 apt.llvm.org packages on Ubuntu, or the upstream archive under
 `/opt/llvm-23.1.0` on Fedora x86_64.
 
-CMake looks for LLVM through the first `llvm-config-<N>` (23 down to 19) or
-`llvm-config` on `PATH`. If it finds the wrong installation, pass
-`-DLLVM_DIR=<prefix>/lib/cmake/llvm -DClang_DIR=<prefix>/lib/cmake/clang`.
-`"$(python3 scripts/llvm_tools.py resolve llvm-config)" --cmakedir` prints the
-`LLVM_DIR` of your LLVM 23 installation.
+If CMake picks the wrong LLVM installation, select the packages explicitly.
+
+```bash
+llvm_config="$(python3 scripts/llvm_tools.py resolve llvm-config)"
+llvm_dir="$("$llvm_config" --cmakedir)"
+cmake --preset=debug-system \
+  -DLLVM_DIR="$llvm_dir" \
+  -DClang_DIR="$llvm_dir/../clang"
+```
 
 LLVM's CMake package also needs the development files of the libraries LLVM
 was built with, such as zlib, zstd and libxml2. If configure reports a missing
@@ -149,7 +157,8 @@ $env:Clang_DIR = "$llvm\lib\cmake\clang"
 Build and test with Clang:
 
 ```powershell
-cmake --preset=debug-system -B build/relwithdebinfo-system `
+cmake --preset=debug-system `
+  -B build/relwithdebinfo-system `
   -DCMAKE_BUILD_TYPE=RelWithDebInfo `
   -DCMAKE_C_COMPILER="$env:LLVM_BIN\clang.exe" `
   -DCMAKE_CXX_COMPILER="$env:LLVM_BIN\clang++.exe" `
@@ -163,10 +172,16 @@ Or with MSVC, using the same LLVM for `gentest_codegen`:
 
 ```powershell
 $msvcBuildDir = 'build\relwithdebinfo-system-msvc'
-cmake -S . -B $msvcBuildDir -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo `
-  -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl `
-  -Dgentest_BUILD_TESTING=ON -DGENTEST_ENABLE_PACKAGE_TESTS=ON `
-  -DLLVM_DIR="$env:LLVM_DIR" -DClang_DIR="$env:Clang_DIR"
+cmake -S . `
+  -B $msvcBuildDir `
+  -G Ninja `
+  -DCMAKE_BUILD_TYPE=RelWithDebInfo `
+  -DCMAKE_C_COMPILER=cl `
+  -DCMAKE_CXX_COMPILER=cl `
+  -Dgentest_BUILD_TESTING=ON `
+  -DGENTEST_ENABLE_PACKAGE_TESTS=ON `
+  -DLLVM_DIR="$env:LLVM_DIR" `
+  -DClang_DIR="$env:Clang_DIR"
 cmake --build $msvcBuildDir --config RelWithDebInfo
 ctest --test-dir $msvcBuildDir -C RelWithDebInfo --output-on-failure
 ```
@@ -231,7 +246,8 @@ CI's lint job runs `scripts/check_clang_tidy.sh` on a configured `debug-system`
 build tree. Run the same check:
 
 ```bash
-cmake --preset=debug-system -DGENTEST_ENABLE_PACKAGE_TESTS=OFF \
+cmake --preset=debug-system \
+  -DGENTEST_ENABLE_PACKAGE_TESTS=OFF \
   -DCMAKE_C_COMPILER="$(python3 scripts/llvm_tools.py resolve clang)" \
   -DCMAKE_CXX_COMPILER="$(python3 scripts/llvm_tools.py resolve clang++)"
 scripts/check_clang_tidy.sh build/debug-system
@@ -277,23 +293,26 @@ cmake --preset=coverage-system \
   -DCMAKE_C_COMPILER="$(python3 scripts/llvm_tools.py resolve clang)" \
   -DCMAKE_CXX_COMPILER="$(python3 scripts/llvm_tools.py resolve clang++)"
 cmake --build --preset=coverage-system
+
+# Discard counters from previous runs. Parallel tests can race on shared counters.
 find build/coverage-system -name '*.gcda' -delete
 rm -rf build/coverage-system/coverage-report
 ctest --preset=coverage-system --output-on-failure --parallel 1
+
 llvm_cov="$(python3 scripts/llvm_tools.py resolve llvm-cov)"
-python3 scripts/coverage_hygiene.py --build-dir build/coverage-system --ignore-statuses stamp_mismatch --gcov "$llvm_cov" gcov
-python3 scripts/coverage_report.py --build-dir build/coverage-system --gcov "$llvm_cov" gcov
+python3 scripts/coverage_hygiene.py \
+  --build-dir build/coverage-system \
+  --ignore-statuses stamp_mismatch \
+  --gcov "$llvm_cov" gcov
+python3 scripts/coverage_report.py \
+  --build-dir build/coverage-system \
+  --gcov "$llvm_cov" gcov
 ```
 
-- On a distribution-managed Python, add `--break-system-packages` to the
-  `pip install` command, or use a virtual environment.
-- Delete old `.gcda` files and the old report before each run, and run CTest
-  serially: parallel test processes race on shared `.gcda` files.
-- Pass the LLVM 23 `llvm-cov` to both scripts; without `--gcov` they use the
-  `llvm-cov` on `PATH`, which may be another version.
-- The report lands in `build/coverage-system/coverage-report/` (`summary.md`
-  and `index.html`).
+For distribution-managed Python, prefer a virtual environment. The
+`--break-system-packages` option allows pip to modify a system installation.
 
+Open `build/coverage-system/coverage-report/index.html` for line details.
 [Coverage hygiene and reporting](docs/coverage_hygiene.md) explains the
 statuses, the policy file and how CI runs the gate.
 
@@ -303,7 +322,8 @@ statuses, the policy file and how CI runs the gate.
 progress. Build it and run its ping-pong demo in a terminal:
 
 ```bash
-cmake --build --preset=debug-system --target gentest_async_live_slow_tests
+cmake --build --preset=debug-system \
+  --target gentest_async_live_slow_tests
 build/debug-system/tests/gentest_async_live_slow_tests --filter='async_live_slow/pingpong/*'
 ```
 
@@ -337,36 +357,27 @@ these demos use that mode.
   from `tests/cmake/scripts/`, and pass the variables the script reads in
   `DEFINES` (for example `TIMEOUT_SEC` and `EXPECT_RC` for
   `CheckNoTimeout.cmake`).
-- The Glaze and cbor_tags recording adapters have their own tests, off by
-  default. Install the opt-in vcpkg features `record-glaze` and `record-cbor`
-  (the repository's `vcpkg-configuration.json` adds the pinned overlay ports in
-  `vcpkg-overlays/`), then configure with
-  `-DGENTEST_ENABLE_RECORDING_ADAPTER_TESTS=ON` and the vcpkg install prefix on
-  `CMAKE_PREFIX_PATH`. Use Clang: with Glaze, the tested GCC 16's intrinsic
-  headers break the codegen scan (see [examples/recording](examples/recording/README.md)).
 
-  ```bash
-  vcpkg install --x-feature=record-glaze --x-feature=record-cbor
-  cmake --preset=debug-system -DGENTEST_ENABLE_RECORDING_ADAPTER_TESTS=ON -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_PREFIX_PATH=$PWD/vcpkg_installed/x64-linux
-  ```
+### Test the recording adapters
 
-  Configure fails if Glaze 8.3.0 or cbor_tags 0.24.0 is missing.
-  `python3 scripts/validation_suites.py recording --work <dir> --serializers <prefix>`
-  runs the same build and tests as the `runtime-recording` workflow
-  (`.github/workflows/recording.yml`).
+Use Clang for the [Glaze and cbor_tags examples](examples/recording/README.md).
+On x64 Linux, install the pinned dependencies and run the same checks as CI.
+
+```bash
+vcpkg install \
+  --x-feature=record-glaze \
+  --x-feature=record-cbor
+
+python3 scripts/validation_suites.py recording \
+  --work "$PWD/build/check-recording" \
+  --serializers "$PWD/vcpkg_installed/x64-linux"
+```
 
 ## CI
 
-- The lint workflow runs on every pull request and every push to `master`:
-  `scripts/check_clang_format.sh` and `scripts/check_clang_tidy.sh` with LLVM 23.
-- Full CI covers the Linux, Windows and macOS build matrix, sanitizers,
-  coverage, packaging, the QEMU cross builds, Meson, Xmake and Bazel, and more.
-  It runs only when a maintainer requests it (a checkbox in the bot comment, or
-  a `/full-ci` comment), and its results are informational; see
-  [Continuous integration](docs/ci_profiles.md).
-- [Private local validation](docs/local_validation.md) runs the same kinds of
-  checks on your own Linux, Windows and macOS machines and keeps the results
-  private.
+[Request full CI](docs/ci_profiles.md#request-full-ci-for-a-pull-request)
+for cross-platform validation or [run the checks privately](docs/local_validation.md)
+on your own machines.
 
 ## Commits and pull requests
 
@@ -378,16 +389,17 @@ these demos use that mode.
 - In the pull request, describe the scope, list the presets you ran (for
   example `debug-system`, `alusan-system`, `tsan-system`), and include the
   failing output for regressions or flaky tests.
-- Before you open it, run at least:
+- Before opening a PR, [run the tests](#build-and-test) and [check formatting](#formatting).
+  For documentation, scripts or workflows, include the contract and script checks.
 
-  ```bash
-  ctest --preset=debug-system --output-on-failure
-  scripts/check_clang_format.sh
-  ```
-
-- If you changed scripts, workflows or docs, also run
-  `ctest --preset=debug-system -R contract` and
-  `ctest --preset=debug-system -L scripts`.
+```bash
+ctest --preset=debug-system \
+  -R contract \
+  --output-on-failure
+ctest --preset=debug-system \
+  -L scripts \
+  --output-on-failure
+```
 
 ## More for contributors
 

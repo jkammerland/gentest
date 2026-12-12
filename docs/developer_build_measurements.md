@@ -16,12 +16,14 @@ directory that doesn't exist yet, on a filesystem like the one you develop on:
 python3 scripts/bench_developer_cycle.py \
   --source "$PWD" \
   --work-dir /tmp/gentest-cycle-current \
-  --samples 3 --jobs 2 --codegen-jobs 1 \
+  --samples 3 \
+  --jobs 2 \
+  --codegen-jobs 1 \
   --cc "$(llvm-config --prefix)/bin/clang" \
   --cxx "$(llvm-config --prefix)/bin/clang++" \
   --cmake-arg="-DLLVM_DIR=$(llvm-config --cmakedir)" \
   --cmake-arg="-DClang_DIR=$(llvm-config --cmakedir)/../clang" \
-  --machine-note "Idle development machine; default CPU/power policy; no OS cache flush"
+  --machine-note "Idle machine, default power policy, warm cache"
 ```
 
 Replace the machine note with the real background load and CPU or power
