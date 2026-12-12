@@ -33,7 +33,7 @@ def launch(work, supervisor):
     ])
 
 
-def run(work, supervisor, ctest):
+def run(work, supervisor, ctest, *, interrupt=None):
     # All CTest entries share the build directory. Use a fresh relative
     # pathname so the C++ clients need no platform-specific path conversion.
     env = dict(os.environ, SERVICE_TEST_DIR=work.name)
@@ -41,6 +41,13 @@ def run(work, supervisor, ctest):
     with subprocess.Popen(ctest, env=env) as suite:
         try:
             while suite.poll() is None:
+                if interrupt is not None and interrupt.exists():
+                    if service is None or service.poll() is not None or (work / "stop").exists():
+                        raise RuntimeError("service was not running when CTest was interrupted")
+                    suite.kill()
+                    suite.wait(timeout=5)
+                    break
+
                 if service is None and (work / "start").exists():
                     service = launch(work, supervisor)
                 if service is not None and service.poll() is not None:

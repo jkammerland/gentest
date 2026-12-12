@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import signal
 import subprocess
 import sys
 import tempfile
@@ -70,6 +71,19 @@ def check(supervisor, ctest, *, failure=None, full=False, omit_cleanup=False):
                            env=dict(os.environ, SERVICE_TEST_DIR=work.name), check=True, timeout=20)
 
 
+def check_interruption(supervisor, ctest):
+    with tempfile.TemporaryDirectory(dir=".") as scratch:
+        work = Path(scratch)
+        script = Path(__file__).with_name("interrupt.cmake").resolve()
+        command = [*ctest, f"-DCTEST_BINARY_DIRECTORY={Path.cwd().as_posix()}", "-S", script, "-V"]
+        status = run(work, supervisor, command, interrupt=work / "interrupt")
+        expected = 1 if sys.platform == "win32" else -signal.SIGKILL
+        if status != expected or not (work / "interrupt").exists() or not (work / "entered-first").exists():
+            raise AssertionError(f"failed to interrupt CTest after a live client (status {status})")
+        if (work / "retired").exists() or not (work / "stopped").exists():
+            raise AssertionError("controller failed to stop the service after CTest was killed")
+
+
 if __name__ == "__main__":
     supervisor, ctest = sys.argv[1], sys.argv[2:]
     check_locks(ctest)
@@ -78,3 +92,4 @@ if __name__ == "__main__":
     check(supervisor, ctest, failure="fail-setup")
     check(supervisor, ctest, failure="fail-client")
     check(supervisor, ctest, omit_cleanup=True)
+    check_interruption(supervisor, ctest)
