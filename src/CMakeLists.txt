@@ -21,6 +21,16 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         BASE_DIRS ${PROJECT_SOURCE_DIR}/include FILES ${PROJECT_SOURCE_DIR}/include/gentest/notification_linux.h)
 endif()
 
+if(WIN32 OR CMAKE_SYSTEM_NAME MATCHES "^(Linux|Darwin)$")
+    find_package(Threads REQUIRED)
+    add_library(gentest_notifications_native STATIC ${PROJECT_SOURCE_DIR}/src/notification_native.cpp)
+    add_library(gentest::notifications_native ALIAS gentest_notifications_native)
+    set_target_properties(gentest_notifications_native PROPERTIES EXPORT_NAME notifications_native POSITION_INDEPENDENT_CODE ON)
+    target_link_libraries(gentest_notifications_native PUBLIC gentest::notifications Threads::Threads)
+    target_sources(gentest_notifications_native PUBLIC FILE_SET public_headers TYPE HEADERS
+        BASE_DIRS ${PROJECT_SOURCE_DIR}/include FILES ${PROJECT_SOURCE_DIR}/include/gentest/notification_native.h)
+endif()
+
 # Linkage selection: default STATIC, optional SHARED
 option(GENTEST_RUNTIME_SHARED "Build gentest_runtime as a shared library" OFF)
 set(_gentest_runtime_libtype STATIC)

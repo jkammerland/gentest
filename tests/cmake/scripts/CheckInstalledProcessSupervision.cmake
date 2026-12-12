@@ -40,9 +40,17 @@ foreach(_entry IN ITEMS gentest_DIR _supervisor)
   endif()
 endforeach()
 
+gentest_read_cache_value("${_build}/CMakeCache.txt" _supervisor _found _supervisor)
+set(_build_args --build "${_build}")
+if(NOT "${_effective_build_config}" STREQUAL "")
+  list(APPEND _build_args --config "${_effective_build_config}")
+endif()
+gentest_check_run_or_fail(COMMAND "${CMAKE_COMMAND}" ${_build_args})
+
 set(_config_args)
 if(NOT "${_effective_build_type}" STREQUAL "")
   list(APPEND _config_args -C "${_effective_build_type}")
 endif()
-gentest_check_run_or_fail(COMMAND "${CMAKE_CTEST_COMMAND}" --test-dir "${_build}"
-    ${_config_args} --output-on-failure --no-tests=error -R "^supervise_http_server$")
+gentest_check_run_or_fail(COMMAND "${Python3_EXECUTABLE}" "${_source}/check_fixture.py"
+    "${_supervisor}" "${CMAKE_CTEST_COMMAND}" ${_config_args}
+    WORKING_DIRECTORY "${_build}")

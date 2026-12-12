@@ -160,10 +160,19 @@ include(GentestCodegen)
 find_package(Threads REQUIRED)
 add_subdirectory(src)
 if(NOT CMAKE_CROSSCOMPILING AND (WIN32 OR UNIX))
+    add_library(gentest_process STATIC tools/supervise/process.cpp)
+    add_library(gentest::process ALIAS gentest_process)
+    set_target_properties(gentest_process PROPERTIES EXPORT_NAME process POSITION_INDEPENDENT_CODE ON
+        SPDX_LICENSE "${gentest_SPDX_LICENSE}")
+    target_compile_features(gentest_process PUBLIC cxx_std_20)
+    target_link_libraries(gentest_process PUBLIC Threads::Threads)
+    target_sources(gentest_process PUBLIC FILE_SET public_headers TYPE HEADERS
+        BASE_DIRS ${PROJECT_SOURCE_DIR}/include FILES ${PROJECT_SOURCE_DIR}/include/gentest/process.h)
+
     # Discovery runs the supervisor on the build host, even when the test itself needs an emulator.
     add_subdirectory(tools/supervise)
 endif()
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND gentest_BUILD_TESTING)
+if(TARGET gentest_notifications_native AND gentest_BUILD_TESTING)
     add_subdirectory(examples/notifications)
 endif()
 
@@ -231,12 +240,26 @@ if(${PROJECT_NAME}_INSTALL)
             SBOM_HOMEPAGE_URL "${PROJECT_HOMEPAGE_URL}")
     endif()
 
+    if(TARGET gentest_process)
+        target_install_package(gentest_process
+            EXPORT_NAME ${PROJECT_NAME}
+            PUBLIC_DEPENDENCIES "Threads"
+            ${_gentest_package_metadata_args})
+    endif()
+
     # Export standalone notifications alongside the runtime without imposing a runtime dependency.
     target_install_package(gentest_notifications
         EXPORT_NAME ${PROJECT_NAME}
         ${_gentest_package_metadata_args})
     if(TARGET gentest_notifications_linux)
         target_install_package(gentest_notifications_linux
+            EXPORT_NAME ${PROJECT_NAME}
+            PUBLIC_DEPENDENCIES "Threads"
+            ${_gentest_package_metadata_args})
+    endif()
+
+    if(TARGET gentest_notifications_native)
+        target_install_package(gentest_notifications_native
             EXPORT_NAME ${PROJECT_NAME}
             PUBLIC_DEPENDENCIES "Threads"
             ${_gentest_package_metadata_args})

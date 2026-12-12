@@ -14,6 +14,7 @@
 #include <stdexcept>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #include <windows.h>
 
 namespace gentest::supervisor {
@@ -30,7 +31,11 @@ class Handle {
         if (value == nullptr || value == INVALID_HANDLE_VALUE)
             check(GetLastError(), operation);
     }
-    ~Handle() { CloseHandle(value_); }
+    ~Handle() { close(); }
+    void close() noexcept {
+        if (value_)
+            CloseHandle(std::exchange(value_, nullptr));
+    }
     Handle(const Handle &)            = delete;
     Handle &operator=(const Handle &) = delete;
 
@@ -99,6 +104,82 @@ auto childStdout(const std::filesystem::path &output, SECURITY_ATTRIBUTES &attri
                   "create child output file");
 }
 
+class OutputPipe {
+  public:
+    OutputPipe()                              = default;
+    OutputPipe(const OutputPipe &)            = delete;
+    OutputPipe &operator=(const OutputPipe &) = delete;
+    ~OutputPipe() {
+        if (reader_)
+            CloseHandle(reader_);
+    }
+
+    auto configure(ProcessStream policy, DWORD stream, ProcessOutput &output, std::size_t limit, SECURITY_ATTRIBUTES &attributes)
+        -> Handle {
+        if (policy != ProcessStream::capture)
+            return childStdio(policy == ProcessStream::inherit ? GetStdHandle(stream) : nullptr, GENERIC_WRITE, attributes);
+
+        capture_ = {.output = &output, .limit = limit};
+        HANDLE writer{};
+        if (!CreatePipe(&reader_, &writer, nullptr, 0))
+            check(GetLastError(), "create child capture pipe");
+        const Handle original(writer, "open capture writer");
+        return duplicateForChild(original.get());
+    }
+
+    void drain(bool final) {
+        if (!reader_ || capture_.output->error)
+            return;
+        std::array<char, 8192> bytes{};
+        for (int i = 0; i < (final ? 128 : 8); ++i) {
+            DWORD available{}, count{};
+            if (!PeekNamedPipe(reader_, nullptr, 0, nullptr, &available, nullptr)) {
+                recordError(GetLastError());
+                return;
+            }
+            if (!available)
+                return;
+            // We own the sole reader. Never request more than is already buffered.
+            if (!ReadFile(reader_, bytes.data(), std::min<DWORD>(available, static_cast<DWORD>(bytes.size())), &count, nullptr)) {
+                recordError(GetLastError());
+                return;
+            }
+            capture_.append(bytes.data(), count);
+        }
+        if (final)
+            capture_.output->truncated = true;
+    }
+
+  private:
+    void recordError(DWORD error) {
+        if (error != ERROR_BROKEN_PIPE)
+            capture_.output->error = std::error_code(static_cast<int>(error), std::system_category());
+    }
+    Capture capture_;
+    HANDLE  reader_{};
+};
+
+auto makeEnvironment(const Owner *owner) -> std::wstring {
+    if (!owner || !owner->options.environment)
+        return {};
+    const auto less = [](const std::wstring &a, const std::wstring &b) {
+        return CompareStringOrdinal(a.c_str(), -1, b.c_str(), -1, TRUE) == CSTR_LESS_THAN;
+    };
+    std::map<std::wstring, std::wstring, decltype(less)> sorted;
+    for (const auto &[key, value] : *owner->options.environment)
+        if (!sorted.emplace(wide(key), wide(value)).second)
+            throw std::invalid_argument("duplicate case-insensitive process environment name");
+    std::wstring block;
+    for (const auto &[key, value] : sorted) {
+        block += key + L"=" + value;
+        block.push_back(L'\0');
+    }
+    // std::wstring supplies the final null, including for an empty environment.
+    if (block.empty())
+        block.push_back(L'\0');
+    return block;
+}
+
 class StartupAttributes {
   public:
     StartupAttributes() {
@@ -124,7 +205,7 @@ class StartupAttributes {
 
 class ChildJob {
   public:
-    ChildJob() : job_(CreateJobObjectW(nullptr, nullptr), "create supervised process job") {
+    explicit ChildJob(Owner *owner) : owner_(owner), job_(CreateJobObjectW(nullptr, nullptr), "create supervised process job") {
         JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
         limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
         if (!SetInformationJobObject(job_.get(), JobObjectExtendedLimitInformation, &limits, sizeof(limits)))
@@ -139,23 +220,36 @@ class ChildJob {
     // Descendants may still hold output and marker files after the selected
     // process exits. Allow the caller to read and remove them after cleanup.
     auto stop() noexcept -> DWORD {
+        const auto error = terminate();
+        if (error && owner_) {
+            owner_->cleanupErrors.emplace_back(static_cast<int>(error), std::system_category());
+            return ERROR_SUCCESS;
+        }
+        return error;
+    }
+
+  private:
+    auto terminate() noexcept -> DWORD {
         if (stopped_)
             return ERROR_SUCCESS;
         stopped_ = true;
         if (!TerminateJobObject(job_.get(), 1))
             return GetLastError();
 
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
         for (;;) {
             JOBOBJECT_BASIC_ACCOUNTING_INFORMATION accounting{};
             if (!QueryInformationJobObject(job_.get(), JobObjectBasicAccountingInformation, &accounting, sizeof(accounting), nullptr))
                 return GetLastError();
             if (accounting.ActiveProcesses == 0)
                 return ERROR_SUCCESS;
+            if (std::chrono::steady_clock::now() >= deadline)
+                return ERROR_TIMEOUT;
             Sleep(1);
         }
     }
 
-  private:
+    Owner *owner_;
     Handle job_;
     bool   stopped_ = false;
 };
@@ -163,7 +257,7 @@ class ChildJob {
 } // namespace
 
 auto runChild(const std::vector<std::string> &command, const std::filesystem::path &output, const std::function<bool()> &expired,
-              std::chrono::milliseconds pollInterval) -> ChildResult {
+              std::chrono::milliseconds pollInterval, Owner *owner) -> ChildResult {
     if (command.empty() || command.front().empty())
         throw std::invalid_argument("empty supervised command");
 
@@ -175,14 +269,28 @@ auto runChild(const std::vector<std::string> &command, const std::filesystem::pa
         appendArgument(line, wide(command[i]));
 
     SECURITY_ATTRIBUTES inheritance{.nLength = sizeof(SECURITY_ATTRIBUTES), .lpSecurityDescriptor = nullptr, .bInheritHandle = TRUE};
-    const Handle        input       = childStdio(GetStdHandle(STD_INPUT_HANDLE), GENERIC_READ, inheritance);
-    const Handle        out         = childStdout(output, inheritance);
-    const HANDLE        errorSource = output.empty() ? GetStdHandle(STD_ERROR_HANDLE) : out.get();
-    const Handle        error       = childStdio(errorSource, GENERIC_WRITE, inheritance);
+    OutputPipe          stdoutPipe, stderrPipe;
+    Handle     input = childStdio(owner && owner->options.nullInput ? nullptr : GetStdHandle(STD_INPUT_HANDLE), GENERIC_READ, inheritance);
+    const auto openOut = [&]() -> Handle {
+        if (!owner)
+            return childStdout(output, inheritance);
+        return stdoutPipe.configure(owner->options.standardOutput, STD_OUTPUT_HANDLE, owner->result.standardOutput,
+                                    owner->options.captureLimit, inheritance);
+    };
+    Handle     out       = openOut();
+    const auto openError = [&]() -> Handle {
+        if (!owner)
+            return childStdio(output.empty() ? GetStdHandle(STD_ERROR_HANDLE) : out.get(), GENERIC_WRITE, inheritance);
+        return stderrPipe.configure(owner->options.standardError, STD_ERROR_HANDLE, owner->result.standardError,
+                                    owner->options.captureLimit, inheritance);
+    };
+    Handle      error       = openError();
+    auto        environment = makeEnvironment(owner);
+    const auto *directory   = owner && !owner->options.workingDirectory.empty() ? owner->options.workingDirectory.c_str() : nullptr;
 
     // Associate the process with the job at creation. If the supervisor itself
     // is killed, closing its private job handle terminates the entire tree.
-    ChildJob              job;
+    ChildJob              job(owner);
     HANDLE                jobHandle = job.get();
     std::array<HANDLE, 3> handles{input.get(), out.get(), error.get()};
     StartupAttributes     attributes;
@@ -204,19 +312,30 @@ auto runChild(const std::vector<std::string> &command, const std::filesystem::pa
     // passed separately so spaces are unambiguous to CreateProcessW.
     const wchar_t      *application = executable.find_first_of(L"\\/:") == std::wstring::npos ? nullptr : executable.c_str();
     PROCESS_INFORMATION child{};
-    if (!CreateProcessW(application, line.data(), nullptr, nullptr, TRUE, EXTENDED_STARTUPINFO_PRESENT | CREATE_NEW_PROCESS_GROUP, nullptr,
-                        nullptr, &startup.StartupInfo, &child))
+    if (!CreateProcessW(application, line.data(), nullptr, nullptr, TRUE,
+                        EXTENDED_STARTUPINFO_PRESENT | CREATE_NEW_PROCESS_GROUP | CREATE_UNICODE_ENVIRONMENT,
+                        environment.empty() ? nullptr : environment.data(), directory, &startup.StartupInfo, &child))
         check(GetLastError(), "launch supervised command");
+    // Release inheritable duplicates as soon as the child owns its copies.
+    input.close();
+    out.close();
+    error.close();
     const Handle process(child.hProcess, "open supervised process"), thread(child.hThread, "open supervised thread");
 
+    if (owner)
+        owner->launched();
     const auto waitMs = std::clamp(pollInterval.count(), std::chrono::milliseconds::rep{0}, std::chrono::milliseconds::rep{INFINITE - 1});
     for (;;) {
+        stdoutPipe.drain(false);
+        stderrPipe.drain(false);
         const DWORD wait = WaitForSingleObject(process.get(), static_cast<DWORD>(waitMs));
         if (wait == WAIT_OBJECT_0) {
             DWORD status{};
             if (!GetExitCodeProcess(process.get(), &status))
                 check(GetLastError(), "get supervised process exit code");
             check(job.stop(), "clean up supervised process job");
+            stdoutPipe.drain(true);
+            stderrPipe.drain(true);
             return {.exit = ChildExit::exited, .status = status};
         }
         if (wait != WAIT_TIMEOUT)
@@ -224,6 +343,8 @@ auto runChild(const std::vector<std::string> &command, const std::filesystem::pa
 
         if (expired()) {
             check(job.stop(), "terminate timed-out process job");
+            stdoutPipe.drain(true);
+            stderrPipe.drain(true);
             return {.exit = ChildExit::timedOut, .status = 0};
         }
     }

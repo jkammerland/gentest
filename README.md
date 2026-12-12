@@ -212,6 +212,7 @@ contributor and design-history pages.
 | [Parameters and templates](docs/parameters.md) | Value axes, rows, numeric ranges, template matrices |
 | [Fixtures](docs/fixtures.md) | Local, suite and global lifetimes, setup and teardown, activation order |
 | [Fixture allocation hooks](docs/fixtures_allocation.md) | Custom construction and ownership with `gentest_allocate` |
+| [Child processes](docs/process.md) | Start a local worker and bound its lifetime |
 | [Death tests](docs/death_tests.md) | Check that a test terminates its process |
 | [Mocks](docs/mock_generation.md) | Mock targets, mock definitions headers, gentest mocks, the gMock and Trompeloeil backends |
 | [Logging and threads](docs/logging_and_threads.md) | `gentest::log()`, log sinks, worker threads, live output |

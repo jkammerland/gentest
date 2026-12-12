@@ -48,3 +48,21 @@ if(TARGET gentest_notifications_linux)
         set_tests_properties(notification_framework_linux_contract PROPERTIES RUN_SERIAL TRUE)
     endif()
 endif()
+
+if(TARGET gentest_notifications_native)
+    add_executable(gentest_notification_native_tests native.cpp)
+    target_link_libraries(gentest_notification_native_tests PRIVATE gentest::notifications_native)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        # Inject EINTR on the first receive after the producer exits.
+        target_compile_definitions(gentest_notification_native_tests PRIVATE GENTEST_WRAP_RECV=__wrap_recv GENTEST_REAL_RECV=__real_recv)
+        target_link_options(gentest_notification_native_tests PRIVATE "LINKER:--wrap=recv")
+    endif()
+
+    # The child needs the same emulator prefix as its parent on cross builds.
+    add_test(NAME notification_native_contract COMMAND gentest_notification_native_tests
+        --launch ${CMAKE_CROSSCOMPILING_EMULATOR} $<TARGET_FILE:gentest_notification_native_tests>)
+    set_tests_properties(notification_native_contract PROPERTIES TIMEOUT 60 LABELS notifications)
+    if(CMAKE_CROSSCOMPILING_EMULATOR)
+        set_tests_properties(notification_native_contract PROPERTIES RUN_SERIAL TRUE)
+    endif()
+endif()

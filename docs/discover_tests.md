@@ -125,6 +125,45 @@ gentest_discover_tests(my_tests PROPERTIES LABELS "project;unit")
 A case tagged `fast` gets the labels `project`, `unit` and `fast`, so
 `ctest -L fast` selects it.
 
+## Share a service across CTest entries
+
+Use a CTest fixture when independent cases can share the same service.
+For example, select the setup, clients and cleanup from one executable.
+Here the clients use a single request slot, so a resource lock serializes
+their access even under `ctest -j`.
+
+```cmake
+gentest_discover_tests(service_tests TEST_FILTER "service/start" FAIL_ON_EMPTY
+    PROPERTIES FIXTURES_SETUP worker TIMEOUT 20)
+gentest_discover_tests(service_tests TEST_FILTER "service/client/*" FAIL_ON_EMPTY
+    PROPERTIES FIXTURES_REQUIRED worker RESOURCE_LOCK mailbox TIMEOUT 15)
+gentest_discover_tests(service_tests TEST_FILTER "service/stop" FAIL_ON_EMPTY
+    PROPERTIES FIXTURES_CLEANUP worker TIMEOUT 15)
+```
+
+By default, `ctest -R '^service/client/first$'` also selects setup and
+cleanup. If setup fails, CTest skips the clients and still schedules
+cleanup. Cleanup also runs after a client fails.
+
+Each entry runs in its own process. For a service that must outlive setup,
+use a controller that runs CTest and retains the handle to
+[`gentest_supervise run`](#supervise-a-standalone-program). Give the entries
+a fresh shared directory for each run. Setup asks the controller to launch
+the service and waits for readiness before publishing its endpoint. Cleanup
+requests a stop and waits a bounded time for the controller to confirm exit.
+Make cleanup safe to repeat and tolerate partially initialized state.
+
+If CTest is killed, its cleanup entry may never run. Have the controller
+request a stop on CTest exit and keep a work deadline on the supervisor
+in case the controller also exits. If the supervisor itself dies, Windows
+closes its job handle, terminating the job. On POSIX a guardian detects
+pipe closure and kills the process group. Descendants that leave the group
+escape that protection.
+
+Use a fresh service per case when state changes could affect other cases.
+Keep an ordered sequence such as connect, update and verify in one case
+so it runs as a unit under filtering and parallel execution.
+
 ## Death tests
 
 `DEATH_EXPECT_SUBSTRING <text>` requires each registered death test to print
@@ -151,8 +190,17 @@ file. When the helper exits or a deadline expires, the supervisor terminates
 the child's job on Windows. On POSIX, it signals the child's process group
 and reaps the direct child.
 
+For cooperative shutdown, pass `--stop-file PATH --grace-ms N` before `--` and
+give the helper that same stop path. Use a fresh path distinct from the readiness
+file. To stop the service, create a regular file there and leave it in place.
+The helper should detect it, finish its work and exit. The supervisor starts
+the grace period when it sees the file and forces cleanup at the earlier of
+grace expiry and the active startup or work deadline. After forced termination
+it waits up to two seconds per direct child and guardian on POSIX or two seconds
+for the Windows job to empty. Failure to confirm cleanup is a supervision error.
+
 The supervisor returns 0 for a successful exit after readiness, 1 for an early
-or unsuccessful exit, 124 when either deadline expires, and 125 for invocation
+or unsuccessful exit, 124 when a deadline or grace period expires, and 125 for invocation
 or supervision errors. Failure diagnostics include the child's status when
 available. The caller can inspect and remove the readiness file after the run.
 

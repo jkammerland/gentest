@@ -148,6 +148,14 @@ if(_gentest_host_supervisor AND (NOT CMAKE_CROSSCOMPILING OR CMAKE_CROSSCOMPILIN
 endif()
 
 if(TARGET gentest_supervise)
+    add_executable(gentest_process_checks process_owner/main.cpp)
+    target_link_libraries(gentest_process_checks PRIVATE gentest::process)
+    target_compile_definitions(gentest_process_checks PRIVATE PROCESS_PYTHON="${Python3_EXECUTABLE}")
+    add_dependencies(gentest_test_suites gentest_process_checks)
+    add_test(NAME process_owner COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/process_owner/run.py"
+        "$<TARGET_FILE:gentest_process_checks>")
+    set_tests_properties(process_owner PROPERTIES LABELS "runner" TIMEOUT 60)
+
     gentest_add_python_program_test(NAME process_supervisor NO_EMULATOR
         PROG gentest_supervise
         SCRIPT ${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_process_supervisor.py)
@@ -5759,7 +5767,6 @@ if(GENTEST_ENABLE_PACKAGE_TESTS)
         -DPACKAGE_NAME=${PROJECT_NAME}
         -DBUILD_CONFIG=${_gentest_package_test_config}
         -DPACKAGE_TEST_USE_MODULES=OFF
-        -DPACKAGE_TEST_INJECT_CODEGEN_EXECUTABLE=ON
         ${_gentest_package_test_compiler_args})
     _gentest_add_cmake_helper_test(
         gentest_package_consumer_include_only
@@ -5768,13 +5775,14 @@ if(GENTEST_ENABLE_PACKAGE_TESTS)
         package
         -DCONSUMER_LINK_MODE=main_only
         -DPACKAGE_TEST_BUILD_EXAMPLES=ON
+        -DPACKAGE_TEST_INJECT_CODEGEN_EXECUTABLE=ON
         ${_gentest_include_only_package_args})
     set_property(TEST gentest_package_consumer_include_only APPEND PROPERTY LABELS "examples")
 
     if(TARGET gentest_supervise)
-        # Reuse the include-only package producer for the relocated supervisor consumer.
+        # The relocated consumer uses both host tools from the shared installation.
         gentest_register_package_fixture(_gentest_supervision_fixture _gentest_supervision_root
-            "${PROJECT_SOURCE_DIR}" ${_gentest_include_only_package_args})
+            "${PROJECT_SOURCE_DIR}" ${_gentest_include_only_package_args} -DPACKAGE_TEST_INJECT_CODEGEN_EXECUTABLE=OFF)
         _gentest_add_cmake_helper_test(
             gentest_package_process_supervision
             ${PROJECT_SOURCE_DIR}/tests/downstream/process_supervision

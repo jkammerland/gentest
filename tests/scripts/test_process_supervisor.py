@@ -73,6 +73,45 @@ def check_timeout_cleanup(supervisor, ready_file):
                     process.kill()
 
 
+def check_stop(supervisor, root):
+    for mode in ("cooperate", "ignore", "starting"):
+        ready = root / (mode + "-ready")
+        stop = root / (mode + "-stop")
+        program = helper("--service", str(ready), str(stop), mode)
+        args = command(supervisor, ready, program, work_ms=20000)
+        args[2:2] = ["--stop-file", str(stop), "--grace-ms", "2000" if mode == "cooperate" else "250"]
+        with subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as process:
+            try:
+                if process.stdout.readline() != "ready\n" or ready.is_file() != (mode != "starting"):
+                    raise AssertionError("service failed to start")
+                stop.touch(exist_ok=False)
+                output, error = process.communicate(timeout=10)
+                if mode == "cooperate":
+                    if process.returncode != 0 or output != "stopped\n":
+                        raise AssertionError((process.returncode, output, error))
+                elif process.returncode != 124 or "exceeded stop grace period" not in error:
+                    raise AssertionError((process.returncode, output, error))
+            finally:
+                if process.poll() is None:
+                    process.kill()
+
+        ready.unlink(missing_ok=True)
+        rejected = subprocess.run(args, capture_output=True, text=True, timeout=10)
+        if rejected.returncode != 125 or "stop file already exists" not in rejected.stderr or ready.exists():
+            raise AssertionError("stale stop file must prevent launch")
+
+
+    if sys.platform != "win32":
+        alias = root / "alias"
+        alias.symlink_to(root, target_is_directory=True)
+        ready = root / "shared"
+        args = command(supervisor, ready, helper("--service", str(ready), str(ready), "cooperate"))
+        args[2:2] = ["--stop-file", str(alias / "shared"), "--grace-ms", "250"]
+        rejected = subprocess.run(args, capture_output=True, text=True, timeout=10)
+        if rejected.returncode != 125 or "must be distinct" not in rejected.stderr:
+            raise AssertionError("aliased markers accepted")
+
+
 def main(supervisor):
     with tempfile.TemporaryDirectory() as work:
         root = Path(work)
@@ -101,9 +140,23 @@ def main(supervisor):
         wait = [sys.executable, "-c", "import threading\nthreading.Event().wait()"]
         check(root / "silent startup", wait, 124, "timed out waiting for readiness", startup_ms=250)
         check_timeout_cleanup(supervisor, root / "ready then blocked")
+        check_stop(supervisor, root)
 
 
 if __name__ == "__main__":
+    if sys.argv[1] == "--service":
+        import threading
+        _, _, ready, stop, mode = sys.argv
+        if mode != "starting":
+            Path(ready).touch(exist_ok=False)
+        print("ready", flush=True)
+        event = threading.Event()
+        if mode != "cooperate":
+            event.wait()
+        while not Path(stop).is_file():
+            event.wait(0.01)
+        print("stopped")
+        sys.exit(0)
     if sys.argv[1] == "--wait":
         sys.exit(wait_for_parent(*sys.argv[2:]))
     if sys.argv[1] == "--ready-exit":

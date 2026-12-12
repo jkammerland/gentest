@@ -5,7 +5,11 @@
 #include <chrono>
 #include <csignal>
 #include <fcntl.h>
+#include <optional>
 #include <spawn.h>
+#if defined(__linux__)
+#include <sys/syscall.h>
+#endif
 #include <stdexcept>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -71,6 +75,84 @@ struct SpawnActions {
     SpawnActions &operator=(const SpawnActions &) = delete;
 };
 
+class OutputPipe {
+  public:
+    OutputPipe()                              = default;
+    OutputPipe(const OutputPipe &)            = delete;
+    OutputPipe &operator=(const OutputPipe &) = delete;
+    ~OutputPipe() {
+        closeWriter();
+        if (reader_ >= 0)
+            ::close(reader_);
+    }
+
+    void configure(SpawnActions &actions, int target, ProcessStream policy, ProcessOutput &output, std::size_t limit) {
+        if (policy == ProcessStream::inherit)
+            return;
+        if (policy == ProcessStream::discard) {
+            check(::posix_spawn_file_actions_addopen(&actions.value, target, "/dev/null", O_WRONLY, 0), "discard child output");
+            return;
+        }
+
+        capture_ = {.output = &output, .limit = limit};
+        std::array<int, 2> pipe{};
+#if defined(__linux__)
+        if (::pipe2(pipe.data(), O_CLOEXEC) == -1)
+#else
+        if (::pipe(pipe.data()) == -1)
+#endif
+            check(errno, "create child capture pipe");
+        reader_ = pipe[0];
+        writer_ = pipe[1];
+        // Redirection actions can target any of 0, 1 or 2, including
+        // descriptors which the parent had closed before launching.
+        for (auto *fd : {&reader_, &writer_}) {
+            if (*fd <= STDERR_FILENO) {
+                const int relocated = ::fcntl(*fd, F_DUPFD_CLOEXEC, STDERR_FILENO + 1);
+                if (relocated == -1)
+                    check(errno, "relocate child capture descriptor");
+                ::close(*fd);
+                *fd = relocated;
+            }
+            if (::fcntl(*fd, F_SETFD, FD_CLOEXEC) == -1)
+                check(errno, "protect child capture descriptor");
+        }
+        if (::fcntl(reader_, F_SETFL, O_NONBLOCK) == -1)
+            check(errno, "configure child capture reader");
+        check(::posix_spawn_file_actions_adddup2(&actions.value, writer_, target), "redirect child stream");
+    }
+
+    void closeWriter() noexcept {
+        if (writer_ >= 0)
+            ::close(std::exchange(writer_, -1));
+    }
+
+    void drain(bool final) {
+        if (reader_ < 0 || capture_.output->error)
+            return;
+        std::array<char, 8192> bytes{};
+        for (int i = 0; i < (final ? 128 : 8); ++i) {
+            const auto count = ::read(reader_, bytes.data(), bytes.size());
+            if (count > 0) {
+                capture_.append(bytes.data(), static_cast<std::size_t>(count));
+                continue;
+            }
+            if (count < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)
+                capture_.output->error = std::error_code(errno, std::generic_category());
+            if (count < 0 && errno == EINTR)
+                continue;
+            return;
+        }
+        if (final)
+            capture_.output->truncated = true;
+    }
+
+  private:
+    Capture capture_;
+    int     reader_{-1};
+    int     writer_{-1};
+};
+
 struct SpawnAttributes {
     posix_spawnattr_t value{};
     SpawnAttributes() { check(::posix_spawnattr_init(&value), "initialize child process attributes"); }
@@ -81,15 +163,20 @@ struct SpawnAttributes {
 
 // This group leader holds the read end of the supervisor's liveness pipe. If
 // an outer test runner kills the supervisor, EOF still reaches the guardian.
-[[noreturn]] void watchSupervisor(const std::array<int, 2> &pipe) noexcept {
-    ::close(pipe[1]);
-
-    for (int fd = STDIN_FILENO; fd <= STDERR_FILENO; ++fd) {
-        if (fd != pipe[0])
-            ::close(fd);
+[[noreturn]] void watchSupervisor(const std::array<int, 2> &pipe, long limit) noexcept {
+    // A guardian must not keep another owner's liveness pipe open. Only
+    // async-signal-safe operations are permitted between fork and _exit.
+    if (pipe[0] != 0 && ::dup2(pipe[0], 0) == -1)
+        ::_exit(1);
+#if defined(__linux__) && defined(SYS_close_range)
+    if (::syscall(SYS_close_range, 1U, ~0U, 0) != 0)
+#endif
+    {
+        for (long fd = 1; fd < limit; ++fd)
+            ::close(static_cast<int>(fd));
     }
     char byte{};
-    while (::read(pipe[0], &byte, 1) == -1 && errno == EINTR) {}
+    while (::read(0, &byte, 1) == -1 && errno == EINTR) {}
 
     // If the supervisor died before creating this group, there are no children
     // to kill and the guardian still belongs to the launcher's group.
@@ -101,22 +188,56 @@ auto killAndReap(pid_t child) noexcept -> int {
     if (child <= 0)
         return 0;
 
+    // A competing reaper violates the ownership contract. Never signal
+    // a saved child identifier if it is no longer ours.
+    pid_t observed;
+    do {
+        observed = ::waitpid(child, nullptr, WNOHANG);
+    } while (observed == -1 && errno == EINTR);
+    if (observed != 0)
+        return observed == child ? 0 : errno;
+
     int error = 0;
     if (::kill(child, SIGKILL) == -1 && errno != ESRCH)
         error = errno;
-    pid_t reaped;
-    do {
-        reaped = ::waitpid(child, nullptr, error == 0 ? 0 : WNOHANG);
-    } while (reaped == -1 && errno == EINTR);
-    return reaped == -1 ? errno : error;
+    // A process in uninterruptible kernel work may outlive SIGKILL.
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    for (;;) {
+        const auto reaped = ::waitpid(child, nullptr, WNOHANG);
+        if (reaped == child)
+            return error;
+        if (reaped == -1 && errno != EINTR)
+            return errno;
+        if (std::chrono::steady_clock::now() >= deadline)
+            return ETIMEDOUT;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
 }
 
 class ChildGroup {
   public:
-    ChildGroup() {
+    explicit ChildGroup(Owner *owner) : owner_(owner) {
+        const auto limit = ::sysconf(_SC_OPEN_MAX);
+        if (limit < 0)
+            throw std::runtime_error("cannot determine descriptor limit");
         std::array<int, 2> pipe{};
+#if defined(__linux__)
+        if (::pipe2(pipe.data(), O_CLOEXEC) == -1)
+#else
         if (::pipe(pipe.data()) == -1)
+#endif
             check(errno, "create supervisor liveness pipe");
+        // Keep the liveness writer out of inherited standard stream slots.
+        if (pipe[1] <= STDERR_FILENO) {
+            const int writer = ::fcntl(pipe[1], F_DUPFD_CLOEXEC, STDERR_FILENO + 1);
+            const int error  = errno;
+            ::close(pipe[1]);
+            if (writer == -1) {
+                ::close(pipe[0]);
+                check(error, "relocate liveness writer");
+            }
+            pipe[1] = writer;
+        }
         if (::fcntl(pipe[1], F_SETFD, FD_CLOEXEC) == -1) {
             const int error = errno;
             ::close(pipe[0]);
@@ -126,7 +247,7 @@ class ChildGroup {
 
         guardian_ = ::fork();
         if (guardian_ == 0)
-            watchSupervisor(pipe);
+            watchSupervisor(pipe, limit);
         const int forkError = errno;
         ::close(pipe[0]);
         liveness_ = pipe[1];
@@ -163,27 +284,46 @@ class ChildGroup {
 
         const int childError = killAndReap(child_);
         const int guardError = killAndReap(guardian);
+        if (owner_) {
+            for (int code : {error, childError, guardError})
+                if (code != 0)
+                    owner_->cleanupErrors.emplace_back(code, std::generic_category());
+            return 0;
+        }
         return error != 0 ? error : (childError != 0 ? childError : guardError);
     }
 
   private:
-    pid_t guardian_ = -1;
-    pid_t child_    = -1;
-    int   liveness_ = -1;
+    Owner *owner_;
+    pid_t  guardian_ = -1;
+    pid_t  child_    = -1;
+    int    liveness_ = -1;
 };
 
 } // namespace
 
 auto runChild(const std::vector<std::string> &command, const std::filesystem::path &output, const std::function<bool()> &expired,
-              std::chrono::milliseconds pollInterval) -> ChildResult {
+              std::chrono::milliseconds pollInterval, Owner *owner) -> ChildResult {
     if (command.empty() || command.front().empty())
         throw std::invalid_argument("empty supervised command");
 
     // The standalone supervisor waits for one child at a time. SIGCHLD must
     // retain a waitable child even if the invoking shell ignored the signal.
-    interrupted = 0;
-    const SignalDisposition hangup(SIGHUP, interruptSupervisor), interrupt(SIGINT, interruptSupervisor), quit(SIGQUIT, interruptSupervisor),
-        terminate(SIGTERM, interruptSupervisor), childExit(SIGCHLD, SIG_DFL);
+    std::array<std::optional<SignalDisposition>, 5> signals;
+    if (!owner) {
+        interrupted = 0;
+        signals[0].emplace(SIGHUP, interruptSupervisor);
+        signals[1].emplace(SIGINT, interruptSupervisor);
+        signals[2].emplace(SIGQUIT, interruptSupervisor);
+        signals[3].emplace(SIGTERM, interruptSupervisor);
+        signals[4].emplace(SIGCHLD, SIG_DFL);
+    } else {
+        struct sigaction action{};
+        if (::sigaction(SIGCHLD, nullptr, &action) == -1)
+            check(errno, "inspect child signal disposition");
+        if (action.sa_handler == SIG_IGN || (static_cast<unsigned>(action.sa_flags) & static_cast<unsigned>(SA_NOCLDWAIT)) != 0)
+            throw std::runtime_error("process ownership requires waitable children");
+    }
 
     SpawnActions actions;
     if (!output.empty()) {
@@ -193,13 +333,48 @@ auto runChild(const std::vector<std::string> &command, const std::filesystem::pa
         check(::posix_spawn_file_actions_adddup2(&actions.value, STDOUT_FILENO, STDERR_FILENO), "redirect child stderr");
     }
 
-    ChildGroup      group;
+    ChildGroup      group(owner);
     SpawnAttributes attributes;
     sigset_t        childMask;
     sigemptyset(&childMask);
     check(::posix_spawnattr_setsigmask(&attributes.value, &childMask), "unblock child signals");
     check(::posix_spawnattr_setpgroup(&attributes.value, group.id()), "set child process group");
-    check(::posix_spawnattr_setflags(&attributes.value, POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_SETSIGMASK), "configure child process group");
+    short flags = POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_SETSIGMASK;
+#ifdef POSIX_SPAWN_CLOEXEC_DEFAULT
+    if (owner) {
+        flags |= POSIX_SPAWN_CLOEXEC_DEFAULT;
+        for (int fd = 0; fd <= 2; ++fd)
+            if (::fcntl(fd, F_GETFD) != -1)
+                check(::posix_spawn_file_actions_addinherit_np(&actions.value, fd), "inherit standard descriptor");
+    }
+#endif
+    check(::posix_spawnattr_setflags(&attributes.value, flags), "configure child process group");
+
+    OutputPipe               out, err;
+    std::vector<std::string> entries;
+    std::vector<char *>      environment;
+    if (owner) {
+        const auto &options = owner->options;
+        if (!options.workingDirectory.empty()) {
+#if defined(__APPLE__) || defined(__linux__) || defined(__FreeBSD__)
+            check(::posix_spawn_file_actions_addchdir_np(&actions.value, options.workingDirectory.c_str()), "configure child directory");
+#else
+            throw std::runtime_error("child working directory unsupported on this platform");
+#endif
+        }
+        if (options.environment) {
+            for (const auto &[key, value] : *options.environment)
+                entries.emplace_back(key).append("=").append(value);
+            for (auto &entry : entries)
+                environment.push_back(entry.data());
+            environment.push_back(nullptr);
+        }
+
+        if (options.nullInput)
+            check(::posix_spawn_file_actions_addopen(&actions.value, STDIN_FILENO, "/dev/null", O_RDONLY, 0), "disconnect child input");
+        out.configure(actions, STDOUT_FILENO, options.standardOutput, owner->result.standardOutput, options.captureLimit);
+        err.configure(actions, STDERR_FILENO, options.standardError, owner->result.standardError, options.captureLimit);
+    }
 
     // posix_spawnp's C interface accepts mutable pointers, but the call leaves
     // the argument strings unchanged.
@@ -210,12 +385,19 @@ auto runChild(const std::vector<std::string> &command, const std::filesystem::pa
     arguments.push_back(nullptr);
 
     pid_t child{};
-    check(::posix_spawnp(&child, arguments.front(), &actions.value, &attributes.value, arguments.data(), environ),
+    check(::posix_spawnp(&child, arguments.front(), &actions.value, &attributes.value, arguments.data(),
+                         environment.empty() ? environ : environment.data()),
           "launch supervised command");
     group.adopt(child);
+    out.closeWriter();
+    err.closeWriter();
+    if (owner)
+        owner->launched();
 
     for (;;) {
-        if (interrupted != 0)
+        out.drain(false);
+        err.drain(false);
+        if (!owner && interrupted != 0)
             throw std::runtime_error("supervisor interrupted by signal " + std::to_string(interrupted));
 
         siginfo_t info{};
@@ -226,12 +408,16 @@ auto runChild(const std::vector<std::string> &command, const std::filesystem::pa
         }
         if (info.si_pid == child) {
             check(group.stop(), "clean up supervised process group");
+            out.drain(true);
+            err.drain(true);
             return {.exit   = info.si_code == CLD_EXITED ? ChildExit::exited : ChildExit::signaled,
                     .status = static_cast<unsigned long>(info.si_status)};
         }
 
         if (expired()) {
             check(group.stop(), "terminate timed-out process group");
+            out.drain(true);
+            err.drain(true);
             return {.exit = ChildExit::timedOut, .status = 0};
         }
         std::this_thread::sleep_for(pollInterval);
