@@ -96,7 +96,7 @@ Declare a fixture parameter in one of these forms:
 | `std::shared_ptr<T>` | Shared ownership of the instance. |
 
 Type aliases work too. A case can mix local fixtures and generated values.
-An [async case](async.md#4-fixtures-own-shared-infrastructure) can take one
+An [async case](async.md#share-a-service-between-tests) can take one
 shared fixture at most. Synchronous cases can take several.
 
 Give the fixture a default constructor or provide an

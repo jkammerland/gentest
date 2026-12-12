@@ -71,7 +71,7 @@ report, including automatic progress, restores the normal timeout.
 An allowance **replaces** the current deadline. If the monitor receives a
 request for eight seconds with two seconds left, the subject has eight
 seconds left. A record received exactly at the deadline is too late.
-Keep a separate [operation deadline](async.md#3-cancellation-and-deadlines)
+Keep a separate [operation deadline](async.md#limit-how-long-a-test-waits)
 to cancel the transfer itself.
 
 ## Watch a test run
