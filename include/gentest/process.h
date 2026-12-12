@@ -2,12 +2,16 @@
 
 #include <chrono>
 #include <filesystem>
+#include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <system_error>
 #include <vector>
 
 namespace gentest {
+
+enum class ProcessStream { inherit, discard, capture };
 
 struct ProcessOptions {
     std::vector<std::string> command;
@@ -18,6 +22,20 @@ struct ProcessOptions {
     std::chrono::milliseconds startupTimeout{10000};
     std::chrono::milliseconds timeout{30000};
     std::chrono::milliseconds grace{1000};
+
+    std::filesystem::path workingDirectory;
+    // Unset inherits the environment. An engaged map replaces it.
+    std::optional<std::map<std::string, std::string>> environment;
+    bool                                              nullInput{};
+    ProcessStream                                     standardOutput{ProcessStream::inherit};
+    ProcessStream                                     standardError{ProcessStream::inherit};
+    std::size_t                                       captureLimit{65536};
+};
+
+struct ProcessOutput {
+    std::string     bytes;
+    bool            truncated{};
+    std::error_code error;
 };
 
 enum class ProcessExit { exited, signaled, launchFailed, startupTimeout, timedOut, forcedStop, supervisionFailed };
@@ -29,7 +47,13 @@ struct ProcessResult {
     std::string                  diagnostic;
     std::vector<std::error_code> cleanupErrors;
 
-    [[nodiscard]] bool success() const noexcept { return ready && exit == ProcessExit::exited && status == 0 && cleanupErrors.empty(); }
+    ProcessOutput standardOutput;
+    ProcessOutput standardError;
+
+    [[nodiscard]] bool success() const noexcept {
+        return ready && exit == ProcessExit::exited && status == 0 && cleanupErrors.empty() && !standardOutput.error &&
+               !standardError.error;
+    }
 };
 
 // A single owner for one process scope. The worker enforces deadlines

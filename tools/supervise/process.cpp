@@ -35,6 +35,18 @@ void validate(const ProcessOptions &options) {
         if (arg.find('\0') != std::string::npos)
             throw std::invalid_argument("embedded null in process argument");
 
+    if (!options.workingDirectory.empty() && !options.workingDirectory.is_absolute())
+        throw std::invalid_argument("process working directory must be absolute");
+    if (options.environment) {
+        for (const auto &[name, value] : *options.environment)
+            if (name.empty() || name.find('=') != std::string::npos || name.find('\0') != std::string::npos ||
+                value.find('\0') != std::string::npos)
+                throw std::invalid_argument("invalid process environment entry");
+    }
+    for (const auto *path : {&options.workingDirectory, &options.readyFile, &options.stopFile})
+        if (path->native().find(fs::path::value_type{}) != fs::path::string_type::npos)
+            throw std::invalid_argument("embedded null in process path");
+
     for (auto duration : {options.startupTimeout, options.timeout, options.grace})
         if (duration <= 0ms || duration > std::chrono::milliseconds(std::numeric_limits<int>::max()))
             throw std::invalid_argument("process durations must be positive and fit in a signed int in milliseconds");
@@ -89,7 +101,9 @@ struct Process::State {
                                             launched = true;
                                             observeReady();
                                         },
-                                    .cleanupErrors = result.cleanupErrors};
+                                    .cleanupErrors = result.cleanupErrors,
+                                    .options       = options,
+                                    .result        = result};
 
             const auto expired = [&] {
                 const auto now = Clock::now();

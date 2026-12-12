@@ -33,9 +33,9 @@ link just `gentest::process`. See the [complete example](../examples/process_own
 
 ## Startup and completion
 
-Pass the executable and arguments as separate UTF-8 strings. The child inherits
-the working directory, environment and standard streams. Supply fresh, distinct
-absolute paths on a local filesystem. Invalid options throw before a worker
+Pass the executable and arguments as separate UTF-8 strings. By default the child
+inherits the working directory, environment and standard streams. Supply fresh, distinct
+absolute paths on a local filesystem. An empty command or stale marker throws before a worker
 starts. The caller owns the directory and keeps both paths valid through cleanup.
 
 The worker launches the child and enforces deadlines independently. With no
@@ -59,6 +59,39 @@ state. Copy the result to retain it. Inspect `exit` first. A failed launch
 produces `launchFailed` with a diagnostic. Natural completion retains the exit
 code or POSIX signal in `status`, even before readiness. `success()` requires
 readiness, exit code zero and no cleanup errors.
+
+## Launch settings and output
+
+For example, to retain the first 4 KiB of a tool's diagnostics while discarding
+its normal output, configure the streams independently.
+
+```cpp
+gentest::Process tool({.command = {"my-tool", "--check"},
+                       .workingDirectory = work.path(),
+                       .nullInput = true,
+                       .standardOutput = gentest::ProcessStream::discard,
+                       .standardError = gentest::ProcessStream::capture,
+                       .captureLimit = 4096});
+const auto &result = tool.wait();
+const auto &diagnostics = result.standardError;
+```
+
+Use an absolute working directory. To replace the child's entire environment,
+assign a map of UTF-8 names and values to `ProcessOptions::environment`. An
+empty map clears the environment. Include any values the program needs, such
+as `SystemRoot` on Windows. Duplicate names differing only in case cause
+`launchFailed` on Windows. Use an absolute executable path when changing the
+environment or directory to avoid platform-specific search rules. These
+settings leave the parent unchanged.
+
+`nullInput` supplies EOF on standard input. Each output stream can inherit
+the caller's descriptor, discard data, or capture raw bytes in memory. Capture
+drains both pipes during execution. Each stream retains up to `captureLimit`
+bytes (default 65536), sets `truncated` on overflow and continues draining.
+Read `bytes`, `truncated` and `error` on the corresponding result after the
+worker finishes. Truncation alone does not fail a successful child. A read
+error makes `success()` false. Capture excludes output written after the
+owned scope has been retired. Use discard for sensitive streams.
 
 ## Stopping and cleanup
 

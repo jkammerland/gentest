@@ -75,6 +75,84 @@ struct SpawnActions {
     SpawnActions &operator=(const SpawnActions &) = delete;
 };
 
+class OutputPipe {
+  public:
+    OutputPipe()                              = default;
+    OutputPipe(const OutputPipe &)            = delete;
+    OutputPipe &operator=(const OutputPipe &) = delete;
+    ~OutputPipe() {
+        closeWriter();
+        if (reader_ >= 0)
+            ::close(reader_);
+    }
+
+    void configure(SpawnActions &actions, int target, ProcessStream policy, ProcessOutput &output, std::size_t limit) {
+        if (policy == ProcessStream::inherit)
+            return;
+        if (policy == ProcessStream::discard) {
+            check(::posix_spawn_file_actions_addopen(&actions.value, target, "/dev/null", O_WRONLY, 0), "discard child output");
+            return;
+        }
+
+        capture_ = {.output = &output, .limit = limit};
+        std::array<int, 2> pipe{};
+#if defined(__linux__)
+        if (::pipe2(pipe.data(), O_CLOEXEC) == -1)
+#else
+        if (::pipe(pipe.data()) == -1)
+#endif
+            check(errno, "create child capture pipe");
+        reader_ = pipe[0];
+        writer_ = pipe[1];
+        // Redirection actions can target any of 0, 1 or 2, including
+        // descriptors which the parent had closed before launching.
+        for (auto *fd : {&reader_, &writer_}) {
+            if (*fd <= STDERR_FILENO) {
+                const int relocated = ::fcntl(*fd, F_DUPFD_CLOEXEC, STDERR_FILENO + 1);
+                if (relocated == -1)
+                    check(errno, "relocate child capture descriptor");
+                ::close(*fd);
+                *fd = relocated;
+            }
+            if (::fcntl(*fd, F_SETFD, FD_CLOEXEC) == -1)
+                check(errno, "protect child capture descriptor");
+        }
+        if (::fcntl(reader_, F_SETFL, O_NONBLOCK) == -1)
+            check(errno, "configure child capture reader");
+        check(::posix_spawn_file_actions_adddup2(&actions.value, writer_, target), "redirect child stream");
+    }
+
+    void closeWriter() noexcept {
+        if (writer_ >= 0)
+            ::close(std::exchange(writer_, -1));
+    }
+
+    void drain(bool final) {
+        if (reader_ < 0 || capture_.output->error)
+            return;
+        std::array<char, 8192> bytes{};
+        for (int i = 0; i < (final ? 128 : 8); ++i) {
+            const auto count = ::read(reader_, bytes.data(), bytes.size());
+            if (count > 0) {
+                capture_.append(bytes.data(), static_cast<std::size_t>(count));
+                continue;
+            }
+            if (count < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)
+                capture_.output->error = std::error_code(errno, std::generic_category());
+            if (count < 0 && errno == EINTR)
+                continue;
+            return;
+        }
+        if (final)
+            capture_.output->truncated = true;
+    }
+
+  private:
+    Capture capture_;
+    int     reader_{-1};
+    int     writer_{-1};
+};
+
 struct SpawnAttributes {
     posix_spawnattr_t value{};
     SpawnAttributes() { check(::posix_spawnattr_init(&value), "initialize child process attributes"); }
@@ -272,6 +350,32 @@ auto runChild(const std::vector<std::string> &command, const std::filesystem::pa
 #endif
     check(::posix_spawnattr_setflags(&attributes.value, flags), "configure child process group");
 
+    OutputPipe               out, err;
+    std::vector<std::string> entries;
+    std::vector<char *>      environment;
+    if (owner) {
+        const auto &options = owner->options;
+        if (!options.workingDirectory.empty()) {
+#if defined(__APPLE__) || defined(__linux__) || defined(__FreeBSD__)
+            check(::posix_spawn_file_actions_addchdir_np(&actions.value, options.workingDirectory.c_str()), "configure child directory");
+#else
+            throw std::runtime_error("child working directory unsupported on this platform");
+#endif
+        }
+        if (options.environment) {
+            for (const auto &[key, value] : *options.environment)
+                entries.emplace_back(key).append("=").append(value);
+            for (auto &entry : entries)
+                environment.push_back(entry.data());
+            environment.push_back(nullptr);
+        }
+
+        if (options.nullInput)
+            check(::posix_spawn_file_actions_addopen(&actions.value, STDIN_FILENO, "/dev/null", O_RDONLY, 0), "disconnect child input");
+        out.configure(actions, STDOUT_FILENO, options.standardOutput, owner->result.standardOutput, options.captureLimit);
+        err.configure(actions, STDERR_FILENO, options.standardError, owner->result.standardError, options.captureLimit);
+    }
+
     // posix_spawnp's C interface accepts mutable pointers, but the call leaves
     // the argument strings unchanged.
     std::vector<char *> arguments;
@@ -281,13 +385,18 @@ auto runChild(const std::vector<std::string> &command, const std::filesystem::pa
     arguments.push_back(nullptr);
 
     pid_t child{};
-    check(::posix_spawnp(&child, arguments.front(), &actions.value, &attributes.value, arguments.data(), environ),
+    check(::posix_spawnp(&child, arguments.front(), &actions.value, &attributes.value, arguments.data(),
+                         environment.empty() ? environ : environment.data()),
           "launch supervised command");
     group.adopt(child);
+    out.closeWriter();
+    err.closeWriter();
     if (owner)
         owner->launched();
 
     for (;;) {
+        out.drain(false);
+        err.drain(false);
         if (!owner && interrupted != 0)
             throw std::runtime_error("supervisor interrupted by signal " + std::to_string(interrupted));
 
@@ -299,12 +408,16 @@ auto runChild(const std::vector<std::string> &command, const std::filesystem::pa
         }
         if (info.si_pid == child) {
             check(group.stop(), "clean up supervised process group");
+            out.drain(true);
+            err.drain(true);
             return {.exit   = info.si_code == CLD_EXITED ? ChildExit::exited : ChildExit::signaled,
                     .status = static_cast<unsigned long>(info.si_status)};
         }
 
         if (expired()) {
             check(group.stop(), "terminate timed-out process group");
+            out.drain(true);
+            err.drain(true);
             return {.exit = ChildExit::timedOut, .status = 0};
         }
         std::this_thread::sleep_for(pollInterval);

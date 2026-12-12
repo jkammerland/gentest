@@ -21,6 +21,87 @@ auto utf8(const std::filesystem::path &path) -> std::string {
     return {bytes.begin(), bytes.end()};
 }
 
+void checkStreams(const std::filesystem::path &root, unsigned long port, const char *systemRoot) {
+    using gentest::ProcessStream;
+    const auto                         program = R"(
+import os, pathlib, sys
+assert pathlib.Path.cwd().samefile(sys.argv[1])
+assert not sys.stdin.buffer.read()
+assert os.environ["CHILD"] == "with spaces=value"
+assert "SHOULD_NOT_INHERIT" not in os.environ
+sys.stdout.buffer.write(b"output\x00" + b"a"*262144)
+sys.stderr.buffer.write(b"error" + b"b"*262144)
+)";
+    const auto                         parent  = std::filesystem::current_path();
+    std::map<std::string, std::string> environment{{"CHILD", "with spaces=value"}};
+    if (*systemRoot)
+        environment.emplace("SystemRoot", systemRoot);
+    Process     child({.command          = {PROCESS_PYTHON, "-c", program, utf8(root)},
+                       .workingDirectory = root,
+                       .environment      = environment,
+                       .nullInput        = true,
+                       .standardOutput   = ProcessStream::capture,
+                       .standardError    = ProcessStream::capture,
+                       .captureLimit     = 8});
+    const auto &result = child.wait();
+    require(result.success(), "configured launch failed");
+    require(result.standardOutput.bytes == std::string("output\0a", 8) && result.standardOutput.truncated, "stdout limit");
+    require(result.standardError.bytes == "errorbbb" && result.standardError.truncated, "stderr limit");
+    require(std::filesystem::current_path() == parent, "parent directory changed");
+
+    Process     discard({.command        = {PROCESS_PYTHON, "-c", "import os; os.write(1,b'secret'); os.write(2,b'exact')"},
+                         .standardOutput = ProcessStream::discard,
+                         .standardError  = ProcessStream::capture,
+                         .captureLimit   = 5});
+    const auto &exact = discard.wait();
+    require(exact.success() && exact.standardOutput.bytes.empty() && !exact.standardOutput.truncated &&
+                exact.standardError.bytes == "exact" && !exact.standardError.truncated,
+            "stream isolation or exact limit");
+
+    const auto  marker = root / "writer";
+    Process     writer({.command        = {PROCESS_PYTHON, "-c", R"(
+import os, pathlib, sys
+os.write(1,b'first')
+pathlib.Path(sys.argv[1]).touch()
+while True:
+    os.write(1,b'x'*8192)
+)",
+                                           utf8(marker)},
+                        .readyFile      = marker,
+                        .timeout        = 250ms,
+                        .standardOutput = ProcessStream::capture,
+                        .captureLimit   = 5});
+    const auto &deadline = writer.wait();
+    require(deadline.exit == ProcessExit::timedOut && deadline.standardOutput.bytes == "first" && deadline.standardOutput.truncated,
+            "writer starved deadline");
+
+    // The root exits while a descendant retains both writers. The owner
+    // must retire the group before finishing the capture.
+    Process     tree({.command        = {PROCESS_PYTHON, "-c", R"py(
+import pathlib, subprocess, sys, time
+program = """
+import pathlib, socket, sys
+with socket.create_connection(('127.0.0.1', int(sys.argv[1])), timeout=30) as peer:
+    peer.sendall(b'R')
+    if peer.recv(1) != b'A':
+        raise RuntimeError("no handshake")
+    pathlib.Path(sys.argv[2]).touch()
+    peer.recv(1)
+"""
+child = subprocess.Popen([sys.executable, "-c", program, *sys.argv[1:]], stdout=sys.stdout, stderr=sys.stderr)
+while not pathlib.Path(sys.argv[2]).exists():
+    if child.poll() is not None:
+        raise RuntimeError("descendant exited before handshake")
+    time.sleep(0.01)
+sys.stdout.buffer.write(b"root")
+)py",
+                                         std::to_string(port), utf8(root / "connected")},
+                      .standardOutput = ProcessStream::capture,
+                      .standardError  = ProcessStream::capture});
+    const auto &retired = tree.wait();
+    require(retired.success() && retired.standardOutput.bytes == "root" && !retired.standardOutput.truncated, "inherited pipes");
+}
+
 void check(const std::filesystem::path &root) {
     auto       ready   = root / "ready";
     auto       stop    = root / "stop";
@@ -84,10 +165,11 @@ ack.touch()
 } // namespace
 
 int main(int argc, char **argv) {
-    if (argc != 2)
+    if (argc != 4)
         return 2;
     try {
         check(argv[1]);
+        checkStreams(argv[1], std::stoul(argv[2]), argv[3]);
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';
         return 1;
