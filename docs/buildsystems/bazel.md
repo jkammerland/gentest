@@ -1,43 +1,32 @@
 # Bazel
 
-This page shows how to use gentest in a Bazel project with Bzlmod. Load
-gentest's rules from `@gentest//bazel:defs.bzl`. They run `gentest_codegen` as
-Bazel actions and wrap the results in `cc_library` and `cc_test` targets. Don't
-load `build_defs/gentest.bzl`; it is gentest's internal implementation.
-
-The rules support header registration (the `*_textual` rules) and named
-modules (the `*_modules` rules). In gentest's Bazel API, textual means header
-registration. To compare Bazel with the other integrations, see
-[Choosing a build system](downstream_consumers.md).
-
-Codegen actions take `gentest_codegen` and the host Clang from an exec
-toolchain. For local work, gentest registers a fallback toolchain that builds
-`gentest_codegen` from source and uses the Clang named by
-`GENTEST_BAZEL_LOCAL_CLANG`. For remote execution or cached builds, register a
-packaged toolchain as described in
-[Exec toolchain contract](#exec-toolchain-contract).
+Use the Bzlmod rules in `@gentest//bazel:defs.bzl`. Choose `*_textual`
+for [tests declared in headers](../writing_tests.md) or `*_modules` for
+[named modules](#named-modules).
 
 ## Quick start
 
-You need:
+For a local build on Linux or macOS, install Bazel 9, Clang, CMake and the
+[LLVM/Clang development packages](../install/linux.md). Bazel builds the
+generator on first use. For Windows, remote execution or cached code
+generation, [register a packaged toolchain](#exec-toolchain-contract).
 
-- Linux or macOS; the local fallback doesn't run on Windows;
-- Bazel 9 (gentest's own `.bazelversion` pins 9.0.1);
-- a gentest source checkout;
-- a host Clang, CMake, and the LLVM/Clang development packages: the first
-  build compiles `gentest_codegen` with CMake (see
-  [Install gentest on Linux](../install/linux.md)).
+Clone gentest beside your project. Run the commands from your project root.
+
+```bash
+git clone https://github.com/jkammerland/gentest.git ../gentest
+```
 
 `MODULE.bazel`:
 
 ```starlark
 module(name = "my_tests")
 
-bazel_dep(name = "gentest", version = "2.0.0")
+bazel_dep(name = "gentest", version = "2.2.0")
 
 local_path_override(
     module_name = "gentest",
-    path = "/path/to/gentest",
+    path = "../gentest",
 )
 ```
 
@@ -71,12 +60,18 @@ inline void addition() {
 } // namespace demo
 ```
 
-Build and run:
+Run the suite and list its cases.
 
 ```bash
 export GENTEST_BAZEL_LOCAL_CLANG=/usr/lib/llvm-23/bin/clang++
-bazel test --repo_env=GENTEST_BAZEL_LOCAL_CLANG //:my_tests
-bazel run --repo_env=GENTEST_BAZEL_LOCAL_CLANG //:my_tests -- --list
+bazel test \
+  --repo_env=GENTEST_BAZEL_LOCAL_CLANG \
+  //:my_tests
+bazel run \
+  --repo_env=GENTEST_BAZEL_LOCAL_CLANG \
+  //:my_tests \
+  -- \
+  --list
 ```
 
 On macOS, also name the SDK:
@@ -84,24 +79,28 @@ On macOS, also name the SDK:
 ```bash
 export GENTEST_BAZEL_LOCAL_CLANG=/opt/homebrew/opt/llvm/bin/clang++
 export GENTEST_BAZEL_LOCAL_SDKROOT="$(xcrun --show-sdk-path)"
-bazel test --repo_env=GENTEST_BAZEL_LOCAL_CLANG --repo_env=GENTEST_BAZEL_LOCAL_SDKROOT //:my_tests
+bazel test \
+  --repo_env=GENTEST_BAZEL_LOCAL_CLANG \
+  --repo_env=GENTEST_BAZEL_LOCAL_SDKROOT \
+  //:my_tests
 ```
 
 `gentest_attach_codegen_textual` creates a `cc_test`, so `bazel test` runs all
 of its cases in one process. Use `bazel run` to pass runner options such as
 `--list` or `--run=demo/addition` (see [Command-line options](../command_line.md)).
 
-The first build compiles `gentest_codegen` with CMake
-(`@gentest//:gentest_codegen`) using one job, which takes a few minutes. That
-step finds Clang and the LLVM/Clang CMake packages through `CC`, `CXX`,
-`LLVM_DIR` and `Clang_DIR`, or in common install
-locations: `/usr/lib/llvm-<N>`, `/usr/lib64/llvm<N>` and Homebrew's
-`llvm@<N>`. If it stops with `gentest bazel: supported LLVM_DIR not found`,
-set those variables and forward them to the tool build, for example with
-`--host_action_env=LLVM_DIR --host_action_env=Clang_DIR`.
+If the generator build can't find LLVM, forward its CMake package paths
+to the host build. Adjust the prefix for your installation.
 
-The fallback's codegen actions don't use remote execution or any action cache;
-see [Local fallback](#local-fallback).
+```bash
+export LLVM_DIR=/usr/lib/llvm-23/lib/cmake/llvm
+export Clang_DIR=/usr/lib/llvm-23/lib/cmake/clang
+bazel test \
+  --repo_env=GENTEST_BAZEL_LOCAL_CLANG \
+  --host_action_env=LLVM_DIR \
+  --host_action_env=Clang_DIR \
+  //:my_tests
+```
 
 ## Standalone process libraries
 
@@ -120,12 +119,10 @@ notification model. Neither library requires a test runner or code generation.
 | `gentest_attach_codegen_modules` | A `cc_test` from a named-module interface unit. |
 | `gentest_add_mocks_modules` | A `cc_library` with a generated mock module. |
 | `gentest_codegen_toolchain` | The toolchain that supplies `gentest_codegen` and the host Clang. See [Exec toolchain contract](#exec-toolchain-contract). |
-| `GentestGeneratedInfo` | Not a rule: the information a mock target's codegen step passes to the codegen of tests that use it (include roots, definitions, module names, inputs). You need it only to write your own rules. |
-| `gentest_suite` | A shorthand for gentest's own repository layout: a `cc_test` named `gentest_<name>_bazel` from `tests/<name>/cases.cpp` (and `tests/<name>/cases.hpp` when it exists), linked with `gentest_main`. Use `gentest_attach_codegen_textual` in your project. |
+| `gentest_death_test` | A separate test for one [death case](#death-tests). |
 
-Create mock targets first, then list them in a test target's `mock_targets`.
-The test and mock rules also accept `codegen_host_clang`, but only to stop
-analysis when it is not empty: register an exec toolchain instead.
+For a complete workspace with mocks and modules, see the
+[Bzlmod example](../../tests/downstream/bazel_bzlmod_consumer).
 
 ## Test targets
 
@@ -150,17 +147,10 @@ analysis when it is not empty: register an exec toolchain instead.
 | `source_includes` | Include directories relative to the target package, shared by codegen and the compiler. Declare the headers in `source_hdrs` or `deps`. |
 | `linkopts`, `visibility` | Passed to the `cc_test`. |
 
-Codegen runs as a Bazel action and reads only declared files. Declare every
-header it reads through `source_hdrs` (files in this package), `deps` (headers
-from other packages), a mock target, or gentest's own headers. A label from
-another package in `source_hdrs` stops loading with:
-
-```text
-source_hdrs accepts same-package file paths only; move '<label>' to deps so its CcInfo preserves cross-package include semantics
-```
-
-For example, a test whose definitions live in a `.cpp` file and that uses a
-library from another package:
+Declare every header the generator reads. Put headers in this package
+in `source_hdrs`. Use `deps` for libraries in other packages and
+`mock_targets` for [generated mocks](#mocks). For example, a suite with
+out-of-line definitions can depend on a library in another package.
 
 ```starlark
 gentest_attach_codegen_textual(
@@ -280,23 +270,30 @@ gentest_attach_codegen_modules(
 )
 ```
 
-In this example `tests/service.cppm` exports `app.service`,
-`tests/mock_defs.cppm` exports `app.mock_defs` (it declares the mock alias and
-re-exports `gentest.mock` and `app.service`), and `tests/cases.cppm` exports
-`app.cases` and imports `gentest` and `app.mocks`. `tests/main.cpp` imports
-`gentest` and `app.cases` and calls `gentest::run_all_tests`. Cases and
-fixtures in a module must be exported; see [Named modules](../modules.md). The
-tested example has complete files of this shape, with other module names, in
+Export the cases and fixtures in `app.cases`. In `tests/mock_defs.cppm`,
+export `app.mock_defs`, re-export `gentest.mock` and `app.service`, and
+declare the mock alias. Import `gentest` and `app.mocks` from `app.cases`.
+See [Named modules](../modules.md) and the complete source files in
 [`tests/downstream/bazel_bzlmod_consumer/tests`](../../tests/downstream/bazel_bzlmod_consumer/tests).
 
-Build and run:
+Run the suite and list its cases.
 
 ```bash
 export CC=/usr/lib/llvm-23/bin/clang
 export CXX=/usr/lib/llvm-23/bin/clang++
 export GENTEST_BAZEL_LOCAL_CLANG=/usr/lib/llvm-23/bin/clang++
-bazel test --repo_env=CC --repo_env=CXX --repo_env=GENTEST_BAZEL_LOCAL_CLANG //:my_module_tests
-bazel run --repo_env=CC --repo_env=CXX --repo_env=GENTEST_BAZEL_LOCAL_CLANG //:my_module_tests -- --list
+bazel test \
+  --repo_env=CC \
+  --repo_env=CXX \
+  --repo_env=GENTEST_BAZEL_LOCAL_CLANG \
+  //:my_module_tests
+bazel run \
+  --repo_env=CC \
+  --repo_env=CXX \
+  --repo_env=GENTEST_BAZEL_LOCAL_CLANG \
+  //:my_module_tests \
+  -- \
+  --list
 ```
 
 `gentest_attach_codegen_modules` takes the attributes of
@@ -393,35 +390,15 @@ The attributes `local_only`, `local_clang_path` and `local_macos_sdk_root` are
 for gentest's local fallback; don't set them in a packaged toolchain. Analysis
 stops with a message that names the attribute when a required one is missing.
 
-How codegen actions use the toolchain:
+Match `exec_compatible_with` to `exec_os` using `@platforms//os:linux`,
+`@platforms//os:osx` or `@platforms//os:windows`. Bazel uses these
+constraints to select the toolchain.
 
-- Each action gets `codegen` and `clang` with their runfiles, `runtime_files`
-  and the marker files as inputs. Only named-module actions get
-  `clang_scan_deps`.
-- On Linux and Windows, gentest passes `-nostdinc` and adds back only the
-  declared C++ and system include roots, in order, so no installed system
-  headers outside them reach the action.
-- On macOS, gentest passes `-nostdinc++`, adds back the declared C++ roots, and
-  sets `SDKROOT` to the declared SDK path.
-- Apart from `SDKROOT`, the action environment is empty, so `PATH` and
-  variables such as `GENTEST_CODEGEN_HOST_CLANG` have no effect in Bazel
-  builds.
-
-`exec_os` doesn't constrain Bazel's toolchain resolution. Give every
-`toolchain(...)` the matching `exec_compatible_with`: `@platforms//os:linux`,
-`@platforms//os:osx` or `@platforms//os:windows`. Otherwise Bazel can select a
-packaged toolchain for the wrong execution platform before gentest sees
-`exec_os`.
-
-A label that points at an absolute host path, or at a ccache wrapper, is not
-portable to remote executors. On macOS, a copy of `/usr/bin/clang++` alone is
-not a packaged toolchain: its resource directory belongs to the active Xcode
-toolchain. Use the local fallback for that driver, or package a relocatable
-LLVM distribution together with its resource and runtime files.
-
-When no codegen toolchain matches, analysis stops with
-`<target>: missing Gentest exec codegen toolchain. ...`, followed by what to
-register.
+Package a relocatable LLVM distribution including its resource headers and
+runtime files. Include LLVM and Clang DLLs on Windows. The actions have no
+host `PATH`. On macOS, package the SDK and its settings file as well.
+Clang 23 and newer read SDK settings that Bazel's local macOS C++ toolchain
+may omit.
 
 ## Local fallback
 
@@ -435,57 +412,6 @@ variables; pass each one with `--repo_env`:
 | `GENTEST_BAZEL_LOCAL_CLANG_SCAN_DEPS` | The `clang-scan-deps` to use. Default: `clang-scan-deps-<N>` (for a Clang named `clang++-<N>` or `clang-<N>`) or `clang-scan-deps` next to the Clang, then the same names on `PATH`. |
 | `GENTEST_BAZEL_LOCAL_SDKROOT` | macOS only, and required there: the SDK path, for example from `xcrun --show-sdk-path`. It must contain `SDKSettings.json` or `SDKSettings.plist`. |
 
-The fallback:
-
-- uses `@gentest//:gentest_codegen`, which builds `gentest_codegen` on the
-  host with CMake (a Release build of the `gentest_codegen` target);
-- runs codegen with the absolute path of your Clang and, on macOS, of your
-  SDK;
-- marks every codegen action `no-remote`, `no-cache` and `no-sandbox`, which
-  disables remote execution and every action cache, including the local and
-  disk caches;
-- registers for Linux and macOS execution platforms only. On Windows, register
-  a packaged toolchain whose `runtime_files` contain the LLVM and Clang DLLs
-  and Clang's resource headers.
-
-Use the fallback for local correctness checks. When you register a packaged
-toolchain for cached or remote builds, leave `GENTEST_BAZEL_LOCAL_CLANG`
-unset.
-
-## Generated files and caching
-
-Each rule writes its generated files to `gen/<name>/` in its package's output
-directory, among them `<name>.artifact_manifest.json` for test rules (see
-[Codegen artifact protocols](../codegen_artifact_protocols.md)). The generated
-registration sources never include your `src`, and a module test compiles its
-`src` unchanged. The rules also create helper targets named `<name>__codegen`
-(with `<name>__codegen__srcs` and similar file groups) and
-`<name>__source_hdr`; don't use those names for your own targets.
-
-With a packaged toolchain, codegen actions have fixed arguments, declared
-inputs and outputs, and an empty environment, so Bazel's local, disk and remote
-caches reuse them; gentest keeps no parse cache of its own. A change to any
-declared header reruns codegen. To check cache reuse, inspect the actions with
-`bazel aquery`, then confirm with `--subcommands` or an execution log that a
-second build doesn't run codegen.
-
-## Limitations and tested example
-
-- gentest's Bazel support builds from source; there is no prebuilt binary
-  package.
-- Named-module builds depend on your C++ toolchain's module support.
-- Bazel's local macOS C++ toolchain doesn't declare an SDK settings file that
-  Clang 23 and newer read, so gentest's macOS consumer test is skipped with
-  those Clang versions.
-
-[`tests/downstream/bazel_bzlmod_consumer`](../../tests/downstream/bazel_bzlmod_consumer)
-is a complete consumer workspace with header-registration and module tests and
-mocks. The CTest test `gentest_bazel_bzlmod_consumer` builds and runs it with
-the local fallback; CI runs it on Ubuntu 24.04 and Fedora 43. On macOS, CI runs
-only `gentest_bazel_codegen_action_cache`, which checks codegen command lines
-and cache reuse with a packaged toolchain. CI doesn't build with Bazel on
-Windows. To run the consumer test in a gentest build tree:
-
-```bash
-ctest --preset=debug-system --output-on-failure -R '^gentest_bazel_bzlmod_consumer$'
-```
+The fallback runs unsandboxed on Linux and macOS and disables remote
+execution and all action caches for code generation. Leave
+`GENTEST_BAZEL_LOCAL_CLANG` unset when using a packaged toolchain.

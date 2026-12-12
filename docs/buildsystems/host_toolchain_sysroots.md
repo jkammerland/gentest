@@ -1,56 +1,53 @@
 # Host toolchains and cross-compiling
 
-`gentest_codegen` runs on the machine that runs your build, and it uses a Clang
-executable from that machine. This page shows how codegen finds that Clang, how
-to choose a different one, and how to build your tests for another target or
-against a sysroot.
+For a native build, start with your [build system's guide](downstream_consumers.md).
+If code generation picks the wrong compiler, [set the host Clang](#set-the-host-clang).
+For a cross build, keep two sets of tools separate.
 
 ## Two compilers
 
-Your project's compiler builds the tests; it can be Clang, GCC, MSVC or a
-cross compiler. `gentest_codegen` parses your sources with the Clang libraries
-it was built with, and runs a Clang executable from the build machine, the host
-Clang, to find Clang's built-in headers and to precompile named-module
-interfaces. For named modules it also runs `clang-scan-deps`.
+| Where it runs | What you need | What it does |
+| --- | --- | --- |
+| Build machine | `gentest_codegen`, host Clang and, for modules, `clang-scan-deps` | Read test declarations using the target's headers and flags. |
+| Build machine | Your target compiler, such as `aarch64-linux-gnu-g++` | Compile the runtime, tests and generated registrations for the target. |
+| Target or emulator | Your test executable and its shared libraries | List and run the compiled tests. |
 
-In a native build you usually set nothing: if your compiler is Clang, codegen
-uses it, and otherwise it looks for a Clang on `PATH`. A cross build also needs
-a `gentest_codegen` built for the build machine, because one built for the
-target can't run there.
+Start with [CMake and QEMU](#cross-compile-a-cmake-project),
+[QNX](#qnx-toolchains) or [Meson, Xmake and Bazel](#cross-compile-with-meson-xmake-or-bazel).
 
 ## Cross-compile a CMake project
 
-This example builds tests for 64-bit Arm Linux on an x86-64 Linux machine. It
-uses the GNU cross compiler (`aarch64-linux-gnu-g++`, for example from Ubuntu's
-`g++-aarch64-linux-gnu` package) and runs the tests under QEMU (Ubuntu's
-`qemu-user` package). It takes three builds: `gentest_codegen` for the build
-machine, the gentest runtime for the target, and your project. Run the commands
-from your project directory, with a gentest source checkout in its `gentest`
-subdirectory.
+Build an Arm Linux executable on x86-64 Linux, then run it under QEMU.
+Start in your project directory with a gentest checkout in `gentest/`.
+On Ubuntu, install the cross compiler and emulator alongside the
+[native build prerequisites](../install/linux.md).
+
+```bash
+sudo apt install g++-aarch64-linux-gnu qemu-user
+```
 
 ### Build gentest_codegen for the build machine
 
-Build the host tools with the `host-codegen` preset of the gentest checkout:
+Use the same gentest version for both builds. If you have a matching
+native installation, set `host_tools` to its `bin` directory and skip the
+host build. Otherwise run the preset in a subshell so the remaining
+commands still run from your project directory.
 
 ```bash
-cd gentest
-cmake --preset=host-codegen
-cmake --build --preset=host-codegen
-cd ..
+(
+  cd gentest &&
+  cmake --workflow \
+    --preset=host-codegen
+)
+host_tools="$PWD/gentest/build/host-codegen/tools"
 ```
 
-This builds `gentest_codegen` and the death-test supervisor, `gentest_supervise`,
-in `gentest/build/host-codegen/tools/`. The build needs
-Ninja and the LLVM/Clang development packages, version 19 or newer. If CMake
-can't find them, add `-DLLVM_DIR=...` and `-DClang_DIR=...` to the first
-`cmake` command (see [Install gentest on Linux](../install/linux.md)). The
-`bin/gentest_codegen` of a native gentest install works as well. Either way,
-use the same gentest version as the runtime you build next, because generated
-code relies on gentest's internal headers.
+This directory contains `gentest_codegen` and the death-test supervisor
+`gentest_supervise`.
 
 ### Build gentest for the target
 
-Write a toolchain file for the target:
+Create `toolchains/aarch64-linux-gnu.cmake`.
 
 ```cmake
 # toolchains/aarch64-linux-gnu.cmake
@@ -74,14 +71,18 @@ set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
 set(CMAKE_CROSSCOMPILING_EMULATOR qemu-aarch64 -L /usr/aarch64-linux-gnu)
 ```
 
-Build the gentest runtime with it and install it into a prefix for the target:
+Install the Arm runtime into its own prefix. Keep using the same shell for the next step.
 
 ```bash
-cmake -S gentest -B gentest-aarch64-build -G Ninja \
+toolchain="$PWD/toolchains/aarch64-linux-gnu.cmake"
+target_prefix="$HOME/.local/gentest-aarch64"
+cmake -S gentest \
+  -B gentest-aarch64-build \
+  -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_TOOLCHAIN_FILE="$PWD/toolchains/aarch64-linux-gnu.cmake" \
+  -DCMAKE_TOOLCHAIN_FILE="$toolchain" \
   -Dgentest_INSTALL=ON \
-  -DCMAKE_INSTALL_PREFIX="$HOME/.local/gentest-aarch64"
+  -DCMAKE_INSTALL_PREFIX="$target_prefix"
 cmake --build gentest-aarch64-build
 cmake --install gentest-aarch64-build
 ```
@@ -92,7 +93,7 @@ installs it into the same prefix.
 
 ### Build and run your tests
 
-Your project's files are the same as for a native build. `CMakeLists.txt`:
+In your project directory, create `CMakeLists.txt`.
 
 ```cmake
 cmake_minimum_required(VERSION 3.31)
@@ -109,7 +110,7 @@ gentest_attach_codegen(my_tests)
 gentest_discover_tests(my_tests)
 ```
 
-`cases.hpp`:
+Add one test in `cases.hpp`.
 
 ```cpp
 #pragma once
@@ -133,47 +134,38 @@ Configure with the same toolchain file. Add the target prefix to
 pass the host code generator:
 
 ```bash
-cmake -S . -B build-aarch64 -G Ninja \
-  -DCMAKE_TOOLCHAIN_FILE="$PWD/toolchains/aarch64-linux-gnu.cmake" \
-  -DCMAKE_FIND_ROOT_PATH="$HOME/.local/gentest-aarch64" \
-  -DGENTEST_CODEGEN_EXECUTABLE="$PWD/gentest/build/host-codegen/tools/gentest_codegen" \
+cmake -S . \
+  -B build-aarch64 \
+  -G Ninja \
+  -DCMAKE_TOOLCHAIN_FILE="$toolchain" \
+  -DCMAKE_FIND_ROOT_PATH="$target_prefix" \
+  -DGENTEST_CODEGEN_EXECUTABLE="$host_tools/gentest_codegen" \
   -DGENTEST_CODEGEN_HOST_CLANG=/usr/lib/llvm-23/bin/clang++
 cmake --build build-aarch64
-ctest --test-dir build-aarch64 --output-on-failure
+ctest --test-dir build-aarch64 \
+  --output-on-failure
 ```
 
-The compile commands name a GCC, so codegen would look for a Clang itself;
-`GENTEST_CODEGEN_HOST_CLANG` names the Clang of the LLVM that you built
-`gentest_codegen` with. Without
-`GENTEST_CODEGEN_EXECUTABLE` or `GENTEST_CODEGEN_TARGET`, a cross build stops
-at configure with `cross-compiling requires a host gentest_codegen`.
-
-`gentest_discover_tests()` and CTest run the test executable through
-`CMAKE_CROSSCOMPILING_EMULATOR`. With the default `POST_BUILD` discovery, the
-build itself runs it once to list the cases; `DISCOVERY_MODE PRE_TEST` moves
-that step to `ctest` (see [CTest integration](../discover_tests.md)).
+CTest should report `demo/addition` as passed. The toolchain file sets
+`CMAKE_CROSSCOMPILING_EMULATOR`, so both discovery and CTest invoke QEMU.
+To defer discovery until you run CTest, use
+[`DISCOVERY_MODE PRE_TEST`](../discover_tests.md#discovery-modes).
 
 ### What CMake passes to codegen
 
-`gentest_attach_codegen()` gives codegen:
+CMake forwards the compile commands and target include directories. Check
+these toolchain settings before adding flags to individual targets.
 
-- each source's compile command from `compile_commands.json`, run with the
-  host Clang when the command names another compiler;
-- in a cross build, `--target=` from `CMAKE_CXX_COMPILER_TARGET` (or
-  `CMAKE_C_COMPILER_TARGET`), `--sysroot=` from `CMAKE_SYSROOT`, and
-  `--gcc-toolchain=` set to the parent of the compiler's directory (`/usr` for
-  `/usr/bin/aarch64-linux-gnu-g++`);
-- `-isystem` for each of the compiler's implicit include directories, so codegen
-  sees the target's standard library headers;
-- `GENTEST_CODEGEN_DEFAULT_CLANG_ARGS`, then the `CLANG_ARGS` of
-  `gentest_attach_codegen()`. The default arguments are
-  `-Wno-unknown-attributes;-Wno-attributes;-Wno-unknown-warning-option`; set
-  the variable empty to drop them.
+| CMake setting | What codegen receives |
+| --- | --- |
+| `CMAKE_CXX_COMPILER_TARGET` or `CMAKE_C_COMPILER_TARGET` | `--target`, including for GCC cross compilers |
+| `CMAKE_SYSROOT` | `--sysroot` |
+| Cross compiler location | `--gcc-toolchain` derived from the compiler prefix |
+| `GENTEST_CODEGEN_DEFAULT_CLANG_ARGS` | Common parser flags for all targets |
+| `CLANG_ARGS` on a test or mock target | Final overrides for that target |
 
-Don't repeat `--target` or `--sysroot` in `CLANG_ARGS`; because `CLANG_ARGS`
-come last, you can use them to override one. With a Clang cross compiler, the
-compile commands name that Clang and codegen uses it, so you rarely need
-`GENTEST_CODEGEN_HOST_CLANG`.
+For example, the Arm toolchain above already supplies the target triple.
+Only add `--target` to `CLANG_ARGS` if you need to override it.
 
 ### Use an imported target for the code generator
 
@@ -187,18 +179,20 @@ set_target_properties(host_gentest_codegen PROPERTIES
 set(GENTEST_CODEGEN_TARGET host_gentest_codegen)
 ```
 
-A cross build rejects a target that isn't imported, because a target built in
-the cross build can't run on the build machine.
+
 
 ## QNX toolchains
 
-For QNX, the host Clang needs to parse your test headers against the QNX sysroot.
+Check whether host Clang accepts the target flags from your QNX toolchain.
+For Arm64, QNX SDP 8 uses the `q++` variant `gcc_ntoaarch64le`.
+Setting `CMAKE_CXX_COMPILER_TARGET` to that value exposes two incompatible
+arguments to Clang 23.
 
-For 64-bit Arm, QNX SDP 8 uses the `q++` variant `gcc_ntoaarch64le`.
-When the toolchain sets `CMAKE_CXX_COMPILER_TARGET` to that value, Gentest
-passes `--target=gcc_ntoaarch64le` to host Clang and picks up
-`-Vgcc_ntoaarch64le` from the compile command. Clang 23 rejects both.
-Overriding `--target` alone leaves the unsupported `-V` option in place.
+- CMake forwards `--target=gcc_ntoaarch64le`.
+- The compile command also contains `-Vgcc_ntoaarch64le`.
+
+Overriding the target triple alone leaves the second error in place.
+
 See [CMake's QNX toolchain example](https://cmake.org/cmake/help/latest/manual/cmake-toolchains.7.html#cross-compiling-for-qnx)
 and [QNX's compiler example](https://www.qnx.com/developers/docs/qnxeverywhere/com.qnx.doc.qpg/topic/port_No_build_system.html).
 
@@ -208,29 +202,20 @@ device and run `./my_tests --run=demo/addition` there.
 
 ## How codegen finds the host Clang
 
-When `gentest_codegen` needs a Clang executable, it takes the first of:
+For a reproducible build, select the driver from the LLVM installation
+used to build `gentest_codegen`. Without a Bazel exec toolchain, codegen
+looks for Clang in this order.
 
-1. `--host-clang <path>`, which the build system integrations pass from their
-   host Clang setting (see [Set the host Clang](#set-the-host-clang)).
-2. The `GENTEST_CODEGEN_HOST_CLANG` environment variable of the build (not of
-   configure).
-3. The compiler in the source's compile command, if it is a Clang. A bare
-   `clang`, `clang++` or `clang-cl` without a path goes through steps 4 and 5
-   first, and is used as written only if they find no Clang.
-4. `CXX`, then `CC`, from the environment, if either names a Clang.
-5. The first of `clang++-<N>`, `clang++`, `clang-<N>` and `clang` on `PATH`,
-   where `<N>` is the LLVM major version that `gentest_codegen` was built with.
-   On Windows the order is `clang++.exe`, `clang++`, `clang.exe`, `clang`, then
-   the same names with `-<N>`.
-6. Otherwise, `clang++`.
+1. An explicit `--host-clang` passed by the build integration.
+2. `GENTEST_CODEGEN_HOST_CLANG` in the environment when codegen runs.
+3. An explicit Clang path in the source's compile command.
+4. A Clang driver named by `CXX`, then `CC`.
+5. Clang on `PATH`. Unix lookup prefers `clang++-<N>`, where `<N>` is the
+   LLVM major used to build the generator. Windows checks unversioned
+   drivers first.
 
-A value in steps 1 and 2 must name the Clang driver itself: a file named
-`clang`, `clang++`, `clang-cl`, `clang-<N>` or `clang++-<N>`, with or without
-`.exe`, as a full path or a name on `PATH`. For any other value, such as `c++`
-or a compiler launcher, codegen prints for example
-`gentest_codegen: warning: ignoring GENTEST_CODEGEN_HOST_CLANG='<value>' because it is not clang-like`
-and continues with step 3. Use a Clang from the LLVM that `gentest_codegen` was
-built with.
+Use a driver name such as `clang++`, `clang++-23` or `clang-cl.exe`.
+A launcher or a generic `c++` alias can cause codegen to ignore the setting.
 
 ## Set the host Clang
 
@@ -241,43 +226,28 @@ built with.
 | Xmake | `codegen = { clang = ... }` in `gentest_configure()`, or the `GENTEST_CODEGEN_HOST_CLANG` environment variable. See [Xmake](xmake.md). |
 | Bazel | The `clang` label of your `gentest_codegen_toolchain`, or `GENTEST_BAZEL_LOCAL_CLANG` for the local fallback; Bazel ignores `GENTEST_CODEGEN_HOST_CLANG`. See [Bazel](bazel.md#exec-toolchain-contract). |
 
-Outside Bazel the setting is optional. Set it when the lookup would pick the
-wrong Clang: your compiler isn't Clang, several LLVM versions are installed, or
-you want codegen to use another Clang than the one that compiles your tests.
+For example, pin the host compiler when your CMake project uses GCC.
+
+```bash
+cmake -S . \
+  -B build \
+  -G Ninja \
+  -DGENTEST_CODEGEN_HOST_CLANG=/usr/lib/llvm-23/bin/clang++
+```
 
 ## Find clang-scan-deps
 
-Module registration and named-module mock targets also run `clang-scan-deps`.
-`gentest_codegen` uses
-`--clang-scan-deps <path>` or the `GENTEST_CODEGEN_CLANG_SCAN_DEPS` environment
-variable. Without either, it tries `clang-scan-deps-<N>` when the host Clang's
-name ends in `-<N>`, then `clang-scan-deps`, each first next to the host Clang
-and then on `PATH`.
+For [named modules](../modules.md#requirements), install the scanner from
+the same LLVM distribution as host Clang. To select a scanner explicitly,
+use the setting for your build system.
 
-CMake passes `--clang-scan-deps` for named-module targets. It uses the first
-of:
+| Build system | Setting |
+| --- | --- |
+| CMake | `-DGENTEST_CODEGEN_CLANG_SCAN_DEPS=/usr/lib/llvm-23/bin/clang-scan-deps` |
+| Xmake | `codegen.scan_deps` or `GENTEST_CODEGEN_CLANG_SCAN_DEPS` |
+| Bazel | `clang_scan_deps` on the exec toolchain, or `GENTEST_BAZEL_LOCAL_CLANG_SCAN_DEPS` for the local fallback |
 
-1. `GENTEST_CODEGEN_CLANG_SCAN_DEPS`, as a CMake variable or else as an
-   environment variable. A path you set is used as given, even if it doesn't
-   exist.
-2. `CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS`, the scanner CMake uses for C++
-   modules.
-3. Next to `GENTEST_CODEGEN_HOST_CLANG`, then next to `CMAKE_CXX_COMPILER`:
-   `clang-scan-deps-<N>` when that executable's name ends in a version number
-   `<N>`, then `clang-scan-deps`.
-4. `clang-scan-deps` in `LLVM_TOOLS_BINARY_DIR`, when LLVM's CMake package is
-   loaded.
-5. On `PATH`: `clang-scan-deps-<N>` for the loaded LLVM version, then
-   `clang-scan-deps-23` down to `clang-scan-deps-19`, then `clang-scan-deps`.
-
-When it finds none, configure stops with
-`named-module codegen requires clang-scan-deps`.
-
-In Xmake, set `codegen = { scan_deps = ... }` or
-`GENTEST_CODEGEN_CLANG_SCAN_DEPS`; otherwise the helper looks next to the host
-Clang. In Bazel, set the `clang_scan_deps` label of the toolchain.
-[Named modules](../modules.md#requirements) lists the other module
-requirements.
+CMake checks the configured scanner, then the compiler's scanner, adjacent LLVM tools and `PATH`.
 
 ## Cross-compile with Meson, Xmake or Bazel
 
@@ -306,7 +276,10 @@ gentest_textual_suites = [
     'name': 'my_tests',
     'declaration_headers': ['tests/cases.hpp'],
     'source_includes': ['tests'],
-    'clang_args': ['--target=aarch64-linux-gnu', '--sysroot=/opt/sysroots/aarch64-linux-gnu'],
+    'clang_args': [
+      '--target=aarch64-linux-gnu',
+      '--sysroot=/opt/sysroots/aarch64-linux-gnu',
+    ],
   },
 ]
 
@@ -364,15 +337,14 @@ from the toolchain's `macos_sdk_root`.
 
 ## Troubleshooting
 
-To see which Clang and flags codegen uses, set
-`GENTEST_CODEGEN_LOG_PARSE_COMMANDS=1` in the build's environment, for example
-`GENTEST_CODEGEN_LOG_PARSE_COMMANDS=1 cmake --build build`. Codegen then prints
-each parse command, starting with the Clang it chose and its `-resource-dir=`.
+To inspect the host driver, resource directory and target flags, enable
+parse logging for a build that runs codegen.
 
-| Message | Fix |
-| --- | --- |
-| `cross-compiling requires a host gentest_codegen` | Set `GENTEST_CODEGEN_EXECUTABLE` or `GENTEST_CODEGEN_TARGET`. |
-| `GENTEST_CODEGEN_EXECUTABLE='<path>' does not exist or is not a file` | Point it at the `gentest_codegen` executable itself. |
-| `named-module codegen requires clang-scan-deps` | Install `clang-scan-deps` with the host LLVM, or set `GENTEST_CODEGEN_CLANG_SCAN_DEPS`. |
-| `gentest_codegen: warning: ignoring ... because it is not clang-like` | Name the Clang executable itself, not a wrapper or a `c++` alias. |
-| Parse errors in standard headers in a cross build | Check that `--target` and the sysroot reach codegen: set `CMAKE_CXX_COMPILER_TARGET` with a GCC cross compiler, or repeat the flags in `clang_args` with the other build systems. |
+```bash
+GENTEST_CODEGEN_LOG_PARSE_COMMANDS=1 cmake --build build-aarch64
+```
+
+If parsing fails in a standard header, look for the target triple, sysroot
+and include paths in the output. For GCC cross builds, check
+`CMAKE_CXX_COMPILER_TARGET` in the toolchain file. For other build systems,
+[pass the target flags explicitly](#cross-compile-with-meson-xmake-or-bazel).

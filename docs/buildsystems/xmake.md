@@ -1,25 +1,16 @@
 # Xmake
 
-This page shows how to use gentest in an Xmake project. A gentest install
-contains a Lua helper, `share/gentest/xmake/gentest.lua`, whose functions add
-`gentest_codegen` steps to your Xmake targets.
-
-The helper supports header registration and named modules. It calls them
-`kind = "textual"` (the default) and `kind = "modules"`: in gentest's Xmake
-API, textual means header registration. To compare Xmake with the other
-integrations, see [Choosing a build system](downstream_consumers.md).
+Load the Lua helper from a [gentest installation](../install/linux.md).
+Use `kind = "textual"` (the default) for [header registration](../writing_tests.md)
+or `kind = "modules"` for [named modules](#named-modules).
 
 ## Quick start
 
-You need:
+Use a C++20 compiler and a host Clang. Set `gentest_prefix` to a native
+install that includes `bin/gentest_codegen`. If the prefix doesn't include
+fmt, add `add_requires("fmt")` near the top of the file.
 
-- a gentest install made with CMake and `-Dgentest_INSTALL=ON` (see
-  [Install gentest on Linux](../install/linux.md)). It contains `bin/gentest_codegen`,
-  `include/gentest/` and `share/gentest/xmake/gentest.lua`;
-- a host Clang for `gentest_codegen` to use. For header registration your test
-  code can use any C++20 compiler.
-
-The examples use `/opt/gentest` as the install prefix.
+The helper links the runtime. Supply your own `main()` as shown below.
 
 `xmake.lua`:
 
@@ -29,6 +20,7 @@ set_languages("cxx20")
 add_rules("mode.debug", "mode.release")
 
 local gentest_prefix = "/opt/gentest"
+local generator = is_host("windows") and "gentest_codegen.exe" or "gentest_codegen"
 
 includes(path.join(gentest_prefix, "share", "gentest", "xmake", "gentest.lua"))
 
@@ -39,7 +31,7 @@ gentest_configure({
     gentest_common_defines = {},
     gentest_common_cxxflags = {"-Wno-attributes"},
     codegen = {
-        exe = path.join(gentest_prefix, "bin", "gentest_codegen"),
+        exe = path.join(gentest_prefix, "bin", generator),
     },
 })
 
@@ -72,7 +64,7 @@ inline void addition() {
 } // namespace demo
 ```
 
-`tests/main.cpp` (the helper links gentest's runtime but not its `main()`):
+In `tests/main.cpp`, pass command-line options to the runner.
 
 ```cpp
 #include "gentest/runner.h"
@@ -80,23 +72,16 @@ inline void addition() {
 auto main(int argc, char **argv) -> int { return gentest::run_all_tests(argc, argv); }
 ```
 
-Build and run:
+Run the whole suite, then pass a [runner option](../command_line.md) after
+the target name to select just one case.
 
 ```bash
-xmake f -m debug
+xmake f \
+  -m debug
 xmake build my_tests
 xmake run my_tests
-xmake run my_tests --list
+xmake run my_tests --run=demo/addition
 ```
-
-Arguments after the target name go to the test executable (see
-[Command-line options](../command_line.md)).
-
-The helper links the runtime, notification and fmt libraries it finds in the
-prefix's `lib` or `lib64` directory. A gentest build that fetched fmt itself
-installs fmt there. If your prefix has no fmt library, add `add_requires("fmt")`
-near the top of `xmake.lua`; the helper then adds the `fmt` package to each
-target it configures.
 
 On Linux, when the Gentest prefix supplies shared fmt, the helper adds its
 library directory to the test executable's runtime search path. A target built
@@ -120,11 +105,6 @@ replaces every setting.
 | `codegen` | no | `{ exe = ..., clang = ..., scan_deps = ... }`: see [Choosing the tools](#choosing-the-tools). |
 | `gentest_module_files` | for modules | gentest's module interface files, absolute or relative to `gentest_root`. See [Named modules](#named-modules). |
 | `codegen_project_root` | no | A gentest source checkout to build `gentest_codegen` from; see [Building gentest_codegen from a checkout](#building-gentest_codegen-from-a-checkout). |
-
-A missing required key stops configuration, for example with
-``gentest xmake: gentest_configure must provide `incdirs` ``. A `gentest_root`
-without gentest's headers stops it with
-``gentest xmake: gentest_configure `gentest_root` must point at a gentest source tree or installed prefix``.
 
 ## Choosing the tools
 
@@ -167,6 +147,21 @@ both:
 - **Out-of-line definitions.** Also pass one `source` file, which must include
   the annotated headers. It is the only file codegen scans (see
   [Writing tests](../writing_tests.md)).
+
+For definitions in `tests/cases.cpp`, include `cases.hpp` in that file and
+replace the quick start's target with this one.
+
+```lua
+target("my_tests")
+    set_kind("binary")
+    gentest_attach_codegen({
+        name = "my_tests",
+        source = "tests/cases.cpp",
+        headerfiles = {"tests/cases.hpp"},
+        main = "tests/main.cpp",
+        output_dir = "build/gentest/my_tests",
+    })
+```
 
 | Option | Meaning |
 | --- | --- |
@@ -238,9 +233,9 @@ target("my_tests")
     })
 ```
 
-Write the mock definitions header and the test as in
-[Mocks](../mock_generation.md). The test includes the generated header by its
-`header_name`, for example `#include "app_mocks.hpp"`.
+Include the generated header with `#include "app_mocks.hpp"`. For
+out-of-line definitions, add `source = "tests/cases.cpp",` to the
+`gentest_attach_codegen` call above and keep `deps = {"app_mocks"}`.
 
 | Option | Meaning |
 | --- | --- |
@@ -261,20 +256,14 @@ A header-registration mock target can take several mock definitions headers.
 
 ## Named modules
 
-Module targets need more setup than header registration:
+Install gentest with `-DGENTEST_ENABLE_PUBLIC_MODULES=ON`. Use Clang for
+the target and [locate `clang-scan-deps`](#choosing-the-tools).
+Check the [module requirements](../modules.md#requirements).
 
-- Build the gentest install with `-DGENTEST_ENABLE_PUBLIC_MODULES=ON` as well.
-  That installs `include/gentest/gentest.cppm`, `gentest.mock.cppm` and
-  `gentest.bench_util.cppm`. See [Named modules](../modules.md#requirements)
-  for compiler and Ninja requirements.
-- Configure Xmake with Clang as the target compiler. Module calls stop with
-  `... requires a Clang C++ target toolchain in Xmake` otherwise.
-- Make `clang-scan-deps` resolvable (see [Choosing the tools](#choosing-the-tools)).
-- List the module files in `gentest_module_files`.
-- Create one `gentest_add_public_modules` target and set
-  `public_modules_via_deps = true` on the other module targets. Only that
-  target then compiles the `gentest`, `gentest.mock` and `gentest.bench_util`
-  modules; without the flag, each module target compiles its own copy.
+Keep the quick start through `includes(...)`. Replace the configuration and
+target with the following. Build gentest's module interfaces once with
+`gentest_add_public_modules`, then share them across targets using
+`public_modules_via_deps = true`.
 
 ```lua
 gentest_configure({
@@ -289,9 +278,7 @@ gentest_configure({
         "include/gentest/gentest.bench_util.cppm",
     },
     codegen = {
-        exe = path.join(gentest_prefix, "bin", "gentest_codegen"),
-        clang = "/usr/lib/llvm-23/bin/clang++",
-        scan_deps = "/usr/lib/llvm-23/bin/clang-scan-deps",
+        exe = path.join(gentest_prefix, "bin", generator),
     },
 })
 
@@ -328,12 +315,10 @@ target("my_module_tests")
     })
 ```
 
-In this example `tests/service.cppm` exports `app.service`,
-`tests/mock_defs.cppm` exports `app.mock_defs` (it declares the mock alias and
-re-exports `gentest.mock` and `app.service`), and `tests/cases.cppm` exports
-`app.cases` and imports `gentest` and `app.mocks`. Cases and fixtures in a
-module must be exported; see [Named modules](../modules.md). The tested
-example has complete files of this shape, with other module names, in
+Export the cases and fixtures in `app.cases`. In `tests/mock_defs.cppm`,
+export `app.mock_defs`, re-export `gentest.mock` and `app.service`, and
+declare the mock alias. Import `gentest` and `app.mocks` from `app.cases`.
+See [Named modules](../modules.md) and the complete source files in
 [`tests/downstream/xmake_xrepo_consumer/tests`](../../tests/downstream/xmake_xrepo_consumer/tests).
 
 `gentest_add_public_modules({...})` takes `output_dir` (required), `defines`
@@ -343,7 +328,10 @@ its target.
 Configure with Clang as the target compiler:
 
 ```bash
-xmake f -m debug --cc=/usr/lib/llvm-23/bin/clang --cxx=/usr/lib/llvm-23/bin/clang++
+xmake f \
+  -m debug \
+  --cc=/usr/lib/llvm-23/bin/clang \
+  --cxx=/usr/lib/llvm-23/bin/clang++
 xmake build my_module_tests
 xmake run my_module_tests --list
 ```
@@ -354,7 +342,12 @@ Pass `--toolchain=llvm`, and point `--sdk` at the LLVM prefix so that Xmake
 doesn't fall back to Apple's compiler:
 
 ```bash
-xmake f -m debug --toolchain=llvm --sdk=/opt/homebrew/opt/llvm@23 --cc=/opt/homebrew/opt/llvm@23/bin/clang --cxx=/opt/homebrew/opt/llvm@23/bin/clang++
+xmake f \
+  -m debug \
+  --toolchain=llvm \
+  --sdk=/opt/homebrew/opt/llvm@23 \
+  --cc=/opt/homebrew/opt/llvm@23/bin/clang \
+  --cxx=/opt/homebrew/opt/llvm@23/bin/clang++
 ```
 
 ### Windows
@@ -378,49 +371,28 @@ $env:GENTEST_CODEGEN_HOST_CLANG = "C:/llvm/bin/clang++.exe"
 $env:GENTEST_CODEGEN_CLANG_SCAN_DEPS = "C:/llvm/bin/clang-scan-deps.exe"
 $env:GENTEST_XMAKE_WINDOWS_RUNTIME = "MT"
 $env:GENTEST_XMAKE_WINDOWS_DEFINES = "FMT_USE_CONSTEVAL=0;_ITERATOR_DEBUG_LEVEL=0;_HAS_ITERATOR_DEBUGGING=0"
-xmake f -c -y -m debug --toolchain=llvm --cc=C:/llvm/bin/clang.exe --cxx=C:/llvm/bin/clang++.exe
+xmake f `
+  -c `
+  -y `
+  -m debug `
+  --toolchain=llvm `
+  --cc=C:/llvm/bin/clang.exe `
+  --cxx=C:/llvm/bin/clang++.exe
 xmake build my_module_tests
 ```
 
 Call `gentest_apply_windows_llvm_toolchain()` in other targets that should use
 the same settings. It does nothing on other hosts.
 
-## What the helper does
+## Building gentest_codegen from a checkout
 
-During the build, each test and mock target runs `gentest_codegen` before it
-compiles anything, and targets that depend on a mock or public-modules target
-wait for its generated files. Codegen reads `compile_commands.json` from the
-Xmake build directory when it exists; otherwise the helper writes a small
-compile database to `<output_dir>/.gentest_compdb/`. The generated
-registration sources never include your `source`, and a module test target
-compiles its authored `.cppm` unchanged. The artifact manifest
-(`<target>.artifact_manifest.json`) is described in
-[Codegen artifact protocols](../codegen_artifact_protocols.md).
+Set `codegen_project_root` in `gentest_configure` to your gentest checkout.
+Omit `codegen.exe` and unset `GENTEST_CODEGEN`. The helper uses CMake to
+build a Release generator for the host.
 
-### Building gentest_codegen from a checkout
+## Using xrepo
 
-Without `codegen.exe` and `GENTEST_CODEGEN`, the helper builds
-`gentest_codegen` from a gentest source checkout. It runs a CMake Release build
-of the `gentest_codegen` target in `<checkout>/build/xmake-codegen/<host>/<arch>/`
-and reads that build's `compile_commands.json`. The checkout is
-`codegen_project_root`, or the project root when it has a `CMakeLists.txt`.
-Point your project at an installed `gentest_codegen` instead.
-
-## Limitations and tested example
-
-- gentest's install doesn't include an xrepo package definition. The tested
-  example's local repository,
-  [`repo/packages/g/gentest/xmake.lua`](../../tests/downstream/xmake_xrepo_consumer/repo/packages/g/gentest/xmake.lua),
-  shows a package that wraps an install prefix.
-- CI runs the Xmake tests on Linux only. The macOS and Windows settings above
-  come from the consumer test script.
-
-[`tests/downstream/xmake_xrepo_consumer`](../../tests/downstream/xmake_xrepo_consumer)
-is a complete consumer project with header-registration and module targets and
-mocks. The CTest test `gentest_xmake_xrepo_consumer` builds it against a fresh
-install, and CI runs it on Ubuntu 24.04 and Fedora 43. To run that test in a
-gentest build tree:
-
-```bash
-ctest --preset=debug-system --output-on-failure -R '^gentest_xmake_xrepo_consumer$'
-```
+To wrap a local installation as an xrepo package, use the
+[package definition](../../tests/downstream/xmake_xrepo_consumer/repo/packages/g/gentest/xmake.lua)
+and [consumer project](../../tests/downstream/xmake_xrepo_consumer) as a starting
+point. The gentest install omits the xrepo package definition.
