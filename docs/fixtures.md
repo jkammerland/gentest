@@ -95,40 +95,22 @@ Declare a fixture parameter in one of these forms:
 | `T*` | A pointer to the instance. |
 | `std::shared_ptr<T>` | Shared ownership of the instance. |
 
-A `std::unique_ptr<T>` parameter fails to compile; `std::unique_ptr` is a
-return type of [allocation hooks](fixtures_allocation.md), not a parameter
-form.
+Type aliases work too. A case can mix local fixtures and generated values.
+An [async case](async.md#4-fixtures-own-shared-infrastructure) can take one
+shared fixture at most. Synchronous cases can take several.
 
-Type aliases resolve to the type they name: `Db&` with `using Db = Database;`
-and `DbPtr` with `using DbPtr = std::shared_ptr<Database>;` both use the
-`Database` fixture. A case can take several fixtures of any lifetimes, and
-value parameters can sit between fixture parameters.
-
-By default gentest creates each instance with `new T()`, so a fixture type needs
-a default constructor. For constructor arguments, your own deleter or shared
-ownership, add an [allocation hook](fixtures_allocation.md).
-
-Fixtures come only from parameters: codegen rejects a `fixtures(...)` attribute
-with `'fixtures(...)' was removed; infer fixtures from function parameters instead`.
+Give the fixture a default constructor or provide an
+[allocation hook](fixtures_allocation.md) for custom construction or ownership.
 
 ## Where shared fixtures are visible
 
-A shared fixture is visible to the cases in the namespace that declares it and
-in the namespaces nested inside it. Declare it in the closest namespace that
-contains all the cases that use it. A case outside that namespace fails codegen
-with `fixture '<type>' is not in an ancestor namespace of this test`.
+Declare the fixture in a header in the closest namespace shared by its users.
+In the [shop example](#a-first-example), `shop::checkout` can use `shop::Catalog`.
+A sibling of `shop` cannot.
 
-A suite fixture belongs to its namespace, so it must be declared inside a named
-namespace. At global scope, codegen reports
-`'fixture(suite)' requires an enclosing named namespace to derive a suite path`.
-A global fixture may be declared at global scope; it is then visible to every
-case.
-
-Declare fixture types in headers, like cases. Codegen rejects a fixture
-attribute in a `.cpp` file with
-`Gentest fixture attributes in an authored .cpp are not supported by header-declaration registration; annotate the header definition instead`.
-With module registration (`MODULE_REGISTRATION`), export the fixture types that
-cases use; see [Named modules](modules.md).
+A suite fixture needs a named namespace. To share a fixture across all
+namespaces, declare a global fixture at global scope. In a [named module](modules.md),
+export the fixture type.
 
 ## Setup and teardown
 
@@ -137,13 +119,11 @@ both, and override `setUp()` and `tearDown()`. Put work that can fail there
 rather than in the constructor and destructor: the hooks can use assertions,
 and gentest reports their failures.
 
-For coroutine setup, derive from `gentest::AsyncFixtureSetup` or
-`gentest::AsyncFixtureTearDown` instead; their `setUp()` and `tearDown()` return
-`gentest::awaitable<void>`. Shared fixtures run these hooks for any case. A
-local fixture runs them only when the case is itself a coroutine: a synchronous
-case silently skips them, so give a local fixture that synchronous cases use
-`gentest::FixtureSetup` or `gentest::FixtureTearDown`. An async case can take at
-most one shared fixture. See [Async tests](async.md).
+For coroutine hooks, derive from `gentest::AsyncFixtureSetup` or
+`gentest::AsyncFixtureTearDown` and return `gentest::awaitable<void>`.
+Shared fixtures run these hooks for any case. Synchronous cases skip the
+async hooks of local fixtures, so use synchronous hooks for local fixtures
+that both kinds of cases need.
 
 Each time a case runs, gentest:
 
@@ -236,13 +216,14 @@ For setup that every invocation needs, whatever the selection, write your own
 
 ## When a fixture fails
 
-| What fails | What happens |
-|---|---|
-| Creating a local fixture | The case fails, for example with `fixture allocation failed for '<type>': returned null` when an allocation hook returns null. |
-| A local `setUp()` | The case fails, and the fixture's `tearDown()` runs. |
-| Creating a shared fixture | gentest prints, for example, `gentest: fixture '<type>' fixture allocation returned null`. Every case that needs the fixture is reported as [blocked](reports.md), and the run fails. There is no instance to tear down. |
-| A shared `setUp()` | gentest prints `gentest: fixture '<type>' fixture setup failed: <reason>`. Every case that needs the fixture is blocked, and the run fails. The instance is torn down at the end of the run. |
-| A shared `tearDown()` | gentest prints `gentest: fixture teardown failed for <type>: <reason>`, and the run fails. |
+| Failure | Effect | Cleanup |
+|---|---|---|
+| Local allocation | The case fails. | No instance to tear down. |
+| Local `setUp()` | The case fails. | The fixture's `tearDown()` runs. |
+| Shared allocation | Dependent cases are [blocked](reports.md) and the run fails. | No instance to tear down. |
+| Shared `setUp()` | Dependent cases are blocked and the run fails. | The fixture is torn down at the end of the run. |
+
+A failed shared `tearDown()` fails the run.
 
 Conflicting registrations of one shared fixture, for example with two
 different lifetimes, are an error for the whole run.
