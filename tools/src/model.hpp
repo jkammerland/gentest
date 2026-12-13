@@ -191,6 +191,7 @@ struct CollectorOptions {
     bool        discover_mocks                  = false;
     bool        strict_fixture                  = false;
     bool        quiet_clang                     = false;
+    bool        incremental                     = false;
     bool        check_only                      = false;
     bool        header_declaration_registration = false;
     bool        module_importer_registration    = false;

@@ -395,3 +395,25 @@ when running codegen. This leaves parallel output generation enabled.
 On Linux, if Clang exhausts the worker stack on deeply nested templates,
 configure `GENTEST_CODEGEN_DEFAULT_THREAD_STACK_SIZE` in bytes when
 building the generator.
+
+## Reuse discovery after edits
+
+For a target with several test files, try incremental discovery when editing
+one file makes the generator scan many large headers again.
+
+```bash
+cmake -S . -B build -G Ninja -DGENTEST_CODEGEN_INCREMENTAL=ON
+cmake --build build
+
+# Edit a test, then check which files reused discovery.
+GENTEST_CODEGEN_LOG_CACHE=1 cmake --build build
+```
+
+This opt-in setting passes `--incremental` for multi-file header registration.
+The generator still preprocesses inputs to check their dependencies. It can
+skip parsing unchanged files and checks the combined test list on every run.
+A change to a widely included header can make this slower. Compare typical
+edits before enabling it for the whole project.
+
+For out-of-line test bodies, [scan just the declarations](writing_tests.md#scan-just-the-declarations)
+to avoid running the generator on body edits altogether.
