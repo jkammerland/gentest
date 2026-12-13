@@ -31,6 +31,7 @@ See the [module requirements](../docs/modules.md#requirements).
 
 | Task | Example |
 | --- | --- |
+| Scan declarations separately from test bodies | [Declaration headers](declaration_headers/) |
 | Test several inputs or types | [Parameters](parameterized/) |
 | Share setup across tests | [Fixtures](fixtures/) |
 | Check calls to a payment gateway | [Mocks](mocking/) |
