@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -18,6 +19,8 @@ sys.path.insert(0, str(SCRIPTS))
 
 import bench_case_layout_scale  # noqa: E402
 import bench_case_scale  # noqa: E402
+import bench_gtest_compare  # noqa: E402
+import bench_inventory  # noqa: E402
 import verify_codegen_parallel  # noqa: E402
 
 
@@ -54,8 +57,63 @@ class ScaleProjectTests(unittest.TestCase):
                 header_name = f"gentest_cases_{shard:03d}.hpp"
                 header = (source_dir / header_name).read_text(encoding="utf-8")
                 source = (source_dir / f"gentest_cases_{shard:03d}.cpp").read_text(encoding="utf-8")
+                self.assertIn("gentest/test.h", header)
                 self.assertIn("inline void case_", header)
                 self.assertEqual(source, f'#include "{header_name}"\n')
+
+    def test_explicit_header_scans_and_isolated_edits(self) -> None:
+        for layout in ("multi-tu", "multi-binary"):
+            with self.subTest(layout=layout), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                bench_case_layout_scale.write_scale_project(
+                    root, ROOT, 3, layout, 2, "unused", "unused", declarations=True, header="runner.h"
+                )
+                cmake = (root / "CMakeLists.txt").read_text(encoding="utf-8")
+                self.assertEqual(cmake.count('SOURCES "gentest_cases_'), 1 if layout == "multi-tu" else 2)
+                for shard in ("000", "001"):
+                    self.assertIn(f'"gentest_cases_{shard}.hpp"', cmake)
+
+                header = root / "gentest_cases_000.hpp"
+                body = header.with_suffix(".cpp")
+                original = header.read_text(encoding="utf-8")
+                self.assertIn("void case_000000();", original)
+                self.assertNotIn("runner.h", original)
+                self.assertIn("gentest/runner.h", body.read_text(encoding="utf-8"))
+
+                bench_case_layout_scale.edit_case(root, "gentest", True, "body")
+                self.assertEqual(original, header.read_text(encoding="utf-8"))
+                edited = body.read_text(encoding="utf-8")
+                self.assertIn("EXPECT_EQ(42, 42)", edited)
+
+                bench_case_layout_scale.edit_case(root, "gentest", True, "declaration")
+                self.assertEqual(edited, body.read_text(encoding="utf-8"))
+                self.assertEqual(header.read_text(encoding="utf-8"), original.replace("case/000000", "case/000000Edited"))
+
+    def test_scale_detects_stale_registration_after_rename(self) -> None:
+        stale = [("scale/shard_000/case/000000", False)]
+        with patch.object(bench_case_layout_scale, "run_inventory", return_value=stale):
+            with self.assertRaisesRegex(ValueError, "000000Edited"):
+                bench_case_layout_scale.verify_scale(ROOT, "gentest", "multi-tu", [range(1)], {}, renamed=True)
+
+
+class BenchmarkInventoryTests(unittest.TestCase):
+    def test_port_identity_and_skip_status(self) -> None:
+        inventories = {
+            "gentest": [("unit/attributes/digit_separator_before_attribute", False), ("integration/errors/errors/throw", True)],
+            "gtest": [("IntegrationErrors.ThrowError", True), ("UnitAttributes.DigitSeparatorBeforeAttribute", False)],
+            "doctest": [("unit/attributes/digit_separator_before_attribute", False), ("integration/errors/throw", True)],
+        }
+        with patch.object(bench_gtest_compare, "run_inventory", side_effect=lambda path, key, env: inventories[key]):
+            self.assertEqual(bench_gtest_compare.verify_ports(ROOT, {}), {"tests": 2, "skipped": 1})
+            inventories["gtest"][0] = ("IntegrationErrors.ThrowError", False)
+            with self.assertRaisesRegex(ValueError, "gtest"):
+                bench_gtest_compare.verify_ports(ROOT, {})
+
+    def test_rejects_empty_or_duplicate_cases(self) -> None:
+        case = ("test", False)
+        for expected, actual in [([], []), ([case, case], [case, case]), ([case, ("other", False)], [case, case])]:
+            with self.subTest(expected=expected), self.assertRaises(ValueError):
+                bench_inventory.check_inventory("tests", expected, actual)
 
 
 class ParallelOutputTests(unittest.TestCase):

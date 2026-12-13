@@ -85,6 +85,9 @@ TEST_CASE("unit/default_name_free") { CHECK(true); }
 
 TEST_CASE("unit/attributes/close_marker_in_string_]]_ok") { CHECK(true); }
 
+constexpr auto kDigitSeparatedValueBeforeAttribute = 30'000'000;
+TEST_CASE("unit/attributes/digit_separator_before_attribute") { CHECK_EQ(kDigitSeparatedValueBeforeAttribute, 30'000'000); }
+
 [[maybe_unused]] constexpr const char *kCloseMarkerAttrParserRawNoise =
     R"gentest(raw "quoted" text [[not_an_attribute and stray ]] plus // and /* markers)gentest";
 

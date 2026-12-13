@@ -144,6 +144,61 @@ scenario and phase. The speedup is baseline/candidate and the time reduction is
 `100 * (1 - candidate/baseline)`. Confirm a change with fresh comparable runs
 before you claim an improvement.
 
+## Compare consumer builds with prebuilt tools
+
+To measure the cost of adding tests to an existing project, install gentest
+with its generator, make its fmt dependency visible to CMake, and check that
+`pkg-config --modversion gtest gtest_main` finds GoogleTest. Run from the
+repository root with `GENTEST_PREFIX` set to the install prefix. The script
+fetches a pinned doctest fork and uses Ninja for all three frameworks.
+
+```bash
+python3 scripts/bench_case_layout_scale.py \
+  --gentest-prefix "$GENTEST_PREFIX" \
+  --layout multi-tu \
+  --shards 4 \
+  --counts 10,100,500 \
+  --gentest-layout declarations \
+  --gentest-header test.h \
+  --edits \
+  --samples 3 \
+  --jobs 4 \
+  --codegen-jobs 2 \
+  --output build/declarations.json
+```
+
+Each sample rebuilds the consumer from clean outputs, including registration
+and linking. With `--edits` it then builds without changes, edits one
+assertion and renames the same case, rebuilding after each edit. Configure,
+framework builds, test execution and inventory checks are outside the timer.
+The script checks every expected name, including the renamed case.
+
+Change one setting per run and give each result a separate output path.
+
+- `declarations` scans only the declaration headers via `SOURCES` and puts
+  assertions in the corresponding `.cpp` files. Use `--gentest-layout inline`
+  (the default) to put the bodies in the headers too.
+- Use `--gentest-header runner.h` to measure the full runner include instead
+  of the default `test.h`.
+- `--shards 1` uses one source file per framework. With multiple shards,
+  `multi-tu` links one executable and `multi-binary` links one per shard.
+  `--codegen-jobs` controls workers per generator process.
+- To compare upstream doctest v2.4.12, pass both
+  `--doctest-repository https://github.com/doctest/doctest.git` and
+  `--doctest-tag 1da23a3e8119ec5cce4f9388e91b065e20bf06f5`.
+
+In each JSON result, the framework's `median_s` is clean build wall time.
+Inspect `noop`, `body` and `declaration` for incremental wall times and
+`edge_counts` for the work Ninja performed in each sample. Phase times
+sum overlapping Ninja commands and can exceed wall time. The checkout
+`sha` identifies the harness. Record the installed revision separately.
+
+For the repository's unit, integration and skip tests, use
+`scripts/bench_gtest_compare.py` with
+`--codegen-executable "$GENTEST_PREFIX/bin/gentest_codegen"`. This harness
+builds the runtime from the checkout, checks that the ports have matching
+test names and skip states, and times the benchmark executables separately.
+
 ## Other measurement scripts
 
 | Script | What it measures |
