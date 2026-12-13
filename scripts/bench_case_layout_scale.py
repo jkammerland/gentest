@@ -22,6 +22,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -360,9 +361,21 @@ def build_target(framework: str, layout: str) -> str:
     return prefix
 
 
-def incremental_mode(commands: str, expected_generators: int) -> str:
+def incremental_mode(commands: str, expected_generators: int, build_dir: Path | None = None) -> str:
     modes = []
-    for line in commands.splitlines():
+
+    # CMake moves long Windows commands into batch files. Only inspect wrappers
+    # referenced by this target, since older configurations can leave files behind.
+    lines = commands.splitlines()
+    if build_dir is not None:
+        for line in commands.splitlines():
+            for command in line.split(" && "):
+                wrapper = re.match(r'^"?CMakeFiles[\\/]([^"\\/]+[.]bat)"?(?:\s|$)', command, re.IGNORECASE)
+                if wrapper:
+                    path = build_dir / "CMakeFiles" / wrapper[1]
+                    lines.extend(path.read_text(encoding="utf-8", errors="replace").splitlines())
+
+    for line in lines:
         # A Ninja rule can chain setup, generation and depfile conversion.
         for command in line.split(" && "):
             args = command.split(" -- ", 1)[0].split()
@@ -772,7 +785,7 @@ def main() -> int:
         for framework in ("gentest", "gtest", "doctest"):
             run(["cmake", "--build", str(build_dir), "--target", build_target(framework, args.layout), "-j", str(args.jobs)], cwd=root, env=env)
         commands = run(["ninja", "-t", "commands", build_target("gentest", args.layout)], cwd=build_dir, env=env, capture=True)
-        effective = incremental_mode(commands.stdout, len(framework_targets("gentest", args.layout, active_shards)))
+        effective = incremental_mode(commands.stdout, len(framework_targets("gentest", args.layout, active_shards)), build_dir)
         if args.codegen_incremental and args.codegen_incremental != effective:
             log(
                 f"[layout-scale] WARNING: n={count} requested incremental codegen {args.codegen_incremental}, "

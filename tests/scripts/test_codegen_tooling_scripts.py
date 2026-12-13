@@ -156,6 +156,26 @@ class ScaleProjectTests(unittest.TestCase):
             with self.subTest(commands=commands), self.assertRaises(RuntimeError):
                 bench_case_layout_scale.incremental_mode(commands, 2)
 
+    def test_incremental_mode_reads_only_referenced_ninja_wrappers(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "build with spaces"
+            files = root / "CMakeFiles"
+            files.mkdir(parents=True)
+            name = "tu_0000_cases.header_registration.gentest.cpp-49efd39.bat"
+            command = rf'cd /D "{root}" && CMakeFiles\{name} && cmake -E cmake_transform_depfile Ninja'
+            generator = r'"C:\Program Files\gentest_codegen.exe" --tu-out-dir generated'
+            (files / "stale.bat").write_text(generator, encoding="utf-8")
+
+            for flag, expected in (("", "OFF"), (" --incremental", "ON")):
+                with self.subTest(expected=expected):
+                    (files / name).write_bytes(f"@echo off\r\n{generator}{flag} -- --incremental\r\n".encode())
+                    self.assertEqual(bench_case_layout_scale.incremental_mode(command, 1, root), expected)
+
+            direct = f'{generator} --incremental'
+            self.assertEqual(bench_case_layout_scale.incremental_mode(f"{command}\n{direct}", 2, root), "ON")
+            with self.assertRaises(RuntimeError):
+                bench_case_layout_scale.incremental_mode(f"{command}\n{generator}", 2, root)
+
     def test_unchanged_build_warns_on_recompilation(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
