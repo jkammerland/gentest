@@ -14,8 +14,7 @@ Replace `/opt/gentest` with your install prefix.
 cmake -S examples/declaration_headers \
   -B build/examples/declaration_headers \
   -G Ninja \
-  -DCMAKE_PREFIX_PATH=/opt/gentest \
-  -DGENTEST_CODEGEN_JOBS=2
+  -DCMAKE_PREFIX_PATH=/opt/gentest
 cmake --build build/examples/declaration_headers \
   --parallel 4
 ctest --test-dir build/examples/declaration_headers \
@@ -26,10 +25,9 @@ Expect `decimal/reads_prefix` and `decimal/writes_sign` to pass.
 To add a case, declare it in a scanned header and define it in the
 corresponding source. The next build updates the registrations.
 
-`GENTEST_CODEGEN_JOBS=2` lets one generator process scan the two headers
-concurrently. CMake defaults to one worker per process. `--parallel 4`
-limits concurrent build jobs, several of which can run generators.
-Choose a small worker count when building many targets together.
+For targets with many headers, try [more generator workers](../../docs/codegen_artifact_protocols.md#worker-threads).
+CMake defaults to one worker per generator because several targets can
+already build in parallel.
 
 ## Keep precompiled headers private
 
