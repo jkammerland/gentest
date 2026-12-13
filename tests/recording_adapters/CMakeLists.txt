@@ -7,8 +7,8 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
 endif()
 
-find_package(glaze 8.3.0 EXACT CONFIG REQUIRED)
-find_package(cbor_tags 0.24.0 EXACT CONFIG REQUIRED)
+find_package(glaze 9.1.0 EXACT CONFIG REQUIRED)
+find_package(cbor_tags 0.29.0 EXACT CONFIG REQUIRED)
 
 foreach(format IN ITEMS json cbor)
     add_executable(gentest_record_${format}_tests ${format}.hpp)

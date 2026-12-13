@@ -1,10 +1,9 @@
 cmake_minimum_required(VERSION 3.23)
-project(cbor_tags VERSION 0.24.0 LANGUAGES CXX)
+project(cbor_tags VERSION 0.29.0 LANGUAGES CXX)
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 find_package(fmt 11.0.2 CONFIG REQUIRED)
 find_package(nameof 0.10.4 CONFIG REQUIRED)
-find_package(tl-expected CONFIG REQUIRED)
 
 configure_file(cbor_tags_config.h.in generated/cbor_tags/cbor_tags_config.h)
 add_library(cbor_tags INTERFACE)
@@ -15,7 +14,7 @@ target_include_directories(cbor_tags INTERFACE
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}/generated>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
-target_link_libraries(cbor_tags INTERFACE fmt::fmt nameof::nameof tl::expected)
+target_link_libraries(cbor_tags INTERFACE fmt::fmt nameof::nameof)
 
 install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/generated/cbor_tags/cbor_tags_config.h

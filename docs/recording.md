@@ -149,8 +149,8 @@ and link its dependency in your target, even with `import gentest;`.
 
 | Format | Header | Dependency | Requirements |
 |---|---|---|---|
-| JSON | `gentest/record_glaze.h` | [`glaze::glaze`](https://github.com/stephenberry/glaze/tree/v8.3.0) | C++23 |
-| CBOR | `gentest/record_cbor.h` | [`cbor::tags`](https://github.com/jkammerland/cbor_tags/tree/v0.24.0) | C++20 and exceptions for the default encoder |
+| JSON | `gentest/record_glaze.h` | [`glaze::glaze`](https://github.com/stephenberry/glaze/tree/v9.1.0) | C++23 |
+| CBOR | `gentest/record_cbor.h` | [`cbor::tags`](https://github.com/jkammerland/cbor_tags/tree/v0.29.0) | C++20 and exceptions for the default encoder |
 
 To save the same snapshot in both formats, use both adapters.
 
