@@ -106,6 +106,17 @@ class ScaleProjectTests(unittest.TestCase):
                 self.assertEqual(edited, body.read_text(encoding="utf-8"))
                 self.assertEqual(header.read_text(encoding="utf-8"), original.replace("case/000000", "case/000000Edited"))
 
+    def test_incremental_mode_reads_only_generator_arguments(self) -> None:
+        generator = 'cd build && "/tools with spaces/gentest_codegen" --tu-out-dir generated'
+        other = "gentest_codegen validate-artifact-manifest --incremental"
+        self.assertEqual(bench_case_layout_scale.incremental_mode(generator + " --incremental", 1), "ON")
+        commands = f"{generator} -- --incremental\n{generator} && {other}"
+        self.assertEqual(bench_case_layout_scale.incremental_mode(commands, 2), "OFF")
+
+        for commands in (other, generator, f"{generator}\n{generator} --incremental"):
+            with self.subTest(commands=commands), self.assertRaises(RuntimeError):
+                bench_case_layout_scale.incremental_mode(commands, 2)
+
     def test_unchanged_build_warns_on_recompilation(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

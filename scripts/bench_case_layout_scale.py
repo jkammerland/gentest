@@ -347,6 +347,19 @@ def build_target(framework: str, layout: str) -> str:
     return prefix
 
 
+def incremental_mode(commands: str, expected_generators: int) -> str:
+    modes = []
+    for line in commands.splitlines():
+        # A Ninja rule can chain setup, generation and depfile conversion.
+        for command in line.split(" && "):
+            args = command.split(" -- ", 1)[0].split()
+            if "gentest_codegen" in command and "--tu-out-dir" in args:
+                modes.append("--incremental" in args)
+    if len(modes) != expected_generators or len(set(modes)) != 1:
+        raise RuntimeError(f"Expected {expected_generators} consistent generator commands, found incremental flags {modes}")
+    return "ON" if modes[0] else "OFF"
+
+
 def clean_framework_outputs(build_dir: Path, framework: str, layout: str, active_shards: int) -> None:
     targets = framework_targets(framework, layout, active_shards)
     aggregate = build_target(framework, layout)
@@ -557,16 +570,17 @@ def print_summary(result: dict[str, object]) -> None:
     print(f"Commit: {result['sha']}")
     print(f"Layout: {result['layout']}, requested shards: {result['shards']}")
     print(f"Gentest: {result['gentest_layout']}, {result['gentest_header']}, codegen jobs: {result['codegen_jobs']}")
+    print(f"Requested incremental codegen: {result['codegen_incremental_requested'] or 'package default'}")
     print(f"Counts: {', '.join(str(c) for c in result['counts'])}")
     print(f"Samples: {result['samples']}, jobs: {result['jobs']}, build type: {result['build_type']}")
     print()
     print(f"doctest: {result['doctest_repository']} @ {result['doctest_tag']}")
     print()
     print(
-        f"{'N':>6} | {'shards':>6} | {'gentest':>8} | {'codegen':>8} | {'gentest TU':>10} | "
+        f"{'N':>6} | {'shards':>6} | incremental | {'gentest':>8} | {'codegen':>8} | {'gentest TU':>10} | "
         f"{'gtest':>8} | {'doctest':>8} | {'d/gtest':>8} | {'d/doctest':>9}"
     )
-    print("-" * 107)
+    print("-" * 121)
     for entry in results:
         assert isinstance(entry, dict)
         gentest = entry["gentest"]
@@ -576,7 +590,7 @@ def print_summary(result: dict[str, object]) -> None:
         assert isinstance(gtest, dict)
         assert isinstance(doctest, dict)
         print(
-            f"{int(entry['count']):>6} | {int(entry['active_shards']):>6} | "
+            f"{int(entry['count']):>6} | {int(entry['active_shards']):>6} | {entry['codegen_incremental_effective']:>11} | "
             f"{float(gentest['median_s']):>8.3f} | {float(gentest['codegen_s']):>8.3f} | "
             f"{float(gentest['tu_compile_s']):>10.3f} | {float(gtest['median_s']):>8.3f} | "
             f"{float(doctest['median_s']):>8.3f} | {float(entry['delta_s']):>+8.3f} | "
@@ -697,6 +711,14 @@ def main() -> int:
 
         for framework in ("gentest", "gtest", "doctest"):
             run(["cmake", "--build", str(build_dir), "--target", build_target(framework, args.layout), "-j", str(args.jobs)], cwd=root, env=env)
+        commands = run(["ninja", "-t", "commands", build_target("gentest", args.layout)], cwd=build_dir, env=env, capture=True)
+        effective = incremental_mode(commands.stdout, len(framework_targets("gentest", args.layout, active_shards)))
+        if args.codegen_incremental and args.codegen_incremental != effective:
+            log(
+                f"[layout-scale] WARNING: n={count} requested incremental codegen {args.codegen_incremental}, "
+                f"effective {effective}. Check package support and the number of inputs per target."
+            )
+
         ranges = shard_ranges(count, args.shards)
         scenarios = ["clean", "noop", "body", "declaration"] if args.edits else ["clean"]
         order = list(FRAMEWORK_PREFIXES)
@@ -723,6 +745,7 @@ def main() -> int:
             "layout": args.layout,
             "requested_shards": args.shards,
             "active_shards": active_shards,
+            "codegen_incremental_effective": effective,
             "cases_per_shard": [len(item) for item in ranges],
         }
         for framework, measurements in samples.items():
@@ -745,7 +768,7 @@ def main() -> int:
         results.append(entry)
 
         print(
-            f"[layout-scale] layout={args.layout} n={count:<5} shards={active_shards:<2} "
+            f"[layout-scale] layout={args.layout} n={count:<5} shards={active_shards:<2} incremental={effective} "
             f"gentest={float(gentest['median_s']):.3f}s "
             f"(codegen={float(gentest['codegen_s']):.3f}s, tu={float(gentest['tu_compile_s']):.3f}s) "
             f"gtest={float(gtest['median_s']):.3f}s (tu={float(gtest['tu_compile_s']):.3f}s) "
@@ -783,7 +806,7 @@ def main() -> int:
         "gentest_layout": args.gentest_layout,
         "gentest_header": args.gentest_header,
         "codegen_jobs": args.codegen_jobs,
-        "codegen_incremental": args.codegen_incremental,
+        "codegen_incremental_requested": args.codegen_incremental,
         "edits": args.edits,
         "verified": not args.skip_run,
         "codegen_sha256": hashlib.sha256(codegen_exe.read_bytes()).hexdigest(),

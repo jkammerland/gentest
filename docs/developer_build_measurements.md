@@ -191,7 +191,11 @@ Change one setting per run and give each result a separate output path.
 - `--codegen-jobs` controls workers per generator process. To compare
   incremental code generation, run once with `--codegen-incremental ON`
   and once with `--codegen-incremental OFF`. Omit the option for the
-  package default.
+  package default. The JSON records `codegen_incremental_requested` once
+  and `codegen_incremental_effective` for each case count. The latter
+  tracks `--incremental` in the generated Ninja commands. The harness warns
+  if the requested setting differs, for example when each executable has
+  only one input.
 - To compare upstream doctest v2.4.12, pass both
   `--doctest-repository https://github.com/doctest/doctest.git` and
   `--doctest-tag 1da23a3e8119ec5cce4f9388e91b065e20bf06f5`.
