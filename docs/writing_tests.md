@@ -1,12 +1,8 @@
 # Writing tests
 
-A gentest case is a C++ function marked with an attribute. This page shows where
-cases live, how to mark and name them, and which tags and metadata they can
-carry. For the checks you call inside a case, see [Assertions](assertions.md).
-
 ## A first test file
 
-Declare cases in a header. This header is a complete test file:
+Put a test function in `cases.hpp` and mark it with `[[gentest::test]]`.
 
 ```cpp
 #pragma once
@@ -25,16 +21,11 @@ inline void default_name() {
     EXPECT_EQ(text.size(), 5u);
 }
 
-[[using gentest: test("format/with_name"), tag("fast")]]
-inline void with_name() {
-    const std::string text = "hello " + std::string("gentest");
-    EXPECT_EQ(text, "hello gentest");
-}
-
 } // namespace greeting
 ```
 
-Make the header a source of a test target and attach codegen:
+Add the header to the test target. Gentest reads the attributes at build
+time and registers the tests. See the [complete CMake project](../README.md#quick-start).
 
 ```cmake
 add_executable(my_tests cases.hpp)
@@ -44,25 +35,8 @@ gentest_attach_codegen(my_tests)
 gentest_discover_tests(my_tests)
 ```
 
-`gentest_attach_codegen()` runs `gentest_codegen` during the build and adds
-generated registration sources to the target. `gentest::gentest_main` provides
-`main()`, and `gentest_discover_tests()` registers each case with CTest. The
-[README](../README.md) shows the whole project, and the install guides for
-[Linux](install/linux.md), [macOS](install/macos.md) and
-[Windows](install/windows.md) walk through a first build.
-
-`./my_tests --list` shows the two cases:
-
-```text
-greeting/default_name (cases.hpp:12)
-greeting/format/with_name [gentest:tags=fast] (cases.hpp:18)
-```
-
-`gentest/test.h` provides what an ordinary case needs: the checks, skip and
-xfail, logging and failure context. Coroutine tests also include
-`gentest/async.h` (see [Async tests](async.md)). Fixture setup and teardown
-hooks and the runner API need `gentest/runner.h`, which provides everything in
-both. Code in named modules uses `import gentest;` instead.
+Use [assertions](assertions.md) to check values and [fixtures](fixtures.md)
+to share setup.
 
 ## Where cases live
 
@@ -89,7 +63,7 @@ or parameter types visible there too.
 
 namespace parser {
 
-[[using gentest: test("empty_input")]]
+[[gentest::test]]
 void empty_input();
 
 } // namespace parser
@@ -126,10 +100,10 @@ gentest attributes are standard C++ attributes in the `gentest` namespace. Write
 a single attribute as `[[gentest::...]]` and a list as `[[using gentest: ...]]`:
 
 ```cpp
-[[gentest::test("math/add")]]
+[[gentest::test]]
 inline void add() {}
 
-[[using gentest: test("math/subtract"), tag("slow"), req("BUG-123")]]
+[[using gentest: test, skip("waiting for implementation")]]
 inline void subtract() {}
 ```
 

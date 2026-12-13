@@ -1,12 +1,20 @@
 # Async tests
 
-An async test is a coroutine. It can `co_await` timers, events and your own
-asynchronous operations instead of blocking a thread, and gentest runs other
-ready cases while it waits. Async tests are experimental.
+Use a coroutine to let other tests run while yours waits for a result.
+Async tests are experimental. Benchmarks and jitter cases must be synchronous.
+
+## Write your first async test
+
+Return `gentest::awaitable<>` from the test. A helper that produces a value
+puts its result type inside the angle brackets.
 
 ```cpp
 #include "gentest/async.h"
 #include "gentest/test.h"
+
+#include <chrono>
+#include <stop_token>
+#include <utility>
 
 namespace async_examples::cases {
 
@@ -19,8 +27,8 @@ inline auto answer() -> awaitable<int> {
     co_return 42;
 }
 
-[[gentest::test("yield_and_return")]]
-inline auto yieldAndReturn() -> awaitable<> {
+[[gentest::test]]
+inline auto yield_and_return() -> awaitable<> {
     const int value = co_await answer();
     EXPECT_EQ(value, 42);
 }
@@ -28,41 +36,19 @@ inline auto yieldAndReturn() -> awaitable<> {
 } // namespace async_examples::cases
 ```
 
-A case is async when it returns `gentest::awaitable<>`. Include
-`gentest/async.h` (or use `import gentest;`) and build the test target as
-usual: `gentest::gentest_main` runs async cases, and fixtures own any event loop
-or service that cases share. The async API needs no other coroutine library.
+In [this example](../examples/async/01_awaitables.hpp), `yield()` gives
+other ready tests a turn. Awaiting `answer()` starts it and returns its
+value or rethrows its exception. Gentest discards the test's own return value.
 
-The example is stage 1 of the [async examples](../examples/async/), one
-runnable project in eight stages; each section below follows one stage.
+To pause without blocking other tests, use `sleep_for()` for a duration or
+`sleep_until()` for a deadline on `std::chrono::steady_clock`.
 
-Only test cases can be async. Codegen rejects a bench or jitter case that
-returns `awaitable<T>` with
-`gentest::awaitable<T> return types are supported only for test cases, not bench or jitter cases`.
+Await a result from one coroutine at a time, within the same test. For a
+library that delivers results through callbacks, [adapt the callback](#adapt-a-callback).
 
-## 1. Awaitables and yield
+## Run operations concurrently
 
-[01_awaitables.hpp](../examples/async/01_awaitables.hpp) is the example above.
-
-`awaitable<>` means `awaitable<void>`; a helper can return `awaitable<T>`. A
-coroutine starts when it is awaited, and awaiting a helper returns its value or
-rethrows its exception. A case's own return value is discarded, so a case
-(including a parameterized or template case) can return any `awaitable<T>`.
-
-An awaitable has one waiter at a time. Await a gentest `awaitable` only from the
-case's own coroutines (the case and the helpers it awaits). Awaiting it from two
-coroutines at once, or from another coroutine type, throws `std::logic_error`.
-To wait for another library's operations, wrap them in an ordinary awaiter
-(stage 7).
-
-`yield()` queues the current coroutine behind other ready work. `sleep_for()`
-and `sleep_until()` suspend until a scheduler timer expires; neither needs an
-event loop of your own. Time points use `std::chrono::steady_clock`.
-
-## 2. Collect results or race operations
-
-[02_composition.hpp](../examples/async/02_composition.hpp) runs independent
-coroutines together. With `answer()` from stage 1:
+Use [`when_all()`](../examples/async/02_composition.hpp) to collect both results.
 
 ```cpp
 auto [left, right] = co_await when_all(answer(), answer());
@@ -80,82 +66,92 @@ operations, and waits for all of them to finish. It then returns an owning
 exception. A void result contributes `std::monostate`. Losing operations never
 continue detached after the call returns.
 
-Call both as shown, without naming template arguments or taking their address:
-they are class templates that record the caller's source location for
-suspension events and failure messages, as `wait_for()` and `wait_until()` do.
+Keep inputs passed by reference alive until the wait finishes. Both helpers
+own temporary inputs and copy results returned by reference.
 
-Both accept any C++ awaitable, including member and free `operator co_await`.
-Lvalue inputs are borrowed, so keep them alive through the await; rvalue inputs
-are owned. Result references are copied into the owning tuple or variant, so
-their values must be copyable; move-only values returned by value stay
-move-only.
+## Wait for events and results
 
-## 3. Cancellation and deadlines
+Use an **event** when several tests need to observe the same value.
+Use a **future** when one test takes ownership of a result.
 
-[03_cancellation.hpp](../examples/async/03_cancellation.hpp) shows bounded waits
-and an explicit stop token. Use `wait_for(operation, duration)` or
-`wait_until(operation, deadline)` when the case owns a deadline:
+```cpp
+event<int> replies;
+replies.set("request-1", 42);
+const int value = co_await replies.wait("request-1");
+EXPECT_EQ(value, 42);
+```
+
+An event remembers the value even if it arrives before the wait starts.
+A wait returns a reference, so keep the event alive. Synchronize concurrent
+access if another call to `set()` could replace the value.
+
+A promise supplies a future's result. You can hand over a move-only value,
+such as a unique pointer. See [events and futures](../examples/async/05_events.hpp).
+
+```cpp
+promise<int> reply;
+auto result = reply.get_future();
+reply.set_value(42);
+const auto value = co_await std::move(result);
+EXPECT_EQ(value, 42);
+```
+
+A future allows one active wait and one successful read. A timeout leaves
+the result available. Dropping an unfinished promise or calling
+`set_blocked(reason)` marks the waiting test as [blocked](reports.md).
+
+## Limit how long a test waits
+
+Use [`wait_for()`](../examples/async/03_cancellation.hpp) for a duration
+or `wait_until()` for a deadline on `std::chrono::steady_clock`.
 
 ```cpp
 using namespace std::chrono_literals;
 
 event<int> replies;
-replies.set("request-1", 42);
-auto result = co_await wait_for(replies.wait("request-1"), 1s);
-if (result.timed_out()) {
-    fail("request-1 did not receive a reply");
-    co_return;
-}
-EXPECT_EQ(result.value(), 42);
+auto result = co_await wait_for(replies.wait("missing"), 1ms);
+EXPECT_TRUE(result.timed_out());
 ```
 
-A timeout is a returned status; the case chooses whether to fail, skip or
-continue. `wait_result<T>` provides `ready()`, `timed_out()`, `status()` and a
-boolean conversion. Call `value()` only when the result is ready; after a timeout
-it throws `std::logic_error`. `value()` preserves references from operations
-such as event waits (keep their source alive while you use them), and
-`std::move(result).value()` extracts an owned value. A void operation returns
-`wait_result<void>`.
+A timeout leaves the decision to fail or continue to the test. Check
+`ready()` before reading `value()`. A result already available when the
+wait begins wins even if the deadline has passed.
 
-Timed waits accept any awaitable. On timeout, gentest requests stop and joins
-the operation before it returns, which can take longer than the requested
-duration if a backend is slow to stop or ignores cancellation. A deadline can't
-preempt running code, and an already-ready value wins even after the deadline.
+The deadline requests cancellation. Gentest still waits for the operation
+to finish, so a slow or unresponsive operation can delay the test.
+
+### Cancel a wait
 
 Cancellation flows through nested coroutines and compositions. Event, future,
 sleep and yield waits inherit that stop request and throw `operation_cancelled`
 when cancelled. An explicit `std::stop_token` overrides the inherited one:
 
 ```cpp
+event<int> pending;
 std::stop_source stop;
 stop.request_stop();
 try {
-    (void)co_await replies.wait("missing", stop.get_token());
+    (void)co_await pending.wait("missing", stop.get_token());
 } catch (const operation_cancelled &) {
     // Release application resources here.
 }
 co_await yield(std::stop_token{}); // Cleanup may need an uncancelled wait.
 ```
 
-The token overloads are `event.wait(name, token)`, `future.wait(token)`,
-`sleep_for(duration, token)`, `sleep_until(deadline, token)` and `yield(token)`.
-Use an explicit empty token only for cleanup that must finish after a stop. A
-timeout or cancellation retires only that wait; a shared event, future or
-executor stays usable.
+Use an empty token only for cleanup that must finish after cancellation.
+A cancelled wait leaves the event or future usable.
 
-`when_any()`, `wait_for()`, `wait_until()` and the stop-token overloads need
-exceptions, and using them in a build without exceptions is a compile-time
-error. Such builds can use `awaitable<T>`, `when_all()` and the waits without a
-token; there is no separate cancellation-status API.
+In builds without exceptions, use `when_all()` and waits without explicit
+stop tokens. Racing operations, deadlines and token overloads require exceptions.
 
-## 4. Fixtures own shared infrastructure
+## Share a service between tests
 
 In [04_fixtures.hpp](../examples/async/04_fixtures.hpp), each case gets a
 fresh connection and shares a server with its suite.
 
 ```cpp
-[[gentest::test("local_connection")]]
-inline auto localConnection(Connection &connection, Server &server) -> awaitable<> {
+[[gentest::test]]
+inline auto local_connection(Connection &connection, Server &server) -> awaitable<> {
     EXPECT_TRUE(connection.connected);
     EXPECT_EQ(server.port, 8080);
     co_return;
@@ -165,59 +161,23 @@ inline auto localConnection(Connection &connection, Server &server) -> awaitable
 See [fixture setup and teardown](fixtures.md#setup-and-teardown) for the
 hooks to use when synchronous and async cases share a fixture.
 
-Use these fixtures to own an Asio `io_context`, an executor or another shared
-service, and shut down backend work and join owned threads before the fixture is
-destroyed. Stages 6 and 7 show this.
+Stop outstanding work and join worker threads before destroying the fixture.
 
-## 5. Named typed events and one-shot futures
+## Integrate an event loop
 
-[05_events.hpp](../examples/async/05_events.hpp) puts an `event<Connected>`
-channel in a suite fixture. Cases await `wait("primary")` and receive a
-`Connected&`. Each case observes fixture state without depending on another case
-running first.
+If your test drives the event loop, process one item at a time and
+yield between items. For example, an Asio application can call
+`io_context::poll_one()`. The [polling example](../examples/async/06_polling.hpp)
+uses a queue owned by a shared fixture.
 
-| Operation | Meaning |
-| --- | --- |
-| `event<T>::set(name, value)` | Store a value and wake every current observer of that name |
-| `event<T>::wait(name)` | Observe the stored `T&`, waiting if necessary |
-| `event<T>::is_set(name)` | Check whether the name is ready |
-| `event<T>::reset(name)` / `reset_all()` | Clear readiness, keeping payload slots |
-| `promise<T>::get_future()` | Obtain a single-consumer, one-shot result |
-| `promise<T>::set_value(value)` | Complete that result, including with a move-only value |
+## Adapt a callback
 
-An event is latched: waiting doesn't consume the value, so a later waiter sees
-it too. `set(name)` stores `T{}` when `T` supports it, and `manual_event` is
-`event<std::any>`. Reset doesn't take back resumes already queued or destroy the
-payload. The slot keeps a stable address, but another `set()` can replace its
-contents, so synchronize access when writers and readers can overlap.
+When two tests share a loop, one test may process a reply intended for
+the other. A **guarded continuation** remembers which test is waiting
+and resumes it with that test's context.
 
-A future returns its value by value and supports one active wait and one
-consumption; a timed-out or dropped wait doesn't consume it. `set_exception()`
-propagates an exception. `set_blocked(reason)`, or dropping an unfinished
-promise, ends the waiting case as blocked (see [Reports](reports.md)).
-`try_set_value()`, `try_set_exception()` and `try_set_blocked()` return whether
-they completed the promise first.
-
-## 6. Drive a user loop
-
-[06_polling.hpp](../examples/async/06_polling.hpp) contains a complete small
-loop owned by a suite fixture. The case calls `pollOne()` itself and uses
-`yield()` to give other ready cases a turn. In your code, call
-`io_context::poll_one()`, an engine tick or another executor's operation.
-
-A callback that resumes an awaiter may run while a different case is polling the
-loop. Use a guarded continuation (stage 7) for that handoff, so gentest restores
-the owning case's context. Calling a raw coroutine handle from the loop doesn't
-restore it.
-
-## 7. Adapt a worker callback with an ordinary awaiter
-
-[07_worker.hpp](../examples/async/07_worker.hpp) contains a complete worker loop
-and a `Read` awaiter. Its fixture drains queued work and joins the worker when it
-is destroyed. The awaiter uses only `await_ready()`, `await_suspend(handle)` and
-`await_resume()`. The same `Read` works directly and inside `wait_for()`.
-
-The callback handoff has four steps:
+The [worker example](../examples/async/07_worker.hpp) wraps a read callback
+in an awaiter, an object you can use with `co_await`.
 
 1. In `await_suspend()`, obtain a guarded continuation with
    `handle.promise().make_continuation()` or `make_continuation(handle, reason)`.
@@ -235,23 +195,16 @@ handoff, and passes `next.stop_token()` to the worker so that a stop produces a
 cancelled completion instead of a dropped callback. The handoff doesn't need an
 [adopted context](logging_and_threads.md).
 
-The backend stores the callback however it likes (for example as
-`std::function<bool(Reply)>` or `std::function<void()>`) and keeps its own
-queue, synchronization and shutdown policy. A bound callback returns whether it
-was queued; a `void` wrapper may discard that value.
+## Cancel a pending callback
 
-## 8. Acknowledge stop, then release the registration
+When a read never receives a reply, the worker still needs to complete
+the wait. The [cancellation example](../examples/async/08_callback_cancellation.hpp)
+registers a stop callback that completes the read with a cancellation
+result. The resumed awaiter throws `operation_cancelled` and releases
+the registration.
 
-[08_callback_cancellation.hpp](../examples/async/08_callback_cancellation.hpp)
-models a read that never gets a reply. It registers a `std::stop_callback` on
-the continuation's token, so a stop request makes the backend complete the read
-and the resumed awaiter throws `operation_cancelled`. The awaiter's destructor
-then removes the registration before `when_any()` returns. With an expired
-deadline, `wait_for()` times out without registering the read at all.
-
-Cancellation must let the operation finish: clearing the callback alone leaves
-its coroutine suspended, so a composition can't join it. Cancel one operation;
-don't stop an executor shared with other cases.
+Simply clearing the callback leaves the coroutine suspended. Cancel only
+the pending read so other tests can keep using the same worker.
 
 A threaded backend must also synchronize callback storage and keep buffers alive
 until its I/O has stopped. A late guarded callback can safely submit owned
@@ -282,10 +235,7 @@ When a progress watchdog is configured, each suspension of an async case can
 renew the case's progress (see [Notifications](notifications.md)); the deadlines
 on this page are independent of it.
 
-The async API is in `gentest/async.h`, which `gentest/runner.h` includes, and in
-`import gentest;`.
-
-## Advanced: continuation lifetime
+## Manage callback lifetime
 
 A `continuation_handle` represents one suspended operation. Each
 `make_continuation()` call invalidates earlier handles. Copy one handle when
@@ -315,7 +265,7 @@ cancelling or dropping the last handle wakes the runner. A promise or event
 alone doesn't: keep a continuation alive while external work runs, or bound the
 wait with a deadline.
 
-## Advanced: an application-owned executor
+## Use an existing application executor
 
 A fixture can borrow an executor that already belongs to the application. Give
 the fixture a static setter:
@@ -352,5 +302,5 @@ fixture parameter. Because you provide `main()`, link `gentest::gentest`
 instead of `gentest::gentest_main`:
 
 ```cmake
-target_link_libraries(my_tests PRIVATE gentest::gentest gentest::gentest_runtime)
+target_link_libraries(my_tests PRIVATE gentest::gentest)
 ```

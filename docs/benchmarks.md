@@ -1,12 +1,15 @@
 # Benchmarks and jitter
 
-Use benchmarks to measure how long code takes, and jitter cases to measure how
-much that time varies from call to call. Both are **measured cases**: functions
-marked with an attribute and run by the same test executable as your tests.
+To estimate average cost, [write a benchmark](#write-a-benchmark).
+To see how much latency varies, [measure jitter](#jitter-sampling).
+Both run in your test executable. To try them without writing code,
+[build the sum example](../examples/measured/).
 
 ## Write a benchmark
 
-Write a synchronous function in the same header as your [tests](writing_tests.md).
+Put a synchronous function in a [test header](writing_tests.md). Here one
+call concatenates two strings. The [fixture](fixtures.md) prepares the inputs
+once and checks the result after the last call, outside the timed loop.
 
 ```cpp
 #pragma once
@@ -14,12 +17,10 @@ Write a synchronous function in the same header as your [tests](writing_tests.md
 #include "gentest/bench_util.h"
 #include "gentest/runner.h"
 
-#include <cmath>
 #include <string>
 
 namespace strings {
 
-// Setup and the result check each run once, outside the timed calls.
 struct ConcatInputs : gentest::FixtureSetup, gentest::FixtureTearDown {
     std::string left, right, result;
 
@@ -31,7 +32,6 @@ struct ConcatInputs : gentest::FixtureSetup, gentest::FixtureTearDown {
     void tearDown() override { gentest::asserts::EXPECT_EQ(result, "hello world"); }
 };
 
-// One timed call is one complete concatenation.
 [[gentest::bench("concat")]]
 inline void concat(ConcatInputs &inputs) {
     inputs.result = inputs.left + inputs.right;
@@ -39,121 +39,41 @@ inline void concat(ConcatInputs &inputs) {
     gentest::clobberMemory();
 }
 
-// How much does the time of a single std::sin call vary?
-[[gentest::jitter("sin")]]
-inline void sine() {
-    volatile double x = 1.2345;
-    gentest::doNotOptimizeAway(std::sin(x));
+[[gentest::jitter("concat_latency")]]
+inline void latency(ConcatInputs &inputs) {
+    concat(inputs);
 }
 
 } // namespace strings
 ```
 
-- `bench("concat")` declares a benchmark and `jitter("sin")` a jitter case.
-  Unlike `test`, both always take a name. The namespace is the suite, so the
-  full names are `strings/concat` and `strings/sin`.
-- `ConcatInputs` is a local fixture: gentest creates it and calls `setUp()` once
-  before the timed calls and `tearDown()` once after them (see
-  [Fixtures](fixtures.md)). Prepare inputs and check results there, outside the
-  timing.
-- `doNotOptimizeAway()` and `clobberMemory()` stop the compiler from deleting
-  the work; see
-  [Keep the work from being optimized away](#keep-the-work-from-being-optimized-away).
-- Templates and value parameters work as they do on tests, and each generated
-  case is measured separately (see [Parameters](parameters.md)).
+Give each `bench` and `jitter` attribute a name. Each combination of
+[parameters and template arguments](parameters.md) gets its own measurement.
+Keep the [compiler barriers](#keep-the-work-from-being-optimized-away)
+inside the function so the optimizer preserves the work.
 
-For meaningful numbers, build the test target with optimization, for example
-with `-DCMAKE_BUILD_TYPE=Release`. Then run it:
+Build with optimization enabled, for example `-DCMAKE_BUILD_TYPE=Release`.
+List the cases, then select measurements by kind or by name.
 
 ```bash
 ./my_tests --list-benches
 ./my_tests --kind=bench
 ./my_tests --kind=jitter
 ./my_tests --run=strings/concat
+./my_tests --run=strings/concat_latency
 ```
 
-`--list-benches` prints the names of all benchmark and jitter cases. `--kind`,
-`--run`, `--filter` and tags select measured cases the same way they select
-tests (see [Selecting tests](test_selection.md)). A plain `./my_tests` measures
-too; pass `--kind=test` to run only the tests.
-
-[examples/measured](../examples/measured) is a complete project that tests,
-benchmarks and jitter-measures one function for several template arguments.
-
-### Measured cases under CTest
-
-[`gentest_discover_tests()`](discover_tests.md) registers every measured case as
-a CTest test too. To keep CTest fast, pass short settings with `EXTRA_ARGS`, and
-run the executable directly for real measurements:
-
-```cmake
-gentest_discover_tests(my_tests EXTRA_ARGS
-    --bench-epochs=3
-    --bench-warmup=1
-    --bench-min-epoch-time-s=0.0001
-    --bench-min-total-time-s=0
-    --bench-max-total-time-s=0.02)
-```
-
-`EXTRA_ARGS` goes to every CTest test of the executable. The `--bench-*`
-options don't change how tests run.
-
-## How measurement works
-
-Each measured case runs in three phases:
-
-1. **Setup**, once: gentest creates the case's local fixtures and calls their
-   `setUp()`.
-2. **Call**, many times: gentest calls your function in timed loops. All
-   reported timing comes from this phase.
-3. **Teardown**, once: gentest calls the local fixtures' `tearDown()`.
-
-One local fixture object serves all the calls of a case; suite and global
-fixtures keep their usual lifetimes.
-
-A benchmark times **epochs**: loops of calls that are timed as a whole. An
-epoch's time divided by its number of calls is one sample.
-
-1. **Calibration** starts with one call per epoch and doubles the count until
-   one epoch takes at least `--bench-min-epoch-time-s` (default 0.01 s).
-2. **Warmup** runs `--bench-warmup` epochs (default 1) of that size and
-   discards them.
-3. **Measurement** runs epochs until at least `--bench-epochs` of them (default
-   12) have run and their total time has reached `--bench-min-total-time-s`
-   (default 0). Once that minimum total time is reached, measurement also stops
-   when it has taken longer than `--bench-max-total-time-s` (default 1 s; `0`
-   removes the limit), even before `--bench-epochs` epochs.
-
-A benchmark's statistics describe epoch averages, not single calls, and a slow
-case can end with fewer samples than `--bench-epochs`. Jitter cases use the same
-options but record each call, or each small batch of calls, as its own sample
-(see [Jitter sampling](#jitter-sampling)).
-
-gentest reads `std::chrono::steady_clock` around the timed loops and doesn't
-subtract the cost of the loop, the generated wrapper or the clock reads.
-
-The tests of an invocation run first, then the selected benchmarks, then the
-selected jitter cases, each in inventory order (the order `--list-benches`
-prints). Each measured case runs once per invocation: `--repeat` and `--shuffle`
-apply only to tests.
-
-For example, for more samples and at least 0.2 s of measured time per case:
-
-```bash
-./my_tests --kind=bench \
-    --bench-epochs=20 \
-    --bench-warmup=5 \
-    --bench-min-total-time-s=0.2 \
-    --bench-max-total-time-s=1
-```
-
-[Command-line options](command_line.md) lists every option for measured runs,
-with its accepted values.
+An unfiltered run executes tests first, then benchmarks, then jitter cases.
+Each measured case runs once in inventory order. Use `--kind=test` to skip
+measurements. [Repeat and shuffle](runner_workflows.md#shuffle-and-repeat) apply only to tests.
 
 ## Read the results
 
-After the cases have run, the runner prints the measured tables. The
-`Benchmarks` table has one row per benchmark:
+Start with `Median/item`. For `strings/concat` it estimates the typical
+time for one concatenation. A benchmark times many calls together in a loop
+called an **epoch**. Each sample is one epoch's average time per call.
+A slow call can barely move that average. For spikes, check the
+[jitter histogram](#jitter-sampling).
 
 | Column | Meaning |
 |---|---|
@@ -163,7 +83,7 @@ After the cases have run, the runner prints the measured tables. The
 | `Median/item`, `Mean/item`, `P05/item`, `P95/item`, `Worst/item` | Statistics of the epoch samples, divided by `Items/call`. |
 | `Total` | Time spent in calls, including calibration and warmup. Setup and teardown aren't included. |
 | `Baseline Δ%` | Difference of `Median/item` from the suite's [baseline](#compare-cases-with-a-baseline) case, or `-`. |
-| `Execution`, `Time source`, `Sampling` | How the case was measured: `calibrated` or `once`; `runner` or `supplied`; `epoch-average` or `single-call`. |
+| `Execution`, `Time source`, `Sampling` | The [execution mode](#choose-how-a-benchmark-executes), clock source and sample type. |
 
 The `Bench debug` table shows total calls and items, the time spent measuring,
 in warmup and in calibration, the settings used, and the throughput
@@ -176,6 +96,82 @@ Each time cell picks its own unit (`ns`, `us`, `ms` or `s`). `--time-unit=ns`
 prints every time in nanoseconds and moves the unit into the header, as in
 `Median (ns/item)`. `--report-format=markdown` prints the same tables as
 Markdown. For tools, save the results [as JSON or CSV](#save-reports-as-json-or-csv).
+
+## Jitter sampling
+
+Read `Sampling` before interpreting the maximum or percentiles for
+`strings/concat_latency`.
+
+| Sampling | One sample represents | Maximum column |
+|---|---|---|
+| `per-call` | One call | `Max` |
+| `batch-average` | The mean of `Calls/sample` calls timed together | `Max batch avg` |
+
+When a call takes less than ten times the cost of two clock reads, gentest
+times batches with up to 64 samples per epoch. A warning flags averages
+that can hide individual spikes. A batch of one still measures a single
+call. A mixed table labels the maximum `Max sample`.
+
+`Jitter debug` shows `Mode`, the timing loop that ran (`batch` or `per-call`),
+and the estimated timing overhead per call (`Overhead/call`, and `Overhead %` of
+the median). The overhead is reported, not subtracted.
+
+Each jitter case also gets a histogram with `--jitter-bins=N` equal-width bins
+(default 10, at most 10000) from the smallest to the largest sample, per item.
+Each row shows the count, percentage and cumulative percentage. If two bins
+would print the same range at the displayed precision, the table merges them and
+prints a note on stderr.
+
+JSON, CSV and Allure output describe the sampling with these fields:
+
+| Field | Meaning |
+|---|---|
+| `mode` | `batch` or `per-call`: the timing loop that ran. |
+| `sample_kind` | `batch-average` when each sample averages several calls, otherwise `per-call`. A batch of one call has `mode` `batch` and `sample_kind` `per-call`. |
+| `calls_per_sample` | The batch size. |
+| `sampling_warning` | The warning text, or `null` when samples don't average several calls. Allure metrics leave the field out in that case. In JSON and CSV the warning appears only here. |
+
+## How measurement works
+
+One set of local fixtures serves all calls, including calibration and
+warmup. Suite and global fixtures keep their usual [lifetimes](fixtures.md).
+The runner uses `std::chrono::steady_clock` and includes the cost of the
+wrapper, loop and clock reads.
+
+1. **Calibrate.** Start with one call and double the calls per epoch until
+   an epoch takes at least `--bench-min-epoch-time-s`.
+2. **Warm up.** Run `--bench-warmup` epochs and discard their samples.
+3. **Measure.** Collect `--bench-epochs` epochs and meet the minimum total
+   time. Once the minimum is met, the maximum time can stop a slow case
+   before it reaches the requested epoch count.
+
+Request 20 epochs and at least 0.2 seconds of measurement per case.
+
+```bash
+./my_tests \
+  --kind=bench \
+  --bench-epochs=20 \
+  --bench-warmup=5 \
+  --bench-min-total-time-s=0.2
+```
+
+The same settings control jitter. See [measurement options](command_line.md#measured-runs)
+for defaults and limits.
+
+### Keep CTest runs short
+
+[CTest discovery](discover_tests.md) registers measured cases individually.
+Pass shorter settings to CTest and use the executable directly for longer
+measurements. Ordinary tests ignore these options.
+
+```cmake
+gentest_discover_tests(my_tests EXTRA_ARGS
+    --bench-epochs=3
+    --bench-warmup=1
+    --bench-min-epoch-time-s=0.0001
+    --bench-min-total-time-s=0
+    --bench-max-total-time-s=0.02)
+```
 
 ## Keep the work from being optimized away
 
@@ -208,7 +204,7 @@ With named modules, `import gentest.bench_util;` provides both functions;
 By default the time columns are per call. When one call does several units of
 work, declare how many with `items_per_call(N)` (alias `ops_per_call(N)`). The
 time columns are then divided by `N`, and `Items/call` shows `N`. This example
-uses `ConcatInputs` from the first example:
+belongs inside `namespace strings` after the first benchmark.
 
 ```cpp
 // Four concatenations per call: the time columns are divided by four.
@@ -232,11 +228,10 @@ inline void concat_x4(ConcatInputs &inputs) {
 
 ## Compare cases with a baseline
 
-Mark one benchmark or jitter case in a suite with `baseline` to compare the
-suite's other cases with it:
+To compare `concat_x4` with `concat` in the same run, change the
+attribute on `concat` in the first example as shown below.
 
 ```cpp
-// The other benchmarks in namespace strings are compared with this one.
 [[using gentest: bench("concat"), baseline]]
 inline void concat(ConcatInputs &inputs) {
     inputs.result = inputs.left + inputs.right;
@@ -244,6 +239,8 @@ inline void concat(ConcatInputs &inputs) {
     gentest::clobberMemory();
 }
 ```
+
+Run both benchmarks together with `./my_tests --kind=bench`.
 
 `Baseline Δ%` is the difference between a case's `Median/item` and the
 baseline's, as a percentage of the baseline; the baseline itself shows `+0.00%`.
@@ -259,86 +256,28 @@ JSON and CSV the values are `baseline_delta_pct` and
 - If two baseline cases of a suite were measured the same way, the first one in
   run order is used.
 
-## Jitter sampling
-
-A jitter case reads the clock before and after each call, so each sample is the
-time of one call. If calibration shows that one call takes less than ten times
-the cost of the two clock reads, gentest switches to **batch sampling**: each
-sample is the average of a batch of calls timed together, with up to 64 samples
-per epoch. Batch averages hide spikes in single calls, and the report says so:
-
-- `Sampling` is `per-call` or `batch-average`, and `Calls/sample` is the batch
-  size.
-- Each batch-averaged case adds a warning above the table, for example:
-
-  ```text
-  WARNING: strings/sin: batch sampling active (8192 calls/sample). Histogram, percentiles, standard deviation and maximum describe batch averages; individual-call latency spikes may be hidden.
-  ```
-
-- The maximum column is `Max` when every row samples single calls,
-  `Max batch avg` when every row samples batch averages, and `Max sample` when
-  the table has both.
-- A batch of one call counts as per-call sampling and gets no warning.
-
-`Jitter debug` shows `Mode`, the timing loop that ran (`batch` or `per-call`),
-and the estimated timing overhead per call (`Overhead/call`, and `Overhead %` of
-the median). The overhead is reported, not subtracted.
-
-Each jitter case also gets a histogram with `--jitter-bins=N` equal-width bins
-(default 10, at most 10000) from the smallest to the largest sample, per item.
-Each row shows the count, percentage and cumulative percentage. If two bins
-would print the same range at the displayed precision, the table merges them and
-prints a note on stderr.
-
-JSON, CSV and Allure output describe the sampling with these fields:
-
-| Field | Meaning |
-|---|---|
-| `mode` | `batch` or `per-call`: the timing loop that ran. |
-| `sample_kind` | `batch-average` when each sample averages several calls, otherwise `per-call`. A batch of one call has `mode` `batch` and `sample_kind` `per-call`. |
-| `calls_per_sample` | The batch size. |
-| `sampling_warning` | The warning text, or `null` when samples don't average several calls. Allure metrics leave the field out in that case. In JSON and CSV the warning appears only here. |
-
 ## Choose how a benchmark executes
 
-Three attributes change how one benchmark is calibrated and timed. They need
-`bench`, and can't be combined with `test` or `jitter`:
+Use a per-benchmark attribute when repeating the operation would change
+what you measure. For example, measuring startup after warmup would miss
+the cost of the first call.
 
-```cpp
-[[gentest::bench("encode")]]
-void encode(); // calibrated and timed by the runner (the default)
+| Goal | Declaration |
+|---|---|
+| Skip warmup but still calibrate | `[[using gentest: bench("encode"), bench_warmup(0)]]` |
+| Run once without calibration or warmup | `[[using gentest: bench("startup"), bench_once]]` |
+| Use a device timer | `[[using gentest: bench("transfer"), bench_once, bench_time("supplied")]]` |
 
-[[using gentest: bench("encode/no_warmup"), bench_warmup(0)]]
-void encode_without_warmup(); // calibrated, without warmup epochs
-
-[[using gentest: bench("startup"), bench_once]]
-void startup(); // exactly one setup, one call and one teardown
-
-[[using gentest: bench("transfer"), bench_once, bench_time("supplied")]]
-void transfer(); // one call; your code reports the elapsed time
-```
-
-These are declarations; define the functions in a `.cpp` file, or in the header
-with `inline` (see [Writing tests](writing_tests.md)).
-
-- `bench_warmup(N)` sets this benchmark's warmup epochs (a plain decimal
-  integer, 0 or more).
-- `bench_once` calls the function once, without calibration or warmup, and
-  can't be combined with a positive `bench_warmup`. The report shows `once` and
-  `single-call`.
-- `bench_time("supplied")` means that your code reports the time; it requires
-  `bench_once`. `bench_time("runner")` is the default.
-
-The declaration wins over the command line: `--bench-epochs=20` doesn't repeat a
-`bench_once` case, and `bench_warmup(0)` ignores `--bench-warmup`.
+These settings apply only to benchmarks and override command-line settings.
+Supplied timing requires `bench_once`.
+Use a nonnegative decimal integer for `bench_warmup`. A positive warmup
+count conflicts with `bench_once`. The default clock is `bench_time("runner")`.
 
 ## Supply your own timing
 
-Some work isn't a call that the runner can time: a transfer that finishes on a
-device, a request that another thread completes, a pipeline that times itself.
-Declare such a benchmark with `bench_once` and `bench_time("supplied")`, and
-report its time with `gentest::setBenchmarkDuration()` from
-`gentest/benchmark.h` (also in `import gentest;`):
+A transfer can finish on the device long after the function that
+submitted it returns. Wait for completion, then report the duration from
+your device timer. Supply `run_transfer_to_completion()` in your application.
 
 ```cpp
 #pragma once
@@ -358,14 +297,10 @@ struct TransferResult {
 };
 TransferResult run_transfer_to_completion();
 
-struct TransferFixture {
-    TransferResult result;
-};
-
 [[using gentest: bench("transfer"), bench_once, bench_time("supplied")]]
-inline void transfer(TransferFixture &fixture) {
-    fixture.result = run_transfer_to_completion();
-    gentest::setBenchmarkDuration(fixture.result.elapsed, fixture.result.completed_items);
+inline void transfer() {
+    const auto result = run_transfer_to_completion();
+    gentest::setBenchmarkDuration(result.elapsed, result.completed_items);
 }
 
 } // namespace transfers
@@ -387,10 +322,9 @@ inline void transfer(TransferFixture &fixture) {
 
 ## Record named timing series
 
-A measured case can also publish series of observations that your code
-collects, such as per-packet latencies or GPU kernel times. gentest summarizes
-each series and reports it in a `Benchmark measurements` or
-`Jitter measurements` table, next to the case's own timing:
+To separate packet latency from GPU compute time, collect observations
+during a pipeline run. Publish each series in a local fixture's teardown.
+The report summarizes each one alongside the primary measurement.
 
 ```cpp
 #pragma once
@@ -494,10 +428,8 @@ report `median_ns_per_item` of `2e6`.
 
 ## Save reports as JSON or CSV
 
-`--report-format=json` prints the measured results as one JSON document, and
-`--report-format=csv` prints them as CSV. Both use fixed field names, such as
-`median_ns_per_item`, `items_per_call` and `baseline_delta_pct`, and plain
-nanoseconds or seconds instead of display units:
+Select only benchmarks or jitter cases. Redirect the report to a file
+for [comparison](#compare-reports-between-runs) or further processing.
 
 ```bash
 ./my_tests \
@@ -508,9 +440,6 @@ nanoseconds or seconds instead of display units:
     --kind=jitter \
     --report-format=csv > jitter.csv
 ```
-
-If you select cases with a filter, make sure it matches only benchmarks
-and jitter cases.
 
 The JSON document has three members:
 
@@ -536,6 +465,9 @@ bench,bench.summary,0,execution_mode,string,calibrated
 
 ### Fields
 
+<details>
+<summary>Field names by table</summary>
+
 | Table `id` | One row per | Fields |
 |---|---|---|
 | `bench.summary` | benchmark | `benchmark`, `suite`, `is_baseline`, `execution_mode`, `time_source`, `sampling_kind`, `samples`, `iters_per_epoch`, `items_per_call`, `median_ns_per_item`, `mean_ns_per_item`, `p05_ns_per_item`, `p95_ns_per_item`, `worst_ns_per_item`, `wall_time_s`, `measured_call_wall_time_s`, `baseline_delta_pct` |
@@ -544,6 +476,8 @@ bench,bench.summary,0,execution_mode,string,calibrated
 | `jitter.debug` | jitter case | `benchmark`, `suite`, `mode`, `batch_mode`, `sample_kind`, `calls_per_sample`, `samples`, `iters_per_epoch`, `items_per_call`, `overhead_mean_ns_per_call`, `overhead_sd_ns_per_call`, `overhead_ratio_pct`, `measured_time_s`, `measured_call_wall_time_s`, `warmup_time_s`, `min_total_time_s`, `max_total_time_s`, `wall_time_s` |
 | `jitter.histogram` | histogram bin | `benchmark`, `suite`, `mode`, `sample_kind`, `calls_per_sample`, `bin`, `range_lo_ns_per_item`, `range_hi_ns_per_item`, `inclusive_hi`, `count`, `percent`, `cumulative_percent` |
 | `bench.measurements`, `jitter.measurements` | named series | `benchmark`, `suite`, `series`, `count`, `execution_mode`, `time_source`, `sampling_kind`, `min_ns`, `max_ns`, `mean_ns`, `median_ns`, `stddev_ns`, `p05_ns`, `p95_ns`, `p99_ns` |
+
+</details>
 
 - `execution_mode` is `calibrated` or `once`, and `time_source` is `runner` or
   `supplied`.
@@ -571,10 +505,9 @@ carries only the report, so you can redirect it to a file:
 
 ## Compare reports between runs
 
-`scripts/compare_measured_reports.py` compares a saved JSON or CSV report (the
-baseline report) with a later one, and fails when a case got slower by more
-than a threshold. It needs only Python 3. `cmake --install` doesn't install it,
-so run it from a gentest checkout or copy it into your project:
+Save `baseline.json` before a change and `current.json` after it.
+From a gentest checkout, use the [Python 3 comparison script](../scripts/compare_measured_reports.py)
+to fail when a metric increases by more than 10%.
 
 ```bash
 python3 scripts/compare_measured_reports.py \
@@ -584,31 +517,23 @@ python3 scripts/compare_measured_reports.py \
   --markdown-out measured-compare.md
 ```
 
-The script:
+Rows match by kind, case name and series name. By default the script
+compares median, P95 and standard deviation where available, per item for
+case summaries and per observation for named series. Unavailable statistics
+appear separately.
 
-- reads the summary rows and the named-series rows of both reports, and
-  matches them by kind, case name and series name;
-- compares `median_ns_per_item`, `p95_ns_per_item` and `stddev_ns_per_item` for
-  summary rows, and `median_ns`, `p95_ns` and `stddev_ns` for named series
-  (benchmark rows have no `stddev_ns_per_item` and list it under
-  `Omitted Metrics`). `--metric <name>`, which you can repeat, compares only
-  the given fields, for every row; a requested field that only one report has
-  is an error;
-- reports a regression when the current value is larger by more than
-  `--fail-regression-pct` percent (default 10) and by more than
-  `--min-regression-delta` (default 0) in absolute terms;
-- lists cases that only the current report has under `New Benchmarks`, and
-  cases that only the baseline report has under `Missing Benchmarks`.
-  `--fail-on-new` and `--fail-on-missing` turn those into failures;
-- lists `null` values, such as the statistics of an empty series, under
-  `Unavailable Statistics` instead of comparing them;
-- writes a Markdown summary to `--markdown-out`, or to stdout without it.
+| To change the comparison | Option |
+|---|---|
+| Compare selected fields only | Repeat `--metric <field>`. The field must be available in both reports for each pair. |
+| Ignore small absolute changes | Set `--min-regression-delta`. A regression must exceed both thresholds. |
+| Fail on added or removed cases | Use `--fail-on-new` or `--fail-on-missing`. |
+| Print Markdown to stdout | Omit `--markdown-out`. |
 
 | Exit code | Meaning |
 |---|---|
 | `0` | No regression over the threshold. |
 | `1` | A regression over the threshold, or a case that `--fail-on-new` or `--fail-on-missing` rejects. |
-| `2` | Invalid input, such as an unreadable or malformed report, duplicate rows, or a requested metric missing from one report; or no metric value could be compared. The script prints `error: <reason>` on stderr. |
+| `2` | Invalid input, such as an unreadable or malformed report, duplicate rows, or a requested metric missing from one report. Also returned when no metric can be compared. Read stderr for input errors. |
 
 ### Measurements that are not comparable
 

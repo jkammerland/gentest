@@ -1,8 +1,11 @@
 # Runtime properties and structured records
 
-Record facts about a run, such as a seed or a device name, and attach data,
-such as a capture or a snapshot, to the case, suite or run that produced it.
-The runner exports both to a record directory, JUnit and Allure.
+To reproduce a failure, save the seed and device as **properties**.
+For a capture you need to inspect later, save its bytes as a **record**.
+Both describe what happened during execution. Use
+[declared metadata](writing_tests.md) for selection before a run.
+
+## Save a capture
 
 ```cpp
 #include "gentest/test.h"
@@ -10,7 +13,9 @@ The runner exports both to a record directory, JUnit and Allure.
 #include <array>
 #include <cstddef>
 
-[[gentest::test("device/capture")]]
+namespace device {
+
+[[gentest::test]]
 inline void capture() {
     gentest::record_property("seed", 42u);
     gentest::record_property("device", "simulator");
@@ -18,21 +23,23 @@ inline void capture() {
     const std::array bytes{std::byte{0x01}, std::byte{0xff}};
     gentest::record_data("capture", bytes, "application/octet-stream", {.schema = "example.capture/v1"});
 }
+
+} // namespace device
 ```
+
+Run the case and open `index.json` in the new `artifacts/run-…/` directory.
+Follow the record's `path` relative to that directory to read the two bytes.
 
 ```bash
-./my_tests --records=artifacts --junit=results.xml
-./my_tests --allure-dir=allure-results
+./my_tests \
+  --run=device/capture \
+  --records=artifacts
 ```
 
-The API is in `gentest/record.h`, which `gentest/test.h` and `gentest/runner.h`
-include, and in `import gentest;`. It needs C++20 and no serialization library.
-The [recording example](../examples/recording/) shares input preparation between
-a test, a benchmark and a jitter case.
-
-Declared `tag(...)`, `owner(...)` and `req(...)` metadata is available before
-execution. Recorded properties describe the run and do not affect selection,
-CTest discovery or declared metadata.
+The C++20 API comes from `gentest/record.h`, included by `gentest/test.h`
+and `gentest/runner.h` and available through `import gentest;`.
+Use the [recording example](../examples/recording/) to share preparation
+between tests and measurements.
 
 ## Properties and records
 
@@ -72,38 +79,22 @@ Exporters combine the scopes into one set of effective properties per case:
 first the run, then the case's suites from outermost to innermost, then the case
 itself. A later scope overrides the same key.
 
-## Lifetime
-
-- An async case keeps its destination across suspensions, including teardown
-  during cancellation.
-- Data recorded earlier survives failures, skips, expected failures, exceptions
-  and fixture failures.
-- An async case that `--fail-fast` cancels has the outcome `canceled` in the
-  record index.
-- Each occurrence, including each repeat, gets its own case `id`. Run and suite
-  data cover the whole runner invocation and include updates made during final
-  teardown. Another runner invocation starts fresh.
-- Recording works without an exporter. Without one, each case's data is
-  released when the case finishes.
-
 ## Where you can record
 
-Record from the case itself or from its fixtures' hooks. A call from an
-[adopted](logging_and_threads.md) worker thread, or from outside a runner
-invocation, aborts the process with `gentest: fatal: recording called ...`.
-Collect worker data separately, and record it from the test.
+Record from the test or fixture. A call outside a run or from a worker
+thread, even an [adopted one](logging_and_threads.md), aborts the process.
+Collect worker data separately and publish it on the test thread.
 
-The timed call of a bench or jitter case rejects recording with
-`recording: recording is forbidden in a timed bench/jitter call; use fixture setup/teardown`.
-Like any failure in a timed call, it ends the measurement. Record from fixture
-setup or teardown instead, so serialization and allocation stay outside the
-timing loop.
+For benchmarks and jitter, record in setup or teardown. Recording during
+a timed call fails the measurement. To summarize latency samples, use
+[`recordTimingSamples()`](benchmarks.md#record-named-timing-series).
 
-For timing statistics, use `recordTimingSamples()` and `currentMeasurement()`
-instead (see [Benchmarks](benchmarks.md)); recording a payload adds no
-benchmark statistics.
+Each repeat gets its own case ID. Async cases retain their destination
+across suspension. Data survives skips, failures and cancellation.
+Run and suite data include updates from final teardown. Without an
+exporter, gentest releases case data when the case finishes.
 
-## Exports
+## Find the saved files
 
 `--records=DIR` writes a fresh `DIR/run-…/` directory for each invocation. Its
 `index.json` lists everything recorded:
@@ -127,6 +118,14 @@ extension is `.json` for `application/json`, `.cbor` for `application/cbor` and
 export can leave a directory without an index. Concurrent invocations write
 separate directories.
 
+## Include records in reports
+
+```bash
+./my_tests \
+  --junit=results.xml \
+  --allure-dir=allure-results
+```
+
 `--junit=FILE` adds each case's effective properties as
 `gentest.property.<key>` properties, keeps its declared requirements as
 `requirement` properties, and links the index in a `gentest.records` property.
@@ -145,7 +144,15 @@ A failed export makes the runner return failure.
 
 ## Serialize objects
 
-Two optional headers serialize an object and record it in one call:
+Choose an adapter to encode an object directly. Include its header
+and link its dependency in your target, even with `import gentest;`.
+
+| Format | Header | Dependency | Requirements |
+|---|---|---|---|
+| JSON | `gentest/record_glaze.h` | [`glaze::glaze`](https://github.com/stephenberry/glaze/tree/v8.3.0) | C++23 |
+| CBOR | `gentest/record_cbor.h` | [`cbor::tags`](https://github.com/jkammerland/cbor_tags/tree/v0.24.0) | C++20 and exceptions for the default encoder |
+
+To save the same snapshot in both formats, use both adapters.
 
 ```cpp
 #include "gentest/record_cbor.h"  // link cbor::tags (C++20)
@@ -162,7 +169,7 @@ struct Snapshot {
     std::vector<int> samples;
 };
 
-[[gentest::test("record_snapshot")]]
+[[gentest::test]]
 inline void record_snapshot() {
     const Snapshot value{"simulator", {1, 2, 3}};
     gentest::record_json("snapshot", value, {.schema = "snapshot/v1"});
@@ -172,24 +179,10 @@ inline void record_snapshot() {
 } // namespace snapshots
 ```
 
-The adapters are tested with [Glaze 8.3.0](https://github.com/stephenberry/glaze/tree/v8.3.0)
-and [cbor_tags 0.24.0](https://github.com/jkammerland/cbor_tags/tree/v0.24.0).
-`import gentest;` doesn't provide them, and the gentest package doesn't depend on
-either library. Each uses the library's default options plus your customizations
-(`glz::meta` for Glaze; aggregate, tag and custom codec rules for cbor_tags).
-Unsupported types produce compiler errors.
+Each adapter uses its library's defaults and customizations. Unsupported
+types fail to compile. Encoding errors and caught exceptions cause a
+nonfatal failure and append nothing. For custom options or other formats,
+encode the bytes yourself and call `record_data()`.
 
-An encoding error or a caught serializer exception is a non-fatal failure that
-appends nothing. Glaze works in consumers built without exceptions; the default
-cbor_tags encoder needs exceptions. The adapters follow the same scope and
-timed-call rules as `record_data()`. For other formats or options, serialize the
-object yourself and pass the bytes to `record_data()`.
-
-The [recording example](../examples/recording/) turns the adapters on with
-`-DRECORDING_WITH_GLAZE=ON` and `-DRECORDING_WITH_CBOR=ON`; its README has notes
-on compilers.
-
-## Test the adapters in this repository
-
-To build and run gentest's own adapter tests (`GENTEST_ENABLE_RECORDING_ADAPTER_TESTS`),
-see [Contributing to gentest](../CONTRIBUTING.md).
+The [recording example](../examples/recording/) shows how to enable
+each adapter separately.

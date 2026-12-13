@@ -1,164 +1,108 @@
 # Test selection
 
-Use the selection options to run part of a test executable: one case, the cases
-whose names match a pattern, or the cases with certain tags. The same rules
-decide what a run executes and what `--list-selected` previews, for tests,
-benchmarks and jitter cases alike.
+Run one failing input by name, or select a group by pattern or tag. These
+commands use the [metadata example](../examples/metadata/). From the repository
+root, with gentest installed and visible to CMake, build it and list its cases.
 
 ```bash
-./my_tests --run=math/add
-./my_tests --filter='math/*' --kind=test
-./my_tests --tag=fast --exclude-tag=slow --exclude='*/database/*'
-./my_tests --list-selected --tag=fast --exclude-tag=slow --exclude='*/database/*'
+cmake \
+  -S examples/metadata \
+  -B build/metadata \
+  -G Ninja
+cmake --build build/metadata
+cd build/metadata
+./gentest_metadata --list-tests
 ```
-
-The last command prints the names the third one would run, without running
-them. [Command-line options](command_line.md#selecting-cases) has a one-line
-summary of each option.
-
-## How the options combine
-
-The runner applies the options in this order:
-
-1. **Names.** `--run=<name>` resolves to one case (see
-   [Names and patterns](#names-and-patterns)). Otherwise `--filter=<pattern>`
-   keeps the cases whose names match. Without either, every case is a
-   candidate. When both are given, `--run` wins and `--filter` is ignored.
-2. **Kind.** `--kind=all|test|bench|jitter` keeps only cases of that kind. The
-   default is `all`.
-3. **Tags.** When at least one `--tag=<tag>` is given, keep the cases that have
-   **any** of the requested tags. Repeating a tag has no further effect.
-4. **Exclusions.** Remove every case that has **any** `--exclude-tag=<tag>` tag
-   or matches **any** `--exclude=<pattern>`. Exclusions win over every include,
-   including the case `--run` resolved to.
-5. **Death tests.** Remove the cases marked with the `death` attribute unless
-   `--include-death` is given.
-
-For example, `--tag=fast --tag=linux --exclude-tag=slow` keeps the cases tagged
-`fast` or `linux`, then removes every one of them that is also tagged `slow`.
-An untagged case never matches `--tag`, but it stays selected when you give
-only exclusions.
-
-## Names and patterns
-
-Case names are the ones `--list-tests` prints, for example `math/add`. Every
-name comparison is case-sensitive.
-
-`--run=<name>` first looks for a case whose full name equals `<name>`. If there
-is none, it accepts a suffix of a full name, as long as exactly one case of the
-requested `--kind` ends with it. The suffix is a plain string suffix:
-`--run=add` matches both `math/add` and `math/subadd`, so it fails as
-ambiguous and the error lists both names. A `--run` whose matches all have
-another kind fails too.
-
-`--filter` and `--exclude` take wildcard patterns that must match the whole
-name:
-
-- `*` matches any number of characters, including `/`.
-- `?` matches exactly one character.
-- Every other character matches itself, including its case:
-  `--exclude='*/Slow*'` and `--exclude='*/slow*'` select different names.
-
-Parameterized names contain parentheses, commas, spaces and quotes. Quote
-patterns and such names so the shell passes them unchanged, for example
-`--run='math/add(2, "two words")'`.
-
-A comma is part of an option's value, not a separator: repeat `--tag`,
-`--exclude-tag` or `--exclude` to give several values.
-
-## Tags
-
-A tag matches only a whole tag, ignoring ASCII case: `--tag=FAST` selects a
-case tagged `fast`. Tags don't take wildcards.
-
-Declare labels with `tag("gpu", "integration")`. Generated and handwritten
-cases can carry any labels, and none of their names has special behavior.
-`owner(...)` and `req(...)` are separate metadata. [Writing tests](writing_tests.md)
-describes the attributes.
-
-`--list-tags` prints every distinct tag in the executable, in ASCII lowercase
-and sorted, including the tags of skipped cases and death tests:
 
 ```text
-fast
-gpu
-integration
-slow
+metadata/bounded_value(-1)
+metadata/bounded_value(11)
+metadata/plain
 ```
 
-`--list-tags` ignores the selection options.
+## Run one input
+
+Copy the name from the listing. Quote it so the shell passes parentheses,
+spaces and other punctuation through unchanged.
+
+```bash
+./gentest_metadata --run='metadata/bounded_value(-1)'
+```
+
+A full name wins. Otherwise `--run` accepts a unique, case-sensitive suffix
+of the requested kind. For example, `--run=plain` works here. A suffix can
+start in the middle of a word. Use the full name if several cases match.
 
 ## Previewing a selection
 
-`--list-selected` runs the selection and prints the selected names, one per
-line, in inventory order (sorted by name). It doesn't set up fixtures, run
-cases, write reports or shuffle. A case with a static skip appears too: it is
-selected, and its outcome when run is a skip.
+To see which inputs will run, add `--list-selected` to the command.
+For example, select both boundary values and leave out the negative one.
 
-Selection errors such as an ambiguous `--run` are the same as for a real run.
-An empty selection prints nothing and exits with `0`, or fails with
-`--fail-on-empty`.
-
-The other listing options, such as `--list-tests` and
-[`--list-json`](test_inventory.md), ignore the selection options.
-
-## Death tests
-
-The runner removes death tests from every selection unless you pass
-`--include-death`:
-
-- Tags do not enable death tests. A tag or pattern that matches only
-  death tests gives an empty selection, which `--fail-on-empty` rejects.
-- A `--run` that resolves to a death test fails without `--include-death`:
-  `Case 'crash/fatal_path' is a death test; rerun with --include-death`.
-- When death tests are removed from a selection that keeps other cases, the run
-  prints `Note: excluded 1 death test(s). Use --include-death to run them.`
-  with the actual count.
-- With `--include-death`, `--exclude-tag` and `--exclude` remove death tests as
-  usual.
-
-Run a selected death case with `gentest_supervise` to check its result.
-See [Death tests](death_tests.md).
-
-## Empty selections
-
-A filter that matches nothing, an unknown include tag, or exclusions that
-remove every case give an empty selection. By default an empty selection
-succeeds: the run sets up no fixtures, prints a line such as
-`Executed 0 case(s).` and exits with `0`, and `--list-selected` prints nothing. With `--junit`, the runner
-writes a report for the empty run too; see [Reports](reports.md).
-
-Add `--fail-on-empty` to make an empty selection an error, for example in CI:
-
-```text
-No cases selected (--kind=all, --filter=*); --fail-on-empty is enabled
+```bash
+./gentest_metadata \
+  --filter='metadata/bounded_value(*)' \
+  --exclude='*(-1)' \
+  --list-selected
 ```
 
-A selected case that skips, statically or at run time, makes the selection
-nonempty. A static skip sets up no fixtures; see [Fixtures](fixtures.md).
+```text
+metadata/bounded_value(11)
+```
+
+Remove `--list-selected` to run the selection. The preview lists names in
+[inventory order](test_inventory.md) before shuffling. It includes static
+skips, runs no fixtures and writes no reports.
+
+Patterns match the whole name, including the suite. `*` matches any number
+of characters, including `/`. `?` matches one character. All other characters
+are literal and case-sensitive. If you also pass `--run`, it takes precedence
+over `--filter`.
+
+## Select by tag
+
+```bash
+./gentest_metadata --list-tags
+./gentest_metadata --tag=fast
+```
+
+The [case declarations](../examples/metadata/cases.hpp) give both boundary
+values the tag `fast`. The untagged case stays out of this run.
+Tags match whole labels, ignoring ASCII case. A comma is literal.
+Repeat `--tag` to accept **any** of several tags.
+
+## How the options combine
+
+For a CI job that should run at least one fast test, use a positive selection
+and remove any cases that belong in a slower job.
+
+```bash
+./gentest_metadata \
+  --kind=test \
+  --tag=fast \
+  --exclude-tag=slow \
+  --fail-on-empty
+```
+
+Name, kind and tag constraints must all match. Any matching `--exclude` or
+`--exclude-tag` wins, even over `--run`. Repeat either exclusion to remove
+more cases. With only exclusions, untagged cases remain eligible.
+
+[Death tests](death_tests.md) are excluded by default. A direct `--run` of
+one requires `--include-death`, which runs it in the current process. Use
+the supervisor to check the death test's result.
 
 ## Selection errors
 
-These errors stop the run before any fixture is set up:
+An empty selection usually succeeds. A preview prints nothing and a run
+executes zero cases. Add `--fail-on-empty` to make both commands fail.
+A selected case that skips still counts.
 
-| Situation | Message |
+| Problem | What to check |
 | --- | --- |
-| `--run` matches no case | `Case not found: <name>` |
-| `--run` matches more than one case | `Case name is ambiguous: <name>`, followed by the matches |
-| `--run` matches only cases of another kind | `Case '<name>' does not match --kind=<kind>` |
-| `--run` resolves to a death test without `--include-death` | `Case '<name>' is a death test; rerun with --include-death` |
-| `--filter` with `--kind=bench` matches no benchmark | `benchmark filter matched 0 benchmarks: <pattern>`, with a hint to use `--list-benches` |
-| `--filter` with `--kind=jitter` matches no jitter case | `jitter filter matched 0 jitter benchmarks: <pattern>`, with the same hint |
-| The selection is empty and `--fail-on-empty` is given | `No cases selected (...); --fail-on-empty is enabled` |
+| `--run` finds no case | Check spelling and case with `--list-tests`. A missing name exits with code 3. |
+| A suffix is ambiguous or the kind is wrong | Copy the full name and check `--kind`. |
+| A benchmark or jitter filter fails | Check `--list-benches`. With `--kind=bench` or `--kind=jitter`, a name filter that matches no case of that kind is an error. Tags and exclusions can still produce an ordinary empty selection. |
 
-`--tag`, `--exclude-tag` and `--exclude` never cause the two filter errors: when
-they empty an otherwise valid selection, the empty-selection rules above apply.
-[Exit codes](command_line.md#exit-codes) gives the status each error returns.
-
-## CTest
-
-[`gentest_discover_tests()`](discover_tests.md) registers every case as its
-own CTest entry and runs each death test in its own process. It turns each case
-tag into a CTest label and keeps the labels you pass, so `ctest -L fast`
-selects the cases tagged `fast`. Its `TEST_FILTER` and `FAIL_ON_EMPTY`
-arguments work like `--filter` and `--fail-on-empty` at CTest discovery time.
+See [exit codes](command_line.md#exit-codes) for scripts,
+[runner workflows](runner_workflows.md) for debugging and replay, and
+[CTest integration](discover_tests.md) for selecting registered entries.

@@ -1,42 +1,12 @@
 # Coverage hygiene and reporting
 
-The coverage gate checks that every implementation file of gentest produces
-usable coverage data, and that line and branch coverage stay above fixed
-thresholds. Two scripts implement it:
+Use the [coverage commands](../CONTRIBUTING.md#coverage) to build and
+test on Linux. If coverage fails, start with the first failing check.
 
-- [`scripts/coverage_hygiene.py`](../scripts/coverage_hygiene.py) checks each
-  file under `src/` and `tools/src/`: was it compiled, did it produce coverage
-  data, and did any of its lines run?
-- [`scripts/coverage_report.py`](../scripts/coverage_report.py) measures
-  aggregate line, branch and function coverage with gcovr, fails below the
-  thresholds, and writes Markdown, JSON and HTML reports.
-
-Both read their policy from
-[`scripts/coverage_hygiene.toml`](../scripts/coverage_hygiene.toml). The CI
-coverage job fails when either script fails.
-
-## Run the gate
-
-[Coverage in CONTRIBUTING.md](../CONTRIBUTING.md#coverage) has the whole
-sequence: install gcovr 8.6, build the `coverage-system` preset, delete old
-coverage data, and run CTest serially. Then run the two scripts on the build
-tree:
-
-```bash
-llvm_cov="$(python3 scripts/llvm_tools.py resolve llvm-cov)"
-python3 scripts/coverage_hygiene.py --build-dir build/coverage-system --ignore-statuses stamp_mismatch --gcov "$llvm_cov" gcov
-python3 scripts/coverage_report.py --build-dir build/coverage-system --gcov "$llvm_cov" gcov
-```
-
-- `--build-dir` is the coverage-instrumented build tree (default
-  `build/coverage-system`).
-- `--gcov` is the gcov-compatible command. Without it, both scripts use
-  `llvm-cov gcov` for Clang builds and `gcov` for GCC builds, taking whichever
-  `llvm-cov` or `gcov` is first on `PATH`. Pass the LLVM 23 `llvm-cov` so that
-  its version matches the compiler.
-- `--ignore-statuses stamp_mismatch` keeps stale-data mismatches from failing
-  the hygiene check, as in CI.
-- `--config <path>` reads another policy file.
+| Check | What to investigate |
+| --- | --- |
+| [`scripts/coverage_hygiene.py`](../scripts/coverage_hygiene.py) | Which implementation files have missing or unusable data? |
+| [`scripts/coverage_report.py`](../scripts/coverage_report.py) | Which lines and branches still need tests? |
 
 ## What the hygiene check reports
 
@@ -65,11 +35,9 @@ It prints one table per group (`codegen` for `tools/src/`, `testlib` for
 | `gcov_error` | gcov failed in a way that prevents classification |
 | `intentional` | The policy exempts the file |
 
-The script exits non-zero when a file has a status listed in `fail_on`, unless
-`--ignore-statuses` names it. Statuses in `warn_on` are counted as actionable
-in the output without failing the check. The options `--roots`,
-`--exclude-prefix`, `--intentional`, `--no-exec`, `--fail-on` and `--warn-on`
-override the matching policy entries for one run.
+The [policy](#policy-file) distinguishes warnings from failures. A stale
+counter can indicate an earlier build. Remove old counters and rerun the
+tests serially before interpreting the results.
 
 ## What the report measures
 
@@ -114,26 +82,10 @@ opaque fallback, so their static executables don't link its coverage counters.
 
 ## How CI runs it
 
-The `coverage` workflow
-([`.github/workflows/coverage.yml`](../.github/workflows/coverage.yml)) runs in a
-Fedora 43 container with LLVM 23. It:
-
-1. configures and builds the `coverage-system` preset with Clang;
-2. deletes old `.gcda` files and any old `coverage-report/` directory;
-3. runs `ctest --preset=coverage-system --output-on-failure --parallel 1 --no-tests=error`;
-4. runs `scripts/coverage_hygiene.py --ignore-statuses stamp_mismatch --gcov llvm-cov gcov`
-   when the tests ran, whether they passed or failed;
-5. runs `scripts/coverage_report.py`, with `--incomplete` when the tests or the
-   hygiene check failed;
-6. appends `coverage-report/summary.md` to the GitHub job summary, after an
-   INCOMPLETE notice when the tests or the hygiene check failed;
-7. uploads `coverage-report/` as the `coverage-coverage-system` artifact
-   whenever a summary exists.
-
-The job fails if either script fails, but the summary and HTML are written
-first, so they appear in the job summary and the artifact either way. The
-workflow runs as part of full CI, or on its own from the Actions page; see
-[Continuous integration](ci_profiles.md).
+Open the [coverage job](../.github/workflows/coverage.yml) summary for totals.
+Download the `coverage-coverage-system` artifact for per-file HTML reports.
+If tests or the hygiene check failed, use the incomplete report only to
+diagnose the failure.
 
 ## When to change what
 

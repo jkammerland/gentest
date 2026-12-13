@@ -1,120 +1,180 @@
 # Owning a child process
 
-Use `gentest::Process` when a test needs its own local worker. For example, a
-server can create a readiness file after binding its port and exit when it
-sees a stop file. Give each test a private directory for both paths.
+Use `gentest::Process` when a test needs to start a local worker, interact
+with it and check how it exited. For a helper launched by a script, use
+[`gentest_supervise run`](#supervise-a-standalone-program). To verify that
+a test body crashes, write a [death test](death_tests.md).
+
+## Run a worker and check its result
+
+The [process example](../examples/process_owner/) uses Python as a worker.
+From the repository root, with gentest installed and visible to CMake, run
+both the service and coroutine cases.
+
+```bash
+cmake \
+  -S examples/process_owner \
+  -B build/process_owner \
+  -G Ninja
+cmake --build build/process_owner
+ctest \
+  --test-dir build/process_owner \
+  --output-on-failure
+```
+
+For your own test target, link `gentest::process` alongside
+`gentest::gentest_main`. The [example's CMake file](../examples/process_owner/CMakeLists.txt)
+defines `PROCESS_PYTHON` as the Python interpreter path. A standalone C++
+program can link just `gentest::process`.
+
+Pass the executable and arguments as separate UTF-8 strings. For a short
+command, call `wait()` and check how the worker finished before interpreting
+its status.
 
 ```cpp
 #include <gentest/process.h>
-#include <gentest/runner.h>
-#include <gentest/temporary_directory.h>
+#include <gentest/test.h>
 
 [[gentest::test]]
-inline void service(gentest::TemporaryDirectory &work) {
+inline void worker_status() {
     using namespace gentest::asserts;
-    const auto ready = work.path() / "ready";
-    const auto stop = work.path() / "stop";
-    const auto utf8 = [](const auto &path) {
-        const auto bytes = path.u8string();
-        return std::string(bytes.begin(), bytes.end());
-    };
-    gentest::Process server({.command = {"my-server", utf8(ready), utf8(stop)},
-                             .readyFile = ready, .stopFile = stop});
-    ASSERT_TRUE(server.waitReady());
-    // Send requests to the server here.
-    EXPECT_TRUE(server.stop().success());
+    gentest::Process child({.command = {PROCESS_PYTHON, "-c", "raise SystemExit(7)"}});
+    const auto &result = child.wait();
+    ASSERT_TRUE(result.exit == gentest::ProcessExit::exited);
+    EXPECT_EQ(result.status, 7UL);
 }
 ```
 
-Link the native CMake target with `target_link_libraries(my_tests PRIVATE
-gentest::process gentest::gentest_main)`. The process library itself needs
-neither the test runner nor a network namespace. A standalone program can
-link just `gentest::process`. See the [complete example](../examples/process_owner/).
+An empty command or stale marker throws before launch. A launch failure
+gives `launchFailed` and a diagnostic. A child that starts
+and exits retains its exit code or POSIX termination signal in `status`.
+`success()` requires readiness, a zero exit code and no stream or cleanup
+errors. Copy the result if it needs to outlive the process owner.
 
-## Startup and completion
+## Start and stop a service
 
-Pass the executable and arguments as separate UTF-8 strings. By default the child
-inherits the working directory, environment and standard streams. Supply fresh, distinct
-absolute paths on a local filesystem. An empty command or stale marker throws before a worker
-starts. The caller owns the directory and keeps both paths valid through cleanup.
+A server can start before its port is ready. Give it a fresh path where
+it creates a regular file once it can accept requests. Give it a second
+path to watch for a shutdown request. Keep both paths distinct, absolute
+and inside a private directory on a local filesystem until cleanup ends.
 
-The worker launches the child and enforces deadlines independently. With no
-readiness path, launch counts as ready. Otherwise the child must create a regular
-file within `startupTimeout` (default 10 seconds). The work `timeout` (default
-30 seconds) starts at readiness. Durations must be positive and fit in a signed
-32-bit millisecond count. `waitReady()` returns false on completion without
-readiness. Readiness records an event and does not guarantee continued liveness.
-
-Use `wait()` for natural completion. In a coroutine, check `ready()` and
-`finished()` between awaits. For example, after `requestStop()`, wait for completion as follows.
+In the [service case](../examples/process_owner/cases.cpp), `work` is a
+`gentest::TemporaryDirectory` fixture. The Python worker in `program` creates
+the readiness file and waits for the stop file. The example's `utf8()`
+helper converts the paths for the argument list.
 
 ```cpp
-while (!server.finished())
+const auto ready = work.path() / "ready";
+const auto stop = work.path() / "stop";
+gentest::Process child({
+    .command = {PROCESS_PYTHON, "-c", program, utf8(ready), utf8(stop)},
+    .readyFile = ready,
+    .stopFile = stop,
+});
+ASSERT_TRUE(child.waitReady());
+EXPECT_TRUE(child.stop().success());
+```
+
+- **Startup.** Without a readiness path, launch counts as ready. Otherwise
+  the worker has `startupTimeout` (default 10 s) to publish readiness.
+  `waitReady()` returns false if the process finishes first. Readiness
+  records a past event, so the service may already have exited.
+- **Work.** The work `timeout` (default 30 s) starts at readiness. The owner
+  enforces both deadlines independently of the test thread.
+- **Shutdown.** `stop()` requests shutdown and waits. With a stop path,
+  the owner creates the file and allows up to `grace` (default 1 s) within
+  the active deadline. Without one it forces termination immediately.
+  Destruction also stops and joins the worker, including during unwinding.
+
+For several services, call `requestStop()` on each before waiting on any.
+It is safe to repeat. Check each result's `cleanupErrors` alongside the
+primary failure.
+
+In a [coroutine](async.md), check `ready()` and `finished()` between awaits.
+For example, after requesting shutdown, let other tests run while waiting.
+
+```cpp
+child.requestStop();
+while (!child.finished())
     co_await gentest::async::sleep_for(std::chrono::milliseconds(2));
-const auto &result = server.wait();
+const auto &result = child.wait();
 ```
 
-`wait()` and `stop()` return references valid for the lifetime of the owned
-state. Copy the result to retain it. Inspect `exit` first. A failed launch
-produces `launchFailed` with a diagnostic. Natural completion retains the exit
-code or POSIX signal in `status`, even before readiness. `success()` requires
-readiness, exit code zero and no cleanup errors.
+## Capture diagnostics
 
-## Launch settings and output
-
-For example, to retain the first 4 KiB of a tool's diagnostics while discarding
-its normal output, configure the streams independently.
+To keep the first 4 KiB of stderr while discarding stdout, configure the
+streams independently. `nullInput` gives the child EOF on stdin.
 
 ```cpp
-gentest::Process tool({.command = {"my-tool", "--check"},
-                       .workingDirectory = work.path(),
-                       .nullInput = true,
-                       .standardOutput = gentest::ProcessStream::discard,
-                       .standardError = gentest::ProcessStream::capture,
-                       .captureLimit = 4096});
+gentest::Process tool({
+    .command = {PROCESS_PYTHON, "-c", "import sys; sys.stderr.write('warning')"},
+    .nullInput = true,
+    .standardOutput = gentest::ProcessStream::discard,
+    .standardError = gentest::ProcessStream::capture,
+    .captureLimit = 4096,
+});
 const auto &result = tool.wait();
-const auto &diagnostics = result.standardError;
+ASSERT_TRUE(result.success());
+EXPECT_EQ(result.standardError.bytes, "warning");
 ```
 
-Use an absolute working directory. To replace the child's entire environment,
-assign a map of UTF-8 names and values to `ProcessOptions::environment`. An
-empty map clears the environment. Include any values the program needs, such
-as `SystemRoot` on Windows. Duplicate names differing only in case cause
-`launchFailed` on Windows. Use an absolute executable path when changing the
-environment or directory to avoid platform-specific search rules. These
-settings leave the parent unchanged.
+Each captured stream retains up to `captureLimit` raw bytes (default 65536).
+It continues draining on overflow and sets `truncated`. Truncation alone
+does not fail the run. Check `error` for read failures. Discard sensitive
+streams.
 
-`nullInput` supplies EOF on standard input. Each output stream can inherit
-the caller's descriptor, discard data, or capture raw bytes in memory. Capture
-drains both pipes during execution. Each stream retains up to `captureLimit`
-bytes (default 65536), sets `truncated` on overflow and continues draining.
-Read `bytes`, `truncated` and `error` on the corresponding result after the
-worker finishes. Truncation alone does not fail a successful child. A read
-error makes `success()` false. Capture excludes output written after the
-owned scope has been retired. Use discard for sensitive streams.
+By default, the child inherits the parent's streams, working directory and
+environment. Set `workingDirectory` to an absolute path or `environment` to
+a replacement map. An empty map clears the environment. Use an absolute
+executable path when changing either setting. On Windows include required
+variables such as `SystemRoot` and avoid duplicate names differing only in
+case.
 
-## Stopping and cleanup
+## Supervise a standalone program
 
-`requestStop()` is idempotent. The worker creates the stop file and gives the
-child up to `grace` (default one second) to exit, within the active deadline.
-Without a stop path it terminates the scope immediately. `stop()` requests
-stop and waits. Destruction does the same, including during stack unwinding.
-Call `stop()` explicitly to inspect the outcome. For several children request
-stop on all of them before waiting on each. Check each `cleanupErrors` list
-alongside its primary result.
+Use this command when a script owns the helper. The helper below publishes
+readiness and exits successfully. The caller supplies and removes the
+private directory. The work deadline starts when the supervisor sees
+the readiness file.
 
-On Windows the process belongs to a kill-on-close Job Object. On POSIX a
-guardian watches the owner's pipe and kills the process group on EOF. This
-covers owner death while the service is running. Descendants that leave the
-group escape this scope. Avoid forking an owner without promptly executing
-another program, because inherited pipe writers can delay EOF. Leave SIGCHLD
-waitable and let the library reap its own children. Forced cleanup waits up
-to two seconds for the Windows job or two seconds per direct child and guardian
-on POSIX. If the OS cannot finish termination in time, cleanup reports an
-error and a POSIX child can remain waitable. Deadlines do not bound OS launch
-or filesystem calls.
+```bash
+(
+  work=$(mktemp -d) || exit 1
+  trap 'rm -f "$work/ready"; rmdir "$work"' EXIT
+  gentest_supervise run \
+    --ready-file "$work/ready" \
+    --startup-timeout-ms 5000 \
+    --timeout-ms 3000 \
+    -- python3 \
+    -c 'import pathlib, sys; pathlib.Path(sys.argv[1]).touch()' "$work/ready"
+)
+```
 
-Use [notifications](notifications.md) to track application progress. A monitor
-that requires an unreaped process handle needs a launcher that coordinates
-reaping with the monitor. For Linux network topologies use the
-[experimental harness](../experimental/harness/README.md).
+For a long-running helper, supply `--stop-file PATH` and `--grace-ms N`
+before `--` and give the helper the same stop path. To stop it, the
+controller creates a regular file there and leaves it in place. The
+supervisor enforces the earlier of the grace and active deadlines.
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | The helper became ready and exited successfully. |
+| 1 | It exited early or unsuccessfully. |
+| 124 | A deadline or grace period expired. |
+| 125 | Invocation or supervision failed, including unconfirmed cleanup. |
+
+## What cleanup covers
+
+Windows uses a kill-on-close Job Object. On POSIX a guardian kills the
+process group when the owner's pipe closes, even if the owner dies.
+Descendants that leave the group escape cleanup. Inherited pipe writers
+can delay it, so follow a fork promptly with an exec. Keep `SIGCHLD`
+waitable and let the library reap its own children.
+
+Forced cleanup waits up to two seconds for the Windows job or two seconds
+each for the POSIX child and guardian. A timeout can leave a POSIX child
+waitable. Use positive durations that fit in a signed 32-bit millisecond
+count. Deadlines cannot bound OS launch or filesystem calls.
+
+For [progress watchdogs](notifications.md#launch-a-watched-process),
+use a launcher that coordinates reaping with the monitor. For Linux
+network topologies see the [experimental harness](../experimental/harness/README.md).

@@ -1,35 +1,35 @@
 # Private local validation
 
-`scripts/validate_local.py` validates a commit on your own machines. On each
-operating system it runs every native validation stage and keeps the reports,
-logs and tool versions in a private directory outside your checkout. It
-uploads nothing and never contacts other machines.
+Use a clean checkout with Python 3.11 or newer and LLVM 23. Each machine
+runs its own checks and keeps the reports and logs locally.
 
 ## Run the validation
 
-You need Python 3.11 or newer, LLVM 23, and a checkout whose `HEAD` is the
-commit you validate, without tracked changes. Untracked files are fine; they
-aren't copied into the validation. The baseline commit must exist in the same
-local Git repository. Then run:
+Compare the current commit with its parent. Choose a new private directory
+outside the checkout. Use the same two commits on every machine.
 
 ```bash
-python3 scripts/validate_local.py run --commit <candidate-SHA> --base <base-SHA> --output <new-private-directory>
+candidate=$(git rev-parse HEAD)
+baseline=$(git rev-parse HEAD^)
+output="$HOME/gentest-checks/$candidate"
+
+python3 scripts/validate_local.py run \
+  --commit "$candidate" \
+  --base "$baseline" \
+  --output "$output"
 ```
 
-The command:
-
-- refuses an output directory that already exists or lies inside the checkout;
-- creates detached worktrees of the candidate and the baseline in the output
-  directory (`source/` and `base/`), fresh build directories under `work/`, and
-  logs and JUnit reports under `evidence/`;
-- writes `report.json` and `summary.md`, and updates both after every stage;
-- exits non-zero unless every required stage passes.
+Read `summary.md` in the output directory first. For a failed check,
+look up its logs in `report.json`. The output includes copies of both
+revisions and may contain private paths and test data.
 
 On POSIX systems only you can read the output. On Windows it inherits the
 permissions of its parent directory, so choose a private parent, and keep the
 path short: Ninja can reject object paths over 260 characters in deeply nested
 build directories. Don't put the output directory in an artifact upload, a Git
 repository, a shared folder or a pull request.
+
+A **stage** is one group of checks, such as a compiler build or a sanitizer run.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
@@ -39,22 +39,14 @@ repository, a shared folder or a pull request.
 
 ## Results
 
-Each stage ends as PASS, FAIL or INCOMPLETE. The run as a whole is FAIL if any
-stage failed, PASS if every stage passed, and INCOMPLETE otherwise.
+| Result | Meaning |
+| --- | --- |
+| PASS | All required checks passed. Check `report.json` for individual skipped tests. |
+| FAIL | A command or test failed, or CTest skipped every test. Dependent checks stop. |
+| INCOMPLETE | A check was omitted or blocked. Check the selection, prerequisites and available disk space (at least 5 GiB). |
 
-- A stage is INCOMPLETE when a required tool or dependency prefix is missing,
-  when a stage it depends on didn't pass, when less than 5 GiB of disk space is
-  free, or when `--stage` didn't select it.
-- Within a stage, the first failing command stops the stage. Stages that depend
-  on it become INCOMPLETE; independent stages continue.
-- A stage that runs CTest also fails when its JUnit report contains failures or
-  when every test was skipped.
-- Skipped tests and their reasons are listed in `report.json`. Read them before
-  you rely on a passing run.
-
-Every stage first checks the LLVM 23 selection with
-`scripts/llvm_tools.py check-toolchain`. GCC, MSVC and AppleClang stages test
-those compilers in addition to the LLVM ones.
+Only a complete pass exits successfully. A failure takes precedence over
+incomplete checks.
 
 ## Stages
 
@@ -135,20 +127,19 @@ environment.
 
 ## Combine reports from several machines
 
-Copy the report directories to one machine through your own private
-transport, keeping the files inside them unchanged. Then run `collect` there:
+Copy the complete output directories into `linux`, `windows` and `macos`
+under a private directory on one machine. With the candidate checked out,
+run the same validator version that produced the reports.
 
 ```bash
-python3 scripts/validate_local.py collect --commit <full-candidate-SHA> \
-  --reports <linux-report-directory> <windows-report-directory> <macos-report-directory> \
-  --output <new-private-summary-directory>
+reports="$HOME/gentest-reports"
+python3 scripts/validate_local.py collect \
+  --commit "$(git rev-parse HEAD)" \
+  --reports "$reports/linux" "$reports/windows" "$reports/macos" \
+  --output "$reports/summary"
 ```
 
-`collect` reads only those local files and doesn't run Git, so `--commit` must
-be the full lowercase commit SHA. It prints the combined summary; `--output`
-also writes it to a private directory, which must not exist yet. Run it from a checkout whose
-`validate_local.py`, `validation_suites.py`, `llvm_tools.py` and
-`llvm_toolchain.json` match the ones that produced the reports.
+Use a new directory for the summary.
 
 The combined result passes only when:
 

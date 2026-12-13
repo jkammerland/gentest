@@ -1,78 +1,40 @@
 # Continuous integration
 
-Lint runs automatically on every pull request and on every push to `master`.
-Full CI, which builds and tests gentest on every supported platform and
-toolchain, runs only when a maintainer requests it. This page shows how to
-request full CI, what it runs, and how requests are checked. Full CI results
-are informational: they don't change branch protection or merge requirements.
-
 ## What runs automatically
 
-The `lint` workflow (`.github/workflows/lint.yml`) runs Clang Format
-(`scripts/check_clang_format.sh`) and Clang Tidy (`scripts/check_clang_tidy.sh`
-on a `debug-system` build tree) with the LLVM 23 toolchain from
-`scripts/llvm_toolchain.json`. It runs on pushes to `master` and when a pull
-request is opened, updated, reopened or marked ready for review. Drafts and
-documentation-only changes are included; there is no path filter.
-[CONTRIBUTING.md](../CONTRIBUTING.md) shows how to run both checks locally.
-
-Apart from the two workflows that handle full-CI requests (described next),
-no other workflow starts on its own.
+GitHub checks [formatting](../CONTRIBUTING.md#formatting) and
+[static analysis](../CONTRIBUTING.md#static-analysis) on pull requests
+and pushes to `master`, including drafts and documentation changes.
 
 ## Request full CI for a pull request
 
-A bot comment on each pull request shows the current head and base commits and
-a checkbox labelled "Run full CI for this revision". To start full CI, a
-maintainer either:
+With write access, tick **Run full CI for this revision** in the bot
+comment or post `/full-ci` on its own line. Full CI tests the proposed
+merge, including for pull requests from forks. The result is informational.
 
-- ticks that checkbox, or
-- posts a comment whose whole text is `/full-ci`.
-
-Only users with `write`, `maintain` or `admin` permission on the repository can
-start a run; author association doesn't count. Edits by bots and edits to other
-comments are ignored. If ticking the box doesn't start a run, post `/full-ci`.
-
-Full CI tests GitHub's merge commit of the pull request into its base, so pull
-requests from forks work the same way. The controller freezes the head, base
-and merge commits when it accepts a request. It refuses the request when:
-
-- the pull request has conflicts, or GitHub hasn't computed a conflict-free
-  merge commit yet. The bot comment says so; retry `/full-ci` later.
-- the checkbox belongs to an older revision. Every push resets the bot comment
-  and asks you to request again, so tick the box again.
-- the head or base changes while the request is being checked.
-
-The summary of the "Requested full CI" workflow run states the reason for each
-refusal.
-
-A request for a revision whose full CI is already running links to that run
-instead of starting another. Full CI for a newer revision of the same pull
-request cancels the run for the older one; runs for different pull requests
-never cancel each other. You can request a finished or cancelled revision
-again.
-
-When the run ends, the bot comment shows its result, unless a newer request or
-a change to the head or base has replaced it. The final job, "Full
-CI result (informational)", fails if any called workflow failed, was skipped
-or was cancelled.
+If the branch or its base changes, request a run for the new revision.
+Check the **Requested full CI** summary if a request is declined.
+Resolve merge conflicts before trying again.
 
 ## Run full CI on a branch or on master
 
-Start the `CI` workflow by hand to validate a branch, or a commit on `master`:
+To compare a pushed branch with `master`, run this from that branch.
 
 ```bash
-gh workflow run ci.yml --ref master -f base_ref=<comparison-base-commit>
+gh workflow run ci.yml \
+  --ref "$(git branch --show-current)" \
+  -f base_ref=master
 ```
 
-`base_ref` (default `master`) is the branch, tag or commit that the
-measured-report comparison uses as its baseline. The Actions page offers the
-same entry point. A run started this way on `master` gets the title
-`CI (full) — master`; the release workflow signs and publishes a tag only when
-its exact `master` commit has such a successful run, and public releases
-publish signed source archives only (see [Packaging](packaging.md)).
+For a [release](packaging.md), run on the exact `master` commit you plan
+to tag. Use the previous release as the baseline for benchmark comparisons.
 
-Each workflow in the next section (`cmake.yml`, `coverage.yml`,
-`cross_qemu.yml` and the others) can also be started on its own for diagnosis.
+```bash
+previous_tag=$(gh release view --json tagName --jq .tagName)
+gh workflow run ci.yml \
+  --ref master \
+  -f base_ref="$previous_tag"
+```
 
 ## What full CI runs
 

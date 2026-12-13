@@ -1,52 +1,40 @@
-# Async cases, one step at a time
+# Async tests
 
-This is one runnable project of coroutine cases. Each numbered header adds one
-concept. Every case also passes on its own, in a shuffled run and when
-repeated.
-
-Build it against an installed gentest (see the [examples index](../README.md)
-for requirements):
+From the repository root, build against your [gentest installation](../README.md).
 
 ```bash
-cmake -S examples/async -B build/examples/async -G Ninja -DCMAKE_PREFIX_PATH=/path/to/gentest/install
+cmake -S examples/async \
+    -B build/examples/async \
+    -G Ninja \
+    -DCMAKE_PREFIX_PATH=/path/to/gentest/install
 cmake --build build/examples/async
-ctest --test-dir build/examples/async --output-on-failure
-build/examples/async/gentest_async --repeat=2 --shuffle --seed 123 --no-color
+ctest --test-dir build/examples/async \
+    --output-on-failure
 ```
 
-The example uses the usual `gentest::gentest_main` entry point. Fixtures own
-each service or loop; no application runner or event-loop registration is
-needed.
-
-## Stages
-
-Each stage's cases share a suite, named after the header's namespace. Use the
-suite to run one stage with `--filter`, for example
-`--filter=async_examples/waits/*`.
-
-| Stage | Source | Suite | What it shows |
-| --- | --- | --- | --- |
-| 1 | [Awaitables](01_awaitables.hpp) | `async_examples/cases` | `awaitable<T>`, a returned value, and `yield()` |
-| 2 | [Composition](02_composition.hpp) | `async_examples/composition` | `when_all()` results, and `when_any()` stopping and joining the loser |
-| 3 | [Cancellation](03_cancellation.hpp) | `async_examples/waits` | Deadlines, explicit stop tokens and cleanup waits |
-| 4 | [Fixtures](04_fixtures.hpp) | `async_examples/fixtures` | Async setup and teardown, and suite-owned infrastructure |
-| 5 | [Events and futures](05_events.hpp) | `async_examples/events` | Named typed events, latched observations and move-only one-shot values |
-| 6 | [Polling](06_polling.hpp) | `async_examples/polling` | A complete user loop with explicit progress and cooperative yield |
-| 7 | [Worker callbacks](07_worker.hpp) | `async_examples/worker` | A complete worker loop and an ordinary awaiter, including bounded waits |
-| 8 | [Callback cancellation](08_callback_cancellation.hpp) | `async_examples/cancellation` | Acknowledging stop, finishing the wait and cleaning up the registration |
-
-To run one case, or one stage:
+## Run one example
 
 ```bash
-build/examples/async/gentest_async --run=async_examples/composition/first_result_joins_loser --no-color
-build/examples/async/gentest_async --filter='async_examples/worker/*' --no-color
+tests=build/examples/async/gentest_async
+
+# Await a result.
+"$tests" --run=async_examples/cases/yield_and_return
+
+# Try the timeout and cancellation cases.
+"$tests" --filter='async_examples/waits/*'
 ```
 
-[expected_tests.txt](expected_tests.txt) lists all 16 case names.
+## Find an example
 
-## Learn more
+| Task | Source |
+| --- | --- |
+| Return a value from a coroutine | [Awaitables](01_awaitables.hpp) |
+| Wait for all results or take the first | [Composition](02_composition.hpp) |
+| Set a deadline or cancel a wait | [Cancellation](03_cancellation.hpp) |
+| Share a server across tests | [Fixtures](04_fixtures.hpp) |
+| Pass a result between operations | [Events and futures](05_events.hpp) |
+| Run your own event loop | [Polling](06_polling.hpp) |
+| Resume a test from another thread | [Worker callbacks](07_worker.hpp) |
+| Cancel a read that never completes | [Callback cancellation](08_callback_cancellation.hpp) |
 
-[Async tests](../../docs/async.md) walks through the same eight stages and
-gives the full rules: composition results and ownership, deadlines and
-cancellation, handing callback results back to the runner, continuation
-lifetimes, and an optional application-owned executor.
+[Async guide](../../docs/async.md) · [All test names](expected_tests.txt)
