@@ -126,6 +126,20 @@ class ScaleProjectTests(unittest.TestCase):
             for name in inputs:
                 self.assertEqual((bodies / name).read_text(encoding="utf-8"), name)
 
+    def test_msvc_pch_creation_is_separate_from_body_compilation(self) -> None:
+        directory = r"CMakeFiles\gentest_scale_bodies.dir"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / ".ninja_log").write_text(
+                f"0\t30\t1\t{directory}\\cmake_pch.cxx.obj\t123\n"
+                f"30\t40\t2\t{directory}\\gentest_cases_000.cpp.obj\t456\n",
+                encoding="utf-8",
+            )
+            categories = bench_case_layout_scale.summarize_ninja_log(root)["categories"]
+            self.assertEqual(set(categories), {"gentest_pch", "gentest_body_compile"})
+            self.assertEqual(categories["gentest_pch"]["summed_edge_s"], 0.030)
+            bench_case_layout_scale.check_pch_edges(categories, "clean", 1)
+
     def test_pch_edges_distinguish_clean_and_edit_builds(self) -> None:
         directory = "CMakeFiles/gentest_scale_bodies.dir/"
         for name in ("cmake_pch.hxx.pch", "cmake_pch.hxx.gch"):

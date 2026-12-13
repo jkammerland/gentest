@@ -450,7 +450,8 @@ def classify_outputs(outputs: list[str]) -> str:
     if any(output.endswith(".gentest.h") or output.endswith(".gentest.cpp") for output in outputs):
         return "gentest_codegen"
     if any("gentest_scale_bodies.dir" in output for output in outputs):
-        if any(output.endswith((".pch", ".gch")) for output in outputs):
+        # MSVC records the PCH driver's object file as the Ninja output.
+        if any(output.endswith((".pch", ".gch", "/cmake_pch.cxx.obj", "\\cmake_pch.cxx.obj")) for output in outputs):
             return "gentest_pch"
         if any(output.endswith((".o", ".obj")) for output in outputs):
             return "gentest_body_compile"
