@@ -8,32 +8,46 @@
 
 ## Write tests
 
-| I want to… | Guide |
-| --- | --- |
-| Declare, name and group tests | [Writing tests](writing_tests.md) |
-| Check values and exceptions | [Assertions](assertions.md) |
-| Try multiple inputs or types | [Parameters and templates](parameters.md) |
-| Share setup and cleanup | [Fixtures](fixtures.md) · [Custom allocation](fixtures_allocation.md) |
-| Substitute a dependency and verify calls | [Mocks](mock_generation.md) |
-| Wait for events and callbacks | [Async tests](async.md) (experimental) |
-| Check that a program aborts | [Death tests](death_tests.md) |
-| Start and stop child processes | [Process ownership](process.md) |
-| Stop a worker that stalls | [Progress watchdogs](notifications.md) |
-| Simulate a network on Linux | [Network harness](../experimental/harness/README.md) (experimental) · [Design](../experimental/harness/DESIGN.md) |
-| Measure throughput and latency | [Benchmarks and jitter](benchmarks.md) |
+- [Writing tests](writing_tests.md) — attributes, names, tags and out-of-line definitions.
+- [Assertions](assertions.md) — `EXPECT_*`, `ASSERT_*`, exceptions, skip and xfail.
+- [Failure diagnostics](failure_diagnostics.md) — scoped context, matchers and libassert expressions.
+- [Formatting values](value_formatting.md) — custom output with `gentest::format_value`.
+- [Parameters and templates](parameters.md) — input rows, numeric ranges and template matrices.
+- [Fixtures](fixtures.md) — local, suite and global lifetimes, setup and teardown.
+- [Fixture allocation hooks](fixtures_allocation.md) — custom construction and ownership with `gentest_allocate`.
+- [Child processes](process.md) — starting and stopping workers.
+- [Death tests](death_tests.md) — expected crashes, exit status and diagnostics.
+- [Mocks](mock_generation.md) — generation, expectations, matchers, gMock and Trompeloeil.
+- [Logging and threads](logging_and_threads.md) — log sinks, worker threads and live output.
+- [Benchmarks and jitter](benchmarks.md) — timing, JSON and CSV reports, and comparisons.
+- [Runtime properties and structured records](recording.md) — recording and exporting test data.
+- [Named modules](modules.md) — `import gentest;`, registration, mocks and toolchain requirements.
 
 ## Run tests and read results
 
-- [Select tests](test_selection.md), [run them with CTest](discover_tests.md) or [look up a runner option](command_line.md).
-- [Debug and replay a failure](runner_workflows.md). Add [failure context](failure_diagnostics.md), [format values](value_formatting.md) or [log from worker threads](logging_and_threads.md).
-- [Record data during a test](recording.md) and [publish reports](reports.md).
-- [Export the test list](test_inventory.md) or [trace tests to requirements](traceability_standards.md).
+- [Command-line options](command_line.md) — runner flags, exit codes and environment variables.
+- [Test selection](test_selection.md) — names, tags, filters and previews.
+- [Running, debugging and replaying tests](runner_workflows.md) — debugger breaks, captured output and shuffle replay.
+- [CTest integration](discover_tests.md) — discovery, labels and death tests.
+- [Reports](reports.md) — JUnit, Allure, GitHub annotations and CDash.
+- [Test inventory](test_inventory.md) — JSON case lists for IDEs and CI.
+- [Requirements traceability](traceability_standards.md) — trace matrices from `req(...)`.
+- [Notifications and progress watchdogs](notifications.md) — progress, timeouts and framework events.
 
 ## Integrate with your build
 
-- [CMake](buildsystems/downstream_consumers.md#cmake) · [Meson](buildsystems/meson.md) · [Xmake](buildsystems/xmake.md) · [Bazel](buildsystems/bazel.md)
-- [Use C++20 modules](modules.md) or [provide your own test runner](runner_api.md).
-- [Cross-compile a project](buildsystems/host_toolchain_sysroots.md) or [troubleshoot a Windows build](windows_troubleshooting.md).
+- [Choosing a build system](buildsystems/downstream_consumers.md) — CMake, Meson, Xmake and Bazel support.
+- [Meson](buildsystems/meson.md) — wraps and subprojects.
+- [Xmake](buildsystems/xmake.md) — installed packages and helper functions.
+- [Bazel](buildsystems/bazel.md) — Bzlmod and the code generation toolchain.
+- [Host toolchains and cross-compiling](buildsystems/host_toolchain_sysroots.md) — host Clang and target sysroots.
+- [Embedding the runner](runner_api.md) — custom `main()` and hand-written cases.
+- [Windows troubleshooting](windows_troubleshooting.md) — LLVM discovery, headers and build errors.
+
+## Experimental
+
+- [Async tests](async.md) — C++20 coroutines, events, cancellation and event loops.
+- [Linux network harness](../experimental/harness/README.md) — network isolation, NAT and traffic shaping. See the [harness design](../experimental/harness/DESIGN.md).
 
 ## Reference
 

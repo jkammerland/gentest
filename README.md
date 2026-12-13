@@ -2,20 +2,82 @@
 
 [![CI](https://github.com/jkammerland/gentest/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/jkammerland/gentest/actions/workflows/ci.yml)
 
-gentest is a C++20 test framework. Tests are plain functions marked with
-standard C++ attributes. At build time a Clang-based tool, `gentest_codegen`,
-reads the attributes and writes the registration code.
+gentest is a C++20 test framework. Mark plain functions with C++ attributes.
 
 ```cpp
+#include "gentest/bench_util.h"
 #include "gentest/test.h"
+#include "public/payment_mocks.hpp"
+
+#include <cmath>
+#include <cstddef>
+#include <list>
+#include <numbers>
 #include <vector>
+
+using namespace gentest::asserts;
+
+namespace containers {
 
 [[gentest::test]]
 inline void starts_empty() {
     const std::vector<int> values;
-    gentest::asserts::EXPECT_TRUE(values.empty());
+    EXPECT_TRUE(values.empty());
 }
+
+// Two template axes in one attribute list: four cases (int or long, vector or list).
+template <typename T, template <class...> class C>
+[[using gentest: template(T, int, long), template(C, std::vector, std::list)]]
+void emplace_matrix() {
+    C<T> values;
+    values.emplace_back(T{1});
+    EXPECT_EQ(values.size(), std::size_t{1});
+}
+
+} // namespace containers
+
+namespace payments {
+
+[[gentest::test("payment_succeeds")]]
+inline void paymentSucceeds() {
+    shop::mocks::PaymentGatewayMock gateway;
+    gentest::expect(gateway, &shop::PaymentGateway::charge).times(1).with(250).returns(true);
+
+    shop::Checkout checkout(gateway);
+    EXPECT_TRUE(checkout.pay(250));
+}
+
+} // namespace payments
+
+namespace trig {
+
+struct SineInput {
+    double angle = 0.0;
+
+    double nextAngle() {
+        constexpr double full_turn = 2.0 * std::numbers::pi;
+        angle += 0.01;
+        if (angle >= full_turn) {
+            angle -= full_turn;
+        }
+        return angle;
+    }
+};
+
+[[gentest::bench("sine_throughput")]]
+inline void sineThroughput(SineInput &input) {
+    gentest::doNotOptimizeAway(std::sin(input.nextAngle()));
+}
+
+[[gentest::jitter("sine_latency")]]
+inline void sineLatency(SineInput &input) {
+    gentest::doNotOptimizeAway(std::sin(input.nextAngle()));
+}
+
+} // namespace trig
 ```
+
+The [mocking example](examples/mocking/) shows how to generate `public/payment_mocks.hpp`.
 
 ## Why gentest
 
@@ -40,7 +102,8 @@ For named modules, see the [module requirements](docs/modules.md#requirements).
 Install gentest from source on [Linux](docs/install/linux.md),
 [macOS](docs/install/macos.md) or [Windows](docs/install/windows.md).
 To build for another machine, start with [Cross-compiling](#cross-compiling).
-For a native build, create these two files in a new directory.
+For a native build, create these two files in a new directory. At build time,
+`gentest_codegen` reads the attributes and generates the test registration code.
 
 `CMakeLists.txt`:
 
@@ -70,7 +133,7 @@ using namespace gentest::asserts;
 
 namespace demo {
 
-[[gentest::test]]
+[[using gentest: test, tag("fast")]]
 inline void addition() {
     EXPECT_EQ(2 + 2, 4);
 }
@@ -94,11 +157,16 @@ ctest --test-dir build \
     --output-on-failure
 ```
 
-To [run a single test](docs/test_selection.md) directly, use its namespace and function name.
-
 ```bash
-./build/my_tests --run=demo/addition
+./build/my_tests                               # run every case except death tests
+./build/my_tests --list                        # list cases with their tags and metadata
+./build/my_tests --run=demo/addition           # run one case by full name or unique suffix
+./build/my_tests --filter='demo/*' --tag=fast  # select by name pattern and tag
+./build/my_tests --junit=junit.xml             # also write a JUnit report
+./build/my_tests --help                        # show every option
 ```
+
+See [Test selection](docs/test_selection.md) and [Command-line options](docs/command_line.md).
 
 ### Cross-compiling
 
