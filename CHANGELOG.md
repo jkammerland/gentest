@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.3.0 - 2026-12-13
+
+### Changed
+
+- The optional recording adapters now use Glaze 9.1.0 and cbor_tags 0.29.0
+  in the vcpkg overlays and example project. The CBOR adapter no longer
+  pulls in tl-expected (#410).
+- The guides include runnable examples for selecting and replaying tests,
+  writing coroutine tests, supervising processes and comparing benchmarks.
+  The documentation index groups guides by topic (#401–#407).
+
 ## 2.2.0 - 2026-12-12
 
 ### Added
