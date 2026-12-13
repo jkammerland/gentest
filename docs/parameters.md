@@ -21,7 +21,7 @@ give each parameter a list of values. Each list is an **axis**.
 
 namespace params {
 
-[[using gentest: test, parameters(size, 1, 3), parameters(fill, 'a', 'b')]]
+[[using gentest: parameters(size, 1, 3), parameters(fill, 'a', 'b')]]
 inline void repeat(int size, char fill) {
     const std::string text(size, fill);
     gentest::expect_eq(text.size(), static_cast<std::size_t>(size));
@@ -53,7 +53,7 @@ The first tuple names the parameters. Each following tuple supplies one row.
 
 namespace params {
 
-[[using gentest: test, parameters_pack((input, expected), ("", 0), ("abc", 3))]]
+[[using gentest: parameters_pack((input, expected), ("", 0), ("abc", 3))]]
 inline void length(std::string_view input, int expected) {
     gentest::expect_eq(input.size(), static_cast<std::size_t>(expected));
 }
@@ -78,7 +78,7 @@ Add a string before the values in every row.
 
 namespace params {
 
-[[using gentest: test, parameters_pack((input, accepted),
+[[using gentest: parameters_pack((input, accepted),
     ("empty input", "", false), ("decimal", "42", true))]]
 inline void accepts(std::string_view input, bool accepted) {
     gentest::expect_eq(!input.empty(), accepted);
@@ -183,7 +183,7 @@ namespace parameterized {
 
 // Two element types x two container templates produce four concrete cases.
 template <typename T, template <class...> class Container>
-[[using gentest: test, template(T, int, long), template(Container, std::vector, std::deque)]]
+[[using gentest: template(T, int, long), template(Container, std::vector, std::deque)]]
 void push_pop() {
     Container<T> values;
     gentest::expect_true(values.empty());
@@ -229,7 +229,7 @@ row in the same `template(...)` attribute; `()` is the empty pack:
 namespace packs {
 
 template <template <class...> class... Cs>
-[[using gentest: test, template(Cs, (), (std::vector), (std::vector, std::list))]]
+[[using gentest: template(Cs, (), (std::vector), (std::vector, std::list))]]
 void tt_pack() {
     using tuple_t    = std::tuple<Cs<int>...>;
     const auto arity = std::tuple_size_v<tuple_t>;
@@ -270,7 +270,7 @@ struct LargeBuffer {
 };
 
 template <typename Buffer>
-[[using gentest: test, template(Buffer, SmallBuffer, LargeBuffer)]]
+[[using gentest: template(Buffer, SmallBuffer, LargeBuffer)]]
 void filled(Buffer &buffer) {
     gentest::expect(!buffer.data.empty());
 }
