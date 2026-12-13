@@ -13,7 +13,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for builds, lint, coverage and platform s
 
 ## Documentation
 
-- Start with a task. Follow one example from setup to use. Introduce terms when the reader needs them.
+- Lead with code. Follow one working example from setup to use. Introduce terms as needed.
+- Preserve information density. Cut redundant prose and keep useful examples and searchable terms.
 - Teach one concept per example. Omit unrelated tags, custom names and flags.
 - Give runnable commands in fenced blocks, one option per line for long commands. Comment only on non-obvious choices.
 - Explain consequences the reader cannot infer. Omit narration, copied diagnostics and implementation history.
