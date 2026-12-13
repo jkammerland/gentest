@@ -1,7 +1,28 @@
 #include "gentest/context.h"
 #include "gentest/detail/fixture_runtime.h"
+#include "gentest/detail/runtime_support.h"
+
+#include <source_location>
+#include <string>
 
 int main() {
+    // Assertions and mocks format the consumer's call site through the shared runtime.
+    if (gentest::detail::trim_source_path("project/tests/unit/file.cpp") != "tests/unit/file.cpp") {
+        return 1;
+    }
+
+    const auto location = std::source_location::current();
+    const auto site     = gentest::detail::loc_to_string(location);
+    if (!site.ends_with("consumer.cpp:" + std::to_string(location.line()))) {
+        return 1;
+    }
+
+    const auto prefix = "EXPECT_EQ    failed at " + site;
+    if (gentest::detail::failure_text("EXPECT_EQ", location) != prefix ||
+        gentest::detail::format_failure_text("EXPECT_EQ", location, "value={}", 42) != prefix + ": value=42") {
+        return 1;
+    }
+
     auto  context                  = gentest::get_current_context();
     auto  guard                    = gentest::set_current_context(context);
     auto *setup_shared_fixtures    = &gentest::detail::setup_shared_fixtures;

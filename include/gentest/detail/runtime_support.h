@@ -6,9 +6,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <exception>
-#include <filesystem>
 #include <fmt/format.h>
-#include <initializer_list>
 #include <memory>
 #include <optional>
 #include <source_location>
@@ -164,38 +162,11 @@ inline void run_noexceptions_fatal_hook() noexcept {
 
 template <typename T> inline std::string to_string_fallback(const T &v) { return ::gentest::format_value(v); }
 
-// Shorten a source path to start at its first `tests`, `include`, `src` or `tools`
-// directory. Markers match whole path components only, so `/home/u/contests/a.cpp`
-// is left alone instead of becoming `tests/a.cpp`.
-inline std::string trim_source_path(std::string_view file) {
-    std::string s = std::filesystem::path(std::string(file)).lexically_normal().generic_string();
-    for (const std::string_view marker : {"tests/", "include/", "src/", "tools/"}) {
-        for (std::size_t pos = s.find(marker); pos != std::string::npos; pos = s.find(marker, pos + 1)) {
-            if (pos == 0 || s[pos - 1] == '/') {
-                s.erase(0, pos);
-                return s;
-            }
-        }
-    }
-    return s;
-}
-
-inline std::string loc_to_string(const std::source_location &loc) {
-    return fmt::format("{}:{}", trim_source_path(loc.file_name()), loc.line());
-}
-
-inline std::string failure_site_text(std::string_view label, const std::source_location &loc) {
-    return fmt::format("{:<12} failed at {}", label, loc_to_string(loc));
-}
-
-inline std::string failure_text(std::string_view label, const std::source_location &loc, std::string_view message = {}) {
-    std::string out = failure_site_text(label, loc);
-    if (!message.empty()) {
-        out.append(": ");
-        out.append(message);
-    }
-    return out;
-}
+// Keep path normalization and diagnostic prefix formatting in the runtime.
+GENTEST_RUNTIME_API std::string trim_source_path(std::string_view file);
+GENTEST_RUNTIME_API std::string loc_to_string(const std::source_location &loc);
+GENTEST_RUNTIME_API std::string failure_site_text(std::string_view label, const std::source_location &loc);
+GENTEST_RUNTIME_API std::string failure_text(std::string_view label, const std::source_location &loc, std::string_view message = {});
 
 template <typename... Args>
 inline std::string format_failure_text(std::string_view label, const std::source_location &loc, fmt::format_string<Args...> format_string,
