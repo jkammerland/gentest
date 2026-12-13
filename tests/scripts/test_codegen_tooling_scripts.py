@@ -106,6 +106,45 @@ class ScaleProjectTests(unittest.TestCase):
                 self.assertEqual(edited, body.read_text(encoding="utf-8"))
                 self.assertEqual(header.read_text(encoding="utf-8"), original.replace("case/000000", "case/000000Edited"))
 
+    def test_clean_removes_pch_and_body_objects_but_preserves_configure_inputs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bodies = root / "CMakeFiles" / "gentest_scale_bodies.dir"
+            bodies.mkdir(parents=True)
+            generated = root / "gentest_generated"
+            generated.mkdir()
+            for name in ("cases_mock_registry.hpp", "cases_mock_impl__domain_0000_header.hpp"):
+                (generated / name).touch()
+
+            inputs = ["cmake_pch.hxx", "cmake_pch.hxx.cxx"]
+            for name in inputs + ["cmake_pch.hxx.pch", "cmake_pch.hxx.gch", "gentest_cases_000.cpp.o"]:
+                (bodies / name).write_text(name, encoding="utf-8")
+
+            bench_case_layout_scale.clean_framework_outputs(root, "gentest", "multi-tu", 1)
+            self.assertEqual(list(generated.iterdir()), [])
+            self.assertCountEqual([path.name for path in bodies.iterdir()], inputs)
+            for name in inputs:
+                self.assertEqual((bodies / name).read_text(encoding="utf-8"), name)
+
+    def test_pch_edges_distinguish_clean_and_edit_builds(self) -> None:
+        directory = "CMakeFiles/gentest_scale_bodies.dir/"
+        for name in ("cmake_pch.hxx.pch", "cmake_pch.hxx.gch"):
+            self.assertEqual(bench_case_layout_scale.classify_outputs([directory + name]), "gentest_pch")
+        self.assertEqual(bench_case_layout_scale.classify_outputs([directory + "gentest_cases_000.cpp.o"]), "gentest_body_compile")
+
+        clean = {"gentest_pch": {"count": 1}, "gentest_body_compile": {"count": 2}}
+        edit = {"gentest_body_compile": {"count": 1}}
+        bench_case_layout_scale.check_pch_edges(clean, "clean", 2)
+        bench_case_layout_scale.check_pch_edges({}, "noop", 2)
+        for scenario in ("body", "declaration"):
+            bench_case_layout_scale.check_pch_edges(edit, scenario, 2)
+            with self.assertRaisesRegex(RuntimeError, "gentest_pch"):
+                bench_case_layout_scale.check_pch_edges(clean, scenario, 2)
+        with self.assertRaisesRegex(RuntimeError, "gentest_pch"):
+            bench_case_layout_scale.check_pch_edges(edit, "clean", 2)
+        with self.assertRaisesRegex(RuntimeError, "gentest_body_compile"):
+            bench_case_layout_scale.check_pch_edges(clean, "clean", 3)
+
     def test_incremental_mode_reads_only_generator_arguments(self) -> None:
         generator = 'cd build && "/tools with spaces/gentest_codegen" --tu-out-dir generated'
         other = "gentest_codegen validate-artifact-manifest --incremental"

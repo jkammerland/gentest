@@ -206,6 +206,21 @@ Inspect `noop`, `body` and `declaration` for incremental wall times and
 sum overlapping Ninja commands and can exceed wall time. The checkout
 `sha` identifies the harness. Record the installed revision separately.
 
+### Measure a precompiled header for gentest
+
+Run the command above with `--gentest-pch` and a separate output path.
+Compare the two gentest results. Only gentest gets this optimization, so
+the GoogleTest and doctest deltas do not compare equivalent PCH settings.
+
+This option requires `multi-tu` and `declarations`. It builds the test
+bodies in an object library with a private precompiled header (PCH) for
+the selected gentest include. The generated registration sources compile
+separately. Clean wall time includes creating the PCH, recorded as
+`pch_s`. The harness checks that every clean build compiles all bodies
+and one PCH, then each edit reuses the PCH and recompiles one body.
+
+### Compare the repository's tests
+
 For the repository's unit, integration and skip tests, use
 `scripts/bench_gtest_compare.py` with
 `--codegen-executable "$GENTEST_PREFIX/bin/gentest_codegen"`. This harness
