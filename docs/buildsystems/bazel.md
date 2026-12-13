@@ -22,7 +22,7 @@ git clone https://github.com/jkammerland/gentest.git ../gentest
 ```starlark
 module(name = "my_tests")
 
-bazel_dep(name = "gentest", version = "2.2.0")
+bazel_dep(name = "gentest", version = "2.3.0")
 
 local_path_override(
     module_name = "gentest",
