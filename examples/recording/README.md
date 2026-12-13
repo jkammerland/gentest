@@ -38,9 +38,9 @@ The default build uses C++20, scalar properties and raw bytes. To also record
 a `Snapshot` object as JSON or CBOR, install the optional serializer and
 configure with `-DRECORDING_WITH_GLAZE=ON`, `-DRECORDING_WITH_CBOR=ON`, or both:
 
-- Glaze 8.3.0 writes JSON (`gentest/record_glaze.h`) and raises the consumer
+- Glaze 9.1.0 writes JSON (`gentest/record_glaze.h`) and raises the consumer
   standard to C++23.
-- cbor_tags 0.24.0 writes CBOR (`gentest/record_cbor.h`).
+- cbor_tags 0.29.0 writes CBOR (`gentest/record_cbor.h`).
 
 Both serialize the same `Snapshot` aggregate, and the application supplies its
 schema identifier. Both records may use the name `snapshot`, because records
