@@ -95,7 +95,8 @@ def write_doctest_support(source_dir: Path) -> None:
     )
 
 
-def write_gentest_cases(path: Path, case_range: range, shard: int, declarations: bool, header: str) -> None:
+def write_gentest_cases(path: Path, case_range: range, shard: int, gentest_layout: str, header: str) -> None:
+    declarations = gentest_layout == "declarations"
     namespace = f"scale::shard_{shard:03d}"
     start = f"namespace {namespace} {{"
     end = f"}} // namespace {namespace}\n"
@@ -121,7 +122,10 @@ def write_gentest_cases(path: Path, case_range: range, shard: int, declarations:
     if declarations:
         source.append(end)
     path.write_text("\n".join(lines), encoding="utf-8")
-    path.with_suffix(".cpp").write_text("\n".join(source) + "\n", encoding="utf-8")
+    if gentest_layout == "header-only":
+        path.with_suffix(".cpp").unlink(missing_ok=True)
+    else:
+        path.with_suffix(".cpp").write_text("\n".join(source) + "\n", encoding="utf-8")
 
 
 def write_gtest_cases(path: Path, case_range: range, shard: int) -> None:
@@ -164,17 +168,17 @@ def write_doctest_cases(path: Path, case_range: range, shard: int) -> None:
     path.write_text("\n".join(lines), encoding="utf-8")
 
 
-def write_case_sources(source_dir: Path, ranges: list[range], declarations: bool, header: str) -> dict[str, list[str]]:
+def write_case_sources(source_dir: Path, ranges: list[range], gentest_layout: str, header: str) -> dict[str, list[str]]:
     sources: dict[str, list[str]] = {"gentest": [], "gtest": [], "doctest": []}
     for shard, case_range in enumerate(ranges):
         gentest_name = f"gentest_cases_{shard:03d}.cpp"
         gentest_header_name = f"gentest_cases_{shard:03d}.hpp"
         gtest_name = f"gtest_cases_{shard:03d}.cpp"
         doctest_name = f"doctest_cases_{shard:03d}.cpp"
-        write_gentest_cases(source_dir / gentest_header_name, case_range, shard, declarations, header)
+        write_gentest_cases(source_dir / gentest_header_name, case_range, shard, gentest_layout, header)
         write_gtest_cases(source_dir / gtest_name, case_range, shard)
         write_doctest_cases(source_dir / doctest_name, case_range, shard)
-        sources["gentest"].append(gentest_name)
+        sources["gentest"].append(gentest_header_name if gentest_layout == "header-only" else gentest_name)
         sources["gtest"].append(gtest_name)
         sources["doctest"].append(doctest_name)
     return sources
@@ -306,13 +310,14 @@ def write_scale_project(
     shards: int,
     doctest_repository: str,
     doctest_tag: str,
-    declarations: bool = False,
+    gentest_layout: str = "inline",
     header: str = "test.h",
 ) -> int:
     source_dir.mkdir(parents=True, exist_ok=True)
     ranges = shard_ranges(count, shards)
     write_doctest_support(source_dir)
-    sources = write_case_sources(source_dir, ranges, declarations, header)
+    declarations = gentest_layout == "declarations"
+    sources = write_case_sources(source_dir, ranges, gentest_layout, header)
     preamble = cmake_preamble(root, count, layout, doctest_repository, doctest_tag)
     if layout == "multi-tu":
         write_multi_tu_cmake(source_dir, declarations, sources, preamble)
@@ -471,6 +476,8 @@ def time_framework(
         raise subprocess.CalledProcessError(proc.returncode, cmd, output=proc.stdout)
     profile = summarize_ninja_log(build_dir, start_lines)
     categories = profile["categories"]
+    if scenario == "noop" and categories:
+        log(f"[layout-scale] WARNING: unchanged {target} sample {sample} ran Ninja edges: {', '.join(categories)}")
     required = {f"{framework}_tu_compile", f"{framework}_link"}
     if framework == "gentest" and scenario in ("clean", "declaration"):
         required.add("gentest_codegen")
@@ -605,8 +612,9 @@ def main() -> int:
     ap.add_argument("--layout", choices=["multi-tu", "multi-binary"], required=True)
     ap.add_argument("--edits", action="store_true", help="Also time unchanged builds, a body edit and a case rename")
     ap.add_argument("--gentest-prefix", type=Path, help="Use an installed gentest package and generator")
-    ap.add_argument("--gentest-layout", choices=["inline", "declarations"], default="inline")
+    ap.add_argument("--gentest-layout", choices=["inline", "declarations", "header-only"], default="inline")
     ap.add_argument("--gentest-header", choices=["test.h", "runner.h"], default="test.h")
+    ap.add_argument("--codegen-incremental", choices=["ON", "OFF"], help="Override the package incremental codegen setting")
     ap.add_argument("--codegen-jobs", type=int, default=1, help="Workers per generator process (0 for auto)")
     ap.add_argument("--shards", type=int, default=8, help="Maximum test TUs or binaries to split each count over")
     ap.add_argument("--counts", default="1,10,50,100,250,500,1000", help="Comma-separated total case counts")
@@ -663,7 +671,7 @@ def main() -> int:
         build_dir = build_root / f"build_n_{count}"
         active_shards = write_scale_project(
             source_dir, root, count, args.layout, args.shards, args.doctest_repository, args.doctest_tag,
-            declarations, args.gentest_header,
+            args.gentest_layout, args.gentest_header,
         )
         run(
             [
@@ -677,6 +685,7 @@ def main() -> int:
                 "-Ugentest_DIR",
                 f"-DGENTEST_SCALE_PREFIX={args.gentest_prefix or ''}",
                 f"-DGENTEST_CODEGEN_JOBS={args.codegen_jobs}",
+                f"-DGENTEST_CODEGEN_INCREMENTAL={args.codegen_incremental}" if args.codegen_incremental else "-UGENTEST_CODEGEN_INCREMENTAL",
                 f"-DGENTEST_CODEGEN_EXECUTABLE={codegen_exe}",
             ],
             cwd=root,
@@ -690,11 +699,12 @@ def main() -> int:
             run(["cmake", "--build", str(build_dir), "--target", build_target(framework, args.layout), "-j", str(args.jobs)], cwd=root, env=env)
         ranges = shard_ranges(count, args.shards)
         scenarios = ["clean", "noop", "body", "declaration"] if args.edits else ["clean"]
-        samples = {framework: {scenario: [] for scenario in scenarios} for framework in FRAMEWORK_PREFIXES}
+        order = list(FRAMEWORK_PREFIXES)
+        samples = {framework: {scenario: [] for scenario in scenarios} for framework in order}
         for sample in range(1, args.samples + 1):
             # Avoid Ninja compacting its log in the middle of a measured build.
             run(["ninja", "-t", "recompact"], cwd=build_dir, env=env, capture=True)
-            for framework in FRAMEWORK_PREFIXES:
+            for framework in order:
                 clean_framework_outputs(build_dir, framework, args.layout, active_shards)
                 for scenario in scenarios:
                     if scenario in ("body", "declaration"):
@@ -703,8 +713,10 @@ def main() -> int:
                     samples[framework][scenario].append(timed)
                     if not args.skip_run and scenario != "noop":
                         verify_scale(build_dir, framework, args.layout, ranges, env, scenario == "declaration")
+            # Rotate the first framework to spread warm-cache effects across samples.
+            order = order[1:] + order[:1]
             if args.edits and sample < args.samples:
-                write_case_sources(source_dir, ranges[:1], declarations, args.gentest_header)
+                write_case_sources(source_dir, ranges[:1], args.gentest_layout, args.gentest_header)
 
         entry = {
             "count": count,
@@ -771,6 +783,7 @@ def main() -> int:
         "gentest_layout": args.gentest_layout,
         "gentest_header": args.gentest_header,
         "codegen_jobs": args.codegen_jobs,
+        "codegen_incremental": args.codegen_incremental,
         "edits": args.edits,
         "verified": not args.skip_run,
         "codegen_sha256": hashlib.sha256(codegen_exe.read_bytes()).hexdigest(),

@@ -171,18 +171,27 @@ Each sample rebuilds the consumer from clean outputs, including registration
 and linking. With `--edits` it then builds without changes, edits one
 assertion and renames the same case, rebuilding after each edit. Configure,
 framework builds, test execution and inventory checks are outside the timer.
-The script checks every expected name, including the renamed case.
+The script checks every expected name, including the renamed case, and
+warns if the unchanged build runs any Ninja commands. The first framework
+rotates between samples.
 
 Change one setting per run and give each result a separate output path.
 
-- `declarations` scans only the declaration headers via `SOURCES` and puts
-  assertions in the corresponding `.cpp` files. Use `--gentest-layout inline`
-  (the default) to put the bodies in the headers too.
+- `--shards` splits cases into groups. GoogleTest and doctest compile one
+  test source per group. Gentest compiles a generated registration source
+  per group. `multi-tu` links one executable per framework and
+  `multi-binary` links one per group.
+- `--gentest-layout declarations` scans only the declaration headers via
+  `SOURCES` and compiles the bodies in separate `.cpp` files. `inline` (the
+  default) puts the bodies in headers and compiles a `.cpp` per group that
+  includes its header. `header-only` puts the same bodies in headers and
+  compiles only the generated registration sources.
 - Use `--gentest-header runner.h` to measure the full runner include instead
   of the default `test.h`.
-- `--shards 1` uses one source file per framework. With multiple shards,
-  `multi-tu` links one executable and `multi-binary` links one per shard.
-  `--codegen-jobs` controls workers per generator process.
+- `--codegen-jobs` controls workers per generator process. To compare
+  incremental code generation, run once with `--codegen-incremental ON`
+  and once with `--codegen-incremental OFF`. Omit the option for the
+  package default.
 - To compare upstream doctest v2.4.12, pass both
   `--doctest-repository https://github.com/doctest/doctest.git` and
   `--doctest-tag 1da23a3e8119ec5cce4f9388e91b065e20bf06f5`.

@@ -61,12 +61,29 @@ class ScaleProjectTests(unittest.TestCase):
                 self.assertIn("inline void case_", header)
                 self.assertEqual(source, f'#include "{header_name}"\n')
 
+    def test_header_only_removes_inline_translation_units(self) -> None:
+        for layout in ("multi-tu", "multi-binary"):
+            with self.subTest(layout=layout), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                args = (root, ROOT, 3, layout, 2, "unused", "unused")
+                bench_case_layout_scale.write_scale_project(*args, gentest_layout="inline")
+                self.assertEqual(len(list(root.glob("gentest_cases_*.cpp"))), 2)
+
+                bench_case_layout_scale.write_scale_project(*args, gentest_layout="header-only")
+                self.assertEqual(list(root.glob("gentest_cases_*.cpp")), [])
+                cmake = (root / "CMakeLists.txt").read_text(encoding="utf-8")
+                for shard in ("000", "001"):
+                    header = root / f"gentest_cases_{shard}.hpp"
+                    self.assertIn("inline void case_", header.read_text(encoding="utf-8"))
+                    self.assertIn(f'"{header.name}"', cmake)
+                    self.assertNotIn(f'"{header.stem}.cpp"', cmake)
+
     def test_explicit_header_scans_and_isolated_edits(self) -> None:
         for layout in ("multi-tu", "multi-binary"):
             with self.subTest(layout=layout), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 bench_case_layout_scale.write_scale_project(
-                    root, ROOT, 3, layout, 2, "unused", "unused", declarations=True, header="runner.h"
+                    root, ROOT, 3, layout, 2, "unused", "unused", gentest_layout="declarations", header="runner.h"
                 )
                 cmake = (root / "CMakeLists.txt").read_text(encoding="utf-8")
                 self.assertEqual(cmake.count('SOURCES "gentest_cases_'), 1 if layout == "multi-tu" else 2)
@@ -88,6 +105,19 @@ class ScaleProjectTests(unittest.TestCase):
                 bench_case_layout_scale.edit_case(root, "gentest", True, "declaration")
                 self.assertEqual(edited, body.read_text(encoding="utf-8"))
                 self.assertEqual(header.read_text(encoding="utf-8"), original.replace("case/000000", "case/000000Edited"))
+
+    def test_unchanged_build_warns_on_recompilation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+
+            def rebuild(command, **kwargs):
+                (root / ".ninja_log").write_text("1\t51\t1\tCMakeFiles/gtest_scale.dir/cases.cpp.o\t123\n", encoding="utf-8")
+                return subprocess.CompletedProcess(command, 0)
+
+            with patch.object(subprocess, "run", side_effect=rebuild), patch.object(bench_case_layout_scale, "log") as log:
+                result = bench_case_layout_scale.time_framework(root, root, "gtest", "multi-tu", "noop", 1, {}, 2)
+            self.assertIn("WARNING: unchanged gtest_scale sample 2", log.call_args.args[0])
+            self.assertEqual(result["ninja_log"]["categories"]["gtest_tu_compile"]["count"], 1)
 
     def test_scale_detects_stale_registration_after_rename(self) -> None:
         stale = [("scale/shard_000/case/000000", False)]
