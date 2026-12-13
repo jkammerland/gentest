@@ -53,10 +53,12 @@ Keep the [compiler barriers](#keep-the-work-from-being-optimized-away)
 inside the function so the optimizer preserves the work.
 
 Build with optimization enabled, for example `-DCMAKE_BUILD_TYPE=Release`.
-List the measured cases and run each by name.
+List the cases, then select measurements by kind or by name.
 
 ```bash
 ./my_tests --list-benches
+./my_tests --kind=bench
+./my_tests --kind=jitter
 ./my_tests --run=strings/concat
 ./my_tests --run=strings/concat_latency
 ```
