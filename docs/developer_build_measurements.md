@@ -219,6 +219,30 @@ separately. Clean wall time includes creating the PCH, recorded as
 `pch_s`. The harness checks that every clean build compiles all bodies
 and one PCH, then each edit reuses the PCH and recompiles one body.
 
+### Measure named-module registration
+
+Use a Linux gentest install built with public modules and the generator.
+Set `GENTEST_PREFIX` to that install, and use the same Clang toolchain.
+
+```bash
+CXX=clang++ python3 scripts/bench_module_registration.py \
+  --gentest-prefix "$GENTEST_PREFIX" --samples 3
+```
+
+Each sample builds a fresh copy of the
+[two-module project](../tests/cmake/module_registration_cross_primary)
+in Release mode with two Ninja jobs and one codegen worker. After an
+unchanged build, the script edits a test in the importing module
+(`consumer`), then the fixture it imports (`provider`). It verifies both
+case names and runs the suite after every build.
+
+`wall` times the Ninja build, excluding configure and test execution.
+`inspect` and `register` measure the generator commands for mock inspection
+and test registration. `compile` sums Ninja's compiler times, including
+compiled module interfaces. Commands can overlap. For a separate diagnostic
+run, set `GENTEST_CODEGEN_LOG_PRECOMPILE=1` to see which modules the
+generator precompiles during each command.
+
 ### Compare the repository's tests
 
 For the repository's unit, integration and skip tests, use

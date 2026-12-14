@@ -9,6 +9,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 import bench_developer_cycle as benchmark
+import bench_module_registration as modules
 
 
 class DeveloperCycleBenchmarkTests(unittest.TestCase):
@@ -23,6 +24,35 @@ class DeveloperCycleBenchmarkTests(unittest.TestCase):
         summary = benchmark.action_summary(actions)
         self.assertEqual(summary["mock_generation"], {"actions": 1, "action_seconds": 0.2})
         self.assertEqual(summary["runtime_construction"], {"actions": 1, "action_seconds": 0.2})
+
+    def test_module_build_counts_overlapping_and_multi_output_actions(self):
+        actions = benchmark.ninja_actions([
+            "0\t70\t0\tsuite.mock_manifest.json\taaaa",
+            "70\t220\t0\ttu_0000.registration.gentest.cpp\tbbbb",
+            "70\t220\t0\ttu_0001.registration.gentest.cpp\tbbbb",
+            "220\t320\t0\tpublic.bmi\tcccc",
+            "320\t370\t0\ttarget/provider.cppm.o\tdddd",
+            "320\t370\t0\tprovider.pcm\tdddd",
+            "370\t430\t0\ttarget/consumer.cppm.o\teeee",
+            "370\t450\t0\ttarget/tu_0000.registration.gentest.cpp.o\tffff",
+        ])
+        self.assertEqual(modules.phase_seconds("clean", actions), (0.07, 0.15, 0.29))
+        with self.assertRaisesRegex(RuntimeError, "Missing mock inspection"):
+            modules.phase_seconds("clean", actions[1:])
+
+        # Two aliases of a single registration cannot stand in for two modules.
+        one_source = dict(actions[1], outputs=[
+            "tu_0000.registration.gentest.cpp",
+            "/build/tu_0000.registration.gentest.cpp",
+        ])
+        with self.assertRaisesRegex(RuntimeError, "Expected two module registrations"):
+            modules.phase_seconds("clean", [actions[0], one_source, *actions[2:]])
+
+        self.assertEqual(modules.phase_seconds("unchanged", []), (0, 0, 0))
+        with self.assertRaisesRegex(RuntimeError, "Unexpected work"):
+            modules.phase_seconds("unchanged", actions)
+        with self.assertRaisesRegex(RuntimeError, "missed consumer"):
+            modules.phase_seconds("consumer", actions[:4])
 
     def test_inventory_rejects_vacuous_missing_extra_and_duplicate_cases(self):
         expected = {"suite/a", "suite/b"}
