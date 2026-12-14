@@ -243,6 +243,14 @@ foreach(_target IN ITEMS
     ENV ${_xmake_env}
     COMMAND "${_xmake}" ${_xmake_build_args} ${_target})
   string(APPEND _build_log "${_gentest_last_stdout}\n${_gentest_last_stderr}\n")
+
+  # Shared fmt and some linkers can hide an invalid static archive order.
+  if(_target STREQUAL "gentest_xrepo_runtime" AND CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
+    if(NOT _gentest_last_stdout MATCHES "-lgentest_runtimed?[ \t][^\n]*-lfmt")
+      message(FATAL_ERROR "Expected fmt after the gentest runtime on the link line.\n${_gentest_last_stdout}")
+    endif()
+  endif()
+
   if(_target STREQUAL "gentest_xrepo_module")
     set(_module_suite_build_log "${_gentest_last_stdout}\n${_gentest_last_stderr}")
   endif()
