@@ -18,12 +18,15 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import statistics
 import subprocess
 import sys
 import time
 from pathlib import Path
+
+from bench_inventory import check_inventory, run_inventory
 
 
 DEFAULT_DOCTEST_REPOSITORY = "https://github.com/jkammerland/doctest.git"
@@ -169,7 +172,10 @@ def clean_consumer_outputs(build_dir: Path, target: str) -> None:
     }
     generated_dir = gentest_generated_dirs.get(target)
     if generated_dir is not None:
-        for pattern in ("*.gentest.h", "*_mock_registry.hpp", "*_mock_impl.hpp", "*.artifact_manifest.json", "*.artifact_manifest.validated"):
+        for pattern in (
+            "*.header_registration.gentest.cpp", "*.gentest.h", "*_mock_registry.hpp", "*_mock_impl.hpp",
+            "*.artifact_manifest.json", "*.artifact_manifest.validated",
+        ):
             for path in generated_dir.glob(pattern):
                 if path.exists():
                     path.unlink()
@@ -350,6 +356,36 @@ def print_profile(title: str, profile: dict[str, object]) -> None:
         )
 
 
+def port_key(name: str) -> str:
+    # Gentest prefixes the explicit integration names with their suite.
+    name = re.sub(r"^integration/([^/]+)/\1/", r"integration/\1/", name)
+    # GoogleTest suite and case identifiers use CamelCase and some longer spellings.
+    aliases = {
+        "UnitArithmetic.SumIsComputed": "unit/arithmetic/sum",
+        "DefaultNameFixture.DefaultNameMember": "unit/DefaultNameFixture/default_name_member",
+        "IntegrationMath.FibonacciSequence": "integration/math/fibonacci",
+        "IntegrationRegistry.MapBehaviour": "integration/registry/map",
+        "IntegrationErrors.DetectAndRecoverError": "integration/errors/recover",
+        "IntegrationErrors.ThrowError": "integration/errors/throw",
+    }
+    if name.startswith("UnitExceptions."):
+        name = name.removesuffix("Simple")
+    return re.sub("[^a-z0-9]", "", aliases.get(name, name).lower())
+
+
+def verify_ports(build_dir: Path, env: dict[str, str]) -> dict[str, int]:
+    inventories = {}
+    for target in TEST_TARGETS:
+        framework = target.split("_")[0]
+        cases = run_inventory(executable_path(build_dir, target), framework, env)
+        inventories[framework] = [(port_key(name), skipped) for name, skipped in cases]
+
+    reference = inventories["gentest"]
+    for framework in ("gtest", "doctest"):
+        check_inventory(framework, reference, inventories[framework])
+    return {"tests": len(reference), "skipped": sum(skipped for _, skipped in reference)}
+
+
 def print_summary(result: dict[str, object]) -> None:
     gentest = result["gentest"]
     gtest = result["gtest"]
@@ -372,7 +408,12 @@ def print_summary(result: dict[str, object]) -> None:
     print(f"gbench:       {result['gbench_repository']} @ {result['gbench_tag']}")
     print(f"doctest:      {result['doctest_repository']} @ {result['doctest_tag']}")
     print(f"nanobench:    {result['nanobench_repository']} @ {result['nanobench_tag']}")
-    print(f"Test workload: unit + integration + skiponly ports; 26 tests, 3 skipped")
+    workload = result["workload"]
+    assert isinstance(workload, dict)
+    if workload["tests"] is None:
+        print("Test inventories unchecked (--skip-run)")
+    else:
+        print(f"Test workload: unit + integration + skiponly ports, {workload['tests']} tests, {workload['skipped']} skipped")
     print(f"Bench workload: append iota into vector/list/deque with 1,000,000 elements")
     print("Timed scope:  consumer test/benchmark binary builds only")
     print("Excluded:     gentest_codegen build, gentest runtime build, Google Benchmark build, GoogleTest build, doctest/nanobench helper builds")
@@ -427,6 +468,7 @@ def main() -> int:
     ap.add_argument("--jobs", type=int, default=os.cpu_count() or 1, help="Parallel build jobs")
     ap.add_argument("--build-type", default="Release", help="CMake build type")
     ap.add_argument("--output", default=None, help="JSON output path")
+    ap.add_argument("--codegen-executable", type=Path, help="Use an existing gentest_codegen binary")
     ap.add_argument("--cmake-arg", action="append", default=[], help="Extra CMake argument for the harness configure")
     ap.add_argument("--ccache", choices=["off", "on"], default="off", help="Disable ccache by default for stable timings")
     ap.add_argument("--skip-run", action="store_true", help="Do not run the comparison binaries after the initial build")
@@ -460,7 +502,10 @@ def main() -> int:
     harness_build = build_root / "harness"
 
     sha = git(root, "rev-parse", "HEAD")
-    codegen_exe = configure_and_build_codegen(root, tool_build, args.build_type, args.jobs, env)
+    if args.codegen_executable:
+        codegen_exe = args.codegen_executable.resolve(strict=True)
+    else:
+        codegen_exe = configure_and_build_codegen(root, tool_build, args.build_type, args.jobs, env)
     configure_harness(
         root,
         harness_build,
@@ -485,8 +530,10 @@ def main() -> int:
     log("[bench] Building and validating comparison binaries once")
     for target in TARGETS:
         run(["cmake", "--build", str(harness_build), "--target", target, "-j", str(args.jobs)], cwd=root, env=env)
+    inventory = {"tests": None, "skipped": None}
     if not args.skip_run:
-        for target in TARGETS:
+        inventory = verify_ports(harness_build, env)
+        for target in BENCHMARK_TARGETS:
             run(run_command_for_target(harness_build, target), cwd=harness_build, env=env, capture=True)
 
     samples: dict[str, list[float]] = {target: [] for target in TARGETS}
@@ -538,6 +585,7 @@ def main() -> int:
         "gbench_tag": args.gbench_tag,
         "nanobench_repository": args.nanobench_repository,
         "nanobench_tag": args.nanobench_tag,
+        "codegen_executable": str(codegen_exe),
         "timed_scope": "consumer test/benchmark binary builds",
         "excluded": [
             "gentest_codegen build",
@@ -549,8 +597,7 @@ def main() -> int:
         ],
         "workload": {
             "source_suites": ["tests/unit/cases.cpp", "tests/integration/cases.cpp", "tests/skiponly/cases.cpp"],
-            "tests": 26,
-            "skipped": 3,
+            **inventory,
             "benchmarks": ["append_iota/vector_1m", "append_iota/list_1m", "append_iota/deque_1m"],
             "benchmark_elements": 1_000_000,
         },

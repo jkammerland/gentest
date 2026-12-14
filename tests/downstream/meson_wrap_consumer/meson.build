@@ -36,6 +36,7 @@ gentest_textual_suites = [
   {
     'name': 'gentest_downstream_textual',
     'id': 'downstream_textual',
+    'incremental': get_option('incremental'),
     'source': 'tests/cases.cpp',
     'declaration_headers': ['tests/cases.hpp'],
     'main': files('tests/main.cpp'),
@@ -46,7 +47,8 @@ gentest_textual_suites = [
   {
     'name': 'gentest_downstream_header_only',
     'id': 'downstream_header_only',
-    'declaration_headers': ['tests/header_only_cases.hpp'],
+    'declaration_headers': ['tests/header_only_cases.hpp', 'tests/death_cases.hpp'],
+    'incremental': get_option('incremental'),
     'source_includes': ['tests'],
     'test_name': 'meson_downstream_header_only',
     'death_tests': [

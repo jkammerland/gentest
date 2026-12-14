@@ -85,6 +85,9 @@ TEST(UnitDefaultName, Free) { EXPECT_TRUE(true); }
 
 TEST(UnitAttributes, CloseMarkerInStringOk) { EXPECT_TRUE(true); }
 
+constexpr auto kDigitSeparatedValueBeforeAttribute = 30'000'000;
+TEST(UnitAttributes, DigitSeparatorBeforeAttribute) { EXPECT_EQ(kDigitSeparatedValueBeforeAttribute, 30'000'000); }
+
 [[maybe_unused]] constexpr const char *kCloseMarkerAttrParserRawNoise =
     R"gentest(raw "quoted" text [[not_an_attribute and stray ]] plus // and /* markers)gentest";
 

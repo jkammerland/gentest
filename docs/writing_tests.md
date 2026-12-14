@@ -59,7 +59,7 @@ or parameter types visible there too.
 ```cpp
 #pragma once
 
-#include "gentest/test.h"
+#include "gentest/attributes.h"
 
 namespace parser {
 
@@ -69,10 +69,12 @@ void empty_input();
 } // namespace parser
 ```
 
-`cases.cpp`:
+Include the assertion API in `cases.cpp` alongside the code under test.
 
 ```cpp
 #include "cases.hpp"
+
+#include "gentest/test.h"
 
 #include <string>
 
@@ -88,11 +90,30 @@ void empty_input() {
 } // namespace parser
 ```
 
-List both files in the target:
+### Scan just the declarations
+
+If a change to a test body triggers code generation, pass the declaration
+headers to `SOURCES`. CMake still compiles `cases.cpp`. The generator reads
+`cases.hpp` and its includes, so your test can change without a new scan.
 
 ```cmake
 add_executable(my_tests cases.cpp cases.hpp)
+target_compile_features(my_tests PRIVATE cxx_std_20)
+target_link_libraries(my_tests PRIVATE gentest::gentest_main)
+gentest_attach_codegen(my_tests SOURCES cases.hpp)
+gentest_discover_tests(my_tests)
 ```
+
+Keep each declaration header self-contained. List every header needed to
+reach the cases. A declaration hidden behind a macro defined only in
+`cases.cpp` will be missed. Put shared definitions and include paths on
+the target. CMake header file sets are also scanned. For named modules,
+use [`MODULE_REGISTRATION`](modules.md) with `FILE_SET`.
+
+If many source files include the same large headers, try a private
+precompiled header on an object library that builds the test bodies.
+The [declaration headers example](../examples/declaration_headers/)
+shows that layout and how to limit parallel scans.
 
 ## Attribute spelling
 

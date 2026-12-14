@@ -4342,6 +4342,13 @@ gentest_add_fixture_prefix_test(
 set_property(TEST gentest_codegen_incremental_dependencies APPEND PROPERTY LABELS "codegen")
 
 _gentest_add_cmake_helper_test(
+    gentest_codegen_incremental_discovery
+    ${PROJECT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckIncrementalDiscovery.cmake
+    cmake)
+set_property(TEST gentest_codegen_incremental_discovery APPEND PROPERTY LABELS "codegen")
+
+_gentest_add_cmake_helper_test(
     gentest_codegen_nested_incremental_dependencies
     ${PROJECT_SOURCE_DIR}/tests/cmake/codegen_nested_incremental_deps
     ${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckCodegenNestedIncrementalDependencies.cmake

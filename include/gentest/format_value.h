@@ -1,10 +1,8 @@
 #pragma once
 
-#include <algorithm>
 #include <concepts>
 #include <cstddef>
 #include <fmt/format.h>
-#include <iomanip>
 #include <limits>
 #include <optional>
 #include <ostream>
@@ -48,7 +46,7 @@ inline std::string format_printable_value(const T &value, bool use_boolalpha) {
             stream << std::boolalpha;
         }
         if constexpr (std::is_floating_point_v<T>) {
-            stream << std::setprecision(std::numeric_limits<T>::max_digits10);
+            stream.precision(std::numeric_limits<T>::max_digits10);
         }
         // Ordinary function pointers use the standard boolean representation.
         // Avoid MSVC's function-to-object pointer extension, while preserving
@@ -74,7 +72,7 @@ namespace gentest::detail {
 inline std::string quote_diagnostic_string(std::string_view value, char quote = '"') {
     std::string           out(1, quote);
     constexpr std::size_t limit = 512;
-    auto                  count = (std::min)(value.size(), limit);
+    auto                  count = value.size() < limit ? value.size() : limit;
     // Keep a truncated UTF-8 code point out of otherwise valid string output.
     if (count < value.size()) {
         while (count > 0 && (static_cast<unsigned char>(value[count]) & 0xc0U) == 0x80U)

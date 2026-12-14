@@ -9,12 +9,16 @@
 
 namespace gentest::codegen {
 
+// Discovery snapshots must not hide warnings on a later build.
+inline thread_local unsigned diagnostic_count = 0;
+
 inline std::mutex &errs_mutex() {
     static std::mutex mu;
     return mu;
 }
 
 template <typename... Args> void log_err(fmt::format_string<Args...> format_string, Args &&...args) {
+    ++diagnostic_count;
     std::lock_guard<std::mutex> lock(errs_mutex());
     fmt::memory_buffer          buffer;
     buffer.reserve(256);
@@ -23,6 +27,7 @@ template <typename... Args> void log_err(fmt::format_string<Args...> format_stri
 }
 
 inline void log_err_raw(std::string_view message) {
+    ++diagnostic_count;
     std::lock_guard<std::mutex> lock(errs_mutex());
     llvm::errs() << message;
 }

@@ -471,3 +471,57 @@ if(NOT _jitter_rc EQUAL 0)
     "stdout:\n${_jitter_out}\n"
     "stderr:\n${_jitter_err}")
 endif()
+
+# Enable reuse in the existing build. A single authored source and the mock
+# generator should never receive the multi-header discovery option.
+include("${CMAKE_CURRENT_LIST_DIR}/CheckRunOrFail.cmake")
+set(_meson_command "${CMAKE_COMMAND}" -E env ${_meson_env} GENTEST_CODEGEN_LOG_CACHE=1 "${_meson}")
+set(_compile ${_meson_command} compile -C "${_out_dir}" -v)
+set(_cache_root "${_meson_textual_dir}/downstream_header_only.gentest")
+if(EXISTS "${_cache_root}/.gentest-discovery" OR _header_only_build_out MATCHES "--incremental")
+  message(FATAL_ERROR "The default Meson build enabled incremental discovery.")
+endif()
+
+gentest_check_run_or_fail(COMMAND ${_meson_command} configure "${_out_dir}" -Dincremental=true)
+file(REMOVE "${_textual_manifest}" "${_meson_textual_dir}/gentest_downstream_mocks.hpp")
+gentest_check_run_or_fail(COMMAND ${_compile} gentest_downstream_header_only gentest_downstream_textual
+                          OUTPUT_VARIABLE _cold)
+string(REGEX MATCHALL "--incremental" _incremental_flags "${_cold}")
+list(LENGTH _incremental_flags _incremental_count)
+if(NOT _cold MATCHES "--discover-mocks" OR NOT _cold MATCHES "--scan-slot-kind authored-tu" OR
+   NOT _incremental_count EQUAL 1 OR NOT _cold MATCHES "downstream_header_only[.]gentest[^\n]*--incremental")
+  message(FATAL_ERROR "Only the multi-header suite should enable incremental discovery.\n${_cold}")
+endif()
+if(NOT _cold MATCHES "discovery miss for '[^']*header_only_cases[.]hpp'" OR
+   NOT _cold MATCHES "discovery miss for '[^']*death_cases[.]hpp'" OR
+   EXISTS "${_meson_textual_dir}/.gentest-discovery")
+  message(FATAL_ERROR "Expected a cold scan of both headers with no shared cache.\n${_cold}")
+endif()
+
+gentest_check_run_or_fail(COMMAND ${_compile} gentest_downstream_header_only OUTPUT_VARIABLE _noop)
+if(_noop MATCHES "--tu-out-dir")
+  message(FATAL_ERROR "Meson repeated discovery without an edit.\n${_noop}")
+endif()
+
+file(APPEND "${_scratch_root}/workspace/tests/header_only_cases.hpp"
+     "\nnamespace downstream { [[gentest::test]] inline void added_case() {} }\n")
+gentest_check_run_or_fail(COMMAND ${_compile} gentest_downstream_header_only OUTPUT_VARIABLE _edit)
+if(NOT _edit MATCHES "discovery miss for '[^']*header_only_cases[.]hpp'" OR
+   NOT _edit MATCHES "discovery hit for '[^']*death_cases[.]hpp'")
+  message(FATAL_ERROR "Expected reuse of only the unchanged header.\n${_edit}")
+endif()
+gentest_check_run_or_fail(COMMAND "${_header_only_bin}" --list OUTPUT_VARIABLE _updated)
+if(NOT _updated MATCHES "downstream/added_case" OR NOT _updated MATCHES "downstream/death/exit")
+  message(FATAL_ERROR "Meson lost a new or cached case.\n${_updated}")
+endif()
+
+# Disabling reuse must leave the previous snapshots covered by normal clean.
+gentest_check_run_or_fail(COMMAND ${_meson_command} configure "${_out_dir}" -Dincremental=false)
+gentest_check_run_or_fail(COMMAND ${_compile} gentest_downstream_header_only OUTPUT_VARIABLE _disabled)
+if(NOT _disabled MATCHES "--tu-out-dir" OR _disabled MATCHES "--incremental")
+  message(FATAL_ERROR "Expected normal discovery after disabling reuse.\n${_disabled}")
+endif()
+gentest_check_run_or_fail(COMMAND ${_compile} --clean)
+if(EXISTS "${_cache_root}")
+  message(FATAL_ERROR "Meson clean left the suite discovery directory behind.")
+endif()

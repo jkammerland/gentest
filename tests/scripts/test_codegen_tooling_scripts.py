@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -18,6 +19,8 @@ sys.path.insert(0, str(SCRIPTS))
 
 import bench_case_layout_scale  # noqa: E402
 import bench_case_scale  # noqa: E402
+import bench_gtest_compare  # noqa: E402
+import bench_inventory  # noqa: E402
 import verify_codegen_parallel  # noqa: E402
 
 
@@ -54,8 +57,177 @@ class ScaleProjectTests(unittest.TestCase):
                 header_name = f"gentest_cases_{shard:03d}.hpp"
                 header = (source_dir / header_name).read_text(encoding="utf-8")
                 source = (source_dir / f"gentest_cases_{shard:03d}.cpp").read_text(encoding="utf-8")
+                self.assertIn("gentest/test.h", header)
                 self.assertIn("inline void case_", header)
                 self.assertEqual(source, f'#include "{header_name}"\n')
+
+    def test_header_only_removes_inline_translation_units(self) -> None:
+        for layout in ("multi-tu", "multi-binary"):
+            with self.subTest(layout=layout), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                args = (root, ROOT, 3, layout, 2, "unused", "unused")
+                bench_case_layout_scale.write_scale_project(*args, gentest_layout="inline")
+                self.assertEqual(len(list(root.glob("gentest_cases_*.cpp"))), 2)
+
+                bench_case_layout_scale.write_scale_project(*args, gentest_layout="header-only")
+                self.assertEqual(list(root.glob("gentest_cases_*.cpp")), [])
+                cmake = (root / "CMakeLists.txt").read_text(encoding="utf-8")
+                for shard in ("000", "001"):
+                    header = root / f"gentest_cases_{shard}.hpp"
+                    self.assertIn("inline void case_", header.read_text(encoding="utf-8"))
+                    self.assertIn(f'"{header.name}"', cmake)
+                    self.assertNotIn(f'"{header.stem}.cpp"', cmake)
+
+    def test_explicit_header_scans_and_isolated_edits(self) -> None:
+        for layout in ("multi-tu", "multi-binary"):
+            with self.subTest(layout=layout), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                bench_case_layout_scale.write_scale_project(
+                    root, ROOT, 3, layout, 2, "unused", "unused", gentest_layout="declarations", header="runner.h"
+                )
+                cmake = (root / "CMakeLists.txt").read_text(encoding="utf-8")
+                self.assertEqual(cmake.count('SOURCES "gentest_cases_'), 1 if layout == "multi-tu" else 2)
+                for shard in ("000", "001"):
+                    self.assertIn(f'"gentest_cases_{shard}.hpp"', cmake)
+
+                header = root / "gentest_cases_000.hpp"
+                body = header.with_suffix(".cpp")
+                original = header.read_text(encoding="utf-8")
+                self.assertIn("void case_000000();", original)
+                self.assertNotIn("runner.h", original)
+                self.assertIn("gentest/runner.h", body.read_text(encoding="utf-8"))
+
+                bench_case_layout_scale.edit_case(root, "gentest", True, "body")
+                self.assertEqual(original, header.read_text(encoding="utf-8"))
+                edited = body.read_text(encoding="utf-8")
+                self.assertIn("EXPECT_EQ(42, 42)", edited)
+
+                bench_case_layout_scale.edit_case(root, "gentest", True, "declaration")
+                self.assertEqual(edited, body.read_text(encoding="utf-8"))
+                self.assertEqual(header.read_text(encoding="utf-8"), original.replace("case/000000", "case/000000Edited"))
+
+    def test_clean_removes_pch_and_body_objects_but_preserves_configure_inputs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bodies = root / "CMakeFiles" / "gentest_scale_bodies.dir"
+            bodies.mkdir(parents=True)
+            generated = root / "gentest_generated"
+            generated.mkdir()
+            for name in ("cases_mock_registry.hpp", "cases_mock_impl__domain_0000_header.hpp"):
+                (generated / name).touch()
+
+            inputs = ["cmake_pch.hxx", "cmake_pch.hxx.cxx"]
+            for name in inputs + ["cmake_pch.hxx.pch", "cmake_pch.hxx.gch", "gentest_cases_000.cpp.o"]:
+                (bodies / name).write_text(name, encoding="utf-8")
+
+            bench_case_layout_scale.clean_framework_outputs(root, "gentest", "multi-tu", 1)
+            self.assertEqual(list(generated.iterdir()), [])
+            self.assertCountEqual([path.name for path in bodies.iterdir()], inputs)
+            for name in inputs:
+                self.assertEqual((bodies / name).read_text(encoding="utf-8"), name)
+
+    def test_msvc_pch_creation_is_separate_from_body_compilation(self) -> None:
+        directory = r"CMakeFiles\gentest_scale_bodies.dir"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / ".ninja_log").write_text(
+                f"0\t30\t1\t{directory}\\cmake_pch.cxx.obj\t123\n"
+                f"30\t40\t2\t{directory}\\gentest_cases_000.cpp.obj\t456\n",
+                encoding="utf-8",
+            )
+            categories = bench_case_layout_scale.summarize_ninja_log(root)["categories"]
+            self.assertEqual(set(categories), {"gentest_pch", "gentest_body_compile"})
+            self.assertEqual(categories["gentest_pch"]["summed_edge_s"], 0.030)
+            bench_case_layout_scale.check_pch_edges(categories, "clean", 1)
+
+    def test_pch_edges_distinguish_clean_and_edit_builds(self) -> None:
+        directory = "CMakeFiles/gentest_scale_bodies.dir/"
+        for name in ("cmake_pch.hxx.pch", "cmake_pch.hxx.gch"):
+            self.assertEqual(bench_case_layout_scale.classify_outputs([directory + name]), "gentest_pch")
+        self.assertEqual(bench_case_layout_scale.classify_outputs([directory + "gentest_cases_000.cpp.o"]), "gentest_body_compile")
+
+        clean = {"gentest_pch": {"count": 1}, "gentest_body_compile": {"count": 2}}
+        edit = {"gentest_body_compile": {"count": 1}}
+        bench_case_layout_scale.check_pch_edges(clean, "clean", 2)
+        bench_case_layout_scale.check_pch_edges({}, "noop", 2)
+        for scenario in ("body", "declaration"):
+            bench_case_layout_scale.check_pch_edges(edit, scenario, 2)
+            with self.assertRaisesRegex(RuntimeError, "gentest_pch"):
+                bench_case_layout_scale.check_pch_edges(clean, scenario, 2)
+        with self.assertRaisesRegex(RuntimeError, "gentest_pch"):
+            bench_case_layout_scale.check_pch_edges(edit, "clean", 2)
+        with self.assertRaisesRegex(RuntimeError, "gentest_body_compile"):
+            bench_case_layout_scale.check_pch_edges(clean, "clean", 3)
+
+    def test_incremental_mode_reads_only_generator_arguments(self) -> None:
+        generator = 'cd build && "/tools with spaces/gentest_codegen" --tu-out-dir generated'
+        other = "gentest_codegen validate-artifact-manifest --incremental"
+        self.assertEqual(bench_case_layout_scale.incremental_mode(generator + " --incremental", 1), "ON")
+        commands = f"{generator} -- --incremental\n{generator} && {other}"
+        self.assertEqual(bench_case_layout_scale.incremental_mode(commands, 2), "OFF")
+
+        for commands in (other, generator, f"{generator}\n{generator} --incremental"):
+            with self.subTest(commands=commands), self.assertRaises(RuntimeError):
+                bench_case_layout_scale.incremental_mode(commands, 2)
+
+    def test_incremental_mode_reads_only_referenced_ninja_wrappers(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "build with spaces"
+            files = root / "CMakeFiles"
+            files.mkdir(parents=True)
+            name = "tu_0000_cases.header_registration.gentest.cpp-49efd39.bat"
+            command = rf'cd /D "{root}" && CMakeFiles\{name} && cmake -E cmake_transform_depfile Ninja'
+            generator = r'"C:\Program Files\gentest_codegen.exe" --tu-out-dir generated'
+            (files / "stale.bat").write_text(generator, encoding="utf-8")
+
+            for flag, expected in (("", "OFF"), (" --incremental", "ON")):
+                with self.subTest(expected=expected):
+                    (files / name).write_bytes(f"@echo off\r\n{generator}{flag} -- --incremental\r\n".encode())
+                    self.assertEqual(bench_case_layout_scale.incremental_mode(command, 1, root), expected)
+
+            direct = f'{generator} --incremental'
+            self.assertEqual(bench_case_layout_scale.incremental_mode(f"{command}\n{direct}", 2, root), "ON")
+            with self.assertRaises(RuntimeError):
+                bench_case_layout_scale.incremental_mode(f"{command}\n{generator}", 2, root)
+
+    def test_unchanged_build_warns_on_recompilation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+
+            def rebuild(command, **kwargs):
+                (root / ".ninja_log").write_text("1\t51\t1\tCMakeFiles/gtest_scale.dir/cases.cpp.o\t123\n", encoding="utf-8")
+                return subprocess.CompletedProcess(command, 0)
+
+            with patch.object(subprocess, "run", side_effect=rebuild), patch.object(bench_case_layout_scale, "log") as log:
+                result = bench_case_layout_scale.time_framework(root, root, "gtest", "multi-tu", "noop", 1, {}, 2)
+            self.assertIn("WARNING: unchanged gtest_scale sample 2", log.call_args.args[0])
+            self.assertEqual(result["ninja_log"]["categories"]["gtest_tu_compile"]["count"], 1)
+
+    def test_scale_detects_stale_registration_after_rename(self) -> None:
+        stale = [("scale/shard_000/case/000000", False)]
+        with patch.object(bench_case_layout_scale, "run_inventory", return_value=stale):
+            with self.assertRaisesRegex(ValueError, "000000Edited"):
+                bench_case_layout_scale.verify_scale(ROOT, "gentest", "multi-tu", [range(1)], {}, renamed=True)
+
+
+class BenchmarkInventoryTests(unittest.TestCase):
+    def test_port_identity_and_skip_status(self) -> None:
+        inventories = {
+            "gentest": [("unit/attributes/digit_separator_before_attribute", False), ("integration/errors/errors/throw", True)],
+            "gtest": [("IntegrationErrors.ThrowError", True), ("UnitAttributes.DigitSeparatorBeforeAttribute", False)],
+            "doctest": [("unit/attributes/digit_separator_before_attribute", False), ("integration/errors/throw", True)],
+        }
+        with patch.object(bench_gtest_compare, "run_inventory", side_effect=lambda path, key, env: inventories[key]):
+            self.assertEqual(bench_gtest_compare.verify_ports(ROOT, {}), {"tests": 2, "skipped": 1})
+            inventories["gtest"][0] = ("IntegrationErrors.ThrowError", False)
+            with self.assertRaisesRegex(ValueError, "gtest"):
+                bench_gtest_compare.verify_ports(ROOT, {})
+
+    def test_rejects_empty_or_duplicate_cases(self) -> None:
+        case = ("test", False)
+        for expected, actual in [([], []), ([case, case], [case, case]), ([case, ("other", False)], [case, case])]:
+            with self.subTest(expected=expected), self.assertRaises(ValueError):
+                bench_inventory.check_inventory("tests", expected, actual)
 
 
 class ParallelOutputTests(unittest.TestCase):

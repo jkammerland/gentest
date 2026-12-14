@@ -1,0 +1,186 @@
+foreach(_required IN ITEMS SOURCE_DIR BUILD_ROOT GENTEST_SOURCE_DIR PROG CXX_COMPILER)
+  if(NOT DEFINED ${_required} OR "${${_required}}" STREQUAL "")
+    message(FATAL_ERROR "CheckIncrementalDiscovery.cmake: ${_required} not set")
+  endif()
+endforeach()
+
+include("${CMAKE_CURRENT_LIST_DIR}/CheckRunOrFail.cmake")
+
+gentest_find_supported_ninja(_ninja _ninja_reason)
+if(NOT _ninja)
+  message(FATAL_ERROR "Incremental discovery regression requires Ninja: ${_ninja_reason}")
+endif()
+
+set(_work_dir "${BUILD_ROOT}/incremental_discovery")
+gentest_remove_fixture_path("${_work_dir}")
+file(MAKE_DIRECTORY "${_work_dir}")
+
+set(_cache_args
+  "-DGENTEST_SOURCE_DIR=${GENTEST_SOURCE_DIR}"
+  "-DGENTEST_CODEGEN_EXECUTABLE=${PROG}"
+  "-DCMAKE_MAKE_PROGRAM=${_ninja}"
+  "-DCMAKE_CXX_COMPILER=${CXX_COMPILER}"
+  "-DCMAKE_BUILD_TYPE=RelWithDebInfo")
+if(DEFINED TOOLCHAIN_FILE AND NOT "${TOOLCHAIN_FILE}" STREQUAL "")
+  list(APPEND _cache_args "-DCMAKE_TOOLCHAIN_FILE=${TOOLCHAIN_FILE}")
+endif()
+if(DEFINED GENTEST_CODEGEN_HOST_CLANG AND NOT "${GENTEST_CODEGEN_HOST_CLANG}" STREQUAL "")
+  list(APPEND _cache_args "-DGENTEST_CODEGEN_HOST_CLANG=${GENTEST_CODEGEN_HOST_CLANG}")
+endif()
+
+set(_src "${_work_dir}/src")
+set(_build "${_work_dir}/build")
+set(_generated "${_build}/generated")
+file(MAKE_DIRECTORY "${_src}")
+file(WRITE "${_src}/CMakeLists.txt" [=[
+cmake_minimum_required(VERSION 3.31)
+project(discovery LANGUAGES CXX)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
+include("${GENTEST_SOURCE_DIR}/cmake/GentestCodegen.cmake")
+add_library(cases STATIC main.cpp)
+if(NOT SINGLE_INPUT)
+  target_sources(cases PRIVATE primary.hpp other.hpp)
+endif()
+target_compile_features(cases PRIVATE cxx_std_20)
+target_compile_definitions(cases PRIVATE ENABLE_EXTRA=${EXTRA})
+gentest_attach_codegen(cases OUTPUT_DIR "${CMAKE_BINARY_DIR}/generated")
+get_target_property(_target cases GENTEST_CODEGEN_DEP_TARGET)
+file(WRITE "${CMAKE_BINARY_DIR}/target.txt" "${_target}")
+]=])
+file(WRITE "${_src}/main.cpp" "#include \"primary.hpp\"\n")
+file(WRITE "${_src}/primary.hpp" [=[
+#pragma once
+#include "detail.hpp"
+#if __has_include("optional.hpp")
+[[gentest::test("case_optional")]] void optional_case();
+#endif
+]=])
+file(WRITE "${_src}/detail.hpp" "[[gentest::test(\"case_before\")]] void changing();\n")
+file(WRITE "${_src}/other.hpp" [=[
+#pragma once
+namespace suite {
+struct [[gentest::fixture(suite)]] Data {};
+[[using gentest: test("stable"), tag("sample")]] void stable(Data&);
+}
+#if ENABLE_EXTRA
+[[gentest::test("case_extra")]] void extra_case();
+#endif
+]=])
+
+set(ENV{GENTEST_CODEGEN_LOG_CACHE} 1)
+set(_configure "${CMAKE_COMMAND}" -G Ninja -S "${_src}" -B "${_build}" ${_cache_args}
+    -DGENTEST_CODEGEN_INCREMENTAL=ON -DGENTEST_CODEGEN_JOBS=2)
+gentest_check_run_or_fail(COMMAND ${_configure} -DEXTRA=0)
+file(READ "${_build}/target.txt" _target)
+set(_command "${CMAKE_COMMAND}" --build "${_build}" --target "${_target}")
+
+function(_force_discovery)
+  # Force discovery even for edits invisible to Ninja, such as a new __has_include match.
+  file(GLOB _manifest "${_generated}/*.artifact_manifest.json")
+  if(_manifest)
+    file(REMOVE ${_manifest})
+  endif()
+endfunction()
+
+function(_generate hits misses)
+  _force_discovery()
+  gentest_check_run_or_fail(COMMAND ${_command} OUTPUT_VARIABLE _out)
+  foreach(_kind IN ITEMS hit miss)
+    string(REGEX MATCHALL "discovery ${_kind} for" _matches "${_out}")
+    list(LENGTH _matches _count)
+    if((_kind STREQUAL "hit" AND NOT _count EQUAL hits) OR (_kind STREQUAL "miss" AND NOT _count EQUAL misses))
+      message(FATAL_ERROR "Expected ${hits} hits and ${misses} misses.\n${_out}")
+    endif()
+  endforeach()
+
+  file(GLOB _files "${_generated}/*.cpp" "${_generated}/*.gentest.d" "${_generated}/*.artifact_manifest.json")
+  list(LENGTH _files _count)
+  if(NOT _count EQUAL 5)
+    message(FATAL_ERROR "Expected three registration sources, depfile and manifest, got ${_files}")
+  endif()
+  set(_text "")
+  foreach(_file IN LISTS _files)
+    file(READ "${_file}" _part)
+    string(APPEND _text "${_part}")
+  endforeach()
+  foreach(_expected IN LISTS ARGN)
+    if(NOT _text MATCHES "${_expected}")
+      message(FATAL_ERROR "Missing '${_expected}' in ${_text}")
+    endif()
+  endforeach()
+  set(_artifacts "${_text}" PARENT_SCOPE)
+endfunction()
+
+# Only the authored file and the unreached header need discovery.
+_generate(0 2 case_before stable sample)
+_generate(2 0 case_before stable)
+file(WRITE "${_src}/detail.hpp" "[[gentest::test(\"case_after\")]] void changing();\n")
+_generate(1 1 case_after stable)
+if(_artifacts MATCHES "case_before")
+  message(FATAL_ERROR "Stale case after dependency edit")
+endif()
+file(WRITE "${_src}/optional.hpp" "")
+_generate(1 1 case_optional stable)
+gentest_check_run_or_fail(COMMAND ${_configure} -DEXTRA=1)
+_generate(0 2 case_extra stable)
+
+# Drop the include, activating the previously covered header.
+file(WRITE "${_src}/main.cpp" "// separate declarations\n")
+_generate(1 2 case_after stable case_extra)
+file(WRITE "${_generated}/.gentest-discovery/0.bin" "truncated")
+_generate(2 1 case_after stable case_extra)
+
+# Conflicts must still be diagnosed across fresh and reused results.
+file(APPEND "${_src}/detail.hpp" "namespace suite { [[gentest::test(\"stable\")]] void conflict(); }\n")
+_force_discovery()
+execute_process(COMMAND ${_command} RESULT_VARIABLE _rc OUTPUT_VARIABLE _out ERROR_VARIABLE _err)
+if(_rc EQUAL 0 OR NOT "${_out}${_err}" MATCHES "duplicate test name .*stable" OR
+   NOT _out MATCHES "discovery hit for '[^']*other[.]hpp'" OR
+   NOT _out MATCHES "discovery miss for '[^']*primary[.]hpp'")
+  message(FATAL_ERROR "Expected conflict with cached case.\n${_out}${_err}")
+endif()
+file(WRITE "${_src}/detail.hpp" "[[gentest::test(\"fixed\")]] void changing();\n")
+_generate(2 1 fixed stable case_extra)
+_generate(3 0 fixed stable case_extra)
+
+# Time-dependent macros must always be parsed, even with identical file bytes.
+file(WRITE "${_src}/main.cpp" "const char* built = __TIME__;\n")
+_generate(2 1 fixed stable case_extra)
+_generate(2 1 fixed stable case_extra)
+file(WRITE "${_src}/main.cpp" "// separate declarations\n")
+_generate(3 0 fixed stable case_extra)
+set(_cached "${_artifacts}")
+
+# Compare the entire generated result with normal discovery.
+gentest_check_run_or_fail(COMMAND ${_configure} -DEXTRA=1 -DGENTEST_CODEGEN_INCREMENTAL=OFF)
+_generate(0 0 fixed stable case_extra)
+if(NOT _artifacts STREQUAL _cached)
+  message(FATAL_ERROR "Cached output differs from full discovery")
+endif()
+
+function(_check_clean)
+  set(_cache "${_generated}/.gentest-discovery")
+  if(NOT EXISTS "${_cache}/0.bin")
+    message(FATAL_ERROR "Expected a populated discovery cache before clean")
+  endif()
+
+  file(WRITE "${_generated}/keep.txt" "unrelated")
+  gentest_check_run_or_fail(COMMAND "${CMAKE_COMMAND}" --build "${_build}" --target clean)
+  if(EXISTS "${_cache}" OR NOT EXISTS "${_generated}/keep.txt")
+    message(FATAL_ERROR "Clean must remove the discovery cache and preserve unrelated files")
+  endif()
+endfunction()
+
+# The OFF configuration must still clean snapshots written while enabled.
+_check_clean()
+gentest_check_run_or_fail(COMMAND ${_command})
+if(EXISTS "${_generated}/.gentest-discovery")
+  message(FATAL_ERROR "Discovery cache recreated while incremental discovery was disabled")
+endif()
+
+# Re-enabling starts cold. Reducing the input count must not lose the clean rule.
+gentest_check_run_or_fail(COMMAND ${_configure} -DEXTRA=1)
+_generate(0 3 fixed stable case_extra)
+gentest_check_run_or_fail(COMMAND ${_configure} -DEXTRA=1 -DSINGLE_INPUT=ON)
+_check_clean()

@@ -34,7 +34,7 @@ void free_default_shared_ptr_alias_passthrough(PtrFixtureSharedAlias fx) {
 namespace fixtures {
 
 void free_pointer(PtrFixture *fx) {
-    gentest::expect(fx != nullptr, "fixture pointer is valid");
+    gentest::require(fx != nullptr, "fixture pointer is valid");
     gentest::expect_eq(fx->value, 3, "fixture state available");
     gentest::expect(PtrFixture::allocations >= 1, "allocation hook runs for pointer fixture");
     gentest::expect_eq(PtrFixture::seen_suite, "", "suite-aware allocation hook gets empty suite for local fixture");
@@ -45,7 +45,7 @@ void free_pointer(PtrFixture *fx) {
 namespace fixtures {
 
 void free_raw_pointer(RawFixture *fx) {
-    gentest::expect(fx != nullptr, "fixture pointer is valid");
+    gentest::require(fx != nullptr, "fixture pointer is valid");
     gentest::expect_eq(fx->value, 5, "fixture state available");
     gentest::expect(RawFixture::allocations >= 1, "allocation hook runs for raw pointer fixture");
 }
@@ -55,7 +55,7 @@ void free_raw_pointer(RawFixture *fx) {
 namespace fixtures {
 
 void free_raw_pointer_polymorphic_a_use(RawPolymorphicFixture *fx) {
-    gentest::expect(fx != nullptr, "fixture pointer is valid");
+    gentest::require(fx != nullptr, "fixture pointer is valid");
     gentest::expect_eq(fx->value, 6, "polymorphic fixture state available");
     gentest::expect_eq(RawPolymorphicFixture::base_deletes, 0, "base destructor has not run before first test");
     gentest::expect_eq(RawPolymorphicFixture::derived_deletes, 0, "derived destructor has not run before first test");
@@ -83,7 +83,7 @@ namespace fixtures {
 
 // NOLINTNEXTLINE(performance-unnecessary-value-param)
 void free_shared_ptr(SharedFixtureHandle fx) {
-    gentest::expect(static_cast<bool>(fx), "shared fixture pointer is valid");
+    gentest::require(static_cast<bool>(fx), "shared fixture pointer is valid");
     gentest::expect_eq(fx->value, 4, "fixture state available");
     gentest::expect(SharedFixture::allocations >= 1, "allocation hook runs for shared fixture");
 }
@@ -131,7 +131,7 @@ namespace fixtures::global_shared::inner_b {
 // NOLINTNEXTLINE(performance-unnecessary-value-param)
 void check(SharedGlobalAlias fx) {
     SharedGlobalFx::saw_test = true;
-    gentest::expect(static_cast<bool>(fx), "shared pointer provided");
+    gentest::require(static_cast<bool>(fx), "shared pointer provided");
     gentest::expect_eq(fx.get(), SharedGlobalFx::first, "global fixture instance reused");
     gentest::expect_eq(fx->hits, 1, "global fixture state persists");
 }
@@ -187,7 +187,7 @@ void mixed_two(LocalMix &local, int marker, SuiteMixAlias &suite, GlobalMixHandl
     gentest::expect_eq(&suite, SuiteMix::first, "suite fixture instance reused");
     gentest::expect_eq(suite.value, 42, "suite fixture state persists");
 
-    gentest::expect(static_cast<bool>(global), "global fixture shared pointer provided");
+    gentest::require(static_cast<bool>(global), "global fixture shared pointer provided");
     gentest::expect_eq(GlobalMix::setups, 1, "global fixture setUp runs once");
     gentest::expect_eq(global.get(), GlobalMix::first, "global fixture instance reused");
     gentest::expect_eq(global->value, 24, "global fixture state persists");

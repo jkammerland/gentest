@@ -144,6 +144,89 @@ scenario and phase. The speedup is baseline/candidate and the time reduction is
 `100 * (1 - candidate/baseline)`. Confirm a change with fresh comparable runs
 before you claim an improvement.
 
+## Compare consumer builds with prebuilt tools
+
+To measure the cost of adding tests to an existing project, install gentest
+with its generator, make its fmt dependency visible to CMake, and check that
+`pkg-config --modversion gtest gtest_main` finds GoogleTest. Run from the
+repository root with `GENTEST_PREFIX` set to the install prefix. The script
+fetches a pinned doctest fork and uses Ninja for all three frameworks.
+
+```bash
+python3 scripts/bench_case_layout_scale.py \
+  --gentest-prefix "$GENTEST_PREFIX" \
+  --layout multi-tu \
+  --shards 4 \
+  --counts 10,100,500 \
+  --gentest-layout declarations \
+  --gentest-header test.h \
+  --edits \
+  --samples 3 \
+  --jobs 4 \
+  --codegen-jobs 2 \
+  --output build/declarations.json
+```
+
+Each sample rebuilds the consumer from clean outputs, including registration
+and linking. With `--edits` it then builds without changes, edits one
+assertion and renames the same case, rebuilding after each edit. Configure,
+framework builds, test execution and inventory checks are outside the timer.
+The script checks every expected name, including the renamed case, and
+warns if the unchanged build runs any Ninja commands. The first framework
+rotates between samples.
+
+Change one setting per run and give each result a separate output path.
+
+- `--shards` splits cases into groups. GoogleTest and doctest compile one
+  test source per group. Gentest compiles a generated registration source
+  per group. `multi-tu` links one executable per framework and
+  `multi-binary` links one per group.
+- `--gentest-layout declarations` scans only the declaration headers via
+  `SOURCES` and compiles the bodies in separate `.cpp` files. `inline` (the
+  default) puts the bodies in headers and compiles a `.cpp` per group that
+  includes its header. `header-only` puts the same bodies in headers and
+  compiles only the generated registration sources.
+- Use `--gentest-header runner.h` to measure the full runner include instead
+  of the default `test.h`.
+- `--codegen-jobs` controls workers per generator process. To compare
+  incremental code generation, run once with `--codegen-incremental ON`
+  and once with `--codegen-incremental OFF`. Omit the option for the
+  package default. The JSON records `codegen_incremental_requested` once
+  and `codegen_incremental_effective` for each case count. The latter
+  tracks `--incremental` in the generated Ninja commands. The harness warns
+  if the requested setting differs, for example when each executable has
+  only one input.
+- To compare upstream doctest v2.4.12, pass both
+  `--doctest-repository https://github.com/doctest/doctest.git` and
+  `--doctest-tag 1da23a3e8119ec5cce4f9388e91b065e20bf06f5`.
+
+In each JSON result, the framework's `median_s` is clean build wall time.
+Inspect `noop`, `body` and `declaration` for incremental wall times and
+`edge_counts` for the work Ninja performed in each sample. Phase times
+sum overlapping Ninja commands and can exceed wall time. The checkout
+`sha` identifies the harness. Record the installed revision separately.
+
+### Measure a precompiled header for gentest
+
+Run the command above with `--gentest-pch` and a separate output path.
+Compare the two gentest results. Only gentest gets this optimization, so
+the GoogleTest and doctest deltas do not compare equivalent PCH settings.
+
+This option requires `multi-tu` and `declarations`. It builds the test
+bodies in an object library with a private precompiled header (PCH) for
+the selected gentest include. The generated registration sources compile
+separately. Clean wall time includes creating the PCH, recorded as
+`pch_s`. The harness checks that every clean build compiles all bodies
+and one PCH, then each edit reuses the PCH and recompiles one body.
+
+### Compare the repository's tests
+
+For the repository's unit, integration and skip tests, use
+`scripts/bench_gtest_compare.py` with
+`--codegen-executable "$GENTEST_PREFIX/bin/gentest_codegen"`. This harness
+builds the runtime from the checkout, checks that the ports have matching
+test names and skip states, and times the benchmark executables separately.
+
 ## Other measurement scripts
 
 | Script | What it measures |

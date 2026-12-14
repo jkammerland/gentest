@@ -1,5 +1,6 @@
 #include "artifact_manifest.hpp"
 #include "discovery.hpp"
+#include "discovery_cache.hpp"
 #include "emit.hpp"
 #include "log.hpp"
 #include "mock_discovery.hpp"
@@ -1883,21 +1884,14 @@ void register_codegen_matchers(MatchFinder &finder, TestCaseCollector &test_coll
 class MatchFinderAction final : public clang::ASTFrontendAction {
   public:
     MatchFinderAction(clang::ast_matchers::MatchFinder &finder, std::vector<std::string> &dependencies, bool allow_includes,
-                      bool allow_mock_includes, bool fallback_header, MockUsageCollector *mock_collector)
+                      bool allow_mock_includes, bool fallback_header, MockUsageCollector *mock_collector,
+                      gentest::codegen::DiscoveryCache *cache = nullptr)
         : finder_(finder), dependencies_(dependencies), allow_includes_(allow_includes), allow_mock_includes_(allow_mock_includes),
-          fallback_header_(fallback_header), mock_collector_(mock_collector) {}
+          fallback_header_(fallback_header), mock_collector_(mock_collector), cache_(cache) {}
 
     bool PrepareToExecuteAction(clang::CompilerInstance &compiler) override {
         if (fallback_header_) {
-            // The borrowed registration command may force source mode (e.g. -TP).
-            // This slot is a header: preserve its language and diagnostics, but
-            // make #pragma once effective before preprocessing starts.
-            for (auto &input : compiler.getFrontendOpts().Inputs) {
-                const auto kind = input.getKind().getHeader();
-                input           = input.isFile() ? clang::FrontendInputFile{input.getFile(), kind, input.isSystem()}
-                                                 : clang::FrontendInputFile{input.getBuffer(), kind, input.isSystem()};
-            }
-            compiler.getLangOpts().IsHeaderFile = true;
+            gentest::codegen::prepare_header_input(compiler);
         }
         return true;
     }
@@ -1906,6 +1900,8 @@ class MatchFinderAction final : public clang::ASTFrontendAction {
         // Parse bodies normally: skipping them invents unused-private-field
         // diagnostics and hides real errors. Discovery remains source-scoped
         // by ScopedTraversalASTConsumer, independently of semantic analysis.
+        if (cache_)
+            cache_->observe(compiler);
         compiler.getPreprocessor().addPPCallbacks(std::make_unique<DependencyRecorder>(compiler.getSourceManager(), dependencies_));
         const std::string normalized = normalize_dependency_path(input_file.str());
         if (!normalized.empty()) {
@@ -1923,18 +1919,20 @@ class MatchFinderAction final : public clang::ASTFrontendAction {
     bool                              allow_mock_includes_ = false;
     bool                              fallback_header_     = false;
     MockUsageCollector               *mock_collector_      = nullptr;
+    gentest::codegen::DiscoveryCache *cache_;
 };
 
 class MatchFinderActionFactory final : public clang::tooling::FrontendActionFactory {
   public:
     MatchFinderActionFactory(clang::ast_matchers::MatchFinder &finder, std::vector<std::string> &dependencies, bool allow_includes,
-                             bool allow_mock_includes, bool fallback_header, MockUsageCollector *mock_collector)
+                             bool allow_mock_includes, bool fallback_header, MockUsageCollector *mock_collector,
+                             gentest::codegen::DiscoveryCache *cache = nullptr)
         : finder_(finder), dependencies_(dependencies), allow_includes_(allow_includes), allow_mock_includes_(allow_mock_includes),
-          fallback_header_(fallback_header), mock_collector_(mock_collector) {}
+          fallback_header_(fallback_header), mock_collector_(mock_collector), cache_(cache) {}
 
     std::unique_ptr<clang::FrontendAction> create() override {
         return std::make_unique<MatchFinderAction>(finder_, dependencies_, allow_includes_, allow_mock_includes_, fallback_header_,
-                                                   mock_collector_);
+                                                   mock_collector_, cache_);
     }
 
   private:
@@ -1944,6 +1942,7 @@ class MatchFinderActionFactory final : public clang::tooling::FrontendActionFact
     bool                              allow_mock_includes_ = false;
     bool                              fallback_header_     = false;
     MockUsageCollector               *mock_collector_      = nullptr;
+    gentest::codegen::DiscoveryCache *cache_;
 };
 
 // MSVC cl.exe's module mapping flags that take their value as a separate argument, as spelled in
@@ -4485,6 +4484,8 @@ ParsedArguments parse_arguments(int argc, const char **argv) {
         llvm::cl::ZeroOrMore, llvm::cl::cat(category)};
     static llvm::cl::opt<std::string> depfile_option{"depfile", llvm::cl::desc("Path to the generated depfile"), llvm::cl::init(""),
                                                      llvm::cl::cat(category)};
+    static llvm::cl::opt<bool>        incremental_option{"incremental", llvm::cl::desc("Reuse unchanged textual discovery results"),
+                                                         llvm::cl::init(false), llvm::cl::cat(category)};
     static llvm::cl::opt<bool> check_option{"check", llvm::cl::desc("Validate attributes only; do not emit code"), llvm::cl::init(false),
                                             llvm::cl::cat(category)};
     static llvm::cl::opt<bool> inspect_source_option{"inspect-source", llvm::cl::desc("Inspect one source and print source-shape facts"),
@@ -4540,6 +4541,7 @@ ParsedArguments parse_arguments(int argc, const char **argv) {
     }
     opts.clang_args = std::move(clang_args);
     strip_shell_control_tail(opts.clang_args);
+    opts.incremental = incremental_option.getValue();
     opts.check_only  = check_option.getValue();
     opts.quiet_clang = quiet_clang_option.getValue();
     if (scan_deps_executable_option.getNumOccurrences() != 0 && !scan_deps_executable_option.getValue().empty()) {
@@ -6347,15 +6349,12 @@ int run_codegen_tool(int argc, const char **argv) {
         };
     }();
 
-    struct ParseResult {
+    struct ParseResult : gentest::codegen::Discovery {
         int                                          status             = 0;
         bool                                         had_test_errors    = false;
         bool                                         had_fixture_errors = false;
         bool                                         had_mock_errors    = false;
-        std::vector<TestCaseInfo>                    cases;
-        std::vector<FixtureDeclInfo>                 fixtures;
         std::vector<gentest::codegen::MockClassInfo> mocks;
-        std::vector<std::string>                     dependencies;
     };
 
     const bool  multi_tu            = allow_includes && options.sources.size() > 1;
@@ -6380,6 +6379,11 @@ int run_codegen_tool(int argc, const char **argv) {
         // fanning out across separate ClangTool instances.
         std::vector<ParseResult> results(options.sources.size());
         std::vector<std::string> diag_texts(options.sources.size());
+
+        const bool reuse       = options.incremental && options.header_declaration_registration && !options.discover_mocks &&
+                                 !options.check_only && named_module_sources.empty() && !has_any_named_module_imports;
+        const auto generator   = reuse ? gentest::codegen::DiscoveryCache::generator_id(argv[0]) : std::string{};
+        const bool trace_cache = get_env_value("GENTEST_CODEGEN_LOG_CACHE").value_or("") == "1";
 
         const auto parse_one = [&](std::size_t idx) {
             if (const auto delay = get_env_value("GENTEST_CODEGEN_TEST_DELAY_SLOT"); delay.has_value()) {
@@ -6454,6 +6458,7 @@ int run_codegen_tool(int argc, const char **argv) {
                 std::make_shared<clang::PCHContainerOperations>(),
                 base_fs,
             };
+            bool       mapped_source = false;
             const auto overlay_include_paths =
                 scan_include_search_paths_from_compile_commands(tool_compile_commands[idx], options.sources[idx]);
             if (named_module_sources.empty() && !has_any_named_module_imports) {
@@ -6461,12 +6466,26 @@ int run_codegen_tool(int argc, const char **argv) {
                     options.sources[idx], overlay_include_paths,
                     std::span<const std::string>(scan_command_lines[idx].data(), scan_command_lines[idx].size()));
                 if (normalized_overlay.has_value()) {
+                    mapped_source = true;
                     tool.mapVirtualFile(options.sources[idx], *normalized_overlay);
                 }
             }
-            tool.setDiagnosticConsumer(tu_diag_consumer.get());
             tool.appendArgumentsAdjuster(args_adjuster);
             tool.appendArgumentsAdjuster(syntax_only_adjuster);
+
+            std::optional<gentest::codegen::DiscoveryCache> cache;
+            // Older Clang versions can omit an explicit -fmodules when reconstructing cc1 arguments.
+            if (!generator.empty() && !mapped_source &&
+                std::find(scan_command_lines[idx].begin(), scan_command_lines[idx].end(), "-fmodules") == scan_command_lines[idx].end()) {
+                cache.emplace(options, generator, idx, compile_context_fingerprints[idx]);
+                const bool hit = cache->load(tool, results[idx]);
+                if (trace_cache)
+                    gentest::codegen::log_err("gentest_codegen: discovery {} for '{}'\n", hit ? "hit" : "miss", options.sources[idx]);
+                if (hit)
+                    return;
+            }
+            tool.setDiagnosticConsumer(tu_diag_consumer.get());
+            const auto prior_diagnostics = gentest::codegen::diagnostic_count;
 
             std::vector<TestCaseInfo> local_cases;
             TestCaseCollector collector{local_cases, options.strict_fixture, allow_includes, options.header_declaration_registration,
@@ -6490,7 +6509,8 @@ int run_codegen_tool(int argc, const char **argv) {
                                                     options.discover_mocks,
                                                     idx < options.scan_slot_kinds.size() &&
                                                         options.scan_slot_kinds[idx] == "fallback-header",
-                                                    mock_collector.has_value() ? &*mock_collector : nullptr};
+                                                    mock_collector.has_value() ? &*mock_collector : nullptr,
+                                                    cache ? &*cache : nullptr};
 
             ParseResult result;
             result.status             = tool.run(&action_factory);
@@ -6509,9 +6529,11 @@ int run_codegen_tool(int argc, const char **argv) {
             result.fixtures     = std::move(local_fixtures);
             result.mocks        = std::move(local_mocks);
             result.dependencies = std::move(local_dependencies);
-            results[idx]        = std::move(result);
-
             diag_stream.flush();
+            if (cache && result.status == 0 && !result.had_test_errors && !result.had_fixture_errors && diag_buffer.empty() &&
+                prior_diagnostics == gentest::codegen::diagnostic_count)
+                cache->store(result);
+            results[idx]    = std::move(result);
             diag_texts[idx] = std::move(diag_buffer);
         };
 
