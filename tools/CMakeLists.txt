@@ -71,6 +71,7 @@ add_executable(gentest_codegen
     src/render.cpp
     src/tooling_support.cpp)
 
+set_property(TARGET gentest_codegen PROPERTY GENTEST_SUPPORTS_INCREMENTAL TRUE)
 target_compile_features(gentest_codegen PRIVATE cxx_std_20)
 if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
     # LLVM's option-table macros require conforming variadic macro expansion.

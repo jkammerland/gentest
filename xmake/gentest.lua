@@ -1325,6 +1325,9 @@ local function run_suite_codegen(batchcmds, codegen, compdb_dir, host_clang, sca
     else
         table.insert(args, "--artifact-manifest")
         table.insert(args, config.artifact_manifest)
+        if config.incremental then
+            table.insert(args, "--incremental")
+        end
         for index, scan_source in ipairs(config.scan_sources) do
             table.insert(args, "--textual-registration-output")
             table.insert(args, config.registration_outputs[index])
@@ -1751,6 +1754,8 @@ function gentest_attach_codegen(opts)
         add_files(source, {public = kind == "modules", always_added = true})
     end
     if kind == "textual" then
+        -- Clean previous snapshots even after reducing the suite to one input.
+        add_cleanfiles(path.join(out_dir_abs, ".gentest-discovery"))
         for _, slot_cpp in ipairs(registration_cpps) do
             add_files(slot_cpp, {always_added = true})
         end
@@ -1838,6 +1843,21 @@ function gentest_attach_codegen(opts)
             compdb_dir = config.fallback_compdb_dir
         end
         track_textual_codegen(target, batchcmds, codegen, compdb_dir, host_clang, config, os, io)
+        -- Recheck capabilities when the host tool changes. A wrapper that
+        -- rejects --help can still perform ordinary discovery.
+        if #scan_sources > 1 and opts.incremental ~= false and os.isfile(codegen) then
+            local cache = import("core.cache.detectcache", {anonymous = true})
+            local key = "gentest.incremental:" .. codegen
+            local result = cache:get(key)
+            local modified = os.mtime(codegen)
+            if not result or result.modified ~= modified then
+                local help = try {function () return os.iorunv(codegen, {"--help"}) end}
+                result = {modified = modified, supported = help and help:find("--incremental ", 1, true) ~= nil}
+                cache:set(key, result)
+                cache:save()
+            end
+            config.incremental = result.supported
+        end
         run_suite_codegen(batchcmds, codegen, compdb_dir, host_clang, scan_deps, config)
     end)
 end

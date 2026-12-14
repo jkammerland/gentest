@@ -86,7 +86,7 @@ void timed(Data&, Global&);
 
 set(ENV{GENTEST_CODEGEN_LOG_CACHE} 1)
 set(_configure "${CMAKE_COMMAND}" -G Ninja -S "${_src}" -B "${_build}" ${_cache_args}
-    -DGENTEST_CODEGEN_INCREMENTAL=ON -DGENTEST_CODEGEN_JOBS=2)
+    -DGENTEST_CODEGEN_JOBS=2)
 gentest_check_run_or_fail(COMMAND ${_configure} -DEXTRA=0)
 file(READ "${_build}/target.txt" _target)
 set(_command "${CMAKE_COMMAND}" --build "${_build}" --target "${_target}")
@@ -200,7 +200,31 @@ if(EXISTS "${_generated}/.gentest-discovery")
 endif()
 
 # Re-enabling starts cold. Reducing the input count must not lose the clean rule.
+list(APPEND _configure -DGENTEST_CODEGEN_INCREMENTAL=ON)
 gentest_check_run_or_fail(COMMAND ${_configure} -DEXTRA=1)
 _generate(0 3 fixed stable case_extra)
 gentest_check_run_or_fail(COMMAND ${_configure} -DEXTRA=1 -DSINGLE_INPUT=ON)
 _check_clean()
+
+# Model a separately installed tool that accepts the registration protocol
+# but has no incremental option. Verify discovery still produces real cases.
+if(CMAKE_HOST_UNIX)
+  set(_legacy "${_work_dir}/legacy-codegen")
+  file(WRITE "${_legacy}" [=[#!/bin/sh
+if [ "$1" = "--help" ]; then
+  echo "  --textual-registration-output"
+  exit 0
+fi
+for arg in "$@"; do
+  if [ "$arg" = "--incremental" ]; then
+    echo "unknown option: $arg" >&2
+    exit 1
+  fi
+done
+exec "$TEST_CODEGEN" "$@"
+]=])
+  file(CHMOD "${_legacy}" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
+  set(ENV{TEST_CODEGEN} "${PROG}")
+  gentest_check_run_or_fail(COMMAND ${_configure} -DEXTRA=1 -DSINGLE_INPUT=OFF "-DGENTEST_CODEGEN_EXECUTABLE=${_legacy}")
+  _generate(0 0 fixed stable case_extra)
+endif()

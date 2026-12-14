@@ -192,6 +192,8 @@ endforeach
 
 gentest_textual_suite_targets = {}
 gentest_textual_suite_codegen_targets = {}
+gentest_incremental_args = []
+gentest_checked_incremental = false
 
 foreach suite_decl : gentest_textual_suites
   suite_name = suite_decl['name']
@@ -276,8 +278,16 @@ foreach suite_decl : gentest_textual_suites
     '--depfile', join_paths(meson.current_build_dir(), suite_depfile),
     '--artifact-manifest', join_paths(meson.current_build_dir(), suite_manifest),
   ]
-  if suite_scan_inputs.length() > 1 and suite_decl.get('incremental', false)
-    suite_codegen_command += ['--incremental']
+  if suite_scan_inputs.length() > 1 and suite_decl.get('incremental', true)
+    # A separately built host generator can predate incremental discovery.
+    if not gentest_checked_incremental and fs.is_file(gentest_codegen)
+      gentest_codegen_help = run_command(gentest_codegen, '--help', check: false)
+      if gentest_codegen_help.returncode() == 0 and gentest_codegen_help.stdout().contains('--incremental ')
+        gentest_incremental_args = ['--incremental']
+      endif
+      gentest_checked_incremental = true
+    endif
+    suite_codegen_command += gentest_incremental_args
   endif
 
   suite_slot_index = 0

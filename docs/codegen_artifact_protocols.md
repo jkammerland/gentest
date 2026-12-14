@@ -398,22 +398,26 @@ building the generator.
 
 ## Reuse discovery after edits
 
-For a target with several test files, try incremental discovery when editing
-one file makes the generator scan many large headers again.
+For multi-file header registration, CMake enables incremental discovery by
+default. The generator preprocesses each input, skips parsing unchanged
+files and checks the combined test list. A scan that uses a precompiled
+header bypasses reuse. Named-module registration is separate.
 
 ```bash
-cmake -S . -B build -G Ninja -DGENTEST_CODEGEN_INCREMENTAL=ON
+cmake -S . -B build -G Ninja
 cmake --build build
 
-# Edit a test, then check which files reused discovery.
+# Edit one test, then see which files reused discovery.
 GENTEST_CODEGEN_LOG_CACHE=1 cmake --build build
 ```
 
-This opt-in setting passes `--incremental` for multi-file header registration.
-The generator still preprocesses inputs to check their dependencies. It can
-skip parsing unchanged files and checks the combined test list on every run.
-A change to a widely included header can make this slower. Compare typical
-edits before enabling it for the whole project.
+If most edits change a shared header, the extra preprocessing can slow
+rebuilds. To compare with full discovery, configure a second build.
+
+```bash
+cmake -S . -B build-full -G Ninja -DGENTEST_CODEGEN_INCREMENTAL=OFF
+cmake --build build-full
+```
 
 For out-of-line test bodies, [scan just the declarations](writing_tests.md#scan-just-the-declarations)
 to avoid running the generator on body edits altogether.

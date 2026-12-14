@@ -142,21 +142,8 @@ Each dictionary in `gentest_textual_suites` creates one executable. It needs
   the annotated headers. It is the only file codegen scans; keep the headers in
   `declaration_headers` so editing them reruns codegen.
 
-For a header-only suite with several headers, enable incremental discovery
-to reuse results for unchanged headers when you edit one.
-
-```meson
-gentest_textual_suites = [
-  {
-    'name': 'math_tests',
-    'declaration_headers': ['tests/add.hpp', 'tests/subtract.hpp'],
-    'incremental': true,
-  },
-]
-```
-
 For out-of-line definitions in `tests/cases.cpp` and your own `main()`,
-use this configuration instead.
+use this configuration.
 
 ```meson
 gentest_textual_suites = [
@@ -176,7 +163,7 @@ gentest_textual_suites = [
 | `id` | `name` | Used in generated file names and in the codegen target name `gen_<id>`. |
 | `kind` | `'textual'` | Any other value stops configuration. |
 | `declaration_headers` | `[]` | Annotated headers. |
-| `incremental` | `false` | Reuse discovery results for header-only suites with multiple declaration headers. |
+| `incremental` | `true` | Reuse discovery results for unchanged headers in a header-only suite with several headers. |
 | `source` | none | One `.cpp` file with out-of-line definitions. |
 | `main` | none | Extra sources as `files()` objects, such as your own `main()`. Without them, the executable takes `main()` from gentest's `gentest_main` library. |
 | `source_includes` | `[]` | Include directories for codegen and for the compiler. |
