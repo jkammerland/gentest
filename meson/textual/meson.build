@@ -266,13 +266,20 @@ foreach suite_decl : gentest_textual_suites
     endforeach
   endif
 
+  # Keep the directory declared when reuse is disabled so Meson can still
+  # clean snapshots from a previous configuration.
+  suite_output_dir = '@0@.gentest'.format(suite_id)
   suite_codegen_command = [
     gentest_codegen,
     '--source-root', meson.project_source_root(),
-    '--tu-out-dir', meson.current_build_dir(),
+    '--tu-out-dir', join_paths(meson.current_build_dir(), suite_output_dir),
     '--depfile', join_paths(meson.current_build_dir(), suite_depfile),
     '--artifact-manifest', join_paths(meson.current_build_dir(), suite_manifest),
   ]
+  if suite_scan_inputs.length() > 1 and suite_decl.get('incremental', false)
+    suite_codegen_command += ['--incremental']
+  endif
+
   suite_slot_index = 0
   foreach scan_input : suite_scan_inputs
     suite_codegen_command += [
@@ -302,7 +309,7 @@ foreach suite_decl : gentest_textual_suites
 
   suite_codegen = custom_target(
     'gen_@0@'.format(suite_id),
-    output: suite_registration_cpps + [suite_manifest],
+    output: suite_registration_cpps + [suite_manifest, suite_output_dir],
     input: suite_scan_inputs + suite_extra_header_inputs + suite_mock_codegen_inputs + gentest_textual_support_inputs,
     command: suite_codegen_command,
     depfile: suite_depfile,
