@@ -1156,6 +1156,67 @@ local function ensure_codegen(batchcmds, target, require_scan_deps)
     return codegen, compdb_dir, host_clang, scan_deps
 end
 
+-- gentest writes one Make rule relative to the build command's working directory.
+-- Check both sides so deleting any generated output also invalidates the batch.
+local function current_codegen_files(depfile, runtime_os, runtime_io)
+    if not runtime_os.isfile(depfile) then
+        return false
+    end
+    local rule = runtime_io.readfile(depfile)
+    if not rule or not rule:find(" : ", 1, true) then
+        return false
+    end
+
+    local generated = runtime_os.mtime(depfile)
+    local filename = {}
+    local escaped = false
+    for ch in rule:gmatch(".") do
+        if escaped then
+            table.insert(filename, ch)
+            escaped = false
+        elseif ch == "\\" or ch == "$" then
+            escaped = true
+        elseif ch:match("%s") then
+            if #filename > 0 then
+                local file = table.concat(filename)
+                if file ~= ":" then
+                    local modified = runtime_os.mtime(file)
+                    if modified == 0 or modified > generated then
+                        return false
+                    end
+                end
+                filename = {}
+            end
+        else
+            table.insert(filename, ch)
+        end
+    end
+    return not escaped and #filename == 0
+end
+
+local function track_textual_codegen(target, batchcmds, codegen, compdb_dir, host_clang, config, runtime_os, runtime_io)
+    -- Module imports have additional inputs outside the textual depfile.
+    if config.kind ~= "textual" then
+        return
+    end
+    batchcmds:set_depcache(target:dependfile(config.depfile))
+    batchcmds:add_depfiles(codegen, config.depfile, path.join(compdb_dir, "compile_commands.json"))
+    if host_clang then
+        batchcmds:add_depfiles(host_clang)
+    end
+
+    -- Environment overrides affect Clang's search paths and discovery diagnostics.
+    for _, name in ipairs({"GENTEST_STRICT_FIXTURE", "GENTEST_NO_INCLUDE_SOURCES", "GENTEST_CODEGEN_RESOURCE_DIR",
+                           "SDKROOT", "CPATH", "CPLUS_INCLUDE_PATH", "C_INCLUDE_PATH", "INCLUDE", "CC", "CXX"}) do
+        batchcmds:add_depvalues(name .. "=" .. (runtime_os.getenv(name) or ""))
+    end
+
+    -- The complete include list only becomes available after the first build.
+    if not current_codegen_files(config.depfile, runtime_os, runtime_io) then
+        batchcmds:set_depmtime(0)
+    end
+end
+
 local function run_mock_codegen(batchcmds, codegen, compdb_dir, host_clang, scan_deps, config)
     if config.kind == "modules" and (not scan_deps or scan_deps == "") then
         fail("gentest_add_mocks(kind='modules') requires clang-scan-deps in the configured host LLVM toolchain")
@@ -1221,6 +1282,9 @@ local function run_mock_codegen(batchcmds, codegen, compdb_dir, host_clang, scan
         table.insert(args, compdb_dir)
     end
     append_common_codegen_driver_args(args, config.extra_includes, config.defines, config.clang_args, config.forced_includes)
+    if config.kind == "textual" then
+        batchcmds:add_depvalues(args)
+    end
     run_command(batchcmds, codegen, args)
 end
 
@@ -1282,6 +1346,9 @@ local function run_suite_codegen(batchcmds, codegen, compdb_dir, host_clang, sca
         table.insert(args, scan_deps)
     end
     append_common_codegen_driver_args(args, config.extra_includes, config.defines, config.clang_args)
+    if config.kind == "textual" then
+        batchcmds:add_depvalues(args)
+    end
     run_command(batchcmds, codegen, args)
 end
 
@@ -1536,6 +1603,7 @@ function gentest_add_mocks(opts)
         if not compdb_dir then
             compdb_dir = config.fallback_compdb_dir
         end
+        track_textual_codegen(target, batchcmds, codegen, compdb_dir, host_clang, config, os, io)
         run_mock_codegen(batchcmds, codegen, compdb_dir, host_clang, scan_deps, config)
     end)
 
@@ -1769,6 +1837,7 @@ function gentest_attach_codegen(opts)
         if not compdb_dir then
             compdb_dir = config.fallback_compdb_dir
         end
+        track_textual_codegen(target, batchcmds, codegen, compdb_dir, host_clang, config, os, io)
         run_suite_codegen(batchcmds, codegen, compdb_dir, host_clang, scan_deps, config)
     end)
 end

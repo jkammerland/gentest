@@ -36,7 +36,7 @@ function(_gentest_resolve_xmake_test_tool out_var raw_value label)
   set(${out_var} "${_resolved_tool}" PARENT_SCOPE)
 endfunction()
 
-function(_gentest_prepare_windows_xmake_workspace out_var source_dir workspace_root)
+function(_gentest_prepare_xmake_workspace out_var source_dir workspace_root)
   set(_project_dir "${workspace_root}/xw")
   file(REMOVE_RECURSE "${_project_dir}")
   file(MAKE_DIRECTORY "${_project_dir}")
@@ -61,10 +61,8 @@ if(DEFINED BUILD_ROOT AND NOT "${BUILD_ROOT}" STREQUAL "")
   set(_gentest_xmake_root "${BUILD_ROOT}")
 endif()
 
-set(_project_dir "${SOURCE_DIR}")
-if(WIN32)
-  _gentest_prepare_windows_xmake_workspace(_project_dir "${SOURCE_DIR}" "${_gentest_xmake_root}")
-endif()
+# Isolate header edits from the checkout and concurrent builds.
+_gentest_prepare_xmake_workspace(_project_dir "${SOURCE_DIR}" "${_gentest_xmake_root}")
 
 set(_gentest_clang_search_paths "")
 foreach(_compiler_path IN ITEMS "${CXX_COMPILER}" "${C_COMPILER}")
@@ -170,6 +168,7 @@ set(_xmake_env
   "GENTEST_CODEGEN_HOST_CLANG=${_clang_cxx}"
   "GENTEST_CODEGEN_CLANG_SCAN_DEPS=${_out_dir}/must-not-be-resolved-clang-scan-deps"
   "GENTEST_XMAKE_SKIP_MODULE_TARGETS=1"
+  "GENTEST_STRICT_FIXTURE=0"
   "CC=${_target_cc}"
   "CXX=${_target_cxx}"
   "TMPDIR=${_out_dir}/tmp"
@@ -414,4 +413,44 @@ if(NOT _jitter_rc EQUAL 0)
     "Running the Xmake textual consumer jitter case failed.\n"
     "stdout:\n${_jitter_out}\n"
     "stderr:\n${_jitter_err}")
+endif()
+
+function(_rebuild_textual_consumer)
+  execute_process(
+    COMMAND "${CMAKE_COMMAND}" -E env ${_xmake_env}
+            "${_xmake}" ${_xmake_build_args} gentest_consumer_textual_xmake
+    WORKING_DIRECTORY "${_project_dir}"
+    RESULT_VARIABLE _rc OUTPUT_VARIABLE _out ERROR_VARIABLE _err)
+  if(NOT _rc EQUAL 0)
+    message(FATAL_ERROR "Xmake rebuild failed.\n${_out}\n${_err}")
+  endif()
+  set(_rebuild_log "${_out}\n${_err}" PARENT_SCOPE)
+endfunction()
+
+# Both commands use --tu-out-dir, including the mock dependency.
+_rebuild_textual_consumer()
+if(_rebuild_log MATCHES "--tu-out-dir")
+  message(FATAL_ERROR "Unchanged Xmake build reran codegen.\n${_rebuild_log}")
+endif()
+
+file(APPEND "${_project_dir}/tests/consumer/cases.hpp"
+  "\nnamespace consumer { [[gentest::test]] inline void added_case() {} }\n")
+_rebuild_textual_consumer()
+execute_process(COMMAND "${_consumer_bin}" --list OUTPUT_VARIABLE _updated_list COMMAND_ERROR_IS_FATAL ANY)
+if(NOT _updated_list MATCHES "consumer/added_case")
+  message(FATAL_ERROR "Xmake missed a test added in an included header.\n${_updated_list}")
+endif()
+
+file(REMOVE "${_mock_impl}")
+_rebuild_textual_consumer()
+if(NOT EXISTS "${_mock_impl}")
+  message(FATAL_ERROR "Xmake did not regenerate the deleted mock implementation.")
+endif()
+
+# A change in validation policy must take effect even without a source edit.
+list(REMOVE_ITEM _xmake_env "GENTEST_STRICT_FIXTURE=0")
+list(APPEND _xmake_env "GENTEST_STRICT_FIXTURE=1")
+_rebuild_textual_consumer()
+if(NOT _rebuild_log MATCHES "--textual-registration-output" OR NOT _rebuild_log MATCHES "--discover-mocks")
+  message(FATAL_ERROR "Xmake ignored the change to GENTEST_STRICT_FIXTURE.")
 endif()

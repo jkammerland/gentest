@@ -184,6 +184,13 @@ target uses, and the include directories of helper-created targets in `deps`.
 It doesn't see the include directories or modules of your other Xmake targets;
 pass those through `includes`, a `deps` table or `clang_args`.
 
+Xmake tracks headers read during test discovery. If you add an optional
+header guarded by `__has_include`, rebuild the target to discover its tests.
+
+```bash
+xmake build -r my_tests
+```
+
 ### Death tests
 
 To register a [death test](../death_tests.md), call `gentest_add_death_test`
