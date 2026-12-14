@@ -39,7 +39,8 @@ end
 
 local function add_downstream_packages()
     if use_packaged_fmt then
-        add_packages("fmt", "gentest")
+        -- Static archives must follow the libraries that reference them.
+        add_packages("gentest", "fmt")
     else
         add_packages("gentest")
     end
