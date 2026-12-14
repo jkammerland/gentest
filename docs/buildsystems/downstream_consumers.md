@@ -112,3 +112,37 @@ Use one copy of gentest per configure. If a nested dependency calls
 `find_package(gentest)`, `add_subdirectory()` alone does not redirect that
 lookup. Use a package redirect such as FetchContent's
 `OVERRIDE_FIND_PACKAGE` to share the source copy.
+
+### Tests that depend on an optional header
+
+If a test should appear when you add `optional.hpp`, let CMake track the
+file. A C++ `__has_include` check alone can leave Ninja unaware that the
+file appeared. This example assumes both headers sit beside `CMakeLists.txt`.
+Add this before `gentest_attach_codegen(my_tests)`.
+
+```cmake
+file(GLOB optional_header LIST_DIRECTORIES false CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/optional.hpp")
+if(optional_header)
+    target_compile_definitions(my_tests PRIVATE HAVE_OPTIONAL)
+endif()
+```
+
+If `optional.hpp` declares `optional_feature_available()`, guard both
+the include and its test in your test header.
+
+```cpp
+#include "gentest/test.h"
+
+#ifdef HAVE_OPTIONAL
+#include "optional.hpp"
+
+[[gentest::test]]
+inline void optional_feature() {
+    gentest::expect(optional_feature_available());
+}
+#endif
+```
+
+CMake checks that path on each build. Adding or removing the header
+updates the definition for both discovery and compilation.
