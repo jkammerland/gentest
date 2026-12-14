@@ -1613,8 +1613,11 @@ function(gentest_attach_codegen target)
         list(LENGTH _gentest_textual_scan_sources _gentest_slot_count)
         if(GENTEST_CODEGEN_INCREMENTAL AND _gentest_slot_count GREATER 1)
             list(APPEND _command --incremental)
-            set_property(TARGET ${target} APPEND PROPERTY ADDITIONAL_CLEAN_FILES "${_gentest_output_dir}/.gentest-discovery")
         endif()
+
+        # A previous configuration may have cached more inputs or enabled reuse.
+        set_property(TARGET ${target} APPEND PROPERTY ADDITIONAL_CLEAN_FILES "${_gentest_output_dir}/.gentest-discovery")
+
         foreach(_gentest_registration_cpp IN LISTS _gentest_generated_sources)
             list(APPEND _command --textual-registration-output ${_gentest_registration_cpp})
         endforeach()
