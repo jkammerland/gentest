@@ -37,6 +37,10 @@ class DeveloperCycleBenchmarkTests(unittest.TestCase):
             "370\t450\t0\ttarget/tu_0000.registration.gentest.cpp.o\tffff",
         ])
         self.assertEqual(modules.phase_seconds("clean", actions), (0.07, 0.15, 0.29))
+
+        combined = dict(actions[1], outputs=[*actions[0]["outputs"], *actions[1]["outputs"]])
+        self.assertEqual(modules.phase_seconds("clean", [combined, *actions[2:]]), (0, 0.15, 0.29))
+
         with self.assertRaisesRegex(RuntimeError, "Missing mock inspection"):
             modules.phase_seconds("clean", actions[1:])
 

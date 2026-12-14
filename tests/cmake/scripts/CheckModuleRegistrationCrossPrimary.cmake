@@ -76,9 +76,33 @@ gentest_check_run_or_fail(
   WORKING_DIRECTORY "${_work_dir}"
   STRIP_TRAILING_WHITESPACE)
 gentest_check_run_or_fail(
-  COMMAND "${CMAKE_COMMAND}" --build "${_build_dir}" --target module_registration_cross_primary_tests
+  COMMAND "${CMAKE_COMMAND}" -E env GENTEST_CODEGEN_LOG_PRECOMPILE=1
+    "${CMAKE_COMMAND}" --build "${_build_dir}" --target module_registration_cross_primary_tests
+  OUTPUT_VARIABLE _build_log
   WORKING_DIRECTORY "${_work_dir}"
   STRIP_TRAILING_WHITESPACE)
+
+# Mock inspection and registration must share each dependency precompile.
+foreach(_module IN ITEMS gentest gentest.story116.fixture_provider)
+  string(REPLACE "." "[.]" _pattern "${_module}")
+  string(REGEX MATCHALL "module precompile command for '${_pattern}'" _matches "${_build_log}")
+  list(LENGTH _matches _count)
+  if(NOT _count EQUAL 1)
+    message(FATAL_ERROR "Expected one precompile for ${_module}, found ${_count}.\n${_build_log}")
+  endif()
+endforeach()
+
+file(GLOB _manifests "${_build_dir}/generated/*.mock_manifest.json")
+list(LENGTH _manifests _count)
+if(NOT _count EQUAL 1)
+  message(FATAL_ERROR "Expected one mock manifest, found ${_count}")
+endif()
+file(READ "${_manifests}" _manifest)
+string(JSON _schema GET "${_manifest}" schema)
+string(JSON _mocks LENGTH "${_manifest}" mocks)
+if(NOT _schema STREQUAL "gentest.mock_manifest.v1" OR NOT _mocks EQUAL 0)
+  message(FATAL_ERROR "Expected an empty mock manifest, got ${_manifest}")
+endif()
 
 # Both module interfaces must be registered without textual discovery reuse.
 # Long Ninja commands can be emitted in batch files on Windows.

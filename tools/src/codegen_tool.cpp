@@ -6784,6 +6784,13 @@ int run_codegen_tool(int argc, const char **argv) {
         mocks = std::move(registration_mocks);
     }
     if (!options.module_registration_outputs.empty() && !mocks.empty()) {
+        if (mocks.front().definition_kind == gentest::codegen::MockClassInfo::DefinitionKind::HeaderLike) {
+            gentest::codegen::log_err(
+                "gentest_codegen: MODULE_REGISTRATION cannot generate direct mocks for header-defined type '{}'; use gentest_add_mocks "
+                "with a separate mock target\n",
+                mocks.front().qualified_name);
+            return 1;
+        }
         gentest::codegen::log_err(
             "gentest_codegen: MODULE_REGISTRATION cannot generate direct mocks owned by named module '{}'; export a mock-provider API "
             "from the module and attach its generated implementation explicitly\n",

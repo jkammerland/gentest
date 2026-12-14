@@ -96,24 +96,43 @@ gentest_check_run_or_fail(
   WORKING_DIRECTORY "${_work_dir}"
   STRIP_TRAILING_WHITESPACE)
 
-message(STATUS "Build module registration mock split fixture (expected failure)...")
-execute_process(
-  COMMAND "${CMAKE_COMMAND}" --build "${_build_dir}" --target module_registration_mock_split_tests
-  WORKING_DIRECTORY "${_work_dir}"
-  RESULT_VARIABLE _build_rc
-  OUTPUT_VARIABLE _build_out
-  ERROR_VARIABLE _build_err
-  OUTPUT_STRIP_TRAILING_WHITESPACE
-  ERROR_STRIP_TRAILING_WHITESPACE)
-if(_build_rc EQUAL 0)
-  message(FATAL_ERROR "Expected direct module-owned mock registration to fail")
-endif()
-set(_build_combined "${_build_out}\n${_build_err}")
-set(_expected_error "MODULE_REGISTRATION cannot generate direct mocks owned by named module 'gentest.story035.mock_split_provider'")
-string(FIND "${_build_combined}" "${_expected_error}" _expected_error_pos)
-if(_expected_error_pos EQUAL -1)
-  message(FATAL_ERROR "Expected focused module-owned mock diagnostic '${_expected_error}'.\n${_build_combined}")
-endif()
+function(expect_mock_rejection _expected_error)
+  execute_process(
+    COMMAND "${CMAKE_COMMAND}" --build "${_build_dir}" --target module_registration_mock_split_tests
+    WORKING_DIRECTORY "${_work_dir}"
+    RESULT_VARIABLE _build_rc
+    OUTPUT_VARIABLE _build_out
+    ERROR_VARIABLE _build_err
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    ERROR_STRIP_TRAILING_WHITESPACE)
+  if(_build_rc EQUAL 0)
+    message(FATAL_ERROR "Expected direct mock registration to fail")
+  endif()
+  set(_build_combined "${_build_out}\n${_build_err}")
+  string(FIND "${_build_combined}" "${_expected_error}" _expected_error_pos)
+  if(_expected_error_pos EQUAL -1)
+    message(FATAL_ERROR "Expected focused mock diagnostic '${_expected_error}'.\n${_build_combined}")
+  endif()
+endfunction()
+
+expect_mock_rejection("MODULE_REGISTRATION cannot generate direct mocks owned by named module 'gentest.story035.mock_split_provider'")
+
+# A type in the global module fragment has no owning named module.
+file(WRITE "${_src_dir}/service.hpp" [=[
+struct HeaderService {
+    virtual ~HeaderService() = default;
+    virtual int compute(int arg) = 0;
+};
+]=])
+file(WRITE "${_src_dir}/provider.cppm" [=[
+module;
+#include "service.hpp"
+
+export module gentest.story035.mock_split_provider;
+import gentest.mock;
+
+using ServiceMock = gentest::mock<HeaderService>;
+]=])
+expect_mock_rejection("MODULE_REGISTRATION cannot generate direct mocks for header-defined type 'HeaderService'")
 
 gentest_cleanup_compact_fixture_source_link("${_gentest_source_dir}")
-message(STATUS "Observed focused module-owned mock rejection")

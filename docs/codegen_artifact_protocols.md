@@ -128,6 +128,8 @@ gentest_codegen \
   --clang-scan-deps clang-scan-deps \
   --tu-out-dir gen \
   --tu-header-output gen/tu_0000_cases.gentest.h \
+  --discover-mocks \
+  --mock-manifest-output gen/my_tests.mock_manifest.json \
   --module-registration-output gen/tu_0000_cases.registration.gentest.cpp \
   --compile-context-id my_tests:tests/cases.cppm \
   --artifact-manifest gen/my_tests.artifact_manifest.json \
@@ -157,14 +159,10 @@ Its artifact entry has `compile_as: "cxx-module-importer-registration"`,
 in `generated_headers` and `generated_include_dirs`. The source entry has
 `kind: "module-primary-interface"`, the module name, and `partition: null`.
 
-Cases and the fixture types they use must be exported from the module, or codegen
-reports that they aren't reachable after importing it. Codegen also can't
-generate a mock for a type that a module-registration input owns. To catch
-this, CMake runs `inspect-mocks` on the same inputs and passes the result with
-`--mock-registration-manifest <file>`; codegen then fails with
-`MODULE_REGISTRATION cannot generate direct mocks owned by named module '<module>'`.
-Generate the mock in a mock target instead, as [Named modules](modules.md)
-describes.
+Export the cases and their fixture types so the generated code can use them
+after importing the module. CMake checks for direct mock uses during
+registration. Generate mocks in a separate target as described in
+[Named modules](modules.md).
 
 ## Mocks
 
