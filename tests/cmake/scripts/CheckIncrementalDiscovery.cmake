@@ -59,9 +59,25 @@ file(WRITE "${_src}/primary.hpp" [=[
 file(WRITE "${_src}/detail.hpp" "[[gentest::test(\"case_before\")]] void changing();\n")
 file(WRITE "${_src}/other.hpp" [=[
 #pragma once
+namespace gentest {
+template <typename T> class awaitable;
+}
+
 namespace suite {
+struct [[gentest::fixture(global)]] Global {};
 struct [[gentest::fixture(suite)]] Data {};
 [[using gentest: test("stable"), tag("sample")]] void stable(Data&);
+
+template <typename T>
+[[using gentest: test("typed"), template(T, int, long), parameters(value, 3, 5)]]
+void typed(int value, Global&);
+
+[[gentest::test("background")]] gentest::awaitable<void> background(Data&);
+[[using gentest: bench("timed"), baseline, bench_once, bench_warmup(0), bench_time("supplied"), items_per_call(7)]]
+void timed(Data&, Global&);
+[[using gentest: jitter("latency"), owner("perf")]] void latency();
+[[using gentest: test("fatal"), death]] void fatal(int code);
+[[using gentest: test("disabled"), skip("pending")]] void disabled();
 }
 #if ENABLE_EXTRA
 [[gentest::test("case_extra")]] void extra_case();
@@ -114,7 +130,11 @@ endfunction()
 
 # Only the authored file and the unreached header need discovery.
 _generate(0 2 case_before stable sample)
-_generate(2 0 case_before stable)
+# Assert non-default fields before comparing all cached and uncached artifacts.
+_generate(2 0 case_before stable
+  "suite/typed<int>[(]3[)]" "suite/typed<long>[(]5[)]" "suite::Global"
+  "is_async = true" "is_death = true" "is_jitter = true" "pending"
+  "BenchmarkExecution::Once" "BenchmarkTimeSource::Supplied" "items_per_call = 7ULL")
 file(WRITE "${_src}/detail.hpp" "[[gentest::test(\"case_after\")]] void changing();\n")
 _generate(1 1 case_after stable)
 if(_artifacts MATCHES "case_before")
