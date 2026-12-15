@@ -23,7 +23,9 @@ std::string input_fingerprint(const std::vector<std::string> &inputs) {
         if (ec || !file)
             return {};
         append(key, path);
-        append(key, std::to_string(time.time_since_epoch().count()));
+        // libc++ can use a 128-bit file clock. Keep all ticks in this local snapshot.
+        const auto ticks = time.time_since_epoch().count();
+        append(key, llvm::StringRef(reinterpret_cast<const char *>(&ticks), sizeof(ticks)));
         append(key, (*file)->getBuffer());
     }
     return digest(key, {});
@@ -39,8 +41,12 @@ bool ModuleCache::restore(const std::vector<std::string> &command, std::string_v
     // Extra driver inputs (plugins, PCHs, module maps, response files, ...)
     // may affect the AST independently of the textual dependency graph.
     for (const auto &arg : command) {
+        // Clang searches config directories before applying -working-directory.
+        if (arg.starts_with("--config") && !arg.starts_with("--config-user-dir=/") && !arg.starts_with("--config-system-dir=/"))
+            return false;
+
         if (arg.starts_with('@') || arg.starts_with("-fmodule") || arg.starts_with("-fprebuilt") || arg.starts_with("-fplugin") ||
-            arg.starts_with("-include-pch") || arg.starts_with("-ivfsoverlay") || arg.starts_with("--config") || arg == "-Xclang" ||
+            arg.starts_with("-include-pch") || arg.starts_with("-ivfsoverlay") || arg == "-Xclang" ||
             arg.starts_with("-working-directory") || arg == "-P")
             return false;
     }
@@ -67,7 +73,9 @@ bool ModuleCache::restore(const std::vector<std::string> &command, std::string_v
     // Include the effective frontend flags (target CPU, environment and
     // implicit driver defaults). Ignore only the private output filename.
     std::vector<llvm::StringRef> driver(command.begin(), command.end() - 1);
-    driver.insert(driver.end(), {"gentest.pcm", cwd, "-###"});
+    // Adding our probe's working directory here would mask an override from
+    // the driver's default configuration file.
+    driver.insert(driver.end(), {"gentest.pcm", "-###"});
     const std::string                                   trace_path       = pcm.string() + ".driver";
     const std::array<std::optional<llvm::StringRef>, 3> driver_redirects = {std::nullopt, std::nullopt, trace_path};
     if (llvm::sys::ExecuteAndWait(command.front(), driver, std::nullopt, driver_redirects) != 0)
@@ -76,9 +84,17 @@ bool ModuleCache::restore(const std::vector<std::string> &command, std::string_v
     if (!trace)
         return false;
     const auto flags = (*trace)->getBuffer();
-    if (!flags.contains("-emit-module-interface") || flags.contains("Configuration file:") || flags.contains("-include-pch") ||
-        flags.contains("-fmodule-file=") || flags.contains("-ivfsoverlay") || flags.contains("-load"))
+    if (!flags.contains("-emit-module-interface"))
         return false;
+
+    // Distribution defaults are part of the trace. Reject options that
+    // introduce inputs outside the probe's dependency list.
+    for (const auto option : {"-working-directory", "-include-pch", "-ivfsoverlay", "-load", "-plugin", "-add-plugin", "-fmodules",
+                              "-fimplicit-module-maps", "-fmodule-map-file", "-fprebuilt-module-path", "-fmodule-file"}) {
+        const auto prefix = std::string{"\""} + option;
+        if (flags.contains(prefix + '"') || flags.contains(prefix + '='))
+            return false;
+    }
     append(key_, flags);
 
     std::vector<llvm::StringRef> args(command.begin(), command.end() - 4);

@@ -29,19 +29,22 @@ export module gentest;
 export inline constexpr int answer = VALUE + OFFSET;
 ]=])
 file(WRITE "${_header}" "#define VALUE 40\n")
-gentest_fixture_make_compdb_entry(_consumer_cmd DIRECTORY "${_dir}" FILE "${_consumer}"
-  ARGUMENTS "${_clangxx}" -std=c++20 -c "${_consumer}")
-gentest_fixture_write_compdb("${_dir}/compile_commands.json" "${_consumer_cmd}")
 
 function(check_reuse expected offset value)
   file(WRITE "${_consumer}" "export module cases;
 import gentest;
+${_layout_check}
 export namespace example {
 [[using gentest: test(\"check_${value}\")]] void check${value}() { static_assert(answer == ${value}); }
 }
 ")
+
+  # Clang requires matching structure packing when importing a PCM.
+  gentest_fixture_make_compdb_entry(_consumer_cmd DIRECTORY "${_dir}" FILE "${_consumer}"
+    ARGUMENTS "${_clangxx}" -std=c++20 ${_consumer_flags} -c "${_consumer}")
+  gentest_fixture_write_compdb("${_dir}/compile_commands.json" "${_consumer_cmd}")
   gentest_fixture_make_compdb_entry(_provider_cmd DIRECTORY "${_dir}" FILE "${_provider}"
-    ARGUMENTS "${_clangxx}" -std=c++20 "-DOFFSET=${offset}" -c "${_provider}")
+    ARGUMENTS "${_clangxx}" -std=c++20 ${_config_args} "-DOFFSET=${offset}" -c "${_provider}")
   gentest_fixture_write_compdb("${_dir}/linked/compile_commands.json" "${_provider_cmd}")
 
   gentest_check_run_or_fail(
@@ -82,6 +85,39 @@ check_reuse(hit 2 44)
 file(APPEND "${_cache}" "corrupt")
 check_reuse(miss 2 44)
 check_reuse(hit 2 44)
+
+# A default driver config can change layout without changing the source
+# or preprocessed tokens. Reuse must follow the effective frontend flags.
+set(_config_args "--config-user-dir=${_dir}/config" "--config-system-dir=${_dir}/config")
+file(MAKE_DIRECTORY "${_dir}/config")
+file(APPEND "${_provider}" [=[
+struct Layout { char first; int second; };
+export inline constexpr int layout_size = sizeof(Layout);
+]=])
+execute_process(COMMAND "${_clangxx}" -dumpmachine OUTPUT_VARIABLE _triple
+  OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
+set(_config "${_dir}/config/${_triple}-clang++.cfg")
+
+set(_consumer_flags "-fpack-struct=8")
+file(WRITE "${_config}" "${_consumer_flags}\n")
+set(_layout_check "static_assert(layout_size == 8);")
+check_reuse(miss 2 44)
+check_reuse(hit 2 44)
+
+set(_consumer_flags "-fpack-struct=1")
+file(WRITE "${_config}" "${_consumer_flags}\n")
+set(_layout_check "static_assert(layout_size == 5);")
+check_reuse(miss 2 44)
+check_reuse(hit 2 44)
+
+# A relative config directory can resolve differently during the probe.
+set(_config_args "--config-user-dir=config" "--config-system-dir=config")
+check_reuse(miss 2 44)
+check_reuse(miss 2 44)
+
+unset(_consumer_flags)
+unset(_layout_check)
+unset(_config_args)
 
 # Semantic warnings are invisible to the preprocessor. Emit them every time.
 file(APPEND "${_provider}" [=[
