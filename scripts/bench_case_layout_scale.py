@@ -692,14 +692,14 @@ def print_summary(result: dict[str, object]) -> None:
         print("No positive gentest-vs-doctest crossover predicted by this fit.")
 
 
-def main() -> int:
+def argument_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--layout", choices=["multi-tu", "multi-binary"], required=True)
     ap.add_argument("--edits", action="store_true", help="Also time unchanged builds, a body edit and a case rename")
     ap.add_argument("--gentest-prefix", type=Path, help="Use an installed gentest package and generator")
     ap.add_argument("--gentest-layout", choices=["inline", "declarations", "header-only"], default="inline")
     ap.add_argument("--gentest-pch", action="store_true", help="Precompile the gentest header for multi-tu declaration bodies")
-    ap.add_argument("--gentest-header", choices=["test.h", "runner.h"], default="test.h")
+    ap.add_argument("--gentest-header", choices=["assertions.h", "test.h", "runner.h"], default="test.h")
     ap.add_argument("--codegen-incremental", choices=["ON", "OFF"], help="Override the package incremental codegen setting")
     ap.add_argument("--codegen-jobs", type=int, default=1, help="Workers per generator process (0 for auto)")
     ap.add_argument("--shards", type=int, default=8, help="Maximum test TUs or binaries to split each count over")
@@ -712,6 +712,11 @@ def main() -> int:
     ap.add_argument("--skip-run", action="store_true")
     ap.add_argument("--doctest-repository", default=DEFAULT_DOCTEST_REPOSITORY, help="doctest Git repository used by the scale harness")
     ap.add_argument("--doctest-tag", default=DEFAULT_DOCTEST_TAG, help="doctest commit, tag, or branch used by the scale harness")
+    return ap
+
+
+def main() -> int:
+    ap = argument_parser()
     args = ap.parse_args()
 
     if args.samples < 1:

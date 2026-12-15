@@ -1,9 +1,8 @@
 #pragma once
 
-// Recommended include for ordinary synchronous Gentest cases. It provides
-// attributes, assertions, logging, and skip/xfail support without importing
-// the coroutine API or runner registry surface. Include gentest/runner.h for
-// async tests, fixtures, manual registration, or runner entry points.
+// Synchronous tests with assertions, logging, recording, and skip/xfail support.
+// For test bodies that only need assertions, include gentest/assertions.h.
+// Use gentest/runner.h for async tests, fixtures, or manual registration.
 
 #include "gentest/assertions.h"
 #include "gentest/attributes.h"

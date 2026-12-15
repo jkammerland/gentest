@@ -69,12 +69,14 @@ void empty_input();
 } // namespace parser
 ```
 
-Include the assertion API in `cases.cpp` alongside the code under test.
+If `cases.cpp` only needs assertions, include `gentest/assertions.h` to avoid
+parsing the notification and recording APIs. Use `gentest/test.h` when you
+also need logging, skipping or recording.
 
 ```cpp
 #include "cases.hpp"
 
-#include "gentest/test.h"
+#include "gentest/assertions.h"
 
 #include <string>
 

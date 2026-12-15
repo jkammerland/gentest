@@ -1,6 +1,6 @@
 #include "parse.hpp"
 
-#include "gentest/test.h"
+#include "gentest/assertions.h"
 
 #include <charconv>
 #include <string_view>

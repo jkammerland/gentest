@@ -186,8 +186,9 @@ Change one setting per run and give each result a separate output path.
   default) puts the bodies in headers and compiles a `.cpp` per group that
   includes its header. `header-only` puts the same bodies in headers and
   compiles only the generated registration sources.
-- Use `--gentest-header runner.h` to measure the full runner include instead
-  of the default `test.h`.
+- To measure header costs, change `--gentest-header` from the default
+  `test.h` to `assertions.h` for assertions alone or `runner.h` for the
+  full runner API.
 - `--codegen-jobs` controls workers per generator process. To compare
   incremental code generation, run once with `--codegen-incremental ON`
   and once with `--codegen-incremental OFF`. Omit the option for the

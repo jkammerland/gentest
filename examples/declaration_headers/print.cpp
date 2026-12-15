@@ -1,6 +1,6 @@
 #include "print.hpp"
 
-#include "gentest/test.h"
+#include "gentest/assertions.h"
 
 #include <array>
 #include <charconv>
