@@ -169,6 +169,7 @@ if enable_module_targets then
         add_cxxflags(table.unpack(gentest_common_cxxflags), {force = true})
         add_files("include/gentest/gentest.cppm", {public = true})
         add_files("include/gentest/gentest.mock.cppm", {public = true})
+        add_files("include/gentest/gentest.assertions.cppm", {public = true})
         add_files("include/gentest/gentest.bench_util.cppm", {public = true})
         add_deps("gentest_runtime", {public = true})
 end

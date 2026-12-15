@@ -1,6 +1,7 @@
 export module public_module_surface.sync_cases;
 
 import gentest;
+import gentest.assertions;
 
 export namespace public_module_surface::sync_cases {
 

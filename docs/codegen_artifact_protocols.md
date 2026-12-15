@@ -143,9 +143,8 @@ gentest_codegen \
   compilation database. Without them codegen stops with
   `named-module codegen requires clang-scan-deps` or
   `no compilation database entry available for '<file>'`.
-- An install with public modules puts `gentest.cppm` and `gentest.mock.cppm`
-  in `include/gentest/`, so codegen finds those modules through the include
-  path.
+- Codegen finds the installed [public module interfaces](modules.md#use-the-gentest-modules)
+  in `include/gentest/` through the include path.
 - Pass one `--tu-header-output` and one `--module-registration-output` per
   input, in input order.
 

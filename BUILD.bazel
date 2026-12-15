@@ -26,6 +26,7 @@ filegroup(
     name = "gentest_public_module_interfaces",
     srcs = [
         "include/gentest/gentest.cppm",
+        "include/gentest/gentest.assertions.cppm",
         "include/gentest/gentest.mock.cppm",
         "include/gentest/gentest.bench_util.cppm",
     ],
@@ -362,6 +363,26 @@ cc_library(
 )
 
 cc_library(
+    name = 'gentest_assertions',
+    module_interfaces = ['include/gentest/gentest.assertions.cppm'],
+    hdrs = glob([
+        'include/gentest/*.h',
+        'include/gentest/detail/*.h',
+        'third_party/include/indicators/**/*.hpp',
+        'third_party/include/tabulate/*.hpp',
+    ], allow_empty = False),
+    copts = _gentest_public_module_copts,
+    includes = ['include', 'third_party/include'],
+    linkopts = _gentest_linkopts,
+    deps = [
+        ':gentest_runtime',
+        '@fmt//:fmt',
+    ],
+    features = _gentest_module_features,
+    visibility = ['//visibility:public'],
+)
+
+cc_library(
     name = 'gentest_mock',
     module_interfaces = ['include/gentest/gentest.mock.cppm'],
     hdrs = glob([
@@ -488,6 +509,7 @@ gentest_attach_codegen_modules(
     deps = [
         ':gentest_consumer_codegen_headers',
         ':gentest',
+        ':gentest_assertions',
         ':gentest_bench_util',
     ],
     defines = ['GENTEST_CONSUMER_USE_MODULES=1'],

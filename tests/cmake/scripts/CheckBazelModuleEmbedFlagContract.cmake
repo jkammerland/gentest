@@ -81,7 +81,10 @@ _extract_named_cc_library("${_build_content}" "gentest" _gentest_public_module_b
 _assert_contains("${_gentest_public_module_block}" "copts = _gentest_public_module_copts" "The public gentest module target")
 _extract_named_cc_library("${_build_content}" "gentest_mock" _gentest_mock_module_block)
 _assert_contains("${_gentest_mock_module_block}" "copts = _gentest_public_module_copts" "The public gentest.mock module target")
+_extract_named_cc_library("${_build_content}" "gentest_assertions" _gentest_assertions_module_block)
 _extract_named_cc_library("${_build_content}" "gentest_bench_util" _gentest_bench_util_module_block)
+_assert_contains("${_gentest_assertions_module_block}" "copts = _gentest_public_module_copts"
+  "The public gentest.assertions module target")
 _assert_contains("${_gentest_bench_util_module_block}" "copts = _gentest_public_module_copts"
   "The public gentest.bench_util module target")
 _extract_function_body("${_build_defs_content}" "gentest_add_mocks_modules" _gentest_add_mocks_modules_body)

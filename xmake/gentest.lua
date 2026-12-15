@@ -399,6 +399,7 @@ local function default_external_module_sources()
     return {
         "gentest=" .. path.join(gentest_root(), "include", "gentest", "gentest.cppm"),
         "gentest.mock=" .. path.join(gentest_root(), "include", "gentest", "gentest.mock.cppm"),
+        "gentest.assertions=" .. path.join(gentest_root(), "include", "gentest", "gentest.assertions.cppm"),
         "gentest.bench_util=" .. path.join(gentest_root(), "include", "gentest", "gentest.bench_util.cppm"),
     }
 end
