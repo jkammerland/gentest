@@ -18,9 +18,6 @@ void set_shared_state(SharedState &fixture) {
 }
 
 [[using gentest: test("cross_primary/02_observe")]]
-void observe_shared_state(SharedState &fixture) {
-    gentest::asserts::EXPECT_EQ(fixture.setup_count, 1);
-    gentest::asserts::EXPECT_EQ(fixture.value, 41);
-}
+void observe_shared_state(SharedState &fixture);
 
 } // namespace story116::consumer
