@@ -1593,7 +1593,8 @@ function(gentest_attach_codegen target)
         if(GENTEST_CODEGEN_REUSE_MODULES AND CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
             list(APPEND _command --reuse-modules)
         endif()
-        set_property(TARGET ${target} APPEND PROPERTY ADDITIONAL_CLEAN_FILES "${_gentest_output_dir}/.gentest-module")
+        set_property(TARGET ${target} APPEND PROPERTY ADDITIONAL_CLEAN_FILES
+            "${_gentest_output_dir}/.gentest-module" "${_gentest_output_dir}/.gentest-discovery")
 
         # Collect mock uses and tests in the same Clang invocation so both
         # checks share the compiled module dependencies.

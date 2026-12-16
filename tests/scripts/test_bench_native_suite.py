@@ -51,6 +51,16 @@ class NativeSuiteTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "module dependencies"):
                 suite.account(invalid, layout, "clean", 1)
 
+    def test_reuse_requires_the_provider_and_every_unchanged_interface(self):
+        provider = "reused precompiled module 'gentest'\n"
+        hit = "discovery hit for 'orders001.cppm'\n"
+        self.assertEqual(suite.verify_reuse(provider + hit, "declaration", 2), 1)
+        for log in (provider, hit, provider + hit + hit, provider + hit.replace("001", "000")):
+            with self.assertRaisesRegex(RuntimeError, "discovery hits"):
+                suite.verify_reuse(log, "declaration", 2)
+        with self.assertRaisesRegex(RuntimeError, "discovery hits"):
+            suite.verify_reuse(hit, "clean", 2)
+
     def test_body_edits_have_no_hidden_rebuilds(self):
         actions = [edge("suite"), edge("orders000.cpp.o"), edge("orders000.cpp.o.ddi")]
         suite.account(actions, "modules-std", "body", 2)

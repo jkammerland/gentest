@@ -289,6 +289,9 @@ a suite fixture, a coroutine, exceptions, assertions and matchers.
 
 Compare `headers` with `modules-std` for the overall difference. Compare
 the two module layouts to isolate the effect of replacing standard headers.
+Add `--reuse-modules` to measure [module reuse](modules.md#reuse-the-gentest-module-between-edits).
+On the rename, the benchmark checks that the generator reused the compiled
+`gentest` module and discovered only the changed interface again.
 
 Each sample rotates the build order and uses fresh Release builds. After
 the clean build, the script rebuilds without changes, edits one test body,

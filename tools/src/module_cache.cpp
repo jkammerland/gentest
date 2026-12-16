@@ -147,6 +147,8 @@ bool ModuleCache::restore(const std::vector<std::string> &command, std::string_v
     out.close();
     const bool success = !out.has_error();
     out.clear_error();
+    if (success)
+        identity_ = bytes.take_front(32).str();
     return success;
 }
 
@@ -166,11 +168,11 @@ int ModuleCache::run(const std::string &program, llvm::ArrayRef<llvm::StringRef>
     return rc;
 }
 
-void ModuleCache::store(const fs::path &pcm) const {
+void ModuleCache::store(const fs::path &pcm) {
     if (path_.empty() || input_fingerprint(inputs_) != fingerprint_)
         return;
     if (auto file = llvm::MemoryBuffer::getFile(pcm.string(), false, false))
-        snapshot::write_snapshot(path_, key_, (*file)->getBuffer());
+        identity_ = snapshot::write_snapshot(path_, key_, (*file)->getBuffer());
 }
 
 } // namespace gentest::codegen

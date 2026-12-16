@@ -7,6 +7,7 @@ import argparse
 import json
 import os
 import platform
+import re
 from pathlib import Path
 import shutil
 import statistics
@@ -112,12 +113,23 @@ def account(actions: list[dict], layout: str, step: str, groups: int) -> dict:
                 bmi_s=seconds(".bmi"), link_s=seconds("suite"))
 
 
+def verify_reuse(log: str, step: str, groups: int) -> int:
+    hits = sorted(Path(source).name for source in re.findall(r"discovery hit for '([^']+)'", log))
+    expected = sorted(f"orders{i:03}.cppm" for i in range(1, groups)) if step == "declaration" else []
+    if hits != expected or log.count("reused precompiled module 'gentest'") != int(step == "declaration"):
+        raise RuntimeError(f"{step}: expected discovery hits for {expected} and module reuse on the declaration edit, got:\n{log}")
+    return len(hits)
+
+
 def sample(root: Path, layout: str, args: argparse.Namespace, settings: dict) -> dict:
     src, build = root / "src", root / "out"
     generate(src, layout, args.groups)
     command = ["cmake", "-G", "Ninja", "-S", str(src), "-B", str(build), "-DCMAKE_BUILD_TYPE=Release",
                "-DCMAKE_CXX_COMPILER_LAUNCHER=", f"-DCMAKE_PREFIX_PATH={args.gentest_prefix}",
                f"-DGENTEST_CODEGEN_JOBS={args.jobs}", f"-DLAYOUT={layout}"]
+    reuse = args.reuse_modules and layout != "headers"
+    if reuse:
+        command.append("-DGENTEST_CODEGEN_REUSE_MODULES=ON")
     if args.codegen:
         command.append(f"-DGENTEST_CODEGEN_EXECUTABLE={args.codegen}")
     run(command)
@@ -133,6 +145,7 @@ def sample(root: Path, layout: str, args: argparse.Namespace, settings: dict) ->
     if settings.setdefault(layout, cache) != cache:
         raise RuntimeError(f"Build settings changed between samples for {layout}")
 
+    env = dict(os.environ, GENTEST_CODEGEN_LOG_CACHE="1", GENTEST_CODEGEN_LOG_PRECOMPILE="1") if reuse else None
     results = {}
     for step in ("clean", "unchanged", "body", "all-bodies", "declaration"):
         if step == "body":
@@ -147,11 +160,13 @@ def sample(root: Path, layout: str, args: argparse.Namespace, settings: dict) ->
         # Time Ninja alone, including dependency scanning and linking.
         before = read_ninja_log(build)
         start = time.perf_counter()
-        run(["ninja", "-C", str(build), f"-j{args.jobs}", "suite"])
+        log = run(["ninja", "-C", str(build), f"-j{args.jobs}", "suite"], env=env)
         wall = time.perf_counter() - start
 
         actions = ninja_actions(new_ninja_lines(before, read_ninja_log(build)))
         stats = account(actions, layout, step, args.groups)
+        if reuse:
+            stats["discovery_hits"] = verify_reuse(log, step, args.groups)
         verify_run(build / "suite", args.groups, step == "declaration")
         results[step] = dict(wall_s=wall, **stats)
         print(f"{layout:13} {step:12} {wall:8.3f}s  codegen {stats['codegen_s']:7.3f}s", flush=True)
@@ -162,6 +177,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--gentest-prefix", type=Path, required=True)
     parser.add_argument("--codegen", type=Path)
+    parser.add_argument("--reuse-modules", action="store_true", help="Require module and discovery reuse on Linux")
     parser.add_argument("--groups", type=int, default=24)
     parser.add_argument("--jobs", type=int, default=8)
     parser.add_argument("--samples", type=int, default=3)

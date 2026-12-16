@@ -17,6 +17,7 @@
 #include <system_error>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 namespace gentest::codegen {
 namespace {
@@ -263,12 +264,16 @@ std::string DiscoveryCache::generator_id(const char *program) {
     return snapshot::binary_id(llvm::sys::fs::getMainExecutable(program, &anchor));
 }
 
-DiscoveryCache::DiscoveryCache(const CollectorOptions &options, std::string_view generator, std::size_t slot, std::string_view context)
-    : registration_(options.textual_registration_outputs[slot]),
+DiscoveryCache::DiscoveryCache(const CollectorOptions &options, std::string_view generator, std::size_t slot, DiscoveryContext context)
+    : registration_(options.module_importer_registration ? options.module_registration_outputs[slot]
+                                                         : options.textual_registration_outputs[slot]),
+      module_arg_(context.module_arg),
       fallback_(slot < options.scan_slot_kinds.size() && options.scan_slot_kinds[slot] == "fallback-header") {
     path_ = options.tu_output_dir / ".gentest-discovery" / (std::to_string(slot) + ".bin");
     append(key_, generator);
-    append(key_, context);
+    append(key_, options.module_importer_registration ? "module" : "textual");
+    append(key_, options.discover_mocks ? "with-mocks" : "tests");
+    append(key_, context.fingerprint);
     append(key_, fs::current_path().generic_string());
     append(key_, registration_.generic_string());
     append(key_, clang::getClangFullVersion());
@@ -285,19 +290,32 @@ void DiscoveryCache::observe(clang::CompilerInstance &compiler) {
     auto       &pp       = compiler.getPreprocessor();
     const auto &frontend = compiler.getFrontendOpts();
     const auto &search   = compiler.getHeaderSearchOpts();
+    // A module slot may use exactly the private PCM whose snapshot digest is in the key.
+    const auto &modules       = search.PrebuiltModuleFiles;
+    const bool  known_modules = module_arg_.empty() ? modules.empty()
+                                                    : modules.size() == 1 && modules.begin()->first == "gentest" &&
+                                                          module_arg_ == "-fmodule-file=gentest=" + modules.begin()->second;
     usable_ = compiler.getPreprocessorOpts().ImplicitPCHInclude.empty() && search.VFSOverlayFiles.empty() && !search.ImplicitModuleMaps &&
-              search.PrebuiltModuleFiles.empty() && search.PrebuiltModulePaths.empty() && frontend.ModuleMapFiles.empty() &&
-              frontend.ModuleFiles.empty() && frontend.Plugins.empty() && frontend.AddPluginActions.empty();
+              known_modules && search.PrebuiltModulePaths.empty() && frontend.ModuleMapFiles.empty() && frontend.ModuleFiles.empty() &&
+              frontend.Plugins.empty() && frontend.AddPluginActions.empty();
     if (!usable_)
         return;
-    const auto args = compiler.getInvocation().getCC1CommandLine();
+    auto args = compiler.getInvocation().getCC1CommandLine();
+    // Ninja adds the BMI destination after the first build. Syntax-only
+    // discovery never writes it, even when Clang supplies a default path.
+    if (!module_arg_.empty())
+        std::erase_if(args, [](const auto &arg) { return arg.starts_with("-fmodule-output="); });
     append(key_, std::to_string(args.size()));
     for (const auto &arg : args) {
         if (arg == "-fmodules") {
             usable_ = false;
             return;
         }
-        append(key_, arg);
+        // Only the validated PCM's private path changes on every run.
+        if (!module_arg_.empty() && arg == module_arg_)
+            append(key_, "-fmodule-file=gentest=<snapshot>");
+        else
+            append(key_, arg);
     }
     append(key_, pp.getPredefines());
     pp.addPPCallbacks(std::make_unique<Inputs>(compiler.getSourceManager(), key_, usable_));

@@ -34,23 +34,27 @@ template <class Hash> std::string digest(Hash key, llvm::StringRef payload) {
     return {reinterpret_cast<const char *>(hash.data()), hash.size()};
 }
 
-template <class Hash> void write_snapshot(const std::filesystem::path &path, const Hash &key, llvm::StringRef bytes) {
+template <class Hash> std::string write_snapshot(const std::filesystem::path &path, const Hash &key, llvm::StringRef bytes) {
     // Reuse is optional. Failed writes must never spoil a successful build.
     std::error_code ec;
     std::filesystem::create_directories(path.parent_path(), ec);
     if (ec)
-        return;
+        return {};
     llvm::SmallString<256> temp;
     int                    fd = -1;
     if (llvm::sys::fs::createUniqueFile(path.string() + ".%%%%%%", fd, temp))
-        return;
+        return {};
     llvm::FileRemover    cleanup(temp);
     llvm::raw_fd_ostream os(fd, true);
-    os << digest(key, bytes) << bytes;
+    auto                 id = digest(key, bytes);
+    os << id << bytes;
     os.close();
-    if (!os.has_error() && !llvm::sys::fs::rename(temp, path.string()))
+    if (!os.has_error() && !llvm::sys::fs::rename(temp, path.string())) {
         cleanup.releaseFile();
+        return id;
+    }
     os.clear_error();
+    return {};
 }
 
 } // namespace gentest::codegen::snapshot
