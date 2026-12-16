@@ -5359,6 +5359,16 @@ _gentest_add_cmake_helper_test(
     -DGENTEST_SOURCE_DIR=${PROJECT_SOURCE_DIR})
 set_property(TEST gentest_codegen_module_provider_driver APPEND PROPERTY LABELS "codegen")
 
+if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
+    _gentest_add_cmake_helper_test(
+        gentest_codegen_module_reuse
+        ${PROJECT_SOURCE_DIR}
+        ${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckModuleReuse.cmake
+        modules
+        -DGENTEST_SOURCE_DIR=${PROJECT_SOURCE_DIR})
+    set_property(TEST gentest_codegen_module_reuse APPEND PROPERTY LABELS "codegen")
+endif()
+
 # CMake 4.4 supports the clang-cl module scanner for this Windows cross fixture.
 if(CMAKE_VERSION VERSION_GREATER_EQUAL 4.4)
     _gentest_add_cmake_helper_test(

@@ -19,8 +19,8 @@ TARGET = "module_registration_cross_primary_tests"
 EXPECTED = ["story116/consumer/cross_primary/01_set", "story116/consumer/cross_primary/02_observe"]
 
 
-def run(command: list[str]) -> str:
-    result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+def run(command: list[str], *, env: dict[str, str] | None = None) -> str:
+    result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
     if result.returncode:
         raise RuntimeError(f"{command} exited {result.returncode}:\n{result.stdout}")
     return result.stdout
@@ -55,7 +55,23 @@ def phase_seconds(step: str, actions: list[dict]) -> tuple[float, float, float]:
     return seconds(".mock_manifest.json", exclude=registration), seconds(registration), seconds(".bmi", ".o")
 
 
-def sample(root: Path, prefix: Path) -> dict[str, tuple[float, ...]]:
+def verify_module_build(step: str, log: str, reuse_modules: bool, actions: list[dict]) -> None:
+    # Older packages inspect mocks in a separate Ninja command.
+    scans = sum(
+        any(name.endswith((".mock_manifest.json", ".registration.gentest.cpp")) for name in edge["outputs"])
+        for edge in actions
+    )
+    if scans not in (1, 2) or (reuse_modules and scans != 1):
+        raise RuntimeError(f"{step}: unexpected number of module scans: {scans}")
+
+    expected_hit = reuse_modules and step in ("consumer", "provider")
+    hits = log.count("reused precompiled module 'gentest'")
+    builds = log.count("module precompile command for 'gentest':")
+    if hits != int(expected_hit) or builds != scans - int(expected_hit):
+        raise RuntimeError(f"{step}: expected reuse={expected_hit}, got {hits} hits and {builds} precompiles")
+
+
+def sample(root: Path, prefix: Path, *, reuse_modules: bool = False) -> dict[str, tuple[float, ...]]:
     src = root / "src"
     build = root / "build"
     shutil.copytree(ROOT / "tests/cmake/module_registration_cross_primary", src)
@@ -63,8 +79,10 @@ def sample(root: Path, prefix: Path) -> dict[str, tuple[float, ...]]:
         "cmake", "-G", "Ninja", "-S", str(src), "-B", str(build), "-DCMAKE_BUILD_TYPE=Release",
         "-DCMAKE_CXX_COMPILER_LAUNCHER=", "-DGENTEST_CODEGEN_JOBS=1", f"-DGENTEST_SOURCE_DIR={ROOT}",
         f"-DGENTEST_FIXTURE_PREFIX={prefix}",
+        f"-DGENTEST_CODEGEN_REUSE_MODULES={'ON' if reuse_modules else 'OFF'}",
     ])
 
+    build_env = dict(os.environ, GENTEST_CODEGEN_LOG_PRECOMPILE="1")
     results = {}
     for step in ("clean", "unchanged", "consumer", "provider"):
         if step == "consumer":
@@ -74,13 +92,16 @@ def sample(root: Path, prefix: Path) -> dict[str, tuple[float, ...]]:
 
         before = read_ninja_log(build)
         start = time.perf_counter()
-        log = run(["ninja", "-C", str(build), "-j2", TARGET])
+        log = run(["ninja", "-C", str(build), "-j2", TARGET], env=build_env)
         wall = time.perf_counter() - start
         if os.environ.get("GENTEST_CODEGEN_LOG_PRECOMPILE"):
             print(f"{step}:\n{log}", end="")
 
         actions = ninja_actions(new_ninja_lines(before, read_ninja_log(build)))
         results[step] = wall, *phase_seconds(step, actions)
+
+        if step != "unchanged":
+            verify_module_build(step, log, reuse_modules, actions)
 
         # Keep test enumeration and execution outside the timer.
         exe = str(build / TARGET)
@@ -96,6 +117,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--gentest-prefix", type=Path, required=True)
     parser.add_argument("--samples", type=int, default=3)
+    parser.add_argument("--reuse-modules", action="store_true", help="Enable reuse of the precompiled gentest module")
     args = parser.parse_args()
     if args.samples < 1:
         parser.error("--samples must be positive")
@@ -105,7 +127,7 @@ def main() -> None:
     samples = []
     for _ in range(args.samples):
         with tempfile.TemporaryDirectory() as work:
-            samples.append(sample(Path(work), args.gentest_prefix.resolve(strict=True)))
+            samples.append(sample(Path(work), args.gentest_prefix.resolve(strict=True), reuse_modules=args.reuse_modules))
         for step, values in samples[-1].items():
             print(f"{len(samples):6}   {step:12}", *(f"{value:9.3f}" for value in values), flush=True)
 

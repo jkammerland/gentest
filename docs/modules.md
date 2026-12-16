@@ -425,6 +425,20 @@ gentest_attach_codegen(<target>
 For mock targets see the
 [`gentest_add_mocks()` reference](mock_generation.md#gentest_add_mocks-reference).
 
+### Reuse the gentest module between edits
+
+On Linux with Clang, try this option if you often rebuild module tests.
+It adds work to the first build so the generator can reuse the compiled
+`gentest` module while you edit your tests.
+
+```bash
+cmake -S . -B build -G Ninja -DGENTEST_CODEGEN_REUSE_MODULES=ON
+cmake --build build
+```
+
+The cache is off by default. Each target keeps one snapshot per configuration
+in its output directory. Cleaning the build removes it.
+
 ## Other build systems
 
 This page uses CMake. Bazel (`gentest_attach_codegen_modules`,

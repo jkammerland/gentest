@@ -7,6 +7,7 @@
 #include "mock_domain_plan.hpp"
 #include "mock_manifest.hpp"
 #include "model.hpp"
+#include "module_cache.hpp"
 #include "parallel_for.hpp"
 #include "scan_utils.hpp"
 #include "source_inspection.hpp"
@@ -3820,7 +3821,8 @@ std::string precompile_identity(const clang::tooling::CommandLineArguments &comm
 }
 
 bool execute_module_precompile(const clang::tooling::CommandLineArguments &command_line, std::string_view module_name,
-                               std::string_view source_file, const std::filesystem::path &pcm_path, std::string_view working_directory) {
+                               std::string_view source_file, const std::filesystem::path &pcm_path, std::string_view working_directory,
+                               std::string_view generator = {}) {
     if (command_line.empty()) {
         gentest::codegen::log_err("gentest_codegen: failed to precompile '{}' from '{}': empty compiler command\n", module_name,
                                   source_file);
@@ -3852,10 +3854,12 @@ bool execute_module_precompile(const clang::tooling::CommandLineArguments &comma
     launch_basename                 = basename_without_extension(resolved_path);
     launch_args.front()             = resolved_path;
 
-    std::vector<llvm::StringRef> llvm_args;
-    llvm_args.reserve(launch_args.size());
-    for (const auto &arg : launch_args) {
-        llvm_args.emplace_back(arg);
+    gentest::codegen::ModuleCache cache;
+    if (!generator.empty() && is_clang_like_compiler(resolved_path) && launch_basename != "clang-cl" && !uses_cl_driver_mode(launch_args) &&
+        cache.restore(launch_args, working_directory, pcm_path, generator)) {
+        if (const auto log = get_env_value("GENTEST_CODEGEN_LOG_PRECOMPILE"); log && *log != "0")
+            gentest::codegen::log_err("gentest_codegen: reused precompiled module '{}'\n", module_name);
+        return true;
     }
 
     if (const auto log_precompile = get_env_value("GENTEST_CODEGEN_LOG_PRECOMPILE"); log_precompile && *log_precompile != "0") {
@@ -3887,7 +3891,7 @@ bool execute_module_precompile(const clang::tooling::CommandLineArguments &comma
             break;
         }
     }
-    llvm_args.clear();
+    std::vector<llvm::StringRef> llvm_args;
     llvm_args.reserve(launch_args.size());
     for (const auto &arg : launch_args) {
         llvm_args.emplace_back(arg);
@@ -3941,7 +3945,7 @@ bool execute_module_precompile(const clang::tooling::CommandLineArguments &comma
         return false;
     }
 
-    const int       rc = llvm::sys::ExecuteAndWait(resolved_path, llvm_args, std::nullopt, {}, 0, 0, &err_msg);
+    const int       rc = cache.run(resolved_path, llvm_args, err_msg);
     std::error_code restore_cwd_ec;
     std::filesystem::current_path(saved_cwd, restore_cwd_ec);
     if (restore_cwd_ec) {
@@ -4015,6 +4019,7 @@ bool execute_module_precompile(const clang::tooling::CommandLineArguments &comma
     if (rc == 0) {
         if (const auto produced_path = wait_for_pcm_output(); produced_path.has_value()) {
             if (publish_pcm_output(*produced_path)) {
+                cache.store(pcm_path);
                 return true;
             }
             gentest::codegen::log_err("gentest_codegen: precompiled module '{}' from '{}' into '{}', "
@@ -4484,6 +4489,8 @@ ParsedArguments parse_arguments(int argc, const char **argv) {
         llvm::cl::ZeroOrMore, llvm::cl::cat(category)};
     static llvm::cl::opt<std::string> depfile_option{"depfile", llvm::cl::desc("Path to the generated depfile"), llvm::cl::init(""),
                                                      llvm::cl::cat(category)};
+    static llvm::cl::opt<bool>        reuse_modules_option{"reuse-modules", llvm::cl::desc("Reuse the precompiled gentest module on Linux"),
+                                                           llvm::cl::init(false), llvm::cl::cat(category)};
     static llvm::cl::opt<bool>        incremental_option{"incremental", llvm::cl::desc("Reuse unchanged textual discovery results"),
                                                          llvm::cl::init(false), llvm::cl::cat(category)};
     static llvm::cl::opt<bool> check_option{"check", llvm::cl::desc("Validate attributes only; do not emit code"), llvm::cl::init(false),
@@ -4541,9 +4548,10 @@ ParsedArguments parse_arguments(int argc, const char **argv) {
     }
     opts.clang_args = std::move(clang_args);
     strip_shell_control_tail(opts.clang_args);
-    opts.incremental = incremental_option.getValue();
-    opts.check_only  = check_option.getValue();
-    opts.quiet_clang = quiet_clang_option.getValue();
+    opts.reuse_modules = reuse_modules_option.getValue();
+    opts.incremental   = incremental_option.getValue();
+    opts.check_only    = check_option.getValue();
+    opts.quiet_clang   = quiet_clang_option.getValue();
     if (scan_deps_executable_option.getNumOccurrences() != 0 && !scan_deps_executable_option.getValue().empty()) {
         opts.clang_scan_deps_executable = std::filesystem::path{scan_deps_executable_option.getValue()};
     } else if (const auto scan_deps_env = get_env_value("GENTEST_CODEGEN_CLANG_SCAN_DEPS"); scan_deps_env && !scan_deps_env->empty()) {
@@ -6151,6 +6159,11 @@ int run_codegen_tool(int argc, const char **argv) {
             return true;
         };
 
+        std::string module_generator;
+#if defined(__linux__)
+        if (!options.module_registration_outputs.empty() && options.reuse_modules)
+            module_generator = gentest::codegen::DiscoveryCache::generator_id(argv[0]);
+#endif
         build_external_named_module_pcm = [&](std::string_view module_name, const ModuleResolutionContext &context) -> bool {
             const ExternalModuleCacheKey cache_key{std::string(module_name), context.owner_key};
             auto                        &state = external_module_build_states[cache_key];
@@ -6204,8 +6217,10 @@ int run_codegen_tool(int argc, const char **argv) {
                 state                                                = ModuleBuildState::Built;
                 return true;
             }
+            const bool cacheable = module_name == "gentest" && module_source->imported_modules.empty();
             if (!execute_module_precompile(precompile_command, module_name, module_source->source_path.string(), module_source->pcm_path,
-                                           external_working_directory)) {
+                                           external_working_directory,
+                                           cacheable ? std::string_view{module_generator} : std::string_view{})) {
                 state = ModuleBuildState::Failed;
                 return false;
             }

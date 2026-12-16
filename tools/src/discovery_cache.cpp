@@ -1,5 +1,7 @@
 #include "discovery_cache.hpp"
 
+#include "cache_snapshot.hpp"
+
 #include <clang/Basic/Version.h>
 #include <clang/Frontend/CompilerInstance.h>
 #include <clang/Frontend/FrontendActions.h>
@@ -9,13 +11,8 @@
 #include <clang/Tooling/Tooling.h>
 #include <cstdint>
 #include <cstring>
-#include <llvm/ADT/SmallString.h>
-#include <llvm/Config/llvm-config.h>
 #include <llvm/Support/FileSystem.h>
-#include <llvm/Support/FileUtilities.h>
 #include <llvm/Support/MemoryBuffer.h>
-#include <llvm/Support/raw_ostream.h>
-#include <llvm/Support/xxhash.h>
 #include <memory>
 #include <system_error>
 #include <type_traits>
@@ -165,17 +162,8 @@ struct Reader {
     }
 };
 
-void append(llvm::SHA256 &key, llvm::StringRef s) {
-    key.update(std::to_string(s.size()));
-    key.update(":");
-    key.update(s);
-}
-
-std::string digest(llvm::SHA256 key, llvm::StringRef payload) {
-    key.update(payload);
-    auto hash = key.final();
-    return {reinterpret_cast<const char *>(hash.data()), hash.size()};
-}
+using snapshot::append;
+using snapshot::digest;
 
 // A depfile alone misses changes such as a new, higher-priority include
 // or a previously false __has_include. Replay preprocessing and fingerprint
@@ -272,14 +260,7 @@ void prepare_header_input(clang::CompilerInstance &compiler) {
 
 std::string DiscoveryCache::generator_id(const char *program) {
     static int anchor;
-    auto       binary = llvm::MemoryBuffer::getFile(llvm::sys::fs::getMainExecutable(program, &anchor), false, false);
-    if (!binary)
-        return {};
-#if LLVM_VERSION_MAJOR >= 23
-    return std::to_string(llvm::xxh3_64bits(reinterpret_cast<const uint8_t *>((*binary)->getBufferStart()), (*binary)->getBufferSize()));
-#else
-    return std::to_string(llvm::xxh3_64bits((*binary)->getBuffer()));
-#endif
+    return snapshot::binary_id(llvm::sys::fs::getMainExecutable(program, &anchor));
 }
 
 DiscoveryCache::DiscoveryCache(const CollectorOptions &options, std::string_view generator, std::size_t slot, std::string_view context)
@@ -357,21 +338,6 @@ void DiscoveryCache::store(Discovery &result) const {
     Writer writer;
     writer(result.cases, result.fixtures, result.dependencies);
 
-    // Reuse is optional. Failed writes must never spoil a successful build.
-    std::error_code ec;
-    fs::create_directories(path_.parent_path(), ec);
-    if (ec)
-        return;
-    llvm::SmallString<256> temp;
-    int                    fd = -1;
-    if (llvm::sys::fs::createUniqueFile(path_.string() + ".%%%%%%", fd, temp))
-        return;
-    llvm::FileRemover    cleanup(temp);
-    llvm::raw_fd_ostream os(fd, true);
-    os << digest(key_, writer.bytes) << writer.bytes;
-    os.close();
-    if (!os.has_error() && !llvm::sys::fs::rename(temp, path_.string()))
-        cleanup.releaseFile();
-    os.clear_error();
+    snapshot::write_snapshot(path_, key_, writer.bytes);
 }
 } // namespace gentest::codegen

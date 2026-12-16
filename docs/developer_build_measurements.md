@@ -225,8 +225,11 @@ Use a Linux gentest install built with public modules and the generator.
 Set `GENTEST_PREFIX` to that install, and use the same Clang toolchain.
 
 ```bash
-CXX=clang++ python3 scripts/bench_module_registration.py \
-  --gentest-prefix "$GENTEST_PREFIX" --samples 3
+export CXX=clang++
+python3 scripts/bench_module_registration.py --gentest-prefix "$GENTEST_PREFIX"
+
+# Compare the cold build cost and edit times with module reuse enabled.
+python3 scripts/bench_module_registration.py --gentest-prefix "$GENTEST_PREFIX" --reuse-modules
 ```
 
 Each sample builds a fresh copy of the
@@ -234,13 +237,14 @@ Each sample builds a fresh copy of the
 in Release mode with two Ninja jobs and one codegen worker. After an
 unchanged build, the script edits a test in the importing module
 (`consumer`), then the fixture it imports (`provider`). It verifies both
-case names and runs the suite after every build.
+case names and runs the suite after every build. With reuse enabled, it
+checks that both edits reuse the compiled `gentest` module.
 
 `wall` times the Ninja build, excluding configure and test execution.
 `register` includes any mock checks performed during test registration.
-`inspect` counts only separate mock inspection commands. `compile` sums Ninja's compiler times, including
-compiled module interfaces. Commands can overlap. For a separate diagnostic
-run, set `GENTEST_CODEGEN_LOG_PRECOMPILE=1` to see which modules the
+`inspect` counts only separate mock inspection commands.
+`compile` sums Ninja's compiler times, including compiled module interfaces.
+Commands can overlap. Set `GENTEST_CODEGEN_LOG_PRECOMPILE=1` to see which modules the
 generator precompiles during each command.
 
 ### Compare the repository's tests

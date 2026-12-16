@@ -58,6 +58,21 @@ class DeveloperCycleBenchmarkTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "missed consumer"):
             modules.phase_seconds("consumer", actions[:4])
 
+    def test_module_benchmark_requires_actual_reuse_on_edits(self):
+        hit = "gentest_codegen: reused precompiled module 'gentest'"
+        miss = "gentest_codegen: module precompile command for 'gentest':"
+        split = [{"outputs": ["test.mock_manifest.json"]}, {"outputs": ["test.registration.gentest.cpp"]}]
+        combined = [{"outputs": [*split[0]["outputs"], *split[1]["outputs"]]}]
+        modules.verify_module_build("clean", miss + miss, False, split)
+        modules.verify_module_build("clean", miss, True, combined)
+        modules.verify_module_build("provider", hit, True, combined)
+        modules.verify_module_build("consumer", miss, False, combined)
+        with self.assertRaisesRegex(RuntimeError, "expected reuse=False"):
+            modules.verify_module_build("clean", miss, False, split)
+        for log in ("", miss, hit + miss, hit + hit):
+            with self.assertRaisesRegex(RuntimeError, "expected reuse=True"):
+                modules.verify_module_build("consumer", log, True, combined)
+
     def test_inventory_rejects_vacuous_missing_extra_and_duplicate_cases(self):
         expected = {"suite/a", "suite/b"}
         benchmark.validate_inventory(["suite/b", "suite/a"], ["suite/a", "suite/b"], expected)
