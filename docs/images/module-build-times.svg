@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="780" height="488" viewBox="0 0 780 488"
+     font-family="DejaVu Sans, sans-serif" font-size="16" fill="#192b3a" role="img" aria-labelledby="title">
+  <title id="title">C++23  ·  336 gentest cases — build times in seconds, lower is better</title>
+  <rect width="780" height="488" rx="12" fill="#f6f8fa"/>
+  <text x="22" y="33" font-size="20" font-weight="bold">C++23  ·  336 gentest cases</text>
+  <text x="758" y="32" text-anchor="end" fill="#45576b">Lower is better</text>
+  <path d="M22 48H758" stroke="#cdd7e1"/>
+  <text x="22" y="75" font-weight="bold">Rebuild after editing one test body</text>
+  <text x="153" y="104" text-anchor="end">Modules</text>
+  <rect x="168" y="89" width="34.22" height="18" rx="3" fill="#00806a"/>
+  <text x="212.22" y="104">1.18 s</text>
+  <text x="153" y="134" text-anchor="end">Headers</text>
+  <rect x="168" y="119" width="69.02" height="18" rx="3" fill="#35679d"/>
+  <text x="247.01999999999998" y="134">2.38 s</text>
+  <text x="22" y="183" font-weight="bold">Rebuild after editing all 24 implementation files</text>
+  <text x="153" y="212" text-anchor="end">Modules</text>
+  <rect x="168" y="197" width="91.64" height="18" rx="3" fill="#00806a"/>
+  <text x="269.64" y="212">3.16 s</text>
+  <text x="153" y="242" text-anchor="end">Headers</text>
+  <rect x="168" y="227" width="201.84" height="18" rx="3" fill="#35679d"/>
+  <text x="379.84000000000003" y="242">6.96 s</text>
+  <text x="22" y="291" font-weight="bold">Rebuild after renaming one test</text>
+  <text x="153" y="320" text-anchor="end">Modules</text>
+  <rect x="168" y="305" width="126.15" height="18" rx="3" fill="#00806a"/>
+  <text x="304.15" y="320">4.35 s</text>
+  <text x="153" y="350" text-anchor="end">Headers</text>
+  <rect x="168" y="335" width="132.82" height="18" rx="3" fill="#35679d"/>
+  <text x="310.82" y="350">4.58 s</text>
+  <text x="22" y="399" font-weight="bold">Clean build</text>
+  <text x="153" y="428" text-anchor="end">Modules</text>
+  <rect x="168" y="413" width="402.52" height="18" rx="3" fill="#00806a"/>
+  <text x="580.52" y="428">13.88 s</text>
+  <text x="153" y="458" text-anchor="end">Headers</text>
+  <rect x="168" y="443" width="511.56" height="18" rx="3" fill="#35679d"/>
+  <text x="689.56" y="458">17.64 s</text>
+</svg>
