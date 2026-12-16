@@ -201,7 +201,7 @@ failures. A process killed before cleanup can leave its directory behind.
 ## When shared fixtures are set up
 
 The first selected case that needs a shared fixture triggers its setup.
-A [static skip](assertions.md) needs no fixtures. A runtime skip can
+A case [marked `skip`](assertions.md) needs no fixtures. A runtime skip can
 leave an initialized fixture for later cases, including repeats.
 
 Setup runs at most once per invocation, even if it fails. At the end

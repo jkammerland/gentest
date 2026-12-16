@@ -1382,8 +1382,8 @@ void TestCaseCollector::run(const MatchFinder::MatchResult &result) {
         const auto main_file = sm->getFilename(sm->getFileLoc(loc));
         if (in_main_file && !is_header_like_path(main_file)) {
             had_error_ = true;
-            report("Gentest attributes in an authored .cpp are not supported by header-declaration registration; annotate the header "
-                   "declaration instead");
+            report(
+                "Gentest attributes belong on declarations in headers. Move the attribute from the .cpp file to the header declaration.");
             return;
         }
         if (!func->hasExternalFormalLinkage()) {
@@ -1787,7 +1787,7 @@ void TestCaseCollector::run(const MatchFinder::MatchResult &result) {
         }
         if (!value_axis_names.insert(name).second) {
             had_error_ = true;
-            report(fmt::format("duplicate parameter axis for '{}'", name));
+            report(fmt::format("parameter '{}' has more than one list of values", name));
             return false;
         }
         return true;
@@ -2014,7 +2014,7 @@ void TestCaseCollector::run(const MatchFinder::MatchResult &result) {
     const auto report_axis_literal = [&](std::string_view origin, const std::string &name, std::string_view role, std::string_view text,
                                          std::string_view expected) {
         had_error_ = true;
-        report(fmt::format("{} for '{}': {} '{}' is not {}; axis values are computed during code generation, so named constants and "
+        report(fmt::format("{} for '{}': {} '{}' is not {}; parameter values are computed during code generation, so named constants and "
                            "expressions are not supported",
                            origin, name, role, text, expected));
     };
@@ -2469,9 +2469,7 @@ void FixtureDeclCollector::run(const MatchFinder::MatchResult &result) {
     if (header_declaration_registration_ && sm->isWrittenInMainFile(loc) && !is_header_like_path(sm->getFilename(sm->getFileLoc(loc))) &&
         (!attrs.gentest.empty() || !attrs.mis_scoped_gentest.empty())) {
         had_error_ = true;
-        report(*record, *sm,
-               "Gentest fixture attributes in an authored .cpp are not supported by header-declaration registration; annotate the header "
-               "definition instead");
+        report(*record, *sm, "Move the fixture definition and its gentest attributes from the .cpp file to a header.");
         return;
     }
 

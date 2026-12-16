@@ -2183,7 +2183,7 @@ gentest_add_check_death(
     NAME gentest_codegen_invalid_axis_duplicate_axis
     NO_EMULATOR
     PROG ${_gentest_codegen_prog}
-    REQUIRED_SUBSTRING "duplicate parameter axis for 'i'"
+    REQUIRED_SUBSTRING "parameter 'i' has more than one list of values"
     ARGS
         --check
         --compdb

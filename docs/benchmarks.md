@@ -64,7 +64,7 @@ List the cases, then select measurements by kind or by name.
 ```
 
 An unfiltered run executes tests first, then benchmarks, then jitter cases.
-Each measured case runs once in inventory order. Use `--kind=test` to skip
+Benchmarks and jitter tests each run once in name order within their group. Use `--kind=test` to skip
 measurements. [Repeat and shuffle](runner_workflows.md#shuffle-and-repeat) apply only to tests.
 
 ## Read the results
@@ -160,7 +160,7 @@ for defaults and limits.
 
 ### Keep CTest runs short
 
-[CTest discovery](discover_tests.md) registers measured cases individually.
+[CTest discovery](discover_tests.md) registers each benchmark and jitter test separately.
 Pass shorter settings to CTest and use the executable directly for longer
 measurements. Ordinary tests ignore these options.
 
@@ -491,7 +491,7 @@ bench,bench.summary,0,execution_mode,string,calibrated
 
 ### Keep stdout for the report
 
-With `--report-format=json` or `csv` and a selection of measured cases, stdout
+When you select only benchmarks or jitter tests and request JSON or CSV, stdout
 carries only the report, so you can redirect it to a file:
 
 - Skip and blocked lines, failure messages, `Rerun:` lines, notes, GitHub

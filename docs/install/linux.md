@@ -268,7 +268,7 @@ installed package:
 
 | Example | What it shows |
 | --- | --- |
-| [Parameter matrices](../../examples/parameterized/) | Independent value axes, paired input/expected rows, and type/container matrices. |
+| [Parameter matrices](../../examples/parameterized/) | Combinations of values, paired input/expected rows, and type/container matrices. |
 | [Fixtures](../../examples/fixtures/) | Fresh local state, shared suite setup, and several fixture parameters inferred from a free function's signature. |
 | [Mocks](../../examples/mocking/) | A mock target, argument matching, return values and call counts. |
 

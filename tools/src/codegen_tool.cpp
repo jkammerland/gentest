@@ -4802,7 +4802,7 @@ int run_codegen_tool(int argc, const char **argv) {
     if (parsed_arguments.removed_no_include_sources_requested) {
         gentest::codegen::log_err_raw(
             "gentest_codegen: --no-include-sources/GENTEST_NO_INCLUDE_SOURCES was removed with legacy manifest mode in gentest 2.0.0; "
-            "additive header-declaration registration keeps authored sources in normal compilation units\n");
+            "gentest compiles your source files separately from the generated registration files\n");
         return 1;
     }
     diagnose_missing_mock_phase_manifest(parsed_arguments.mock_phase, options);
@@ -4944,7 +4944,7 @@ int run_codegen_tool(int argc, const char **argv) {
         }
         if (!options.module_wrapper_outputs.empty()) {
             gentest::codegen::log_err_raw(
-                "gentest_codegen: --mock-registration-manifest is only supported with module importer registration outputs\n");
+                "gentest_codegen: --mock-registration-manifest is only supported with module registration outputs\n");
             return 1;
         }
         if (!options.mock_registry_path.empty() || !options.mock_impl_path.empty() || !options.mock_public_header_path.empty() ||
@@ -5269,10 +5269,10 @@ int run_codegen_tool(int argc, const char **argv) {
             const auto &registration_output = options.header_registration_outputs[i];
             auto        slot_commands       = get_expanded_compile_commands_for_file(registration_output.string());
             if (slot_commands.size() != 1) {
-                gentest::codegen::log_err(
-                    "gentest_codegen: additive scan slot '{}' requires exactly one target-unique compile command for '{}'; found {}\n",
-                    i < options.compile_context_ids.size() ? options.compile_context_ids[i] : fmt::format("slot {}", i),
-                    registration_output.string(), slot_commands.size());
+                gentest::codegen::log_err("gentest_codegen: input '{}': expected one compile command for '{}', found {}\n",
+                                          i < options.compile_context_ids.size() ? options.compile_context_ids[i]
+                                                                                 : fmt::format("slot {}", i),
+                                          registration_output.string(), slot_commands.size());
                 return 1;
             }
 
@@ -5297,7 +5297,7 @@ int run_codegen_tool(int argc, const char **argv) {
                 semantic_compile_context_fingerprint(direct_compile_commands[i].front(), options.sources[i]);
             if (scan_fingerprint != compile_context_fingerprints[i]) {
                 gentest::codegen::log_err(
-                    "gentest_codegen: additive scan slot '{}' could not preserve its normalized semantic compile context while "
+                    "gentest_codegen: input '{}': compiler settings changed while "
                     "retargeting '{}' to '{}': generated={}, scan={}\n",
                     i < options.compile_context_ids.size() ? options.compile_context_ids[i] : fmt::format("slot {}", i),
                     registration_output.string(), options.sources[i], compile_context_fingerprints[i], scan_fingerprint);
@@ -5316,11 +5316,12 @@ int run_codegen_tool(int argc, const char **argv) {
             std::string missing_token;
             if (!adjusted_scan_preserves_semantic_context(direct_compile_commands[i].front(), options.sources[i], scan_command_lines[i],
                                                           missing_token)) {
-                gentest::codegen::log_err(
-                    "gentest_codegen: additive scan slot '{}' lost semantic compile-context token '{}' while constructing the "
-                    "host-Clang scan for '{}'; selected fingerprint={}\n",
-                    i < options.compile_context_ids.size() ? options.compile_context_ids[i] : fmt::format("slot {}", i), missing_token,
-                    options.sources[i], compile_context_fingerprints[i]);
+                const std::string_view     token          = missing_token;
+                constexpr std::string_view operand_prefix = "operand=";
+                const auto problem = token.starts_with(operand_prefix)
+                                         ? fmt::format("the scan no longer treats '{}' as a filename", token.substr(operand_prefix.size()))
+                                         : fmt::format("missing compiler argument '{}'", token);
+                gentest::codegen::log_err("gentest_codegen: cannot scan '{}': {}\n", options.sources[i], problem);
                 return 1;
             }
         }
@@ -5617,7 +5618,7 @@ int run_codegen_tool(int argc, const char **argv) {
             }
             if (!shape.exported_module_declaration) {
                 gentest::codegen::log_err(
-                    "gentest_codegen: module registration input '{}' is a module implementation unit; module importer registration "
+                    "gentest_codegen: module registration input '{}' is a module implementation unit; module registration "
                     "requires a primary module interface unit\n",
                     options.sources[idx]);
                 return 1;
@@ -5625,7 +5626,7 @@ int run_codegen_tool(int argc, const char **argv) {
             if (shape.module_name->find(':') != std::string::npos) {
                 gentest::codegen::log_err(
                     "gentest_codegen: module registration input '{}' declares module partition '{}'; partitions are not supported by "
-                    "module importer registration\n",
+                    "module registration\n",
                     options.sources[idx], *shape.module_name);
                 return 1;
             }
@@ -5743,9 +5744,8 @@ int run_codegen_tool(int argc, const char **argv) {
         std::ranges::any_of(imported_named_modules_by_source, [](const auto &imports) { return !imports.empty(); });
 
     if (options.header_declaration_registration && has_any_named_module_imports) {
-        gentest::codegen::log_err_raw(
-            "gentest_codegen: header-declaration registration does not support sources with active named-module imports; "
-            "use the MODULE_REGISTRATION path for module-authored tests\n");
+        gentest::codegen::log_err_raw("gentest_codegen: header registration does not support sources with active named-module imports. "
+                                      "Use MODULE_REGISTRATION for tests declared in a named module.\n");
         return 1;
     }
 

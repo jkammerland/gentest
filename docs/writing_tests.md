@@ -260,7 +260,7 @@ For class attributes, see [fixture lifetimes](fixtures.md#lifetimes).
 | `geom` (aliases `geomspace`, `geospace`) | name, start, factor, count | A geometric sequence of `count` values. |
 | `logspace` | name, start exponent, end exponent, count, optional base | `count` values spaced evenly on a log scale (base 10 by default). |
 | `template` | a template parameter name, then arguments | One case per template argument. |
-| `tag`, `death`, `owner`, `req` (alias `requires`), `skip` | see [Tags and metadata](#tags-and-metadata) | Tags, death-test behavior, owner, requirements and static skip. |
+| `tag`, `death`, `owner`, `req` (alias `requires`), `skip` | see [Tags and metadata](#tags-and-metadata) | Tags, death-test behavior, owner, requirements and skip reasons. |
 
 `baseline` and `items_per_call` need `bench` or `jitter` on the same
 declaration. `bench_once`, `bench_warmup` and `bench_time` need `bench` and

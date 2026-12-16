@@ -20,12 +20,12 @@ build/examples/parameterized/gentest_parameterized --repeat=2 --shuffle --seed 1
 
 | Function | Attributes | Cases |
 | --- | --- | --- |
-| `filledVector` | Two independent axes, `parameters(count, 0, 1, 4)` and `parameters(value, -1, 0, 1)` | 9, one per combination |
+| `filledVector` | `parameters(count, 0, 1, 4)` and `parameters(value, -1, 0, 1)` | 9, one per combination |
 | `clampRows` | `parameters_pack((input, expected), ...)` with five rows, including both boundaries and out-of-range inputs | 5, one per row |
 | `pushPop` | `template(T, int, long)` and `template(Container, std::vector, std::deque)` | 4, one per type and container |
 
-Separate axes form a Cartesian product. Rows keep values that belong together,
-such as an input and its expected result, in one case.
+Use separate lists to test every combination. Use rows to pair each input
+with its expected result.
 
 Empty containers and zero values are deliberate. For an empty container the
 `std::all_of` check is trivially true, so a separate size assertion checks that

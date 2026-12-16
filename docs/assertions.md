@@ -365,7 +365,7 @@ Allure reports.
 
 ### Static skip
 
-A static skip is a case with the `skip` attribute:
+Use the `skip` attribute to skip a case before it starts.
 
 ```cpp
 #pragma once

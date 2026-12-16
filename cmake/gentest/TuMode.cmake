@@ -484,7 +484,7 @@ function(_gentest_prepare_header_declaration_mode)
     if("${_gentest_output_dir}" MATCHES "\\$<")
         message(FATAL_ERROR
             "gentest_attach_codegen(${GENTEST_TARGET}): OUTPUT_DIR contains generator expressions, which is not supported by "
-            "header-declaration registration. Pass a concrete OUTPUT_DIR.")
+            "header registration. Pass a concrete OUTPUT_DIR.")
     endif()
 
     _gentest_normalize_path_and_key("${_gentest_output_dir}" "${CMAKE_CURRENT_BINARY_DIR}" _gentest_outdir_abs _gentest_outdir_key)
@@ -502,7 +502,7 @@ function(_gentest_prepare_header_declaration_mode)
     list(LENGTH GENTEST_TUS _gentest_tu_count)
     if(_gentest_tu_count EQUAL 0)
         message(FATAL_ERROR
-            "gentest_attach_codegen(${GENTEST_TARGET}): header-declaration registration requires at least one scan slot.")
+            "gentest_attach_codegen(${GENTEST_TARGET}): provide at least one source file or header to scan.")
     endif()
     math(EXPR _gentest_last_tu "${_gentest_tu_count} - 1")
     foreach(_gentest_idx RANGE 0 ${_gentest_last_tu})
@@ -1048,13 +1048,12 @@ function(gentest_attach_codegen target)
         if(_gentest_removed_arg STREQUAL "OUTPUT")
             message(FATAL_ERROR
                 "gentest_attach_codegen(${target}): OUTPUT manifest/single-TU mode was removed in gentest 2.0.0. "
-                "Omit OUTPUT to use additive header-declaration registration; pass OUTPUT_DIR only to select its concrete "
-                "generated-output root.")
+                "Omit OUTPUT to use header registration. Use OUTPUT_DIR to choose where to write generated files.")
         endif()
         if(_gentest_removed_arg STREQUAL "NO_INCLUDE_SOURCES")
             message(FATAL_ERROR
                 "gentest_attach_codegen(${target}): NO_INCLUDE_SOURCES was removed with legacy manifest mode in gentest 2.0.0. "
-                "Additive header-declaration registration keeps authored sources in their normal compilation units.")
+                "gentest compiles your source files separately from the generated registration files.")
         endif()
     endforeach()
 
@@ -1304,7 +1303,7 @@ function(gentest_attach_codegen target)
             set(_gentest_mode "module_mock_provider")
         else()
             message(FATAL_ERROR
-                "gentest_attach_codegen(${target}): named-module sources require explicit importer registration. "
+                "gentest_attach_codegen(${target}): this target contains named modules. "
                 "Call gentest_attach_codegen(${target} MODULE_REGISTRATION FILE_SET <name> ...), and export each case and fixture type.")
         endif()
     endif()
@@ -1818,7 +1817,7 @@ function(gentest_attach_codegen target)
             DEPENDS
                 ${_gentest_codegen_outputs}
                 ${_gentest_codegen_tool_depends}
-            COMMENT "Validating additive gentest artifact manifest for target ${target}")
+            COMMENT "Validating generated files for target ${target}")
         list(APPEND _gentest_codegen_target_depends "${_gentest_manifest_validation_stamp}")
     endif()
 

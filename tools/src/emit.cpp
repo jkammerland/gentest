@@ -1040,7 +1040,7 @@ bool write_header_registration_manifest(const CollectorOptions &opts) {
         return true;
     }
     if (opts.compile_context_fingerprints.size() != opts.sources.size()) {
-        log_err("gentest_codegen: additive artifact manifest expected {} compile-context fingerprints, got {}\n", opts.sources.size(),
+        log_err("gentest_codegen: header registration manifest expected {} compile-context fingerprints, got {}\n", opts.sources.size(),
                 opts.compile_context_fingerprints.size());
         return false;
     }
@@ -1618,8 +1618,7 @@ int emit(const CollectorOptions &opts, const std::vector<TestCaseInfo> &cases, c
                     registration_source += "// No gentest registrations were assigned to this translation unit.\n";
                 } else {
                     if (headers_it == declared_headers_by_source.end() || headers_it->second.empty()) {
-                        log_err("gentest_codegen: missing declaring header for additive registration source '{}'\n",
-                                registration_out.string());
+                        log_err("gentest_codegen: missing declaring header for registration source '{}'\n", registration_out.string());
                         statuses[idx] = 1;
                         return;
                     }

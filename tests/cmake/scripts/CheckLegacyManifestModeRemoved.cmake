@@ -17,9 +17,9 @@ endif()
 include("${CMAKE_CURRENT_LIST_DIR}/CheckModuleFixtureCommon.cmake")
 
 set(_output_removed "legacy manifest/single-TU mode was removed in gentest 2.0.0")
-set(_cmake_output_removed "Omit OUTPUT to use additive")
-set(_no_include_removed "additive header-declaration registration keeps authored sources in normal compilation units")
-set(_cmake_no_include_removed "Additive header-declaration")
+set(_cmake_output_removed "Omit OUTPUT to use header registration")
+set(_no_include_removed "gentest compiles your source files separately from the generated registration files")
+set(_cmake_no_include_removed "${_no_include_removed}")
 
 function(_gentest_expect_failure label)
   set(one_value_args CONTAINS)
@@ -47,6 +47,8 @@ function(_gentest_expect_failure label)
       "--- stdout ---\n${_out}\n--- stderr ---\n${_err}")
   endif()
 
+  # CMake wraps diagnostics at the terminal width.
+  string(REGEX REPLACE "[ \t\r\n]+" " " _combined "${_combined}")
   string(FIND "${_combined}" "${EXPECT_CONTAINS}" _required_pos)
   if(_required_pos EQUAL -1)
     message(FATAL_ERROR

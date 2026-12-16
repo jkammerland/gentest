@@ -89,7 +89,7 @@ outcomes below. Infrastructure errors belong to the run, not to a case.
 | pass | The case ran and recorded no failure. | a `<testcase>` with no result element | `passed` |
 | fail | An assertion or expectation failed, or the case threw. | one `<failure>` per failure message, counted in `failures` | `failed` |
 | XPASS | The case called `gentest::xfail()` but did not fail. | `<failure>` with the text `xpass` or `xpass: <reason>`, counted in `failures` | `failed` |
-| skip | A [static skip](assertions.md) (`skip("...")` attribute) or a runtime `gentest::skip()`. | `<skipped>` with the reason as `message`, counted in `skipped` | `skipped` |
+| skip | A [`skip` attribute](assertions.md) or a call to `gentest::skip()`. | `<skipped>` with the reason as `message`, counted in `skipped` | `skipped` |
 | xfail | The case called `gentest::xfail()` and then failed, as expected. | `<skipped>` with the message `xfail` or `xfail: <reason>`, counted in `skipped` | `skipped`, with an `xfail` label |
 | blocked | The case could not run or finish: a suite or global fixture it needs failed to set up, or an async case awaited a promise that was marked with `set_blocked()` or dropped unfinished. | `<error type="blocked">` with the reason as `message`, counted in `errors` | `broken`, with `blocked` and `blocked_reason` labels |
 | infrastructure error | Not a case. A runner-level error, such as a shared fixture setup or teardown failure, a report that cannot be written, or an invocation that failed before any case ran. | the message in `<system-err>`, counted in `errors` | a separate `failed` result named `gentest/infra_error/<n>` in the suite `gentest/infra` |
