@@ -146,7 +146,7 @@ struct CollectorOptions {
     // Build-owned per-source additive registration sources. These sources
     // include annotated headers and are appended to the target; they never
     // include an authored implementation source.
-    std::vector<std::filesystem::path> textual_registration_outputs;
+    std::vector<std::filesystem::path> header_registration_outputs;
     // Internal scan-slot plan aligned with `sources`: "authored-tu" or
     // "fallback-header". Empty preserves the legacy all-authored behavior.
     std::vector<std::string> scan_slot_kinds;

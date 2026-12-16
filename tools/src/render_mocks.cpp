@@ -1590,7 +1590,7 @@ MockRenderResult render_third_party_mocks(const CollectorOptions &options, const
     classes.reserve(mocks.size());
     for (const auto &cls : mocks) {
         if (cls.definition_kind != MockClassInfo::DefinitionKind::HeaderLike) {
-            result.error = fmt::format("{} mock backend only supports header/textual mock targets; '{}' is owned by named module '{}'",
+            result.error = fmt::format("{} mock backend only supports header-based mock targets; '{}' is owned by named module '{}'",
                                        backend->name, cls.qualified_name, cls.definition_module_name);
             return result;
         }

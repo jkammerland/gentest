@@ -266,12 +266,12 @@ std::string DiscoveryCache::generator_id(const char *program) {
 
 DiscoveryCache::DiscoveryCache(const CollectorOptions &options, std::string_view generator, std::size_t slot, DiscoveryContext context)
     : registration_(options.module_importer_registration ? options.module_registration_outputs[slot]
-                                                         : options.textual_registration_outputs[slot]),
+                                                         : options.header_registration_outputs[slot]),
       module_arg_(context.module_arg),
       fallback_(slot < options.scan_slot_kinds.size() && options.scan_slot_kinds[slot] == "fallback-header") {
     path_ = options.tu_output_dir / ".gentest-discovery" / (std::to_string(slot) + ".bin");
     append(key_, generator);
-    append(key_, options.module_importer_registration ? "module" : "textual");
+    append(key_, options.module_importer_registration ? "module" : "header");
     append(key_, options.discover_mocks ? "with-mocks" : "tests");
     append(key_, context.fingerprint);
     append(key_, fs::current_path().generic_string());

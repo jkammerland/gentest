@@ -216,7 +216,7 @@ if [ "$1" = "--help" ]; then
   exit 0
 fi
 for arg in "$@"; do
-  if [ "$arg" = "--incremental" ]; then
+  if [ "$arg" = "--incremental" ] || [ "$arg" = "--header-registration-output" ]; then
     echo "unknown option: $arg" >&2
     exit 1
   fi
@@ -227,4 +227,27 @@ exec "$TEST_CODEGEN" "$@"
   set(ENV{TEST_CODEGEN} "${PROG}")
   gentest_check_run_or_fail(COMMAND ${_configure} -DEXTRA=1 -DSINGLE_INPUT=OFF "-DGENTEST_CODEGEN_EXECUTABLE=${_legacy}")
   _generate(0 0 fixed stable case_extra)
+
+  # A current host tool advertises both options in a single help probe.
+  set(_current "${_work_dir}/current-codegen")
+  file(WRITE "${_current}" [=[#!/bin/sh
+if [ "$1" = "--help" ]; then
+  echo probe >> "$TEST_PROBES"
+fi
+for arg in "$@"; do
+  if [ "$arg" = "--textual-registration-output" ]; then
+    echo "expected --header-registration-output" >&2
+    exit 1
+  fi
+done
+exec "$TEST_CODEGEN" "$@"
+]=])
+  file(CHMOD "${_current}" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
+  set(ENV{TEST_PROBES} "${_work_dir}/probes")
+  gentest_check_run_or_fail(COMMAND ${_configure} -DEXTRA=1 -DSINGLE_INPUT=OFF "-DGENTEST_CODEGEN_EXECUTABLE=${_current}")
+  file(STRINGS "$ENV{TEST_PROBES}" _probes)
+  if(NOT "${_probes}" STREQUAL "probe")
+    message(FATAL_ERROR "Expected one host tool probe, got '${_probes}'")
+  endif()
+  _generate(0 3 fixed stable case_extra)
 endif()

@@ -201,9 +201,7 @@ fs::path resolve_module_wrapper_output(const CollectorOptions &opts, std::size_t
 
 fs::path resolve_module_registration_output(const CollectorOptions &opts, std::size_t idx) { return opts.module_registration_outputs[idx]; }
 
-fs::path resolve_textual_registration_output(const CollectorOptions &opts, std::size_t idx) {
-    return opts.textual_registration_outputs[idx];
-}
+fs::path resolve_header_registration_output(const CollectorOptions &opts, std::size_t idx) { return opts.header_registration_outputs[idx]; }
 
 std::string compile_context_id_for(const CollectorOptions &opts, std::size_t idx) {
     if (idx < opts.compile_context_ids.size() && !opts.compile_context_ids[idx].empty()) {
@@ -622,7 +620,7 @@ std::string additive_header_include(const CollectorOptions &opts, std::size_t sc
     return include_literal_relative_to(registration_output, header);
 }
 
-struct TextualMockPublicHeaderRenderSpec {
+struct HeaderMockPublicHeaderRenderSpec {
     fs::path    definitions_source_path;
     fs::path    public_header_output_path;
     fs::path    registry_header_output_path;
@@ -633,7 +631,7 @@ struct TextualMockPublicHeaderRenderSpec {
     bool        suppress_gentest_expect_call_macros = false;
 };
 
-std::string render_textual_mock_public_header(const TextualMockPublicHeaderRenderSpec &spec) {
+std::string render_header_mock_public_header(const HeaderMockPublicHeaderRenderSpec &spec) {
     const std::string defs_include =
         spec.include_definitions_source ? include_literal_for_path(spec.definitions_source_path) : std::string{};
     const std::string registry_include = include_literal_relative_to(spec.public_header_output_path, spec.registry_header_output_path);
@@ -1037,8 +1035,8 @@ bool write_module_registration_manifest(const CollectorOptions &opts) {
     return write_file_atomic_if_changed(opts.artifact_manifest_path, manifest);
 }
 
-bool write_textual_header_registration_manifest(const CollectorOptions &opts) {
-    if (opts.artifact_manifest_path.empty() || opts.textual_registration_outputs.empty()) {
+bool write_header_registration_manifest(const CollectorOptions &opts) {
+    if (opts.artifact_manifest_path.empty() || opts.header_registration_outputs.empty()) {
         return true;
     }
     if (opts.compile_context_fingerprints.size() != opts.sources.size()) {
@@ -1055,7 +1053,7 @@ bool write_textual_header_registration_manifest(const CollectorOptions &opts) {
     fmt::format_to(std::back_inserter(manifest), "{{\n  \"schema\": \"{}\",\n  \"sources\": [\n", artifact_manifest::kSchema);
     for (std::size_t idx = 0; idx < opts.sources.size(); ++idx) {
         const fs::path    source_path         = opts.sources[idx];
-        const fs::path    registration_output = resolve_textual_registration_output(opts, idx);
+        const fs::path    registration_output = resolve_header_registration_output(opts, idx);
         const std::string context_id          = compile_context_id_for(opts, idx);
         const std::string slot_kind           = idx < opts.scan_slot_kinds.size() ? opts.scan_slot_kinds[idx] : std::string{"authored-tu"};
         const std::string comma               = idx + 1 == opts.sources.size() ? "" : ",";
@@ -1077,7 +1075,7 @@ bool write_textual_header_registration_manifest(const CollectorOptions &opts) {
     manifest.append("  ],\n  \"artifacts\": [\n");
     for (std::size_t idx = 0; idx < opts.sources.size(); ++idx) {
         const fs::path    source_path         = opts.sources[idx];
-        const fs::path    registration_output = resolve_textual_registration_output(opts, idx);
+        const fs::path    registration_output = resolve_header_registration_output(opts, idx);
         const std::string context_id          = compile_context_id_for(opts, idx);
         const std::string comma               = idx + 1 == opts.sources.size() ? "" : ",";
         fmt::format_to(std::back_inserter(manifest),
@@ -1106,7 +1104,7 @@ bool write_artifact_manifest(const CollectorOptions &opts) {
     if (!write_module_registration_manifest(opts)) {
         return false;
     }
-    if (!write_textual_header_registration_manifest(opts)) {
+    if (!write_header_registration_manifest(opts)) {
         return false;
     }
     return true;
@@ -1177,20 +1175,20 @@ bool validate_generated_artifact_outputs(const CollectorOptions &opts, std::stri
         return false;
     };
 
-    if ((!opts.tu_output_headers.empty() || !opts.textual_registration_outputs.empty() || !opts.module_wrapper_outputs.empty() ||
+    if ((!opts.tu_output_headers.empty() || !opts.header_registration_outputs.empty() || !opts.module_wrapper_outputs.empty() ||
          !opts.module_registration_outputs.empty()) &&
         opts.tu_output_dir.empty()) {
         error = "source-associated generated artifact outputs require --tu-out-dir";
         return false;
     }
     if (!validate_source_alignment(opts.tu_output_headers, "--tu-header-output") ||
-        !validate_source_alignment(opts.textual_registration_outputs, "--textual-registration-output") ||
+        !validate_source_alignment(opts.header_registration_outputs, "--header-registration-output") ||
         !validate_source_alignment(opts.module_wrapper_outputs, "--module-wrapper-output") ||
         !validate_source_alignment(opts.module_registration_outputs, "--module-registration-output")) {
         return false;
     }
 
-    if (!opts.tu_output_dir.empty() && opts.textual_registration_outputs.empty()) {
+    if (!opts.tu_output_dir.empty() && opts.header_registration_outputs.empty()) {
         for (std::size_t idx = 0; idx < opts.sources.size(); ++idx) {
             const bool        explicit_header = idx < opts.tu_output_headers.size() && !opts.tu_output_headers[idx].empty();
             const std::string owner           = fmt::format("source slot {} '{}' ({})", idx, opts.sources[idx],
@@ -1201,9 +1199,9 @@ bool validate_generated_artifact_outputs(const CollectorOptions &opts, std::stri
         }
     }
 
-    for (std::size_t idx = 0; idx < opts.textual_registration_outputs.size(); ++idx) {
-        const std::string owner = fmt::format("source slot {} '{}' (--textual-registration-output)", idx, opts.sources[idx]);
-        if (!add_artifact(opts.textual_registration_outputs[idx], "textual header registration", owner)) {
+    for (std::size_t idx = 0; idx < opts.header_registration_outputs.size(); ++idx) {
+        const std::string owner = fmt::format("source slot {} '{}' (--header-registration-output)", idx, opts.sources[idx]);
+        if (!add_artifact(opts.header_registration_outputs[idx], "header registration", owner)) {
             return false;
         }
     }
@@ -1481,7 +1479,7 @@ int emit(const CollectorOptions &opts, const std::vector<TestCaseInfo> &cases, c
     }
 
     std::unordered_map<std::string, std::set<fs::path>> declared_headers_by_source;
-    if (!opts.textual_registration_outputs.empty()) {
+    if (!opts.header_registration_outputs.empty()) {
         for (const auto &test : cases) {
             auto &headers = declared_headers_by_source[normalize_path_key(fs::path(test.tu_filename))];
             if (!test.registration_headers.empty()) {
@@ -1601,14 +1599,14 @@ int emit(const CollectorOptions &opts, const std::vector<TestCaseInfo> &cases, c
             const bool               needs_mock_codegen_include      = source_data && source_data->needs_mock_codegen_include;
             bool                     needs_full_registration_support = !source_mocks.empty() || needs_mock_codegen_include;
 
-            if (!opts.textual_registration_outputs.empty()) {
+            if (!opts.header_registration_outputs.empty()) {
                 if (is_module_interface_source(opts, source_path)) {
-                    log_err("gentest_codegen: --textual-registration-output does not support named module source '{}'\n",
+                    log_err("gentest_codegen: --header-registration-output does not support named module source '{}'\n",
                             source_path.string());
                     statuses[idx] = 1;
                     return;
                 }
-                const fs::path registration_out = resolve_textual_registration_output(opts, idx);
+                const fs::path registration_out = resolve_header_registration_output(opts, idx);
                 if (!ensure_parent_dir(registration_out)) {
                     statuses[idx] = 1;
                     return;
@@ -1773,7 +1771,7 @@ int emit(const CollectorOptions &opts, const std::vector<TestCaseInfo> &cases, c
             if (!ensure_parent_dir(opts.mock_public_header_path)) {
                 return 1;
             }
-            const TextualMockPublicHeaderRenderSpec public_header_spec{
+            const HeaderMockPublicHeaderRenderSpec public_header_spec{
                 .definitions_source_path           = fs::path{opts.sources.front()},
                 .public_header_output_path         = opts.mock_public_header_path,
                 .registry_header_output_path       = opts.mock_registry_path,
@@ -1783,7 +1781,7 @@ int emit(const CollectorOptions &opts, const std::vector<TestCaseInfo> &cases, c
                 .suppress_gentest_auto_mock_include  = true,
                 .suppress_gentest_expect_call_macros = false,
             };
-            const std::string public_header = render_textual_mock_public_header(public_header_spec);
+            const std::string public_header = render_header_mock_public_header(public_header_spec);
             if (!write_file_atomic_if_changed(opts.mock_public_header_path, public_header)) {
                 return 1;
             }

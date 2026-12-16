@@ -70,7 +70,7 @@ list(APPEND _clang_args "${_codegen_std}" ${_public_include_args} "-I${_source_d
 gentest_check_run_or_fail(
   COMMAND "${PROG}"
     --tu-out-dir "${_generated_dir}"
-    --textual-registration-output "${_registration_source}"
+    --header-registration-output "${_registration_source}"
     --scan-slot-kind authored-tu
     --artifact-manifest "${_manifest}"
     --compile-context-id "direct_textual:${_owner_source}"
