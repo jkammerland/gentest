@@ -455,7 +455,7 @@ cc_library(
 )
 
 gentest_add_mocks(
-    name = 'gentest_consumer_textual_mocks',
+    name = 'gentest_consumer_header_mocks',
     defs = ['tests/consumer/header_mock_defs.hpp'],
     defines = ['GENTEST_BAZEL_MOCK_PRIVATE_DEFINE=1'],
     public_header = 'gentest_consumer_mocks.hpp',
@@ -464,14 +464,14 @@ gentest_add_mocks(
 )
 
 gentest_attach_codegen(
-    name = 'gentest_consumer_textual_bazel',
+    name = 'gentest_consumer_header_bazel',
     src = 'tests/consumer/cases.cpp',
     main = 'tests/consumer/main.cpp',
     source_hdrs = [
         'tests/consumer/bazel_private_case_value.hpp',
         'tests/consumer/cases.hpp',
     ],
-    mock_targets = [':gentest_consumer_textual_mocks'],
+    mock_targets = [':gentest_consumer_header_mocks'],
     deps = [':gentest_consumer_codegen_headers'],
     linkopts = _gentest_linkopts,
     source_includes = ['tests', 'tests/consumer'],

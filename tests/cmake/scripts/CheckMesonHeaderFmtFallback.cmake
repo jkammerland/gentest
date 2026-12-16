@@ -1,11 +1,11 @@
 if(NOT DEFINED SOURCE_DIR)
-  message(FATAL_ERROR "CheckMesonTextualFmtFallback.cmake: SOURCE_DIR not set")
+  message(FATAL_ERROR "CheckMesonHeaderFmtFallback.cmake: SOURCE_DIR not set")
 endif()
 if(NOT DEFINED BUILD_ROOT OR "${BUILD_ROOT}" STREQUAL "")
-  message(FATAL_ERROR "CheckMesonTextualFmtFallback.cmake: BUILD_ROOT not set")
+  message(FATAL_ERROR "CheckMesonHeaderFmtFallback.cmake: BUILD_ROOT not set")
 endif()
 if(NOT DEFINED PROG OR "${PROG}" STREQUAL "")
-  message(FATAL_ERROR "CheckMesonTextualFmtFallback.cmake: PROG not set")
+  message(FATAL_ERROR "CheckMesonHeaderFmtFallback.cmake: PROG not set")
 endif()
 
 if(WIN32)
@@ -62,12 +62,12 @@ if(NOT IS_ABSOLUTE "${_codegen}")
   get_filename_component(_codegen "${_codegen}" REALPATH BASE_DIR "${CMAKE_BINARY_DIR}")
 endif()
 if(NOT EXISTS "${_codegen}")
-  message(FATAL_ERROR "CheckMesonTextualFmtFallback.cmake: resolved codegen path does not exist: ${_codegen}")
+  message(FATAL_ERROR "CheckMesonHeaderFmtFallback.cmake: resolved codegen path does not exist: ${_codegen}")
 endif()
 
 # Keep compiler probes and consumers in the caller's build tree. Writable
 # system temporary directories may still be mounted with noexec.
-set(_scratch_root "${BUILD_ROOT}/meson_textual_fmt_fallback")
+set(_scratch_root "${BUILD_ROOT}/meson_header_fmt_fallback")
 file(REMOVE_RECURSE "${_scratch_root}")
 file(MAKE_DIRECTORY "${_scratch_root}")
 file(MAKE_DIRECTORY "${_scratch_root}/empty-pkgconfig")
@@ -142,8 +142,8 @@ execute_process(
           "CC=${_real_cc}"
           "CXX=${_real_cxx}"
           "${_meson}" compile -C "${_out_dir}" -v
-          gentest_consumer_textual_mocks_meson
-          gentest_consumer_textual_meson
+          gentest_consumer_header_mocks_meson
+          gentest_consumer_header_meson
   RESULT_VARIABLE _build_rc
   OUTPUT_VARIABLE _build_out
   ERROR_VARIABLE _build_err)
@@ -163,22 +163,22 @@ if(_fallback_include_pos EQUAL -1)
     "stderr:\n${_build_err}")
 endif()
 
-set(_consumer_bin "${_out_dir}/gentest_consumer_textual_meson")
+set(_consumer_bin "${_out_dir}/gentest_consumer_header_meson")
 if(NOT EXISTS "${_consumer_bin}")
   message(FATAL_ERROR "Expected built Meson consumer binary was not found: ${_consumer_bin}")
 endif()
 
 foreach(_expected_file IN ITEMS
-    "${_out_dir}/consumer_textual_mocks_anchor.cpp"
-    "${_out_dir}/consumer_textual_mocks_mock_registry.hpp"
-    "${_out_dir}/consumer_textual_mocks_mock_impl.hpp"
-    "${_out_dir}/consumer_textual_mocks_mock_registry__domain_0000_header.hpp"
-    "${_out_dir}/consumer_textual_mocks_mock_impl__domain_0000_header.hpp"
+    "${_out_dir}/consumer_header_mocks_anchor.cpp"
+    "${_out_dir}/consumer_header_mocks_mock_registry.hpp"
+    "${_out_dir}/consumer_header_mocks_mock_impl.hpp"
+    "${_out_dir}/consumer_header_mocks_mock_registry__domain_0000_header.hpp"
+    "${_out_dir}/consumer_header_mocks_mock_impl__domain_0000_header.hpp"
     "${_out_dir}/gentest_consumer_mocks.hpp"
-    "${_out_dir}/tu_0000_consumer_textual_cases.header_registration.gentest.cpp")
+    "${_out_dir}/tu_0000_consumer_header_cases.header_registration.gentest.cpp")
   if(NOT EXISTS "${_expected_file}")
     message(FATAL_ERROR
-      "Meson textual consumer build did not produce expected mock/codegen artifact '${_expected_file}'.\n"
+      "Meson header consumer build did not produce expected mock/codegen artifact '${_expected_file}'.\n"
       "stdout:\n${_build_out}\n"
       "stderr:\n${_build_err}")
   endif()
@@ -186,12 +186,12 @@ endforeach()
 
 foreach(_expected_depfile_flag IN ITEMS
     "--depfile"
-    "consumer_textual_mocks_mock_codegen.d"
-    "gentest_consumer_textual_meson.gentest.d")
+    "consumer_header_mocks_mock_codegen.d"
+    "gentest_consumer_header_meson.gentest.d")
   string(FIND "${_build_log}" "${_expected_depfile_flag}" _depfile_flag_pos)
   if(_depfile_flag_pos EQUAL -1)
     message(FATAL_ERROR
-      "Meson textual consumer build did not pass expected depfile argument '${_expected_depfile_flag}'.\n"
+      "Meson header consumer build did not pass expected depfile argument '${_expected_depfile_flag}'.\n"
       "stdout:\n${_build_out}\n"
       "stderr:\n${_build_err}")
   endif()
@@ -204,7 +204,7 @@ execute_process(
   ERROR_VARIABLE _list_err)
 if(NOT _list_rc EQUAL 0)
   message(FATAL_ERROR
-    "Meson textual consumer listing failed in the fmt fallback check.\n"
+    "Meson header consumer listing failed in the fmt fallback check.\n"
     "stdout:\n${_list_out}\n"
     "stderr:\n${_list_err}")
 endif()
@@ -218,7 +218,7 @@ foreach(_expected IN ITEMS
   string(FIND "${_list_out}" "${_expected}" _expected_pos)
   if(_expected_pos EQUAL -1)
     message(FATAL_ERROR
-      "Meson textual consumer listing is missing '${_expected}' in the fmt fallback check.\n"
+      "Meson header consumer listing is missing '${_expected}' in the fmt fallback check.\n"
       "stdout:\n${_list_out}")
   endif()
 endforeach()
@@ -230,7 +230,7 @@ execute_process(
   ERROR_VARIABLE _plain_test_err)
 if(NOT _plain_test_rc EQUAL 0)
   message(FATAL_ERROR
-    "Running the Meson textual consumer test case failed in the fmt fallback check.\n"
+    "Running the Meson header consumer test case failed in the fmt fallback check.\n"
     "stdout:\n${_plain_test_out}\n"
     "stderr:\n${_plain_test_err}")
 endif()
@@ -242,7 +242,7 @@ execute_process(
   ERROR_VARIABLE _mock_test_err)
 if(NOT _mock_test_rc EQUAL 0)
   message(FATAL_ERROR
-    "Running the Meson textual consumer mock case failed in the fmt fallback check.\n"
+    "Running the Meson header consumer mock case failed in the fmt fallback check.\n"
     "stdout:\n${_mock_test_out}\n"
     "stderr:\n${_mock_test_err}")
 endif()
@@ -254,7 +254,7 @@ execute_process(
   ERROR_VARIABLE _log_sink_err)
 if(NOT _log_sink_rc EQUAL 0)
   message(FATAL_ERROR
-    "Running the Meson textual consumer log sink case failed in the fmt fallback check.\n"
+    "Running the Meson header consumer log sink case failed in the fmt fallback check.\n"
     "stdout:\n${_log_sink_out}\n"
     "stderr:\n${_log_sink_err}")
 endif()
@@ -266,7 +266,7 @@ execute_process(
   ERROR_VARIABLE _bench_err)
 if(NOT _bench_rc EQUAL 0)
   message(FATAL_ERROR
-    "Running the Meson textual consumer bench failed in the fmt fallback check.\n"
+    "Running the Meson header consumer bench failed in the fmt fallback check.\n"
     "stdout:\n${_bench_out}\n"
     "stderr:\n${_bench_err}")
 endif()
@@ -278,7 +278,7 @@ execute_process(
   ERROR_VARIABLE _jitter_err)
 if(NOT _jitter_rc EQUAL 0)
   message(FATAL_ERROR
-    "Running the Meson textual consumer jitter failed in the fmt fallback check.\n"
+    "Running the Meson header consumer jitter failed in the fmt fallback check.\n"
     "stdout:\n${_jitter_out}\n"
     "stderr:\n${_jitter_err}")
 endif()
@@ -359,7 +359,7 @@ Libs:
             "TMPDIR=${_scratch_root}/tmp"
             "CC=${_real_cc}"
             "CXX=${_real_cxx}"
-            "${_meson}" compile -C "${_pkgconfig_out_dir}" -v gentest_consumer_textual_meson
+            "${_meson}" compile -C "${_pkgconfig_out_dir}" -v gentest_consumer_header_meson
     RESULT_VARIABLE _pkg_build_rc
     OUTPUT_VARIABLE _pkg_build_out
     ERROR_VARIABLE _pkg_build_err)

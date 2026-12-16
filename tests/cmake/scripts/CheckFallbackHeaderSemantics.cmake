@@ -91,7 +91,7 @@ foreach(_warning_mode IN LISTS _warning_modes)
       list(GET _kinds ${_index} _kind)
       set(_output "${_work}/generated/slot_${_index}.cpp")
       list(APPEND _outputs "${_output}")
-      list(APPEND _args --scan-slot-kind "${_kind}" --textual-registration-output "${_output}")
+      list(APPEND _args --scan-slot-kind "${_kind}" --header-registration-output "${_output}")
       gentest_fixture_make_compdb_entry(
         _entry
         DIRECTORY

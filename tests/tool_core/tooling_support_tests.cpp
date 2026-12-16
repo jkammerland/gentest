@@ -179,12 +179,12 @@ void outer() {
 
     {
         const clang::tooling::FileContentMappings mappings = {
-            {"/virtual/include/textual.hpp", R"cpp(
-namespace textual {
+            {"/virtual/include/header.hpp", R"cpp(
+namespace header {
 struct IncludedRecord {};
 using IncludedAlias = int;
 void includedFunction() {}
-} // namespace textual
+} // namespace header
 )cpp"},
             {"/virtual/system/system.hpp", R"cpp(
 namespace dependency {
@@ -194,34 +194,34 @@ void systemFunction() {}
 )cpp"},
         };
         auto ast = build_ast(R"cpp(
-#include "textual.hpp"
+#include "header.hpp"
 #include <system.hpp>
 void mainFunction() {}
 )cpp",
                              mappings, {"-I/virtual/include", "-isystem", "/virtual/system"});
-        t.expect(ast != nullptr, "textual and system include source parses");
+        t.expect(ast != nullptr, "header and system include source parses");
         if (ast != nullptr) {
             auto &context = ast->getASTContext();
 
             const auto source_only = collect_declarations(context, SourceTraversalPolicy{});
             t.expect(source_only.contains({"function", "mainFunction"}), "main-file function remains discoverable");
-            t.expect(source_only.contains({"record", "textual::IncludedRecord"}),
-                     "record traversal through a disallowed textual include preserves existing policy");
-            t.expect(!source_only.contains({"function", "textual::includedFunction"}), "disallowed textual include function is rejected");
-            t.expect(!source_only.contains({"typedef_name", "textual::IncludedAlias"}), "ordinary include alias is rejected by default");
+            t.expect(source_only.contains({"record", "header::IncludedRecord"}),
+                     "record traversal through a disallowed header include preserves existing policy");
+            t.expect(!source_only.contains({"function", "header::includedFunction"}), "disallowed header include function is rejected");
+            t.expect(!source_only.contains({"typedef_name", "header::IncludedAlias"}), "ordinary include alias is rejected by default");
 
             const auto mock_includes =
                 collect_declarations(context, SourceTraversalPolicy{.allow_includes = false, .allow_mock_includes = true});
-            t.expect(mock_includes.contains({"typedef_name", "textual::IncludedAlias"}), "mock include policy accepts textual aliases");
-            t.expect(!mock_includes.contains({"function", "textual::includedFunction"}),
+            t.expect(mock_includes.contains({"typedef_name", "header::IncludedAlias"}), "mock include policy accepts header aliases");
+            t.expect(!mock_includes.contains({"function", "header::includedFunction"}),
                      "mock include policy does not broaden function discovery");
 
-            const auto all_textual =
+            const auto all_header =
                 collect_declarations(context, SourceTraversalPolicy{.allow_includes = true, .allow_mock_includes = false});
-            t.expect(all_textual.contains({"function", "textual::includedFunction"}), "allowed textual include function is matched");
-            t.expect(all_textual.contains({"typedef_name", "textual::IncludedAlias"}), "allowed textual include alias is matched");
-            t.expect(!all_textual.contains({"record", "dependency::SystemRecord"}), "system header record remains excluded");
-            t.expect(!all_textual.contains({"function", "dependency::systemFunction"}), "system header function remains excluded");
+            t.expect(all_header.contains({"function", "header::includedFunction"}), "allowed header include function is matched");
+            t.expect(all_header.contains({"typedef_name", "header::IncludedAlias"}), "allowed header include alias is matched");
+            t.expect(!all_header.contains({"record", "dependency::SystemRecord"}), "system header record remains excluded");
+            t.expect(!all_header.contains({"function", "dependency::systemFunction"}), "system header function remains excluded");
         }
     }
 

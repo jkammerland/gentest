@@ -75,10 +75,10 @@ endforeach()
 file(READ "${_meson_file}" _meson_content)
 string(FIND "${_meson_content}" "gentest_buildsystem_codegen.py" _meson_helper_pos)
 if(NOT _meson_helper_pos EQUAL -1)
-  message(FATAL_ERROR "meson.build must not route textual codegen through scripts/gentest_buildsystem_codegen.py anymore.")
+  message(FATAL_ERROR "meson.build must not route header codegen through scripts/gentest_buildsystem_codegen.py anymore.")
 endif()
 foreach(_expected IN ITEMS
-    "meson_consumer_textual"
+    "meson_consumer_header"
     "Meson named-module support is"
     "'--tu-out-dir'"
     "'--textual-registration-output'"
@@ -90,7 +90,7 @@ foreach(_expected IN ITEMS
     "depfile:")
   string(FIND "${_meson_content}" "${_expected}" _expected_pos)
   if(_expected_pos EQUAL -1)
-    message(FATAL_ERROR "meson.build is missing expected native textual token: ${_expected}")
+    message(FATAL_ERROR "meson.build is missing expected native header token: ${_expected}")
   endif()
 endforeach()
 

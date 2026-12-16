@@ -123,7 +123,7 @@ execute_process(
   COMMAND "@PROG@"
     --compdb "@_compdb_dir@"
     --tu-out-dir "@_build_dir@"
-    --textual-registration-output "@_build_dir@/registration$.cpp"
+    --header-registration-output "@_build_dir@/registration$.cpp"
     --scan-slot-kind authored-tu
     --artifact-manifest "@_build_dir@/manifest$.json"
     --compile-context-id "native:@_src_dir@/nested/cases.cpp"

@@ -1,6 +1,6 @@
-load("@gentest//bazel:defs.bzl", "gentest_attach_codegen_textual")
+load("@gentest//bazel:defs.bzl", "gentest_attach_codegen")
 
-gentest_attach_codegen_textual(
+gentest_attach_codegen(
     name = "bad",
     src = "cases.cpp",
     source_hdrs = ["//:tests/private_case_value.hpp"],

@@ -40,14 +40,14 @@ gentest_fixture_write_file(
   "${_fake_cmake}"
   "#!/bin/sh\n"
   "mkdir -p '${_generated_public_dir}'\n"
-  "printf '%s\\n' '// materialized by fake cmake' > '${_generated_public_dir}/gentest_textual_suite_mocks.hpp'\n"
+  "printf '%s\\n' '// materialized by fake cmake' > '${_generated_public_dir}/gentest_header_suite_mocks.hpp'\n"
   "printf '%s\\n' \"$@\" >> '${_cmake_log}'\n"
   "exit 0\n")
 gentest_fixture_write_file(
   "${_fake_tidy}"
   "#!/bin/sh\n"
   "if [ \"$1\" = --version ]; then printf 'LLVM version ${_llvm_major}.0.0\\n'; exit 0; fi\n"
-  "if [ ! -f '${_generated_public_dir}/gentest_textual_suite_mocks.hpp' ]; then\n"
+  "if [ ! -f '${_generated_public_dir}/gentest_header_suite_mocks.hpp' ]; then\n"
   "  echo 'missing materialized generated surface' >&2\n"
   "  exit 3\n"
   "fi\n"
@@ -77,7 +77,7 @@ gentest_fixture_make_compdb_entry(
     clang++
     -I"${_generated_public_dir}"
     -c "${_generated_source}"
-    -o "${_build_dir}/tests/CMakeFiles/gentest_textual_suite_mocks.dir/generated/mock_surface/tu_0000_cases.gentest.cpp.o")
+    -o "${_build_dir}/tests/CMakeFiles/gentest_header_suite_mocks.dir/generated/mock_surface/tu_0000_cases.gentest.cpp.o")
 gentest_fixture_write_compdb("${_build_dir}/compile_commands.json" "${_authored_entry}" "${_generated_entry}")
 
 execute_process(
@@ -103,7 +103,7 @@ endif()
 
 file(READ "${_cmake_log}" _cmake_log_text)
 string(FIND "${_cmake_log_text}" "--target" _target_flag_pos)
-string(FIND "${_cmake_log_text}" "gentest_textual_suite_mocks" _generated_target_pos)
+string(FIND "${_cmake_log_text}" "gentest_header_suite_mocks" _generated_target_pos)
 if(_target_flag_pos EQUAL -1 OR _generated_target_pos EQUAL -1)
   message(FATAL_ERROR
     "check_clang_tidy.sh did not request the generated target recovered from an arguments-only compile database entry.\n"

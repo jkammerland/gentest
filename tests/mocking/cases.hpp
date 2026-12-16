@@ -3,7 +3,7 @@
 #include "gentest/attributes.h"
 #include "gentest/runner.h"
 #include "helper.hpp" // use mock<T> in non-annotated helper code
-#include "public/gentest_textual_suite_mocks.hpp"
+#include "public/gentest_header_suite_mocks.hpp"
 
 #include <array>
 #include <atomic>

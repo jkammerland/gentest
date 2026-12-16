@@ -90,7 +90,7 @@ foreach(_slot IN ITEMS authored-tu fallback-header)
     gentest_fixture_write_compdb("${_work}/compile_commands.json" "${_entry}")
     file(REMOVE "${_output}" "${_manifest}")
     execute_process(
-      COMMAND "${PROG}" --compdb "${_work}" --host-clang "${_clangxx}" --tu-out-dir "${_work}/generated" --artifact-manifest "${_manifest}" --scan-slot-kind "${_slot}" --textual-registration-output
+      COMMAND "${PROG}" --compdb "${_work}" --host-clang "${_clangxx}" --tu-out-dir "${_work}/generated" --artifact-manifest "${_manifest}" --scan-slot-kind "${_slot}" --header-registration-output
               "${_output}" "${_input}"
       RESULT_VARIABLE _rc
       OUTPUT_VARIABLE _out

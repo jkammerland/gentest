@@ -1,10 +1,10 @@
 if(NOT DEFINED SOURCE_DIR)
-  message(FATAL_ERROR "CheckBazelTextualConsumer.cmake: SOURCE_DIR not set")
+  message(FATAL_ERROR "CheckBazelHeaderConsumer.cmake: SOURCE_DIR not set")
 endif()
 include("${CMAKE_CURRENT_LIST_DIR}/BazelConsumerSupport.cmake")
 if(WIN32 AND NOT GENTEST_BAZEL_HELPER_CONTRACT)
   message(STATUS
-    "GENTEST_SKIP_TEST: Skipping the Bazel textual consumer execution check on Windows: the automatic local exec-tool fallback is disabled; "
+    "GENTEST_SKIP_TEST: Skipping the Bazel header consumer execution check on Windows: the automatic local exec-tool fallback is disabled; "
     "Windows consumers must register a packaged Gentest/Clang toolchain with its DLL closure.")
   return()
 endif()
@@ -23,7 +23,7 @@ else()
   find_program(_bazel NAMES bazelisk bazel bazelisk.exe bazel.exe bazelisk.cmd bazel.cmd bazelisk.bat bazel.bat)
 endif()
 if(NOT _bazel)
-  message(STATUS "GENTEST_SKIP_TEST: bazel/bazelisk not found; skipping Bazel textual consumer smoke check.")
+  message(STATUS "GENTEST_SKIP_TEST: bazel/bazelisk not found; skipping Bazel header consumer smoke check.")
   return()
 endif()
 
@@ -215,7 +215,7 @@ set(_codegen_host_clang "")
 if(DEFINED CXX_COMPILER AND NOT CXX_COMPILER STREQUAL "")
   if(NOT EXISTS "${CXX_COMPILER}")
     message(FATAL_ERROR
-      "CXX_COMPILER points to a missing clang++ executable for the Bazel textual consumer smoke check.\n"
+      "CXX_COMPILER points to a missing clang++ executable for the Bazel header consumer smoke check.\n"
       "CXX_COMPILER: ${CXX_COMPILER}")
   endif()
   _gentest_resolve_non_ccache_clang("${CXX_COMPILER}" _configured_cxx clang++-23 clang++-22 clang++-21 clang++-20 clang++-19 clang++)
@@ -235,7 +235,7 @@ if(_codegen_host_clang STREQUAL "" AND NOT "$ENV{GENTEST_BAZEL_LOCAL_CLANG}" STR
   set(_codegen_host_clang "$ENV{GENTEST_BAZEL_LOCAL_CLANG}")
   if(NOT EXISTS "${_codegen_host_clang}")
     message(FATAL_ERROR
-      "GENTEST_BAZEL_LOCAL_CLANG points to a missing clang++ executable for the Bazel textual consumer smoke check.\n"
+      "GENTEST_BAZEL_LOCAL_CLANG points to a missing clang++ executable for the Bazel header consumer smoke check.\n"
       "GENTEST_BAZEL_LOCAL_CLANG: ${_codegen_host_clang}")
   endif()
   _gentest_resolve_non_ccache_clang("${_codegen_host_clang}" _codegen_host_clang clang++-23 clang++-22 clang++-21 clang++-20 clang++-19 clang++)
@@ -253,7 +253,7 @@ endif()
 if(NOT _codegen_host_clang)
   find_program(_codegen_host_clang NAMES clang++-23 clang++-22 clang++-21 clang++-20 clang++-19 clang++)
   if(NOT _codegen_host_clang)
-    message(STATUS "GENTEST_SKIP_TEST: clang++ not found; skipping Bazel textual consumer smoke check.")
+    message(STATUS "GENTEST_SKIP_TEST: clang++ not found; skipping Bazel header consumer smoke check.")
     return()
   endif()
 endif()
@@ -268,7 +268,7 @@ get_filename_component(_clang_bin_dir "${_clang_cxx}" DIRECTORY)
 if(_use_explicit_c_compiler AND DEFINED C_COMPILER AND NOT C_COMPILER STREQUAL "")
   if(NOT EXISTS "${C_COMPILER}")
     message(FATAL_ERROR
-      "C_COMPILER points to a missing clang executable for the Bazel textual consumer smoke check.\n"
+      "C_COMPILER points to a missing clang executable for the Bazel header consumer smoke check.\n"
       "C_COMPILER: ${C_COMPILER}")
   endif()
   _gentest_resolve_non_ccache_clang("${C_COMPILER}" _clang_cc clang-23 clang-22 clang-21 clang-20 clang-19 clang)
@@ -283,7 +283,7 @@ else()
 endif()
 if(NOT _clang_cc)
   message(FATAL_ERROR
-    "Failed to locate a clang executable adjacent to the resolved host clang for the Bazel textual consumer smoke check.\n"
+    "Failed to locate a clang executable adjacent to the resolved host clang for the Bazel header consumer smoke check.\n"
     "Bazel local clang: ${_clang_cxx}\n"
     "clang bin dir: ${_clang_bin_dir}")
 endif()
@@ -298,7 +298,7 @@ if(_resource_dir STREQUAL "")
     OUTPUT_STRIP_TRAILING_WHITESPACE)
   if(NOT _resource_rc EQUAL 0 OR _resource_out STREQUAL "")
     message(FATAL_ERROR
-      "Failed to query clang resource dir for the Bazel textual consumer smoke check.\n"
+      "Failed to query clang resource dir for the Bazel header consumer smoke check.\n"
       "stdout:\n${_resource_out}\n"
       "stderr:\n${_resource_err}")
   endif()
@@ -307,7 +307,7 @@ endif()
 _gentest_resolve_llvm_cmake_dirs("${_clang_cxx}" _llvm_dir _clang_dir)
 if(_llvm_dir STREQUAL "" OR _clang_dir STREQUAL "")
   message(FATAL_ERROR
-    "Failed to locate supported LLVM/Clang CMake package directories for the Bazel textual consumer smoke check.\n"
+    "Failed to locate supported LLVM/Clang CMake package directories for the Bazel header consumer smoke check.\n"
     "host clang: ${_clang_cxx}\n"
     "LLVM_DIR: ${_llvm_dir}\n"
     "Clang_DIR: ${_clang_dir}")
@@ -319,7 +319,7 @@ endif()
 set(_tool_path "${_clang_bin_dir}${_path_sep}$ENV{PATH}")
 get_filename_component(_source_parent "${SOURCE_DIR}" DIRECTORY)
 string(RANDOM LENGTH 12 ALPHABET 0123456789abcdef _bazel_run_id)
-set(_bazel_smoke_root "${_source_parent}/.bazel-smoke-textual-${_bazel_run_id}")
+set(_bazel_smoke_root "${_source_parent}/.bazel-smoke-header-${_bazel_run_id}")
 set(_bazel_output_root "${_bazel_smoke_root}/output")
 set(_bazel_repo_contents_cache "${_bazel_smoke_root}/repo-cache")
 file(MAKE_DIRECTORY "${_bazel_output_root}")
@@ -358,8 +358,8 @@ set(_gentest_bazel_build_args
   build
   --repo_contents_cache=${_bazel_repo_contents_cache}
   ${_gentest_bazel_build_flags}
-  //:gentest_consumer_textual_mocks
-  //:gentest_consumer_textual_bazel
+  //:gentest_consumer_header_mocks
+  //:gentest_consumer_header_bazel
   //:gentest_consumer_header_only_bazel)
 
 execute_process(
@@ -382,7 +382,7 @@ execute_process(
   ERROR_VARIABLE _build_err)
 if(NOT _build_rc EQUAL 0)
   message(FATAL_ERROR
-    "Bazel build failed for gentest_consumer_textual_bazel.\n"
+    "Bazel build failed for gentest_consumer_header_bazel.\n"
     "bazel: ${_bazel}\n"
     "bazel version: ${_bazel_version_text}\n"
     "bootstrap clang: ${_clang_cc}\n"
@@ -419,7 +419,7 @@ execute_process(
   OUTPUT_STRIP_TRAILING_WHITESPACE)
 if(NOT _bazel_bin_rc EQUAL 0 OR _bazel_bin_out STREQUAL "")
   message(FATAL_ERROR
-    "Failed to resolve bazel-bin for the Bazel textual consumer smoke check.\n"
+    "Failed to resolve bazel-bin for the Bazel header consumer smoke check.\n"
     "bazel: ${_bazel}\n"
     "bazel version: ${_bazel_version_text}\n"
     "output root: ${_bazel_output_root}\n"
@@ -427,29 +427,29 @@ if(NOT _bazel_bin_rc EQUAL 0 OR _bazel_bin_out STREQUAL "")
     "stderr:\n${_bazel_bin_err}")
 endif()
 file(TO_CMAKE_PATH "${_bazel_bin_out}" _bazel_bin_dir)
-set(_consumer_binary_base "${_bazel_bin_dir}/gentest_consumer_textual_bazel")
+set(_consumer_binary_base "${_bazel_bin_dir}/gentest_consumer_header_bazel")
 _gentest_resolve_bazel_binary_path("${_consumer_binary_base}" _consumer_binary)
 if(_consumer_binary STREQUAL "")
-  message(FATAL_ERROR "Expected Bazel textual consumer binary not found: ${_consumer_binary_base}")
+  message(FATAL_ERROR "Expected Bazel header consumer binary not found: ${_consumer_binary_base}")
 endif()
 
-set(_bazel_textual_registration
-  "${_bazel_bin_dir}/gen/gentest_consumer_textual_bazel/tu_0000_cases.header_registration.gentest.cpp")
-if(NOT EXISTS "${_bazel_textual_registration}")
-  message(FATAL_ERROR "Expected Bazel textual registration is missing: ${_bazel_textual_registration}")
+set(_bazel_header_registration
+  "${_bazel_bin_dir}/gen/gentest_consumer_header_bazel/tu_0000_cases.header_registration.gentest.cpp")
+if(NOT EXISTS "${_bazel_header_registration}")
+  message(FATAL_ERROR "Expected Bazel header registration is missing: ${_bazel_header_registration}")
 endif()
-file(READ "${_bazel_textual_registration}" _bazel_textual_registration_content)
+file(READ "${_bazel_header_registration}" _bazel_header_registration_content)
 foreach(_forbidden_registration_path IN ITEMS "${SOURCE_DIR}" "repos/gentest" "cases.cpp")
-  string(FIND "${_bazel_textual_registration_content}" "${_forbidden_registration_path}" _forbidden_registration_pos)
+  string(FIND "${_bazel_header_registration_content}" "${_forbidden_registration_path}" _forbidden_registration_pos)
   if(NOT _forbidden_registration_pos EQUAL -1)
     message(FATAL_ERROR
-      "Bazel textual registration contains forbidden owner spelling '${_forbidden_registration_path}'.\n"
-      "${_bazel_textual_registration_content}")
+      "Bazel header registration contains forbidden owner spelling '${_forbidden_registration_path}'.\n"
+      "${_bazel_header_registration_content}")
   endif()
 endforeach()
-string(REGEX MATCH "#include[ \\t]+\"([A-Za-z]:)?/" _absolute_registration_include "${_bazel_textual_registration_content}")
+string(REGEX MATCH "#include[ \\t]+\"([A-Za-z]:)?/" _absolute_registration_include "${_bazel_header_registration_content}")
 if(NOT _absolute_registration_include STREQUAL "")
-  message(FATAL_ERROR "Bazel textual registration contains an absolute include.\n${_bazel_textual_registration_content}")
+  message(FATAL_ERROR "Bazel header registration contains an absolute include.\n${_bazel_header_registration_content}")
 endif()
 
 execute_process(
@@ -468,13 +468,13 @@ execute_process(
           --output_user_root=${_bazel_output_root}
           aquery
           --output=text
-          "mnemonic(\"GentestTextualSuiteCodegen\", deps(//:gentest_consumer_textual_bazel))"
+          "mnemonic(\"GentestTextualSuiteCodegen\", deps(//:gentest_consumer_header_bazel))"
   WORKING_DIRECTORY "${SOURCE_DIR}"
   RESULT_VARIABLE _aquery_rc
   OUTPUT_VARIABLE _aquery_out
   ERROR_VARIABLE _aquery_err)
 if(NOT _aquery_rc EQUAL 0)
-  message(FATAL_ERROR "Bazel textual codegen aquery failed.\nstdout:\n${_aquery_out}\nstderr:\n${_aquery_err}")
+  message(FATAL_ERROR "Bazel header codegen aquery failed.\nstdout:\n${_aquery_out}\nstderr:\n${_aquery_err}")
 endif()
 foreach(_required_action_token IN ITEMS
     "--source-root"
@@ -491,7 +491,7 @@ foreach(_required_action_token IN ITEMS
   string(FIND "${_aquery_out}" "${_required_action_token}" _required_action_pos)
   if(_required_action_pos EQUAL -1)
     message(FATAL_ERROR
-      "Bazel textual codegen action is missing '${_required_action_token}'.\n${_aquery_out}")
+      "Bazel header codegen action is missing '${_required_action_token}'.\n${_aquery_out}")
   endif()
 endforeach()
 foreach(_forbidden_action_token IN ITEMS
@@ -502,29 +502,29 @@ foreach(_forbidden_action_token IN ITEMS
   string(FIND "${_aquery_out}" "${_forbidden_action_token}" _forbidden_action_pos)
   if(NOT _forbidden_action_pos EQUAL -1)
     message(FATAL_ERROR
-      "Bazel textual codegen action leaked ambient/absolute token '${_forbidden_action_token}'.\n${_aquery_out}")
+      "Bazel header codegen action leaked ambient/absolute token '${_forbidden_action_token}'.\n${_aquery_out}")
   endif()
 endforeach()
 
 foreach(_expected_file IN ITEMS
-    "${_bazel_bin_dir}/gen/gentest_consumer_textual_mocks/gentest_consumer_mocks.hpp"
-    "${_bazel_bin_dir}/gen/gentest_consumer_textual_mocks/gentest_consumer_textual_mocks_anchor.cpp"
-    "${_bazel_bin_dir}/gen/gentest_consumer_textual_mocks/gentest_consumer_textual_mocks_mock_registry.hpp"
-    "${_bazel_bin_dir}/gen/gentest_consumer_textual_mocks/gentest_consumer_textual_mocks_mock_impl.hpp"
-    "${_bazel_bin_dir}/gen/gentest_consumer_textual_mocks/gentest_consumer_textual_mocks_mock_registry__domain_0000_header.hpp"
-    "${_bazel_bin_dir}/gen/gentest_consumer_textual_mocks/gentest_consumer_textual_mocks_mock_impl__domain_0000_header.hpp"
-    "${_bazel_bin_dir}/gen/gentest_consumer_textual_bazel/gentest_consumer_textual_bazel.artifact_manifest.json")
+    "${_bazel_bin_dir}/gen/gentest_consumer_header_mocks/gentest_consumer_mocks.hpp"
+    "${_bazel_bin_dir}/gen/gentest_consumer_header_mocks/gentest_consumer_header_mocks_anchor.cpp"
+    "${_bazel_bin_dir}/gen/gentest_consumer_header_mocks/gentest_consumer_header_mocks_mock_registry.hpp"
+    "${_bazel_bin_dir}/gen/gentest_consumer_header_mocks/gentest_consumer_header_mocks_mock_impl.hpp"
+    "${_bazel_bin_dir}/gen/gentest_consumer_header_mocks/gentest_consumer_header_mocks_mock_registry__domain_0000_header.hpp"
+    "${_bazel_bin_dir}/gen/gentest_consumer_header_mocks/gentest_consumer_header_mocks_mock_impl__domain_0000_header.hpp"
+    "${_bazel_bin_dir}/gen/gentest_consumer_header_bazel/gentest_consumer_header_bazel.artifact_manifest.json")
   if(NOT EXISTS "${_expected_file}")
     message(FATAL_ERROR
-      "Bazel textual mock target build did not produce expected mockgen artifact '${_expected_file}'.\n"
+      "Bazel header mock target build did not produce expected mockgen artifact '${_expected_file}'.\n"
       "stdout:\n${_build_out}\n"
       "stderr:\n${_build_err}")
   endif()
 endforeach()
 
-set(_bazel_textual_manifest
-  "${_bazel_bin_dir}/gen/gentest_consumer_textual_bazel/gentest_consumer_textual_bazel.artifact_manifest.json")
-file(READ "${_bazel_textual_manifest}" _bazel_textual_manifest_json)
+set(_bazel_header_manifest
+  "${_bazel_bin_dir}/gen/gentest_consumer_header_bazel/gentest_consumer_header_bazel.artifact_manifest.json")
+file(READ "${_bazel_header_manifest}" _bazel_header_manifest_json)
 foreach(_expected IN ITEMS
     "\"kind\": \"cxx-header-declaration-registration\""
     "\"role\": \"registration\""
@@ -534,12 +534,12 @@ foreach(_expected IN ITEMS
     "\"replaces_authored_source\": false"
     "\"scan_slot_kind\": \"authored-tu\""
     "\"requires_module_scan\": false"
-    "\"compile_context_id\": \"gentest_consumer_textual_bazel:tests/consumer/cases.cpp\"")
-  string(FIND "${_bazel_textual_manifest_json}" "${_expected}" _manifest_pos)
+    "\"compile_context_id\": \"gentest_consumer_header_bazel:tests/consumer/cases.cpp\"")
+  string(FIND "${_bazel_header_manifest_json}" "${_expected}" _manifest_pos)
   if(_manifest_pos EQUAL -1)
     message(FATAL_ERROR
-      "Bazel textual artifact manifest is missing '${_expected}'.\n"
-      "${_bazel_textual_manifest_json}")
+      "Bazel header artifact manifest is missing '${_expected}'.\n"
+      "${_bazel_header_manifest_json}")
   endif()
 endforeach()
 
@@ -646,7 +646,7 @@ execute_process(
   ERROR_VARIABLE _list_err)
 if(NOT _list_rc EQUAL 0)
   message(FATAL_ERROR
-    "Running the Bazel textual consumer listing failed.\n"
+    "Running the Bazel header consumer listing failed.\n"
     "stdout:\n${_list_out}\n"
     "stderr:\n${_list_err}")
 endif()
@@ -660,7 +660,7 @@ foreach(_expected IN ITEMS
   string(FIND "${_list_out}" "${_expected}" _expected_pos)
   if(_expected_pos EQUAL -1)
     message(FATAL_ERROR
-      "The Bazel textual consumer listing is missing '${_expected}'.\n"
+      "The Bazel header consumer listing is missing '${_expected}'.\n"
       "stdout:\n${_list_out}")
   endif()
 endforeach()
@@ -673,7 +673,7 @@ execute_process(
   ERROR_VARIABLE _plain_test_err)
 if(NOT _plain_test_rc EQUAL 0)
   message(FATAL_ERROR
-    "Running the Bazel textual consumer test case failed.\n"
+    "Running the Bazel header consumer test case failed.\n"
     "stdout:\n${_plain_test_out}\n"
     "stderr:\n${_plain_test_err}")
 endif()
@@ -686,7 +686,7 @@ execute_process(
   ERROR_VARIABLE _test_err)
 if(NOT _test_rc EQUAL 0)
   message(FATAL_ERROR
-    "Running the Bazel textual consumer mock case failed.\n"
+    "Running the Bazel header consumer mock case failed.\n"
     "stdout:\n${_test_out}\n"
     "stderr:\n${_test_err}")
 endif()
@@ -699,7 +699,7 @@ execute_process(
   ERROR_VARIABLE _log_sink_err)
 if(NOT _log_sink_rc EQUAL 0)
   message(FATAL_ERROR
-    "Running the Bazel textual consumer log sink case failed.\n"
+    "Running the Bazel header consumer log sink case failed.\n"
     "stdout:\n${_log_sink_out}\n"
     "stderr:\n${_log_sink_err}")
 endif()
@@ -712,7 +712,7 @@ execute_process(
   ERROR_VARIABLE _bench_err)
 if(NOT _bench_rc EQUAL 0)
   message(FATAL_ERROR
-    "Running the Bazel textual consumer bench failed.\n"
+    "Running the Bazel header consumer bench failed.\n"
     "stdout:\n${_bench_out}\n"
     "stderr:\n${_bench_err}")
 endif()
@@ -725,7 +725,7 @@ execute_process(
   ERROR_VARIABLE _jitter_err)
 if(NOT _jitter_rc EQUAL 0)
   message(FATAL_ERROR
-    "Running the Bazel textual consumer jitter case failed.\n"
+    "Running the Bazel header consumer jitter case failed.\n"
     "stdout:\n${_jitter_out}\n"
     "stderr:\n${_jitter_err}")
 endif()
@@ -772,7 +772,7 @@ execute_process(
   OUTPUT_VARIABLE _invalid_header_only_out
   ERROR_VARIABLE _invalid_header_only_err)
 if(_invalid_header_only_rc EQUAL 0)
-  message(FATAL_ERROR "A textual target with neither src nor source_hdrs unexpectedly passed Bazel analysis.")
+  message(FATAL_ERROR "A header target with neither src nor source_hdrs unexpectedly passed Bazel analysis.")
 endif()
 set(_invalid_header_only_log "${_invalid_header_only_out}\n${_invalid_header_only_err}")
 foreach(_required_diagnostic IN ITEMS

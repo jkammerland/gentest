@@ -46,7 +46,7 @@ target("gentest_root_probe")
     set_kind("phony")
     gentest_attach_codegen({{
         name = "gentest_root_probe",
-        kind = "textual",
+        kind = "headers",
         source = "cases.cpp",
         output_dir = "gen",
     }})

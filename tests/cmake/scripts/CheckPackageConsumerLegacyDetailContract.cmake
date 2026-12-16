@@ -12,7 +12,7 @@ include("${CMAKE_CURRENT_LIST_DIR}/CheckFixtureWriteHelpers.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/CheckModuleFixtureCommon.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/CheckRunOrFail.cmake")
 
-# This textual compatibility consumer uses the same installed package as the
+# This header compatibility consumer uses the same installed package as the
 # include-only smoke consumers; its authored API assertions remain independent.
 set(PACKAGE_TEST_USE_MODULES OFF)
 include("${CMAKE_CURRENT_LIST_DIR}/PackageFixtureContext.cmake")

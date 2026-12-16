@@ -91,7 +91,7 @@ def suite_commands(suite: str, source: Path, work: Path, *, jobs: int = 2,
         add(*bazel, "test", *flags, "--test_output=errors", "//:gentest_unit_bazel", "//:gentest_integration_bazel",
             "//:gentest_fixtures_bazel", "//:gentest_skiponly_bazel", "//:gentest_death", "//:codegen_check_invalid",
             "//:gentest_process_smoke", "//:gentest_notifications_native_smoke")
-        for style in ["textual", "module"]:
+        for style in ["header", "module"]:
             name = f"gentest_consumer_{style}_bazel"
             add(*bazel, "build", *flags, f"//:{name}")
             consumer([str(work / "bazel-bin" / name)])
@@ -113,7 +113,7 @@ def suite_commands(suite: str, source: Path, work: Path, *, jobs: int = 2,
         add("xmake", "test", "-y", "gentest_death/death")
         add("xmake", "r", "-y", "gentest_process_smoke")
         add("xmake", "r", "-y", "gentest_notifications_native_smoke")
-        for style in ["textual", "module"]:
+        for style in ["header", "module"]:
             consumer(["xmake", "r", "-y", f"gentest_consumer_{style}_xmake"])
         downstream("CheckXmakeXrepoConsumer.cmake")
     else:

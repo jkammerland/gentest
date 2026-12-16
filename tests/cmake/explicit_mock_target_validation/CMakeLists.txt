@@ -30,12 +30,12 @@ if(TEST_CASE STREQUAL "duplicate_output_dir")
         DEFS
             ${CMAKE_CURRENT_SOURCE_DIR}/defs_b.hpp
         OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/shared")
-elseif(TEST_CASE STREQUAL "textual_module_name")
-    gentest_add_mocks(explicit_validation_textual_module
+elseif(TEST_CASE STREQUAL "header_module_name")
+    gentest_add_mocks(explicit_validation_header_module
         DEFS
             ${CMAKE_CURRENT_SOURCE_DIR}/defs_a.hpp
         OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated"
-        MODULE_NAME fixture.validation_textual)
+        MODULE_NAME fixture.validation_header)
 elseif(TEST_CASE STREQUAL "module_header_name")
     gentest_add_mocks(explicit_validation_module_header
         DEFS
@@ -154,12 +154,12 @@ elseif(TEST_CASE STREQUAL "third_party_module_backend")
         OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated"
         MODULE_NAME fixture.validation_module_backend
         BACKEND gmock)
-elseif(TEST_CASE STREQUAL "third_party_textual_backend_surface")
+elseif(TEST_CASE STREQUAL "third_party_header_backend_surface")
     add_library(explicit_validation_fake_gmock INTERFACE)
     target_include_directories(explicit_validation_fake_gmock INTERFACE
         "${CMAKE_CURRENT_SOURCE_DIR}/fake_gmock")
 
-    gentest_add_mocks(explicit_validation_third_party_textual_backend
+    gentest_add_mocks(explicit_validation_third_party_header_backend
         DEFS
             ${CMAKE_CURRENT_SOURCE_DIR}/third_party_defs.hpp
         OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated"
@@ -168,7 +168,7 @@ elseif(TEST_CASE STREQUAL "third_party_textual_backend_surface")
         LINK_LIBRARIES explicit_validation_fake_gmock)
 
     add_executable(explicit_validation_third_party_consumer third_party_consumer.cpp)
-    target_link_libraries(explicit_validation_third_party_consumer PRIVATE explicit_validation_third_party_textual_backend)
+    target_link_libraries(explicit_validation_third_party_consumer PRIVATE explicit_validation_third_party_header_backend)
 elseif(TEST_CASE STREQUAL "third_party_overload_order_surface")
     add_library(explicit_validation_fake_gmock INTERFACE)
     target_include_directories(explicit_validation_fake_gmock INTERFACE

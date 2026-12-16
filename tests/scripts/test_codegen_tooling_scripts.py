@@ -280,7 +280,7 @@ class ParallelOutputTests(unittest.TestCase):
                     "gentest_codegen",
                     "--tu-out-dir",
                     str(output_dir),
-                    "--textual-registration-output",
+                    "--header-registration-output",
                     str(registration_a),
                     "--textual-registration-output",
                     str(registration_b),

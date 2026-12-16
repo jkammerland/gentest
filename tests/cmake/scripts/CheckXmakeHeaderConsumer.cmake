@@ -1,8 +1,8 @@
 if(NOT DEFINED SOURCE_DIR)
-  message(FATAL_ERROR "CheckXmakeTextualConsumer.cmake: SOURCE_DIR not set")
+  message(FATAL_ERROR "CheckXmakeHeaderConsumer.cmake: SOURCE_DIR not set")
 endif()
 if(NOT DEFINED PROG OR "${PROG}" STREQUAL "")
-  message(FATAL_ERROR "CheckXmakeTextualConsumer.cmake: PROG not set")
+  message(FATAL_ERROR "CheckXmakeHeaderConsumer.cmake: PROG not set")
 endif()
 
 set(_codegen "${PROG}")
@@ -10,7 +10,7 @@ if(NOT IS_ABSOLUTE "${_codegen}")
   get_filename_component(_codegen "${_codegen}" REALPATH BASE_DIR "${CMAKE_BINARY_DIR}")
 endif()
 if(NOT EXISTS "${_codegen}")
-  message(FATAL_ERROR "CheckXmakeTextualConsumer.cmake: resolved codegen path does not exist: ${_codegen}")
+  message(FATAL_ERROR "CheckXmakeHeaderConsumer.cmake: resolved codegen path does not exist: ${_codegen}")
 endif()
 
 function(_gentest_resolve_xmake_test_tool out_var raw_value label)
@@ -22,7 +22,7 @@ function(_gentest_resolve_xmake_test_tool out_var raw_value label)
   if(IS_ABSOLUTE "${raw_value}")
     if(NOT EXISTS "${raw_value}")
       message(FATAL_ERROR
-        "CheckXmakeTextualConsumer.cmake: ${label} does not exist: ${raw_value}")
+        "CheckXmakeHeaderConsumer.cmake: ${label} does not exist: ${raw_value}")
     endif()
     set(${out_var} "${raw_value}" PARENT_SCOPE)
     return()
@@ -31,7 +31,7 @@ function(_gentest_resolve_xmake_test_tool out_var raw_value label)
   find_program(_resolved_tool NAMES "${raw_value}")
   if(NOT _resolved_tool)
     message(FATAL_ERROR
-      "CheckXmakeTextualConsumer.cmake: failed to resolve ${label} from '${raw_value}'.")
+      "CheckXmakeHeaderConsumer.cmake: failed to resolve ${label} from '${raw_value}'.")
   endif()
   set(${out_var} "${_resolved_tool}" PARENT_SCOPE)
 endfunction()
@@ -52,7 +52,7 @@ endfunction()
 
 find_program(_xmake NAMES xmake)
 if(NOT _xmake)
-  message(STATUS "GENTEST_SKIP_TEST: xmake not found; skipping Xmake textual consumer smoke check.")
+  message(STATUS "GENTEST_SKIP_TEST: xmake not found; skipping Xmake header consumer smoke check.")
   return()
 endif()
 
@@ -112,7 +112,7 @@ if(NOT _clang_cxx)
   find_program(_clang_cxx NAMES clang++-23 clang++-22 clang++-21 clang++-20 clang++-19 clang++)
 endif()
 if(NOT _clang_cxx)
-  message(STATUS "GENTEST_SKIP_TEST: clang++ not found; skipping Xmake textual consumer smoke check.")
+  message(STATUS "GENTEST_SKIP_TEST: clang++ not found; skipping Xmake header consumer smoke check.")
   return()
 endif()
 
@@ -123,7 +123,7 @@ if(NOT _clang_cc)
   find_program(_clang_cc NAMES clang-23 clang-22 clang-21 clang-20 clang-19 clang)
 endif()
 if(NOT _clang_cc)
-  message(STATUS "GENTEST_SKIP_TEST: clang not found; skipping Xmake textual consumer smoke check.")
+  message(STATUS "GENTEST_SKIP_TEST: clang not found; skipping Xmake header consumer smoke check.")
   return()
 endif()
 
@@ -141,12 +141,12 @@ if(NOT "${_configured_target_cxx}" STREQUAL "")
 endif()
 if(_has_configured_target_cc AND NOT _has_configured_target_cxx)
   message(FATAL_ERROR
-    "CheckXmakeTextualConsumer.cmake: GENTEST_XMAKE_TEST_TARGET_CC and "
+    "CheckXmakeHeaderConsumer.cmake: GENTEST_XMAKE_TEST_TARGET_CC and "
     "GENTEST_XMAKE_TEST_TARGET_CXX must be set together.")
 endif()
 if(_has_configured_target_cxx AND NOT _has_configured_target_cc)
   message(FATAL_ERROR
-    "CheckXmakeTextualConsumer.cmake: GENTEST_XMAKE_TEST_TARGET_CC and "
+    "CheckXmakeHeaderConsumer.cmake: GENTEST_XMAKE_TEST_TARGET_CC and "
     "GENTEST_XMAKE_TEST_TARGET_CXX must be set together.")
 endif()
 if(NOT "${_configured_target_cc}" STREQUAL "")
@@ -154,7 +154,7 @@ if(NOT "${_configured_target_cc}" STREQUAL "")
   _gentest_resolve_xmake_test_tool(_target_cxx "${_configured_target_cxx}" "GENTEST_XMAKE_TEST_TARGET_CXX")
 endif()
 
-set(_out_dir "${_gentest_xmake_root}/tmp_xmake_textual_consumer")
+set(_out_dir "${_gentest_xmake_root}/tmp_xmake_header_consumer")
 set(_xmake_global_dir "${_gentest_xmake_root}/xg")
 if(WIN32)
   set(_out_dir "${_gentest_xmake_root}/b")
@@ -222,7 +222,7 @@ execute_process(
   ERROR_VARIABLE _cfg_err)
 if(NOT _cfg_rc EQUAL 0)
   message(FATAL_ERROR
-    "xmake configure failed for the textual consumer smoke check.\n"
+    "xmake configure failed for the header consumer smoke check.\n"
     "stdout:\n${_cfg_out}\n"
     "stderr:\n${_cfg_err}")
 endif()
@@ -231,14 +231,14 @@ execute_process(
   COMMAND "${CMAKE_COMMAND}" -E env
           ${_xmake_env}
           "${_xmake}" ${_xmake_build_args}
-          gentest_consumer_textual_mocks_xmake
+          gentest_consumer_header_mocks_xmake
   WORKING_DIRECTORY "${_project_dir}"
   RESULT_VARIABLE _mock_build_rc
   OUTPUT_VARIABLE _mock_build_out
   ERROR_VARIABLE _mock_build_err)
 if(NOT _mock_build_rc EQUAL 0)
   message(FATAL_ERROR
-    "xmake build failed for gentest_consumer_textual_mocks_xmake.\n"
+    "xmake build failed for gentest_consumer_header_mocks_xmake.\n"
     "stdout:\n${_mock_build_out}\n"
     "stderr:\n${_mock_build_err}")
 endif()
@@ -247,14 +247,14 @@ execute_process(
   COMMAND "${CMAKE_COMMAND}" -E env
           ${_xmake_env}
           "${_xmake}" ${_xmake_build_args}
-          gentest_consumer_textual_xmake
+          gentest_consumer_header_xmake
   WORKING_DIRECTORY "${_project_dir}"
   RESULT_VARIABLE _build_rc
   OUTPUT_VARIABLE _build_out
   ERROR_VARIABLE _build_err)
 if(NOT _build_rc EQUAL 0)
   message(FATAL_ERROR
-    "xmake build failed for gentest_consumer_textual_xmake.\n"
+    "xmake build failed for gentest_consumer_header_xmake.\n"
     "stdout:\n${_build_out}\n"
     "stderr:\n${_build_err}")
 endif()
@@ -264,7 +264,7 @@ string(FIND "${_build_log}" "--host-clang" _host_clang_flag_pos)
 string(FIND "${_build_log}" "${_clang_cxx}" _host_clang_path_pos)
 if(_host_clang_flag_pos EQUAL -1 OR _host_clang_path_pos EQUAL -1)
   message(FATAL_ERROR
-    "xmake textual consumer build did not forward the explicit host clang path to gentest_codegen.\n"
+    "xmake header consumer build did not forward the explicit host clang path to gentest_codegen.\n"
     "Expected host clang: ${_clang_cxx}\n"
     "stdout:\n${_build_out}\n"
     "stderr:\n${_build_err}")
@@ -273,17 +273,17 @@ string(FIND "${_build_log}" "--clang-scan-deps" _scan_deps_flag_pos)
 string(FIND "${_build_log}" "must-not-be-resolved-clang-scan-deps" _scan_deps_path_pos)
 if(NOT _scan_deps_flag_pos EQUAL -1 OR NOT _scan_deps_path_pos EQUAL -1)
   message(FATAL_ERROR
-    "xmake textual codegen must not resolve or forward clang-scan-deps.\n${_build_log}")
+    "xmake header codegen must not resolve or forward clang-scan-deps.\n${_build_log}")
 endif()
 foreach(_expected IN ITEMS
-    "-DGENTEST_XMAKE_TEXTUAL_MOCKS_DEFINE=1"
-    "-DGENTEST_XMAKE_TEXTUAL_MOCKS_CODEGEN=1"
-    "-DGENTEST_XMAKE_TEXTUAL_CONSUMER_DEFINE=1"
-    "-DGENTEST_XMAKE_TEXTUAL_CONSUMER_CODEGEN=1")
+    "-DGENTEST_XMAKE_HEADER_MOCKS_DEFINE=1"
+    "-DGENTEST_XMAKE_HEADER_MOCKS_CODEGEN=1"
+    "-DGENTEST_XMAKE_HEADER_CONSUMER_DEFINE=1"
+    "-DGENTEST_XMAKE_HEADER_CONSUMER_CODEGEN=1")
   string(FIND "${_build_log}" "${_expected}" _expected_pos)
   if(_expected_pos EQUAL -1)
     message(FATAL_ERROR
-      "xmake textual consumer build did not pass through expected codegen flag '${_expected}'.\n"
+      "xmake header consumer build did not pass through expected codegen flag '${_expected}'.\n"
       "stdout:\n${_build_out}\n"
       "stderr:\n${_build_err}")
   endif()
@@ -295,19 +295,19 @@ if(WIN32)
 endif()
 
 foreach(_expected_glob IN ITEMS
-    "${_generated_glob_root}/consumer_textual_mocks/gentest_consumer_mocks.hpp"
-    "${_generated_glob_root}/consumer_textual_mocks/consumer_textual_mocks_defs_input.cpp"
-    "${_generated_glob_root}/consumer_textual_mocks/consumer_textual_mocks_anchor.cpp"
-    "${_generated_glob_root}/consumer_textual_mocks/consumer_textual_mocks_mock_registry.hpp"
-    "${_generated_glob_root}/consumer_textual_mocks/consumer_textual_mocks_mock_impl.hpp"
-    "${_generated_glob_root}/consumer_textual_mocks/consumer_textual_mocks_mock_registry__domain_0000_header.hpp"
-    "${_generated_glob_root}/consumer_textual_mocks/consumer_textual_mocks_mock_impl__domain_0000_header.hpp"
-    "${_generated_glob_root}/consumer_textual/tu_0000_cases.header_registration.gentest.cpp")
+    "${_generated_glob_root}/consumer_header_mocks/gentest_consumer_mocks.hpp"
+    "${_generated_glob_root}/consumer_header_mocks/consumer_header_mocks_defs_input.cpp"
+    "${_generated_glob_root}/consumer_header_mocks/consumer_header_mocks_anchor.cpp"
+    "${_generated_glob_root}/consumer_header_mocks/consumer_header_mocks_mock_registry.hpp"
+    "${_generated_glob_root}/consumer_header_mocks/consumer_header_mocks_mock_impl.hpp"
+    "${_generated_glob_root}/consumer_header_mocks/consumer_header_mocks_mock_registry__domain_0000_header.hpp"
+    "${_generated_glob_root}/consumer_header_mocks/consumer_header_mocks_mock_impl__domain_0000_header.hpp"
+    "${_generated_glob_root}/consumer_header/tu_0000_cases.header_registration.gentest.cpp")
   file(GLOB _expected_matches LIST_DIRECTORIES FALSE "${_expected_glob}")
   list(LENGTH _expected_matches _expected_match_count)
   if(NOT _expected_match_count EQUAL 1)
     message(FATAL_ERROR
-      "xmake textual consumer build did not produce expected mock/codegen artifact '${_expected_glob}'.\n"
+      "xmake header consumer build did not produce expected mock/codegen artifact '${_expected_glob}'.\n"
       "Matches:\n${_expected_matches}\n"
       "stdout:\n${_build_out}\n"
       "stderr:\n${_build_err}")
@@ -315,7 +315,7 @@ foreach(_expected_glob IN ITEMS
 endforeach()
 
 file(GLOB _anchor_matches LIST_DIRECTORIES FALSE
-  "${_generated_glob_root}/consumer_textual_mocks/consumer_textual_mocks_anchor.cpp")
+  "${_generated_glob_root}/consumer_header_mocks/consumer_header_mocks_anchor.cpp")
 list(GET _anchor_matches 0 _anchor_source)
 file(READ "${_anchor_source}" _anchor_contents)
 if(NOT _anchor_contents MATCHES "#include \"gentest_consumer_mocks\\.hpp\"")
@@ -324,29 +324,29 @@ if(NOT _anchor_contents MATCHES "#include \"gentest_consumer_mocks\\.hpp\"")
 endif()
 
 file(GLOB _public_header_matches LIST_DIRECTORIES FALSE
-  "${_generated_glob_root}/consumer_textual_mocks/gentest_consumer_mocks.hpp")
+  "${_generated_glob_root}/consumer_header_mocks/gentest_consumer_mocks.hpp")
 list(GET _public_header_matches 0 _public_header)
 file(READ "${_public_header}" _public_header_contents)
-if(NOT _public_header_contents MATCHES "consumer_textual_mocks_defs_input\\.cpp")
-  message(FATAL_ERROR "The textual mock public header did not include the aggregate definitions source.\n${_public_header_contents}")
+if(NOT _public_header_contents MATCHES "consumer_header_mocks_defs_input\\.cpp")
+  message(FATAL_ERROR "The header mock public header did not include the aggregate definitions source.\n${_public_header_contents}")
 endif()
 
 file(GLOB _mock_impl_matches LIST_DIRECTORIES FALSE
-  "${_generated_glob_root}/consumer_textual_mocks/consumer_textual_mocks_mock_impl__domain_0000_header.hpp")
+  "${_generated_glob_root}/consumer_header_mocks/consumer_header_mocks_mock_impl__domain_0000_header.hpp")
 list(GET _mock_impl_matches 0 _mock_impl)
 file(READ "${_mock_impl}" _mock_impl_contents)
 if(NOT _mock_impl_contents MATCHES "AdditionalService")
-  message(FATAL_ERROR "The second textual mock definitions file was not processed by codegen.\n${_mock_impl_contents}")
+  message(FATAL_ERROR "The second header mock definitions file was not processed by codegen.\n${_mock_impl_contents}")
 endif()
 
 file(GLOB_RECURSE _consumer_bins
   LIST_DIRECTORIES FALSE
-  "${_out_dir}/gentest_consumer_textual_xmake"
-  "${_out_dir}/gentest_consumer_textual_xmake.exe")
+  "${_out_dir}/gentest_consumer_header_xmake"
+  "${_out_dir}/gentest_consumer_header_xmake.exe")
 list(LENGTH _consumer_bins _consumer_bin_count)
 if(NOT _consumer_bin_count EQUAL 1)
   message(FATAL_ERROR
-    "Expected exactly one built Xmake textual consumer binary, found ${_consumer_bin_count}.\n"
+    "Expected exactly one built Xmake header consumer binary, found ${_consumer_bin_count}.\n"
     "Candidates:\n${_consumer_bins}")
 endif()
 list(GET _consumer_bins 0 _consumer_bin)
@@ -358,7 +358,7 @@ execute_process(
   ERROR_VARIABLE _list_err)
 if(NOT _list_rc EQUAL 0)
   message(FATAL_ERROR
-    "Running the Xmake textual consumer listing failed.\n"
+    "Running the Xmake header consumer listing failed.\n"
     "stdout:\n${_list_out}\n"
     "stderr:\n${_list_err}")
 endif()
@@ -372,7 +372,7 @@ foreach(_expected IN ITEMS
   string(FIND "${_list_out}" "${_expected}" _expected_pos)
   if(_expected_pos EQUAL -1)
     message(FATAL_ERROR
-      "The Xmake textual consumer listing is missing '${_expected}'.\n"
+      "The Xmake header consumer listing is missing '${_expected}'.\n"
       "stdout:\n${_list_out}")
   endif()
 endforeach()
@@ -384,7 +384,7 @@ execute_process(
   ERROR_VARIABLE _module_test_err)
 if(NOT _module_test_rc EQUAL 0)
   message(FATAL_ERROR
-    "Running the Xmake textual consumer plain test case failed.\n"
+    "Running the Xmake header consumer plain test case failed.\n"
     "stdout:\n${_module_test_out}\n"
     "stderr:\n${_module_test_err}")
 endif()
@@ -396,7 +396,7 @@ execute_process(
   ERROR_VARIABLE _test_err)
 if(NOT _test_rc EQUAL 0)
   message(FATAL_ERROR
-    "Running the Xmake textual consumer mock case failed.\n"
+    "Running the Xmake header consumer mock case failed.\n"
     "stdout:\n${_test_out}\n"
     "stderr:\n${_test_err}")
 endif()
@@ -408,7 +408,7 @@ execute_process(
   ERROR_VARIABLE _log_sink_err)
 if(NOT _log_sink_rc EQUAL 0)
   message(FATAL_ERROR
-    "Running the Xmake textual consumer log sink case failed.\n"
+    "Running the Xmake header consumer log sink case failed.\n"
     "stdout:\n${_log_sink_out}\n"
     "stderr:\n${_log_sink_err}")
 endif()
@@ -420,7 +420,7 @@ execute_process(
   ERROR_VARIABLE _bench_err)
 if(NOT _bench_rc EQUAL 0)
   message(FATAL_ERROR
-    "Running the Xmake textual consumer bench failed.\n"
+    "Running the Xmake header consumer bench failed.\n"
     "stdout:\n${_bench_out}\n"
     "stderr:\n${_bench_err}")
 endif()
@@ -432,12 +432,12 @@ execute_process(
   ERROR_VARIABLE _jitter_err)
 if(NOT _jitter_rc EQUAL 0)
   message(FATAL_ERROR
-    "Running the Xmake textual consumer jitter case failed.\n"
+    "Running the Xmake header consumer jitter case failed.\n"
     "stdout:\n${_jitter_out}\n"
     "stderr:\n${_jitter_err}")
 endif()
 
-function(_rebuild_textual_consumer target)
+function(_rebuild_header_consumer target)
   execute_process(
     COMMAND "${CMAKE_COMMAND}" -E env ${_xmake_env}
             "${_xmake}" ${_xmake_build_args} "${target}"
@@ -450,21 +450,21 @@ function(_rebuild_textual_consumer target)
 endfunction()
 
 # Both commands use --tu-out-dir, including the mock dependency.
-_rebuild_textual_consumer(gentest_consumer_textual_xmake)
+_rebuild_header_consumer(gentest_consumer_header_xmake)
 if(_rebuild_log MATCHES "--tu-out-dir")
   message(FATAL_ERROR "Unchanged Xmake build reran codegen.\n${_rebuild_log}")
 endif()
 
 file(APPEND "${_project_dir}/tests/consumer/cases.hpp"
   "\nnamespace consumer { [[gentest::test]] inline void added_case() {} }\n")
-_rebuild_textual_consumer(gentest_consumer_textual_xmake)
+_rebuild_header_consumer(gentest_consumer_header_xmake)
 execute_process(COMMAND "${_consumer_bin}" --list OUTPUT_VARIABLE _updated_list COMMAND_ERROR_IS_FATAL ANY)
 if(NOT _updated_list MATCHES "consumer/added_case")
   message(FATAL_ERROR "Xmake missed a test added in an included header.\n${_updated_list}")
 endif()
 
 file(REMOVE "${_mock_impl}")
-_rebuild_textual_consumer(gentest_consumer_textual_xmake)
+_rebuild_header_consumer(gentest_consumer_header_xmake)
 if(NOT EXISTS "${_mock_impl}")
   message(FATAL_ERROR "Xmake did not regenerate the deleted mock implementation.")
 endif()
@@ -472,19 +472,19 @@ endif()
 # A change in validation policy must take effect even without a source edit.
 list(REMOVE_ITEM _xmake_env "GENTEST_STRICT_FIXTURE=0")
 list(APPEND _xmake_env "GENTEST_STRICT_FIXTURE=1")
-_rebuild_textual_consumer(gentest_consumer_textual_xmake)
+_rebuild_header_consumer(gentest_consumer_header_xmake)
 if(NOT _rebuild_log MATCHES "--header-registration-output" OR NOT _rebuild_log MATCHES "--discover-mocks")
   message(FATAL_ERROR "Xmake ignored the change to GENTEST_STRICT_FIXTURE.")
 endif()
 
-_rebuild_textual_consumer(discovery)
+_rebuild_header_consumer(discovery)
 if(NOT _rebuild_log MATCHES "--incremental" OR NOT _rebuild_log MATCHES "discovery miss for")
   message(FATAL_ERROR "Expected incremental discovery for two headers by default.\n${_rebuild_log}")
 endif()
 
 file(APPEND "${_project_dir}/tests/consumer/extra.hpp"
   "namespace extra { [[gentest::test]] inline void extra_case() {} }\n")
-_rebuild_textual_consumer(discovery)
+_rebuild_header_consumer(discovery)
 if(NOT _rebuild_log MATCHES "discovery hit for '[^']*header_only_cases[.]hpp'" OR
    NOT _rebuild_log MATCHES "discovery miss for '[^']*extra[.]hpp'")
   message(FATAL_ERROR "Expected only the edited header to be rediscovered.\n${_rebuild_log}")
@@ -502,7 +502,7 @@ if(EXISTS "${_cache_dirs}")
   message(FATAL_ERROR "Xmake clean left discovery results behind.")
 endif()
 
-_rebuild_textual_consumer(uncached)
+_rebuild_header_consumer(uncached)
 if(NOT _rebuild_log MATCHES "--header-registration-output" OR _rebuild_log MATCHES "--incremental")
   message(FATAL_ERROR "Xmake ignored the discovery opt-out.\n${_rebuild_log}")
 endif()

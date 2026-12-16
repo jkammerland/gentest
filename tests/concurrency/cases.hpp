@@ -2,7 +2,7 @@
 
 #include "gentest/runner.h"
 #include "gentest/runner_fmt.h"
-#include "public/gentest_textual_suite_mocks.hpp"
+#include "public/gentest_header_suite_mocks.hpp"
 #include "support/context_proof_support.h"
 
 using namespace gentest::asserts;

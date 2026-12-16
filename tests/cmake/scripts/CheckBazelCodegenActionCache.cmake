@@ -490,7 +490,7 @@ set(_common_args
   --repo_contents_cache=${_repo_contents_cache}
   --override_repository=gentest_local_exec_tools=${_tool_repo}
   --experimental_cpp_modules
-  //:gentest_consumer_textual_bazel__codegen
+  //:gentest_consumer_header_bazel__codegen
   //:gentest_consumer_module_bazel__codegen)
 set(_bazel_env
   "CCACHE_DISABLE=1"
@@ -512,7 +512,7 @@ execute_process(
           --max_idle_secs=${_bazel_idle_secs}
           aquery
           --output=text
-          "mnemonic(\"GentestTextualSuiteCodegen\", deps(//:gentest_consumer_textual_bazel__codegen))"
+          "mnemonic(\"GentestTextualSuiteCodegen\", deps(//:gentest_consumer_header_bazel__codegen))"
   WORKING_DIRECTORY "${SOURCE_DIR}"
   RESULT_VARIABLE _local_aquery_rc
   OUTPUT_VARIABLE _local_aquery_out
@@ -562,7 +562,7 @@ execute_process(
           --repo_contents_cache=${_repo_contents_cache}
           --override_repository=gentest_local_exec_tools=${_tool_repo}
           --extra_toolchains=@gentest_local_exec_tools//:local_macos_sdk_exec_toolchain
-          "mnemonic(\"GentestTextualSuiteCodegen\", deps(//:gentest_consumer_textual_bazel__codegen))"
+          "mnemonic(\"GentestTextualSuiteCodegen\", deps(//:gentest_consumer_header_bazel__codegen))"
   WORKING_DIRECTORY "${SOURCE_DIR}"
   RESULT_VARIABLE _local_sdk_aquery_rc
   OUTPUT_VARIABLE _local_sdk_aquery_out
@@ -608,7 +608,7 @@ if(_exec_os STREQUAL "linux")
             --repo_contents_cache=${_repo_contents_cache}
             --override_repository=gentest_local_exec_tools=${_tool_repo}
             --extra_toolchains=@gentest_local_exec_tools//:windows_exec_toolchain
-            "mnemonic(\"GentestTextualSuiteCodegen\", deps(//:gentest_consumer_textual_bazel__codegen))"
+            "mnemonic(\"GentestTextualSuiteCodegen\", deps(//:gentest_consumer_header_bazel__codegen))"
     WORKING_DIRECTORY "${SOURCE_DIR}"
     RESULT_VARIABLE _windows_aquery_rc
     OUTPUT_VARIABLE _windows_aquery_out
@@ -637,7 +637,7 @@ execute_process(
           --repo_contents_cache=${_repo_contents_cache}
           --override_repository=gentest_local_exec_tools=${_tool_repo}
           --extra_toolchains=@gentest_local_exec_tools//:windows_missing_system_roots_toolchain
-          "mnemonic(\"GentestTextualSuiteCodegen\", deps(//:gentest_consumer_textual_bazel__codegen))"
+          "mnemonic(\"GentestTextualSuiteCodegen\", deps(//:gentest_consumer_header_bazel__codegen))"
   WORKING_DIRECTORY "${SOURCE_DIR}"
   RESULT_VARIABLE _windows_missing_roots_rc
   OUTPUT_VARIABLE _windows_missing_roots_out
@@ -665,7 +665,7 @@ execute_process(
           --output=text
           --repo_contents_cache=${_repo_contents_cache}
           --override_repository=gentest_local_exec_tools=${_tool_repo}
-          "mnemonic(\"GentestTextualSuiteCodegen\", deps(//:gentest_consumer_textual_bazel__codegen))"
+          "mnemonic(\"GentestTextualSuiteCodegen\", deps(//:gentest_consumer_header_bazel__codegen))"
   WORKING_DIRECTORY "${SOURCE_DIR}"
   RESULT_VARIABLE _aquery_rc
   OUTPUT_VARIABLE _aquery_out
@@ -898,7 +898,7 @@ endfunction()
 _gentest_disk_cache_build("${_output_one}" _first_build_log)
 string(FIND "${_first_build_log}" "--textual-registration-output" _first_codegen_pos)
 if(_first_codegen_pos EQUAL -1)
-  message(FATAL_ERROR "Initial staged-tool build did not execute the textual codegen action.\n${_first_build_log}")
+  message(FATAL_ERROR "Initial staged-tool build did not execute the header codegen action.\n${_first_build_log}")
 endif()
 file(READ "${_output_one}/execution-log.json" _first_execution_log)
 _gentest_assert_codegen_cache_state("${_first_execution_log}" FALSE "initial build")
@@ -951,7 +951,7 @@ string(FIND "${_changed_build_log}" "--textual-registration-output" _changed_cod
 file(READ "${_output_two}/execution-log.json" _changed_execution_log)
 if(_changed_codegen_pos EQUAL -1)
   message(FATAL_ERROR
-    "Changing a declared exec-tool runtime input did not rerun Gentest textual codegen.\n${_changed_build_log}")
+    "Changing a declared exec-tool runtime input did not rerun Gentest header codegen.\n${_changed_build_log}")
 endif()
 _gentest_assert_codegen_cache_state("${_changed_execution_log}" FALSE "declared-runtime-input change")
 
@@ -965,7 +965,7 @@ string(FIND "${_changed_cxx_build_log}" "--textual-registration-output" _changed
 file(READ "${_output_two}/execution-log.json" _changed_cxx_execution_log)
 if(_changed_cxx_codegen_pos EQUAL -1)
   message(FATAL_ERROR
-    "Changing a declared C++ standard-library input did not rerun Gentest textual codegen.\n${_changed_cxx_build_log}")
+    "Changing a declared C++ standard-library input did not rerun Gentest header codegen.\n${_changed_cxx_build_log}")
 endif()
 _gentest_assert_codegen_cache_state("${_changed_cxx_execution_log}" FALSE "declared-C++-stdlib-input change")
 
@@ -981,7 +981,7 @@ if(_exec_os STREQUAL "linux")
   file(READ "${_output_two}/execution-log.json" _changed_system_execution_log)
   if(_changed_system_codegen_pos EQUAL -1)
     message(FATAL_ERROR
-      "Changing a declared Linux system header did not rerun Gentest textual codegen.\n${_changed_system_build_log}")
+      "Changing a declared Linux system header did not rerun Gentest header codegen.\n${_changed_system_build_log}")
   endif()
   _gentest_assert_codegen_cache_state("${_changed_system_execution_log}" FALSE "declared-Linux-system-input change")
 endif()

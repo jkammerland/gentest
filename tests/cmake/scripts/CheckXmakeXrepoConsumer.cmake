@@ -93,9 +93,10 @@ list(APPEND _gentest_clang_search_paths
   /usr/lib/llvm-20/bin)
 list(REMOVE_DUPLICATES _gentest_clang_search_paths)
 
+# Prefer the configured LLVM directory, even when only system tools have version suffixes.
 find_program(_clang_cxx NAMES clang++-23 clang++-22 clang++-21 clang++-20 clang++-19 clang++
   PATHS ${_gentest_clang_search_paths}
-  NO_DEFAULT_PATH)
+  NAMES_PER_DIR NO_DEFAULT_PATH)
 if(NOT _clang_cxx)
   find_program(_clang_cxx NAMES clang++-23 clang++-22 clang++-21 clang++-20 clang++-19 clang++)
 endif()
@@ -106,7 +107,7 @@ endif()
 
 find_program(_clang_cc NAMES clang-23 clang-22 clang-21 clang-20 clang-19 clang
   PATHS ${_gentest_clang_search_paths}
-  NO_DEFAULT_PATH)
+  NAMES_PER_DIR NO_DEFAULT_PATH)
 if(NOT _clang_cc)
   find_program(_clang_cc NAMES clang-23 clang-22 clang-21 clang-20 clang-19 clang)
 endif()
@@ -117,7 +118,7 @@ endif()
 
 find_program(_clang_scan_deps NAMES clang-scan-deps-23 clang-scan-deps-22 clang-scan-deps-21 clang-scan-deps-20 clang-scan-deps-19 clang-scan-deps
   PATHS ${_gentest_clang_search_paths}
-  NO_DEFAULT_PATH)
+  NAMES_PER_DIR NO_DEFAULT_PATH)
 if(NOT _clang_scan_deps)
   find_program(_clang_scan_deps NAMES clang-scan-deps-23 clang-scan-deps-22 clang-scan-deps-21 clang-scan-deps-20 clang-scan-deps-19 clang-scan-deps)
 endif()
@@ -234,8 +235,8 @@ foreach(_target IN ITEMS
     gentest_xrepo_module
     gentest_xrepo_runtime
     gentest_installed_header_only
-    gentest_xrepo_textual_mocks
-    gentest_xrepo_textual
+    gentest_xrepo_header_mocks
+    gentest_xrepo_header
     gentest_xrepo_header_only)
   _gentest_run_or_fail(
     LABEL "Build Xmake xrepo target ${_target}"
@@ -257,15 +258,15 @@ foreach(_target IN ITEMS
 endforeach()
 
 set(_generated_glob_root "${_out_dir}/gen/*/*/*")
-set(_textual_mock_leaf "consumer_textual_mocks")
-set(_textual_leaf "consumer_textual")
+set(_header_mock_leaf "consumer_header_mocks")
+set(_header_leaf "consumer_header")
 set(_header_only_leaf "consumer_header_only")
 set(_module_mock_leaf "consumer_module_mocks")
 set(_module_leaf "consumer_module")
 if(WIN32)
   set(_generated_glob_root "${_out_dir}/g/*/*/*")
-  set(_textual_mock_leaf "tm")
-  set(_textual_leaf "t")
+  set(_header_mock_leaf "tm")
+  set(_header_leaf "t")
   set(_header_only_leaf "ho")
   set(_module_mock_leaf "mm")
   set(_module_leaf "m")
@@ -296,11 +297,11 @@ foreach(_phase IN ITEMS --mock-aggregate-module-output --module-registration-out
 endforeach()
 
 foreach(_expected_glob IN ITEMS
-    "${_generated_glob_root}/${_textual_mock_leaf}/gentest_xrepo_mocks.hpp"
-    "${_generated_glob_root}/${_textual_mock_leaf}/xrepo_textual_mocks_anchor.cpp"
-    "${_generated_glob_root}/${_textual_mock_leaf}/xrepo_textual_mocks_mock_registry.hpp"
-    "${_generated_glob_root}/${_textual_mock_leaf}/xrepo_textual_mocks_mock_impl.hpp"
-    "${_generated_glob_root}/${_textual_leaf}/tu_0000_cases.header_registration.gentest.cpp"
+    "${_generated_glob_root}/${_header_mock_leaf}/gentest_xrepo_mocks.hpp"
+    "${_generated_glob_root}/${_header_mock_leaf}/xrepo_header_mocks_anchor.cpp"
+    "${_generated_glob_root}/${_header_mock_leaf}/xrepo_header_mocks_mock_registry.hpp"
+    "${_generated_glob_root}/${_header_mock_leaf}/xrepo_header_mocks_mock_impl.hpp"
+    "${_generated_glob_root}/${_header_leaf}/tu_0000_cases.header_registration.gentest.cpp"
     "${_generated_glob_root}/${_header_only_leaf}/tu_0000_header_only_cases.header_registration.gentest.cpp"
     "${_generated_glob_root}/${_header_only_leaf}/gentest_xrepo_header_only.artifact_manifest.json"
     "${_generated_glob_root}/${_module_mock_leaf}/downstream/xrepo/consumer_mocks.cppm"
@@ -319,14 +320,14 @@ foreach(_expected_glob IN ITEMS
   endif()
 endforeach()
 
-file(GLOB _textual_anchor_matches LIST_DIRECTORIES FALSE
-  "${_generated_glob_root}/${_textual_mock_leaf}/xrepo_textual_mocks_anchor.cpp")
-list(GET _textual_anchor_matches 0 _textual_anchor)
-file(READ "${_textual_anchor}" _textual_anchor_contents)
-if(NOT _textual_anchor_contents MATCHES "#include \"gentest_xrepo_mocks\\.hpp\"")
+file(GLOB _header_anchor_matches LIST_DIRECTORIES FALSE
+  "${_generated_glob_root}/${_header_mock_leaf}/xrepo_header_mocks_anchor.cpp")
+list(GET _header_anchor_matches 0 _header_anchor)
+file(READ "${_header_anchor}" _header_anchor_contents)
+if(NOT _header_anchor_contents MATCHES "#include \"gentest_xrepo_mocks\\.hpp\"")
   message(FATAL_ERROR
     "The Xmake xrepo mock anchor must include its generated public header by a relocatable sibling path.\n"
-    "${_textual_anchor_contents}")
+    "${_header_anchor_contents}")
 endif()
 
 file(GLOB _module_manifest_matches
@@ -359,10 +360,10 @@ function(_gentest_find_single_binary out_var glob_a glob_b label)
   set(${out_var} "${_binary_path}" PARENT_SCOPE)
 endfunction()
 
-_gentest_find_single_binary(_textual_bin
-  "${_out_dir}/**/gentest_xrepo_textual"
-  "${_out_dir}/**/gentest_xrepo_textual.exe"
-  "Xmake xrepo textual consumer binary")
+_gentest_find_single_binary(_header_bin
+  "${_out_dir}/**/gentest_xrepo_header"
+  "${_out_dir}/**/gentest_xrepo_header.exe"
+  "Xmake xrepo header consumer binary")
 _gentest_find_single_binary(_module_bin
   "${_out_dir}/**/gentest_xrepo_module"
   "${_out_dir}/**/gentest_xrepo_module.exe"
@@ -422,7 +423,7 @@ foreach(_case IN ITEMS
   else()
     set(_kind_arg "--kind=test")
   endif()
-  foreach(_binary IN ITEMS "${_textual_bin}" "${_module_bin}")
+  foreach(_binary IN ITEMS "${_header_bin}" "${_module_bin}")
     _gentest_run_or_fail(
       LABEL "Run ${_binary} case ${_case}"
       WORKING_DIRECTORY "${_workspace_dir}"
@@ -430,7 +431,7 @@ foreach(_case IN ITEMS
   endforeach()
 endforeach()
 
-foreach(_binary IN ITEMS "${_textual_bin}" "${_module_bin}")
+foreach(_binary IN ITEMS "${_header_bin}" "${_module_bin}")
   _gentest_run_or_fail(
     LABEL "List ${_binary} cases"
     WORKING_DIRECTORY "${_workspace_dir}"

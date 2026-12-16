@@ -42,7 +42,7 @@ class SuiteContracts(unittest.TestCase):
             for obsolete in ("GENTEST_CODEGEN_HOST_CLANG", "GENTEST_CODEGEN_RESOURCE_DIR"):
                 self.assertFalse(any(arg.split("=", 1)[-1] == obsolete for arg in command.args))
         self.assertIn("--experimental_cpp_modules", builds[2].args)
-        self.assertIn("//:gentest_consumer_textual_bazel", builds[1].args)
+        self.assertIn("//:gentest_consumer_header_bazel", builds[1].args)
         self.assertIn("//:gentest_consumer_module_bazel", builds[2].args)
         self.assert_consumers(commands, "bazel")
         self.assertTrue(commands[-1].args[-1].endswith("CheckBazelBzlmodConsumer.cmake"))
@@ -53,7 +53,7 @@ class SuiteContracts(unittest.TestCase):
                     ["--run=consumer/consumer/log_sink", "--kind=test"],
                     ["--run=consumer/consumer/module_bench", "--kind=bench"],
                     ["--run=consumer/consumer/module_jitter", "--kind=jitter"]]
-        for style in ("textual", "module"):
+        for style in ("header", "module"):
             target = f"gentest_consumer_{style}_{backend}"
             prefix = [str(self.work / "bazel-bin" / target)] if backend == "bazel" else ["xmake", "r", "-y", target]
             actual = [command.args[len(prefix):] for command in commands if command.args[:len(prefix)] == prefix]

@@ -77,6 +77,7 @@ def collect_outputs(command: str) -> list[Path]:
 
     out_dir = Path(tu_out_dir)
     output_flags = (
+        "--header-registration-output",
         "--textual-registration-output",
         "--module-registration-output",
         "--tu-header-output",

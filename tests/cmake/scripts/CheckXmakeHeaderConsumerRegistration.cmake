@@ -1,5 +1,5 @@
 if(NOT DEFINED SOURCE_DIR)
-  message(FATAL_ERROR "CheckXmakeTextualConsumerRegistration.cmake: SOURCE_DIR not set")
+  message(FATAL_ERROR "CheckXmakeHeaderConsumerRegistration.cmake: SOURCE_DIR not set")
 endif()
 
 find_program(_xmake NAMES xmake)
@@ -126,7 +126,7 @@ execute_process(
   ERROR_VARIABLE _cfg_err)
 if(NOT _cfg_rc EQUAL 0)
   message(FATAL_ERROR
-    "xmake configure failed for clean textual consumer registration check.\n"
+    "xmake configure failed for clean header consumer registration check.\n"
     "stdout:\n${_cfg_out}\n"
     "stderr:\n${_cfg_err}")
 endif()
@@ -139,14 +139,14 @@ execute_process(
   ERROR_VARIABLE _list_err)
 if(NOT _list_rc EQUAL 0)
   message(FATAL_ERROR
-    "xmake show -l targets failed for clean textual consumer registration check.\n"
+    "xmake show -l targets failed for clean header consumer registration check.\n"
     "stdout:\n${_list_out}\n"
     "stderr:\n${_list_err}")
 endif()
 
 foreach(_target
-    gentest_consumer_textual_mocks_xmake
-    gentest_consumer_textual_xmake
+    gentest_consumer_header_mocks_xmake
+    gentest_consumer_header_xmake
     gentest_consumer_module_mocks_xmake
     gentest_consumer_module_xmake
     gentest_unit_xmake)
@@ -160,48 +160,48 @@ endforeach()
 
 execute_process(
   COMMAND "${CMAKE_COMMAND}" -E env ${_xmake_env}
-          "${_xmake}" show ${_xmake_show_args} -t gentest_consumer_textual_xmake
+          "${_xmake}" show ${_xmake_show_args} -t gentest_consumer_header_xmake
   RESULT_VARIABLE _target_rc
   OUTPUT_VARIABLE _target_out
   ERROR_VARIABLE _target_err)
 if(NOT _target_rc EQUAL 0)
   message(FATAL_ERROR
-    "xmake show -t gentest_consumer_textual_xmake failed for clean textual consumer registration check.\n"
+    "xmake show -t gentest_consumer_header_xmake failed for clean header consumer registration check.\n"
     "stdout:\n${_target_out}\n"
     "stderr:\n${_target_err}")
 endif()
 string(REPLACE "\\" "/" _target_out_norm "${_target_out}")
 
-string(FIND "${_target_out_norm}" "gentest_consumer_textual_mocks_xmake" _dep_pos)
+string(FIND "${_target_out_norm}" "gentest_consumer_header_mocks_xmake" _dep_pos)
 if(_dep_pos EQUAL -1)
   message(FATAL_ERROR
-    "gentest_consumer_textual_xmake should depend on gentest_consumer_textual_mocks_xmake.\n"
+    "gentest_consumer_header_xmake should depend on gentest_consumer_header_mocks_xmake.\n"
       "xmake target output:\n${_target_out}")
 endif()
 
 execute_process(
   COMMAND "${CMAKE_COMMAND}" -E env ${_xmake_env}
-          "${_xmake}" show ${_xmake_show_args} -t gentest_consumer_textual_mocks_xmake
-  RESULT_VARIABLE _textual_mocks_rc
-  OUTPUT_VARIABLE _textual_mocks_out
-  ERROR_VARIABLE _textual_mocks_err)
-if(NOT _textual_mocks_rc EQUAL 0)
+          "${_xmake}" show ${_xmake_show_args} -t gentest_consumer_header_mocks_xmake
+  RESULT_VARIABLE _header_mocks_rc
+  OUTPUT_VARIABLE _header_mocks_out
+  ERROR_VARIABLE _header_mocks_err)
+if(NOT _header_mocks_rc EQUAL 0)
   message(FATAL_ERROR
-    "xmake show -t gentest_consumer_textual_mocks_xmake failed for clean textual registration check.\n"
-    "stdout:\n${_textual_mocks_out}\n"
-    "stderr:\n${_textual_mocks_err}")
+    "xmake show -t gentest_consumer_header_mocks_xmake failed for clean header registration check.\n"
+    "stdout:\n${_header_mocks_out}\n"
+    "stderr:\n${_header_mocks_err}")
 endif()
-string(REPLACE "\\" "/" _textual_mocks_out_norm "${_textual_mocks_out}")
+string(REPLACE "\\" "/" _header_mocks_out_norm "${_header_mocks_out}")
 
 foreach(_expected IN ITEMS
     "gentest_consumer_mocks.hpp"
     "header_mock_defs.hpp"
     "service.hpp")
-  string(FIND "${_textual_mocks_out_norm}" "${_expected}" _expected_pos)
+  string(FIND "${_header_mocks_out_norm}" "${_expected}" _expected_pos)
   if(_expected_pos EQUAL -1)
     message(FATAL_ERROR
-      "gentest_consumer_textual_mocks_xmake should expose '${_expected}'.\n"
-      "xmake target output:\n${_textual_mocks_out}")
+      "gentest_consumer_header_mocks_xmake should expose '${_expected}'.\n"
+      "xmake target output:\n${_header_mocks_out}")
   endif()
 endforeach()
 
@@ -211,7 +211,7 @@ foreach(_expected_source IN ITEMS
   string(FIND "${_target_out_norm}" "${_expected_source}" _source_pos)
   if(_source_pos EQUAL -1)
     message(FATAL_ERROR
-      "gentest_consumer_textual_xmake should compile '${_expected_source}'.\n"
+      "gentest_consumer_header_xmake should compile '${_expected_source}'.\n"
       "xmake target output:\n${_target_out}")
   endif()
 endforeach()
@@ -224,7 +224,7 @@ execute_process(
   ERROR_VARIABLE _header_only_err)
 if(NOT _header_only_rc EQUAL 0)
   message(FATAL_ERROR
-    "xmake show -t gentest_consumer_header_only_xmake failed for clean textual registration check.\n"
+    "xmake show -t gentest_consumer_header_only_xmake failed for clean header registration check.\n"
     "stdout:\n${_header_only_out}\n"
     "stderr:\n${_header_only_err}")
 endif()
