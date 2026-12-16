@@ -32,12 +32,9 @@ already build in parallel.
 ## Keep precompiled headers private
 
 The [CMake project](CMakeLists.txt) puts both `.cpp` files in the
-`test_bodies` object library. The executable links those objects and
-registers tests with `gentest_attach_codegen(decimal_tests SOURCES parse.hpp print.hpp)`.
-
-If many test bodies include `gentest/test.h`, try precompiling it for
-`test_bodies`. This keeps the precompiled header (PCH) off the registration
-sources. Keep the explicit includes so the files also build without a PCH.
+`test_bodies` object library. Enable a precompiled header (PCH) there to
+share `gentest/assertions.h` across test bodies. Generated registration
+sources compile separately.
 
 ```bash
 cmake -S examples/declaration_headers \

@@ -13,7 +13,7 @@ target_compile_features(test_bodies PRIVATE cxx_std_20)
 set_property(TARGET test_bodies PROPERTY CXX_SCAN_FOR_MODULES OFF)
 target_link_libraries(test_bodies PRIVATE gentest::gentest)
 if(DECLARATION_HEADERS_PCH)
-    target_precompile_headers(test_bodies PRIVATE <gentest/test.h>)
+    target_precompile_headers(test_bodies PRIVATE <gentest/assertions.h>)
 endif()
 
 # Scan declarations and compile the generated registrations on the executable.

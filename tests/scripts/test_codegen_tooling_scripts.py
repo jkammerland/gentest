@@ -78,6 +78,27 @@ class ScaleProjectTests(unittest.TestCase):
                     self.assertIn(f'"{header.name}"', cmake)
                     self.assertNotIn(f'"{header.stem}.cpp"', cmake)
 
+    def test_assertions_header_for_out_of_line_bodies(self) -> None:
+        parser = bench_case_layout_scale.argument_parser()
+        self.assertEqual(parser.parse_args(["--layout", "multi-tu"]).gentest_header, "test.h")
+        args = parser.parse_args([
+            "--layout", "multi-tu", "--gentest-layout", "declarations",
+            "--gentest-header", "assertions.h", "--gentest-pch",
+        ])
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bench_case_layout_scale.write_scale_project(
+                root, ROOT, 2, args.layout, 1, "unused", "unused",
+                gentest_layout=args.gentest_layout, header=args.gentest_header, pch=args.gentest_pch,
+            )
+            body = (root / "gentest_cases_000.cpp").read_text(encoding="utf-8")
+            declarations = (root / "gentest_cases_000.hpp").read_text(encoding="utf-8")
+            cmake = (root / "CMakeLists.txt").read_text(encoding="utf-8")
+            self.assertIn('#include "gentest/assertions.h"', body)
+            self.assertNotIn("gentest/test.h", body)
+            self.assertNotIn("gentest/assertions.h", declarations)
+            self.assertIn("target_precompile_headers(gentest_scale_bodies PRIVATE <gentest/assertions.h>)", cmake)
+
     def test_explicit_header_scans_and_isolated_edits(self) -> None:
         for layout in ("multi-tu", "multi-binary"):
             with self.subTest(layout=layout), tempfile.TemporaryDirectory() as tmp:
