@@ -23,6 +23,19 @@ def run_inventory(executable: Path, framework: str, env: dict[str, str]) -> list
         # Include skipped cases in the inventory without executing them.
         listing = ET.fromstring(run("--list-test-cases", "--no-skip", "--reporters=xml"))
         return [(case.attrib["name"], case.attrib["skipped"] == "true") for case in listing.findall("TestCase")]
+    if framework in ("catch2", "boost_ut"):
+        # Check the cases that ran. Suite totals can count assertions instead of cases.
+        report = ET.fromstring(run("--reporter", "junit"))
+        cases = []
+        for case in report.iter("testcase"):
+            name = case.attrib["name"]
+            skipped = case.find("skipped") is not None or case.get("skipped", "0") != "0"
+            # Catch2 emits failure elements, Boost.UT records counts on each case.
+            failed = case.find("failure") is not None or case.find("error") is not None
+            if failed or case.get("status") == "FAILED" or any(int(case.get(k, "0")) for k in ("errors", "failures")):
+                raise ValueError(f"{name} failed")
+            cases.append((name, skipped))
+        return cases
     if framework == "gtest":
         # GTEST_SKIP() is only visible after the case runs.
         with tempfile.TemporaryDirectory() as tmp:

@@ -183,7 +183,7 @@ gentest keeps rebuilds fast, even in large test suites.
 
 ![C++20 with headers, 5,000 tests per framework. gentest recompiled one file and relinked in 1.14 seconds. Its 2.63-second clean build included code generation with cached discovery available, compilation and linking. doctest took 1.67 and 1.90 seconds, and GoogleTest 7.52 and 8.51.](docs/images/framework-build-times.svg)
 
-[Test implementation](scripts/bench_case_layout_scale.py#L93-L163) · [Reproduce benchmark](docs/developer_build_measurements.md#compare-consumer-builds-with-prebuilt-tools)
+[Test implementation](scripts/bench_case_layout_scale.py#L91-L180) · [Reproduce benchmark](docs/developer_build_measurements.md#compare-consumer-builds-with-prebuilt-tools)
 
 To get the same rebuild behavior, put test bodies in `.cpp` files and
 [scan only the declaration headers](examples/declaration_headers/).

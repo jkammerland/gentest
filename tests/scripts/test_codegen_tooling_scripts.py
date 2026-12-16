@@ -74,6 +74,40 @@ class ScaleProjectTests(unittest.TestCase):
                 self.assertIn("inline void case_", header)
                 self.assertEqual(source, f'#include "{header_name}"\n')
 
+    def test_extra_frameworks_are_opt_in_and_edit_only_the_first_shard(self) -> None:
+        bench = bench_case_layout_scale
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            args = (root, ROOT, 3, "multi-tu", 2, "unused", "unused")
+            bench.write_scale_project(*args)
+            cmake = root / "CMakeLists.txt"
+            self.assertNotIn("find_package(Catch2", cmake.read_text())
+            self.assertNotIn("find_package(ut ", cmake.read_text())
+
+            bench.write_scale_project(*args, extras=("catch2", "boost_ut"))
+            for framework, check in [("catch2", "CHECK(42 == 42)"), ("boost_ut", "expect(eq(42, 42))")]:
+                with self.subTest(framework=framework):
+                    first = root / f"{framework}_cases_000.cpp"
+                    second = root / f"{framework}_cases_001.cpp"
+                    original = second.read_text()
+                    self.assertIn("case/000002", original)
+                    bench.edit_case(root, framework, True, "body")
+                    self.assertIn(check, first.read_text())
+                    self.assertNotIn("Edited", first.read_text())
+                    bench.edit_case(root, framework, True, "declaration")
+                    self.assertIn("case/000000Edited", first.read_text())
+                    self.assertIn("case/000001", first.read_text())
+                    self.assertEqual(second.read_text(), original)
+
+    def test_extra_build_rejects_runner_rebuild_and_missing_links(self) -> None:
+        check = bench_case_layout_scale.check_extra_build
+        edges = {"boost_ut_tu_compile": {"count": 2}, "boost_ut_link": {"count": 1}}
+        check("boost_ut", "clean", "multi-tu", 2, edges)
+        with self.assertRaisesRegex(RuntimeError, "boost_ut_tu_compile"):
+            check("boost_ut", "body", "multi-tu", 2, edges)
+        with self.assertRaisesRegex(RuntimeError, "boost_ut_link"):
+            check("boost_ut", "clean", "multi-binary", 2, edges)
+
     def test_header_only_removes_inline_translation_units(self) -> None:
         for layout in ("multi-tu", "multi-binary"):
             with self.subTest(layout=layout), tempfile.TemporaryDirectory() as tmp:
@@ -258,6 +292,28 @@ class BenchmarkInventoryTests(unittest.TestCase):
             inventories["gtest"][0] = ("IntegrationErrors.ThrowError", False)
             with self.assertRaisesRegex(ValueError, "gtest"):
                 bench_gtest_compare.verify_ports(ROOT, {})
+
+    def test_junit_inventory_checks_executed_names_and_skips(self) -> None:
+        for framework, skip in [("catch2", "<testcase name='b'><skipped/></testcase>"),
+                                ("boost_ut", "<testcase name='b' skipped='1'/>")]:
+            xml = f"<testsuites><testsuite tests='9'><testcase name='a'/>{skip}</testsuite></testsuites>"
+            with self.subTest(framework=framework), patch.object(subprocess, "run") as run:
+                run.return_value.stdout = xml
+                actual = bench_inventory.run_inventory(ROOT / "suite", framework, {})
+                self.assertEqual(actual, [("a", False), ("b", True)])
+                with self.assertRaisesRegex(ValueError, "Missing"):
+                    bench_inventory.check_inventory(framework, [("a", False), ("b", False)], actual)
+
+    def test_junit_inventory_rejects_failures_even_with_zero_exit_status(self) -> None:
+        for framework, failure in [
+            ("catch2", "<testcase name='a'><failure/></testcase>"),
+            ("boost_ut", "<testcase name='a' status='FAILED'/>"),
+            ("boost_ut", "<testcase name='a' failures='1' errors='1'/>"),
+        ]:
+            with self.subTest(failure=failure), patch.object(subprocess, "run") as run:
+                run.return_value.stdout = f"<testsuite>{failure}</testsuite>"
+                with self.assertRaisesRegex(ValueError, "a failed"):
+                    bench_inventory.run_inventory(ROOT / "suite", framework, {})
 
     def test_rejects_empty_or_duplicate_cases(self) -> None:
         case = ("test", False)
