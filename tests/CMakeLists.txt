@@ -807,8 +807,8 @@ foreach(_gentest_check IN LISTS _gentest_adopted_context_death_checks)
         NAME ${_gentest_name}
         PROG ${PROJECT_NAME}_concurrency_tests
         REQUIRED_SUBSTRINGS
-            "gentest: fatal: ${_gentest_operation} from an adopted test context."
-            "Worker/adopted contexts may log and observe stop only; report results back and assert on the owning test."
+            "gentest: fatal: ${_gentest_operation} from a worker context."
+            "Send the result back to the test and check it there."
         ARGS --run=${_gentest_run})
 endforeach()
 unset(_gentest_adopted_context_death_checks)

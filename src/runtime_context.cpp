@@ -265,26 +265,24 @@ GENTEST_RUNTIME_API void require_owner_context(std::string_view operation) {
     if (current_context_role_storage() == CurrentContextRole::Owner) {
         return;
     }
-    (void)std::fprintf(
-        stderr,
-        "gentest: fatal: %.*s from an adopted test context.\n"
-        "        Worker/adopted contexts may log and observe stop only; report results back and assert on the owning test.\n",
-        static_cast<int>(operation.size()), operation.data());
+    (void)std::fprintf(stderr,
+                       "gentest: fatal: %.*s from a worker context.\n"
+                       "        Send the result back to the test and check it there.\n",
+                       static_cast<int>(operation.size()), operation.data());
 #ifndef NDEBUG
-    assert(false && "gentest outcome operation from adopted test context");
+    assert(false && "gentest outcome operation from worker context");
 #endif
     std::abort();
 }
 
 GENTEST_RUNTIME_API void require_not_adopted_context(std::string_view operation) {
     if (current_context_role_storage() == CurrentContextRole::Adopted) {
-        (void)std::fprintf(
-            stderr,
-            "gentest: fatal: %.*s from an adopted test context.\n"
-            "        Worker/adopted contexts may log and observe stop only; report results back and assert on the owning test.\n",
-            static_cast<int>(operation.size()), operation.data());
+        (void)std::fprintf(stderr,
+                           "gentest: fatal: %.*s from a worker context.\n"
+                           "        Send the result back to the test and check it there.\n",
+                           static_cast<int>(operation.size()), operation.data());
 #ifndef NDEBUG
-        assert(false && "gentest operation from adopted test context");
+        assert(false && "gentest operation from worker context");
 #endif
         std::abort();
     }

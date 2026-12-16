@@ -140,9 +140,29 @@ function(_gentest_expect_result label expected_rc expected_substring)
 endfunction()
 
 _gentest_expect_result(
+  "invalid input kind"
+  1
+  "unsupported --input-kind 'unknown'; expected 'source' or 'header'"
+  "${PROG}"
+  --output-dir "${BUILD_ROOT}/invalid-kind"
+  --header-registration-output "${BUILD_ROOT}/invalid-kind/test.cpp"
+  --input-kind unknown
+  ${_common_args})
+
+execute_process(COMMAND "${PROG}" --help OUTPUT_VARIABLE _help COMMAND_ERROR_IS_FATAL ANY)
+foreach(_option IN ITEMS --input-kind --output-dir)
+  if(NOT _help MATCHES "${_option}=")
+    message(FATAL_ERROR "Missing option ${_option} in generator help")
+  endif()
+endforeach()
+if(_help MATCHES "--(scan-slot-kind|tu-out-dir)=")
+  message(FATAL_ERROR "Generator help lists compatibility aliases")
+endif()
+
+_gentest_expect_result(
   "tu header output requires tu out dir"
   1
-  "gentest_codegen: --tu-header-output requires --tu-out-dir"
+  "gentest_codegen: --tu-header-output requires --output-dir"
   "${PROG}"
   --tu-header-output "${BUILD_ROOT}/unused.gentest.h"
   ${_common_args})
@@ -178,7 +198,7 @@ _gentest_expect_result(
 _gentest_expect_result(
   "module wrapper output requires tu out dir"
   1
-  "gentest_codegen: --module-wrapper-output requires --tu-out-dir"
+  "gentest_codegen: --module-wrapper-output requires --output-dir"
   "${PROG}"
   --module-wrapper-output "${BUILD_ROOT}/unused.module.gentest.cpp"
   ${_common_args})
@@ -197,7 +217,7 @@ if(_module_validation_available)
   _gentest_expect_result(
     "module source requires explicit wrapper output"
     1
-    "gentest_codegen: named module source '${_module_smoke_source}' requires an explicit --module-wrapper-output path in TU mode"
+    "gentest_codegen: named module source '${_module_smoke_source}' requires an explicit --module-wrapper-output path"
     "${PROG}"
     --check
     --compdb "${_module_smoke_dir}"
@@ -211,7 +231,7 @@ endif()
 _gentest_expect_result(
   "module registration output requires tu out dir"
   1
-  "gentest_codegen: --module-registration-output requires --tu-out-dir"
+  "gentest_codegen: --module-registration-output requires --output-dir"
   "${PROG}"
   --module-registration-output "${BUILD_ROOT}/unused.registration.gentest.cpp"
   ${_common_args})

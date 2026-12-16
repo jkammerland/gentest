@@ -23,9 +23,9 @@ void leased_function_thread_entry(gentest::CurrentContext context) {
 }
 
 void leased_thread_context() {
-    auto        context = gentest::get_current_context();
+    auto        context = gentest::current_context();
     std::thread worker([context] {
-        auto lease = gentest::set_current_context(context);
+        auto lease = gentest::use_context(context);
         gentest::log("leased thread");
     });
     worker.join();

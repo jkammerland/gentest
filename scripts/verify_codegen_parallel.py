@@ -71,9 +71,9 @@ def extract_args(command: str, name: str) -> list[str]:
 
 
 def collect_outputs(command: str) -> list[Path]:
-    tu_out_dir = extract_arg(command, "--tu-out-dir")
+    tu_out_dir = extract_arg(command, "--output-dir") or extract_arg(command, "--tu-out-dir")
     if not tu_out_dir:
-        raise RuntimeError("Could not find --tu-out-dir in codegen command (per-slot output mode required).")
+        raise RuntimeError("Could not find --output-dir in the codegen command.")
 
     out_dir = Path(tu_out_dir)
     output_flags = (

@@ -46,7 +46,7 @@ For a noisy suite, show failure details and the summary. Add
 
 Both concise modes default to `--log-output=failures`. This collects
 `gentest::log()` output from the default sink, including messages from
-[adopted workers](logging_and_threads.md), separately for each run of a
+[workers using the test context](logging_and_threads.md), separately for each run of a
 case. Failed, blocked and unexpectedly passing cases show their logs on
 stderr. Installed log sinks and [reports](reports.md) still receive their
 usual data. See [console options](command_line.md#console-output) for

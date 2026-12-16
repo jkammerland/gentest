@@ -82,7 +82,7 @@ itself. A later scope overrides the same key.
 ## Where you can record
 
 Record from the test or fixture. A call outside a run or from a worker
-thread, even an [adopted one](logging_and_threads.md), aborts the process.
+thread, even one [using the test context](logging_and_threads.md), aborts the process.
 Collect worker data separately and publish it on the test thread.
 
 For benchmarks and jitter, record in setup or teardown. Recording during

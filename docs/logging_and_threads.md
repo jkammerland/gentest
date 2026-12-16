@@ -17,14 +17,14 @@ the case's context before it calls gentest:
 
 using namespace gentest::asserts;
 
-[[gentest::test("concurrency/adopt_and_log")]]
-inline void adopt_and_log() {
-    auto context = gentest::get_current_context();
+[[gentest::test("concurrency/worker_log")]]
+inline void worker_log() {
+    auto context = gentest::current_context();
 
     std::promise<int> result;
     auto              answer = result.get_future();
     std::thread       worker([context, &result] {
-        auto lease = gentest::set_current_context(context);
+        auto guard = gentest::use_context(context);
         gentest::log("worker started");
         result.set_value(6 * 7);
     });
@@ -34,16 +34,13 @@ inline void adopt_and_log() {
 }
 ```
 
-The test captures its context with `gentest::get_current_context()` and hands it
-to the worker. The worker *adopts* it with `gentest::set_current_context(context)`,
-which returns a `gentest::CurrentContextLease`. The adoption ends when the lease
-is destroyed, so keep the lease in a named variable for as long as the worker
-uses gentest. The worker's log messages belong to the case. The worker doesn't
-assert: it sends its result back, and the test checks it.
+Keep the guard alive while the worker logs. When the guard goes out of scope,
+the thread gets its previous context back. Send results back to the test for
+assertions.
 
 ## What a worker can do
 
-An adopted context lets a worker report activity, not outcomes. It can:
+With the test's context, a worker can:
 
 - call `gentest::log()`;
 - check `context.stop_requested()` or wait on `context.stop_token()`;
@@ -64,15 +61,15 @@ thread or coroutine:
 - `gentest::recordTimingSamples()`, `gentest::setBenchmarkDuration()` and
   `gentest::currentMeasurement()`.
 
-Any of these on an adopted context aborts the process with a message that names
+Any of these in a worker context aborts the process with a message that names
 the call, for example:
 
 ```text
-gentest: fatal: assertion/expectation called from an adopted test context.
-        Worker/adopted contexts may log and observe stop only; report results back and assert on the owning test.
+gentest: fatal: assertion/expectation called from a worker context.
+        Send the result back to the test and check it there.
 ```
 
-A thread without an adopted context, or one that adopts a context after its
+A worker without a context, or one that calls `use_context()` after the
 case has ended, can't log, check or record. Even `gentest::log()` aborts there:
 
 ```text
@@ -81,7 +78,7 @@ gentest: fatal: log called without an active test context.
 ```
 
 On a thread without a context, calls that report nothing work:
-`get_current_context()` returns an empty context, `currentNotifier()` returns a
+`current_context()` returns an empty context, `currentNotifier()` returns a
 disabled handle, and a mock call that matches its expectations runs normally. A
 failing mock call aborts with
 `gentest: fatal: assertion/expectation recorded without an active test context.`
@@ -90,7 +87,7 @@ failing mock call aborts with
 ## When the case ends
 
 When the case body and its local fixtures have finished, gentest requests stop
-on the case's context. It then waits until every lease on that context has been
+on the case's context. It then waits until every guard for that context has been
 destroyed, and only then reports the case. Shared fixture setup and teardown end
 the same way.
 
@@ -100,23 +97,20 @@ early. The runner also requests stop when it cancels an async case, for example
 after a failure under `--fail-fast`.
 
 > [!WARNING]
-> If a worker never destroys its lease, for example a detached or stuck thread,
+> If a worker never destroys its guard, for example a detached or stuck thread,
 > the case never finishes and the run hangs.
 
-A `std::stop_callback` registered on `context.stop_token()` runs as if on an
-adopted thread: it can log, but it must not assert. To start a logging worker
-from that callback, capture `gentest::get_current_context()` inside the callback
-and have the worker adopt it before the callback returns.
+A `std::stop_callback` registered on `context.stop_token()` can log but must
+leave assertions to the test. If it starts a logging worker, capture the
+context inside the callback and have the worker call `gentest::use_context()`
+before the callback returns.
 
 ## Coroutines and async cases
 
 In an [async case](async.md), gentest sets the context for the case's own
-coroutines and for results that a backend delivers through a continuation. You
-don't adopt anything there. Adopt the context only on threads you start (or a
-backend's threads) that call `gentest::log()`, check for stop or publish
-progress. While an async
-case has adopted work, gentest keeps waiting for that work instead of reporting
-the case as unable to resume.
+coroutines and for results delivered through a continuation. Use a guard on
+worker threads that log or publish progress. While a worker holds a guard,
+gentest waits for it instead of reporting that the case can't resume.
 
 ## Context API
 
@@ -125,14 +119,9 @@ All of these are in `gentest/context.h`, which `gentest/test.h` includes, and in
 
 | Name | Meaning |
 | --- | --- |
-| `gentest::get_current_context()` | Returns the calling thread's `gentest::CurrentContext`. It is empty (`false` in a boolean test) on a thread without a context. |
-| `gentest::set_current_context(context)` | Adopts `context` on the calling thread and returns a `gentest::CurrentContextLease`. The result is `[[nodiscard]]`. |
-| `gentest::CurrentContextLease` | Ends the adoption when destroyed and restores the context the thread had before. It can't be copied or moved. |
-| `CurrentContext::stop_token()`, `CurrentContext::stop_requested()` | Observe the stop that gentest requests when the case ends or is cancelled. |
-
-`gentest::CurrentToken`, `gentest::get_current_token()` and
-`gentest::set_current_token()` are other names for `CurrentContext`,
-`get_current_context()` and `set_current_context()`.
+| `gentest::current_context()` | Returns the calling thread's `gentest::TestContext`, or an empty handle if none is active. |
+| `gentest::use_context(context)` | Returns a `gentest::ContextGuard` that sets the context for this scope. The guard can't be copied or moved. |
+| `TestContext::stop_token()`, `TestContext::stop_requested()` | Observe the stop request when the case ends or is cancelled. |
 
 ## Logging
 
@@ -195,7 +184,7 @@ includes:
 To write your own sink, derive from `gentest::LogSink` and implement
 `void write(std::string_view message) noexcept`. Keep these rules in mind:
 
-- Adopted workers can log at the same time, so `write()` may run on several
+- Workers can log at the same time, so `write()` may run on several
   threads at once. Synchronize inside it. The stream sink from
   `make_ostream_log_sink()` already does.
 - The sink list has no lock. Add and remove sinks only while no other thread

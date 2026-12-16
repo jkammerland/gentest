@@ -31,15 +31,23 @@ void missing_thread_context() {
     worker.join();
 }
 
+void discarded_guard() {
+    std::thread worker([context = gentest::current_context()] {
+        (void)gentest::use_context(context);
+        gentest::log("discarded context guard");
+    });
+    worker.join();
+}
+
 void missing_async_context() {
     auto worker = std::async(std::launch::async, [] { gentest::expect(true); });
     worker.wait();
 }
 
 void leased_thread_outcome_context() {
-    auto        context = gentest::get_current_context();
+    auto        context = gentest::current_context();
     std::thread worker([context] {
-        auto lease = gentest::set_current_context(context);
+        auto lease = gentest::use_context(context);
         EXPECT_TRUE(true);
     });
     worker.join();
