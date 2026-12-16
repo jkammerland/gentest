@@ -188,6 +188,8 @@ gentest had the fastest rebuild after a single assertion edit in the
 
 ![Rebuild and clean build times for 5,000 tests. gentest took 1.14 and 2.63 seconds, doctest 1.67 and 1.90, and GoogleTest 7.52 and 8.51.](docs/images/framework-build-times.svg)
 
+[Test implementation](scripts/bench_case_layout_scale.py#L93-L163) · [Reproduce benchmark](docs/developer_build_measurements.md#compare-consumer-builds-with-prebuilt-tools)
+
 To get the same rebuild behavior, put test bodies in `.cpp` files and
 [scan only the declaration headers](examples/declaration_headers/).
 After an assertion edit, Ninja recompiles one file and relinks.
@@ -204,8 +206,6 @@ After an assertion edit, Ninja recompiles one file and relinks.
 Each suite split simple integer equality tests across eight source files.
 gentest used `assertions.h` and compiled eight generated registration files.
 
-[Reproduce the framework comparison](docs/developer_build_measurements.md#compare-consumer-builds-with-prebuilt-tools).
-
 </details>
 
 ### C++23 with headers and modules
@@ -217,9 +217,10 @@ and jitter measurements.
 
 ![Modules with import std versus headers, in seconds. One edit 1.18 vs 2.38, all files 3.16 vs 6.96, rename 4.35 vs 4.58, clean build 13.88 vs 17.64.](docs/images/module-build-times.svg)
 
+[Test implementation](scripts/bench_workloads/native_suite/definitions.in) · [Reproduce benchmark](docs/developer_build_measurements.md#compare-headers-named-modules-and-import-std)
+
 Both layouts keep test bodies separate from declarations. See the
 [module example](examples/hello_modules) and [setup guide](docs/modules.md).
-[Reproduce the module comparison](docs/developer_build_measurements.md#compare-headers-named-modules-and-import-std).
 
 ## Documentation
 
