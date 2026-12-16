@@ -1,7 +1,7 @@
 #[[
   Contract-only check for the checked-in non-CMake module wiring.
   Runtime proof of the supported backends lives in the direct Bazel/Xmake smoke
-  tests and the Meson textual smoke test.
+  tests and the Meson header smoke test.
 ]]
 if(NOT DEFINED SOURCE_DIR)
   message(FATAL_ERROR "CheckNonCmakeModuleContract.cmake: SOURCE_DIR not set")
@@ -28,7 +28,7 @@ endforeach()
 
 file(READ "${_meson_file}" _meson_content)
 foreach(_expected IN ITEMS
-    "gentest_consumer_textual_meson"
+    "gentest_consumer_header_meson"
     "Meson named-module support is"
     "'--textual-registration-output'"
     "'--scan-slot-kind'"
@@ -39,7 +39,7 @@ foreach(_expected IN ITEMS
     "depfile:")
   string(FIND "${_meson_content}" "${_expected}" _expected_pos)
   if(_expected_pos EQUAL -1)
-    message(FATAL_ERROR "meson.build is missing expected repo-local textual wiring token: ${_expected}")
+    message(FATAL_ERROR "meson.build is missing expected repo-local header wiring token: ${_expected}")
   endif()
 endforeach()
 string(FIND "${_meson_content}" "gentest_buildsystem_codegen.py" _meson_helper_pos)

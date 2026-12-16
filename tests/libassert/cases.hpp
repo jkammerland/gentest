@@ -2,7 +2,7 @@
 
 #include "gentest/assert_libassert.h"
 // Bring in mock API (includes generated registry)
-#include "public/gentest_textual_suite_mocks.hpp"
+#include "public/gentest_header_suite_mocks.hpp"
 
 #include <ostream>
 

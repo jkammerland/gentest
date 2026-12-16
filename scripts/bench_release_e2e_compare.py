@@ -215,7 +215,7 @@ def infer_target(outputs: list[str]) -> str:
         if output.startswith("tests/") and len(parts) > 2:
             suite = parts[1]
             if suite == "generated":
-                return "gentest_textual_suite_mocks"
+                return "gentest_header_suite_mocks"
             return f"gentest_{suite}_tests"
         if output.startswith("src/"):
             return "runtime"

@@ -203,16 +203,16 @@ set(_dual_header "${_dual_generated_dir}/tu_0000_dual.gentest.h")
 set(_dual_depfile "${_dual_generated_dir}/dual.gentest.d")
 file(MAKE_DIRECTORY "${_dual_generated_dir}")
 gentest_fixture_write_file("${_dual_source}" [=[
-#if !defined(GENTEST_SCAN_DUAL_TEXTUAL)
+#if !defined(GENTEST_SCAN_DUAL_HEADER)
 module;
 #endif
 #include <gentest/runner.h>
-#if !defined(GENTEST_SCAN_DUAL_TEXTUAL)
+#if !defined(GENTEST_SCAN_DUAL_HEADER)
 export module gentest.scan.dual;
 #endif
 
-[[using gentest: test("scan/dual_textual")]]
-void dual_textual() {
+[[using gentest: test("scan/dual_header")]]
+void dual_header() {
     gentest::expect(true);
 }
 ]=])
@@ -220,10 +220,10 @@ gentest_fixture_make_compdb_entry(
   _dual_entry
   DIRECTORY "${_dual_dir}"
   FILE "${_dual_source}"
-  ARGUMENTS ${_common_args} "-DGENTEST_SCAN_DUAL_TEXTUAL=1" "-c" "${_dual_source}" "-o" "${_dual_dir}/dual.o")
+  ARGUMENTS ${_common_args} "-DGENTEST_SCAN_DUAL_HEADER=1" "-c" "${_dual_source}" "-o" "${_dual_dir}/dual.o")
 gentest_fixture_write_compdb("${_dual_dir}/compile_commands.json" "${_dual_entry}")
 
-message(STATUS "Generate a macro-selected textual source with a depfile...")
+message(STATUS "Generate a macro-selected non-module source with a depfile...")
 gentest_check_run_or_fail(
   COMMAND
     "${PROG}"
@@ -236,7 +236,7 @@ gentest_check_run_or_fail(
   STRIP_TRAILING_WHITESPACE)
 
 if(NOT EXISTS "${_dual_header}")
-  message(FATAL_ERROR "Expected the registration header for the textual build of '${_dual_source}'")
+  message(FATAL_ERROR "Expected the registration header for the non-module build of '${_dual_source}'")
 endif()
 file(READ "${_dual_depfile}" _dual_depfile_text)
 string(FIND "${_dual_depfile_text}" " :" _dual_targets_end)

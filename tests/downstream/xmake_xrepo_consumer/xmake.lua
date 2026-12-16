@@ -100,7 +100,6 @@ target("gentest_installed_header_only")
     set_runenv("GENTEST_XREPO_DEATH_FIXTURE", "installed suite")
     gentest_attach_codegen({
         name = "gentest_installed_header_only",
-        kind = "textual",
         headerfiles = {"tests/header_only_cases.hpp"},
         main = "tests/main.cpp",
         output_dir = path.join(current_gen_root(), fixture_output_leaf("installed_header_only", "ih")),
@@ -119,34 +118,32 @@ gentest_add_death_test({
     case = "downstream/death/skip",
 })
 
-target("gentest_xrepo_textual_mocks")
+target("gentest_xrepo_header_mocks")
     set_kind("static")
     add_downstream_packages()
     gentest_add_mocks({
-        name = "gentest_xrepo_textual_mocks",
-        kind = "textual",
+        name = "gentest_xrepo_header_mocks",
         defs = {"tests/header_mock_defs.hpp"},
         headerfiles = {"tests/header_mock_defs.hpp", "tests/service.hpp"},
         header_name = "gentest_xrepo_mocks.hpp",
-        output_dir = path.join(current_gen_root(), fixture_output_leaf("consumer_textual_mocks", "tm")),
-        target_id = "xrepo_textual_mocks",
-        defines = {"GENTEST_XREPO_TEXTUAL_MOCKS_DEFINE=1"},
-        clang_args = {"-DGENTEST_XREPO_TEXTUAL_MOCKS_CODEGEN=1"},
+        output_dir = path.join(current_gen_root(), fixture_output_leaf("consumer_header_mocks", "tm")),
+        target_id = "xrepo_header_mocks",
+        defines = {"GENTEST_XREPO_HEADER_MOCKS_DEFINE=1"},
+        clang_args = {"-DGENTEST_XREPO_HEADER_MOCKS_CODEGEN=1"},
     })
 
-target("gentest_xrepo_textual")
+target("gentest_xrepo_header")
     set_kind("binary")
     add_downstream_packages()
     gentest_attach_codegen({
-        name = "gentest_xrepo_textual",
-        kind = "textual",
+        name = "gentest_xrepo_header",
         source = "tests/cases.cpp",
         headerfiles = {"tests/cases.hpp"},
         main = "tests/main.cpp",
-        output_dir = path.join(current_gen_root(), fixture_output_leaf("consumer_textual", "t")),
-        deps = {"gentest_xrepo_textual_mocks"},
-        defines = {"GENTEST_XREPO_TEXTUAL_CONSUMER_DEFINE=1"},
-        clang_args = {"-DGENTEST_XREPO_TEXTUAL_CONSUMER_CODEGEN=1"},
+        output_dir = path.join(current_gen_root(), fixture_output_leaf("consumer_header", "t")),
+        deps = {"gentest_xrepo_header_mocks"},
+        defines = {"GENTEST_XREPO_HEADER_CONSUMER_DEFINE=1"},
+        clang_args = {"-DGENTEST_XREPO_HEADER_CONSUMER_CODEGEN=1"},
     })
 
 target("gentest_xrepo_header_only")
@@ -154,7 +151,6 @@ target("gentest_xrepo_header_only")
     add_downstream_packages()
     gentest_attach_codegen({
         name = "gentest_xrepo_header_only",
-        kind = "textual",
         headerfiles = {"tests/header_only_cases.hpp"},
         main = "tests/main.cpp",
         output_dir = path.join(current_gen_root(), fixture_output_leaf("consumer_header_only", "ho")),

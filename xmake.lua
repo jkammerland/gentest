@@ -218,11 +218,11 @@ gentest_add_death_test({
     expect = "fatal diagnostic",
 })
 
-target("gentest_consumer_textual_mocks_xmake")
+target("gentest_consumer_header_mocks_xmake")
     set_kind("static")
     gentest_apply_windows_llvm_toolchain()
     gentest_add_mocks({
-        name = "gentest_consumer_textual_mocks_xmake",
+        name = "gentest_consumer_header_mocks_xmake",
         defs = {"tests/consumer/header_mock_defs.hpp", "tests/consumer/additional_header_mock_defs.hpp"},
         headerfiles = {
             "tests/consumer/header_mock_defs.hpp",
@@ -231,25 +231,25 @@ target("gentest_consumer_textual_mocks_xmake")
             "tests/consumer/additional_service.hpp",
         },
         header_name = "gentest_consumer_mocks.hpp",
-        output_dir = path.join(current_gen_root(), "consumer_textual_mocks"),
+        output_dir = path.join(current_gen_root(), "consumer_header_mocks"),
         deps = {"gentest_runtime"},
-        target_id = "consumer_textual_mocks",
-        defines = {"GENTEST_XMAKE_TEXTUAL_MOCKS_DEFINE=1"},
-        clang_args = {"-DGENTEST_XMAKE_TEXTUAL_MOCKS_CODEGEN=1"},
+        target_id = "consumer_header_mocks",
+        defines = {"GENTEST_XMAKE_HEADER_MOCKS_DEFINE=1"},
+        clang_args = {"-DGENTEST_XMAKE_HEADER_MOCKS_CODEGEN=1"},
     })
 
-target("gentest_consumer_textual_xmake")
+target("gentest_consumer_header_xmake")
     set_kind("binary")
     gentest_apply_windows_llvm_toolchain()
     gentest_attach_codegen({
-        name = "gentest_consumer_textual_xmake",
+        name = "gentest_consumer_header_xmake",
         source = "tests/consumer/cases.cpp",
         headerfiles = {"tests/consumer/cases.hpp"},
         main = "tests/consumer/main.cpp",
-        output_dir = path.join(current_gen_root(), "consumer_textual"),
-        deps = {"gentest_main", "gentest_consumer_textual_mocks_xmake"},
-        defines = {"GENTEST_XMAKE_TEXTUAL_CONSUMER_DEFINE=1"},
-        clang_args = {"-DGENTEST_XMAKE_TEXTUAL_CONSUMER_CODEGEN=1"},
+        output_dir = path.join(current_gen_root(), "consumer_header"),
+        deps = {"gentest_main", "gentest_consumer_header_mocks_xmake"},
+        defines = {"GENTEST_XMAKE_HEADER_CONSUMER_DEFINE=1"},
+        clang_args = {"-DGENTEST_XMAKE_HEADER_CONSUMER_CODEGEN=1"},
     })
 
 target("gentest_consumer_header_only_xmake")

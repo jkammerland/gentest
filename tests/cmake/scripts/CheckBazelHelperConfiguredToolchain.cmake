@@ -217,7 +217,7 @@ function Write-ModuleArtifactManifest(
   Write-AsciiFile $Path $Manifest
 }
 
-function Write-TextualArtifactManifest(
+function Write-HeaderArtifactManifest(
   [string]$Path,
   [string]$OwnerSource,
   [string]$RegistrationSource,
@@ -372,10 +372,10 @@ if ($Mode -eq 'info') {
 
 if ($Mode -eq 'aquery') {
   @'
-action 'GentestTextualSuiteCodegen gen/gentest_consumer_textual_bazel/tu_0000_cases.header_registration.gentest.cpp'
+action 'GentestTextualSuiteCodegen gen/gentest_consumer_header_bazel/tu_0000_cases.header_registration.gentest.cpp'
   Inputs: [gentest_codegen, clang++, tests/consumer/cases.cpp, include/gentest/runner.h, gentest_consumer_mocks.hpp]
   ExecutionInfo: {no-cache: "1", no-remote: "1", no-sandbox: "1"}
-  Command Line: gentest_codegen --source-root . --textual-registration-output gen/gentest_consumer_textual_bazel/tu_0000_cases.header_registration.gentest.cpp --scan-slot-kind authored-tu --host-clang clang++
+  Command Line: gentest_codegen --source-root . --textual-registration-output gen/gentest_consumer_header_bazel/tu_0000_cases.header_registration.gentest.cpp --scan-slot-kind authored-tu --host-clang clang++
 '@ | Write-Output
   exit 0
 }
@@ -403,7 +403,7 @@ Assert-EnvEquals 'GENTEST_BAZEL_LOCAL_CLANG' $env:EXPECT_CXX 7
 
 foreach ($Arg in $RemainingArgs) {
   if ($Arg -eq '//:bad') {
-    [Console]::Error.WriteLine('ERROR: /BUILD.bazel:3:23: Error in fail: bad: gentest_attach_codegen_textual requires src, source_hdrs, or both')
+    [Console]::Error.WriteLine('ERROR: /BUILD.bazel:3:23: Error in fail: bad: gentest_attach_codegen requires src, source_hdrs, or both')
     exit 1
   }
 }
@@ -411,25 +411,25 @@ foreach ($Arg in $RemainingArgs) {
 New-Item -ItemType Directory -Force -Path $BazelBin | Out-Null
 
 foreach ($Arg in $RemainingArgs) {
-  if (@('//:gentest_consumer_textual_bazel', '//:gentest_consumer_textual_mocks', '//:gentest_consumer_header_only_bazel') -contains $Arg) {
+  if (@('//:gentest_consumer_header_bazel', '//:gentest_consumer_header_mocks', '//:gentest_consumer_header_only_bazel') -contains $Arg) {
     foreach ($File in @(
-        'gen/gentest_consumer_textual_mocks/gentest_consumer_mocks.hpp',
-        'gen/gentest_consumer_textual_mocks/gentest_consumer_textual_mocks_anchor.cpp',
-        'gen/gentest_consumer_textual_mocks/gentest_consumer_textual_mocks_mock_registry.hpp',
-        'gen/gentest_consumer_textual_mocks/gentest_consumer_textual_mocks_mock_impl.hpp',
-        'gen/gentest_consumer_textual_mocks/gentest_consumer_textual_mocks_mock_registry__domain_0000_header.hpp',
-        'gen/gentest_consumer_textual_mocks/gentest_consumer_textual_mocks_mock_impl__domain_0000_header.hpp')) {
+        'gen/gentest_consumer_header_mocks/gentest_consumer_mocks.hpp',
+        'gen/gentest_consumer_header_mocks/gentest_consumer_header_mocks_anchor.cpp',
+        'gen/gentest_consumer_header_mocks/gentest_consumer_header_mocks_mock_registry.hpp',
+        'gen/gentest_consumer_header_mocks/gentest_consumer_header_mocks_mock_impl.hpp',
+        'gen/gentest_consumer_header_mocks/gentest_consumer_header_mocks_mock_registry__domain_0000_header.hpp',
+        'gen/gentest_consumer_header_mocks/gentest_consumer_header_mocks_mock_impl__domain_0000_header.hpp')) {
       Touch-File (Join-Path $BazelBin $File)
     }
-    $TextualManifestPath = Join-Path $BazelBin 'gen/gentest_consumer_textual_bazel/gentest_consumer_textual_bazel.artifact_manifest.json'
-    $TextualRegistrationPath = Join-Path $BazelBin 'gen/gentest_consumer_textual_bazel/tu_0000_cases.header_registration.gentest.cpp'
-    Touch-File $TextualRegistrationPath
-    Write-TextualArtifactManifest `
-      $TextualManifestPath `
+    $HeaderManifestPath = Join-Path $BazelBin 'gen/gentest_consumer_header_bazel/gentest_consumer_header_bazel.artifact_manifest.json'
+    $HeaderRegistrationPath = Join-Path $BazelBin 'gen/gentest_consumer_header_bazel/tu_0000_cases.header_registration.gentest.cpp'
+    Touch-File $HeaderRegistrationPath
+    Write-HeaderArtifactManifest `
+      $HeaderManifestPath `
       'tests/consumer/cases.cpp' `
-      $TextualRegistrationPath `
-      'gentest_consumer_textual_bazel:tests/consumer/cases.cpp'
-    New-Runner (Join-Path $BazelBin 'gentest_consumer_textual_bazel.cmd')
+      $HeaderRegistrationPath `
+      'gentest_consumer_header_bazel:tests/consumer/cases.cpp'
+    New-Runner (Join-Path $BazelBin 'gentest_consumer_header_bazel.cmd')
     $HeaderOnlyRegistrationPath = Join-Path $BazelBin 'gen/gentest_consumer_header_only_bazel/tu_0000_header_only_cases.header_registration.gentest.cpp'
     Touch-File $HeaderOnlyRegistrationPath
     Write-HeaderOnlyArtifactManifest `
@@ -438,7 +438,7 @@ foreach ($Arg in $RemainingArgs) {
       $HeaderOnlyRegistrationPath `
       'gentest_consumer_header_only_bazel:tests/consumer/header_only_cases.hpp'
     New-HeaderOnlyRunner (Join-Path $BazelBin 'gentest_consumer_header_only_bazel.cmd')
-    Touch-File (Join-Path $env:MARKER_DIR 'textual.ok')
+    Touch-File (Join-Path $env:MARKER_DIR 'header.ok')
   } elseif (@('//:gentest_consumer_module_bazel', '//:gentest_consumer_module_mocks') -contains $Arg) {
     foreach ($File in @(
         'gen/gentest_consumer_module_bazel/tu_0000_cases.registration.gentest.cpp',
@@ -465,14 +465,14 @@ foreach ($Arg in $RemainingArgs) {
     New-Runner (Join-Path $BazelBin 'gentest_consumer_module_bazel.cmd')
     Touch-File (Join-Path $env:MARKER_DIR 'module.ok')
   } elseif (@(
-      '//:gentest_downstream_textual',
-      '//:gentest_downstream_textual_mocks',
+      '//:gentest_downstream_header',
+      '//:gentest_downstream_header_mocks',
       '//:gentest_downstream_module',
       '//:gentest_downstream_module_mocks') -contains $Arg) {
     foreach ($File in @(
-        'gen/gentest_downstream_textual_mocks/gentest_downstream_mocks.hpp',
-        'gen/gentest_downstream_textual_mocks/gentest_downstream_textual_mocks_mock_registry.hpp',
-        'gen/gentest_downstream_textual_mocks/gentest_downstream_textual_mocks_mock_impl.hpp',
+        'gen/gentest_downstream_header_mocks/gentest_downstream_mocks.hpp',
+        'gen/gentest_downstream_header_mocks/gentest_downstream_header_mocks_mock_registry.hpp',
+        'gen/gentest_downstream_header_mocks/gentest_downstream_header_mocks_mock_impl.hpp',
         'gen/gentest_downstream_module_mocks/downstream/bazel/consumer_mocks.cppm',
         'gen/gentest_downstream_module_mocks/gentest_downstream_module_mocks_mock_registry.hpp',
         'gen/gentest_downstream_module_mocks/gentest_downstream_module_mocks_mock_impl.hpp',
@@ -484,7 +484,7 @@ foreach ($Arg in $RemainingArgs) {
     $RegistrationPath = Join-Path $BazelBin 'gen/gentest_downstream_module/tu_0000_cases.registration.gentest.cpp'
     $ManifestPath = Join-Path $BazelBin 'gen/gentest_downstream_module/gentest_downstream_module.artifact_manifest.json'
     Write-ModuleArtifactManifest $ManifestPath 'downstream.bazel.consumer_cases' 'tests/cases.cppm' 'gentest_downstream_module:tests/cases.cppm' $RegistrationPath
-    New-Runner (Join-Path $BazelBin 'gentest_downstream_textual.cmd')
+    New-Runner (Join-Path $BazelBin 'gentest_downstream_header.cmd')
     New-Runner (Join-Path $BazelBin 'gentest_downstream_module.cmd')
     Touch-File (Join-Path $env:MARKER_DIR 'bzlmod.ok')
   }
@@ -540,10 +540,10 @@ fi
 
 if [ "$mode" = "aquery" ]; then
   cat <<'EOF'
-action 'GentestTextualSuiteCodegen gen/gentest_consumer_textual_bazel/tu_0000_cases.header_registration.gentest.cpp'
+action 'GentestTextualSuiteCodegen gen/gentest_consumer_header_bazel/tu_0000_cases.header_registration.gentest.cpp'
   Inputs: [gentest_codegen, clang++, tests/consumer/cases.cpp, include/gentest/runner.h, gentest_consumer_mocks.hpp]
   ExecutionInfo: {no-cache: "1", no-remote: "1", no-sandbox: "1"}
-  Command Line: gentest_codegen --source-root . --textual-registration-output gen/gentest_consumer_textual_bazel/tu_0000_cases.header_registration.gentest.cpp --scan-slot-kind authored-tu --host-clang clang++
+  Command Line: gentest_codegen --source-root . --textual-registration-output gen/gentest_consumer_header_bazel/tu_0000_cases.header_registration.gentest.cpp --scan-slot-kind authored-tu --host-clang clang++
 EOF
   exit 0
 fi
@@ -590,7 +590,7 @@ fi
 
 for arg in "$@"; do
   if [ "$arg" = "//:bad" ]; then
-    echo "ERROR: /BUILD.bazel:3:23: Error in fail: bad: gentest_attach_codegen_textual requires src, source_hdrs, or both" >&2
+    echo "ERROR: /BUILD.bazel:3:23: Error in fail: bad: gentest_attach_codegen requires src, source_hdrs, or both" >&2
     exit 1
   fi
 done
@@ -668,7 +668,7 @@ write_module_artifact_manifest() {
 EOF
 }
 
-write_textual_artifact_manifest() {
+write_header_artifact_manifest() {
   manifest="$1"
   owner_source="$2"
   registration_source="$3"
@@ -768,24 +768,24 @@ EOF
 
 for arg in "$@"; do
   case "$arg" in
-    //:gentest_consumer_textual_bazel|//:gentest_consumer_textual_mocks|//:gentest_consumer_header_only_bazel)
-      mkdir -p "$bazel_bin/gen/gentest_consumer_textual_mocks"
+    //:gentest_consumer_header_bazel|//:gentest_consumer_header_mocks|//:gentest_consumer_header_only_bazel)
+      mkdir -p "$bazel_bin/gen/gentest_consumer_header_mocks"
       touch \
-        "$bazel_bin/gen/gentest_consumer_textual_mocks/gentest_consumer_mocks.hpp" \
-        "$bazel_bin/gen/gentest_consumer_textual_mocks/gentest_consumer_textual_mocks_anchor.cpp" \
-        "$bazel_bin/gen/gentest_consumer_textual_mocks/gentest_consumer_textual_mocks_mock_registry.hpp" \
-        "$bazel_bin/gen/gentest_consumer_textual_mocks/gentest_consumer_textual_mocks_mock_impl.hpp" \
-        "$bazel_bin/gen/gentest_consumer_textual_mocks/gentest_consumer_textual_mocks_mock_registry__domain_0000_header.hpp" \
-        "$bazel_bin/gen/gentest_consumer_textual_mocks/gentest_consumer_textual_mocks_mock_impl__domain_0000_header.hpp"
-      mkdir -p "$bazel_bin/gen/gentest_consumer_textual_bazel"
+        "$bazel_bin/gen/gentest_consumer_header_mocks/gentest_consumer_mocks.hpp" \
+        "$bazel_bin/gen/gentest_consumer_header_mocks/gentest_consumer_header_mocks_anchor.cpp" \
+        "$bazel_bin/gen/gentest_consumer_header_mocks/gentest_consumer_header_mocks_mock_registry.hpp" \
+        "$bazel_bin/gen/gentest_consumer_header_mocks/gentest_consumer_header_mocks_mock_impl.hpp" \
+        "$bazel_bin/gen/gentest_consumer_header_mocks/gentest_consumer_header_mocks_mock_registry__domain_0000_header.hpp" \
+        "$bazel_bin/gen/gentest_consumer_header_mocks/gentest_consumer_header_mocks_mock_impl__domain_0000_header.hpp"
+      mkdir -p "$bazel_bin/gen/gentest_consumer_header_bazel"
       touch \
-        "$bazel_bin/gen/gentest_consumer_textual_bazel/tu_0000_cases.header_registration.gentest.cpp"
-      write_textual_artifact_manifest \
-        "$bazel_bin/gen/gentest_consumer_textual_bazel/gentest_consumer_textual_bazel.artifact_manifest.json" \
+        "$bazel_bin/gen/gentest_consumer_header_bazel/tu_0000_cases.header_registration.gentest.cpp"
+      write_header_artifact_manifest \
+        "$bazel_bin/gen/gentest_consumer_header_bazel/gentest_consumer_header_bazel.artifact_manifest.json" \
         "tests/consumer/cases.cpp" \
-        "$bazel_bin/gen/gentest_consumer_textual_bazel/tu_0000_cases.header_registration.gentest.cpp" \
-        "gentest_consumer_textual_bazel:tests/consumer/cases.cpp"
-       make_runner "$bazel_bin/gentest_consumer_textual_bazel"
+        "$bazel_bin/gen/gentest_consumer_header_bazel/tu_0000_cases.header_registration.gentest.cpp" \
+        "gentest_consumer_header_bazel:tests/consumer/cases.cpp"
+       make_runner "$bazel_bin/gentest_consumer_header_bazel"
        mkdir -p "$bazel_bin/gen/gentest_consumer_header_only_bazel"
        touch \
          "$bazel_bin/gen/gentest_consumer_header_only_bazel/tu_0000_header_only_cases.header_registration.gentest.cpp"
@@ -795,7 +795,7 @@ for arg in "$@"; do
          "$bazel_bin/gen/gentest_consumer_header_only_bazel/tu_0000_header_only_cases.header_registration.gentest.cpp" \
          "gentest_consumer_header_only_bazel:tests/consumer/header_only_cases.hpp"
        make_header_only_runner "$bazel_bin/gentest_consumer_header_only_bazel"
-       touch "${MARKER_DIR}/textual.ok"
+       touch "${MARKER_DIR}/header.ok"
        ;;
     //:gentest_consumer_module_bazel|//:gentest_consumer_module_mocks)
       mkdir -p "$bazel_bin/gen/gentest_consumer_module_bazel"
@@ -827,14 +827,14 @@ for arg in "$@"; do
       make_runner "$bazel_bin/gentest_consumer_module_bazel"
       touch "${MARKER_DIR}/module.ok"
       ;;
-    //:gentest_downstream_textual|//:gentest_downstream_textual_mocks|//:gentest_downstream_module|//:gentest_downstream_module_mocks)
-      mkdir -p "$bazel_bin/gen/gentest_downstream_textual_mocks"
+    //:gentest_downstream_header|//:gentest_downstream_header_mocks|//:gentest_downstream_module|//:gentest_downstream_module_mocks)
+      mkdir -p "$bazel_bin/gen/gentest_downstream_header_mocks"
       mkdir -p "$bazel_bin/gen/gentest_downstream_module_mocks/downstream/bazel"
       mkdir -p "$bazel_bin/gen/gentest_downstream_module"
       touch \
-        "$bazel_bin/gen/gentest_downstream_textual_mocks/gentest_downstream_mocks.hpp" \
-        "$bazel_bin/gen/gentest_downstream_textual_mocks/gentest_downstream_textual_mocks_mock_registry.hpp" \
-        "$bazel_bin/gen/gentest_downstream_textual_mocks/gentest_downstream_textual_mocks_mock_impl.hpp" \
+        "$bazel_bin/gen/gentest_downstream_header_mocks/gentest_downstream_mocks.hpp" \
+        "$bazel_bin/gen/gentest_downstream_header_mocks/gentest_downstream_header_mocks_mock_registry.hpp" \
+        "$bazel_bin/gen/gentest_downstream_header_mocks/gentest_downstream_header_mocks_mock_impl.hpp" \
         "$bazel_bin/gen/gentest_downstream_module_mocks/downstream/bazel/consumer_mocks.cppm" \
         "$bazel_bin/gen/gentest_downstream_module_mocks/gentest_downstream_module_mocks_mock_registry.hpp" \
         "$bazel_bin/gen/gentest_downstream_module_mocks/gentest_downstream_module_mocks_mock_impl.hpp" \
@@ -847,7 +847,7 @@ for arg in "$@"; do
         "tests/cases.cppm" \
         "gentest_downstream_module:tests/cases.cppm" \
         "$bazel_bin/gen/gentest_downstream_module/tu_0000_cases.registration.gentest.cpp"
-      make_runner "$bazel_bin/gentest_downstream_textual"
+      make_runner "$bazel_bin/gentest_downstream_header"
       make_runner "$bazel_bin/gentest_downstream_module"
       touch "${MARKER_DIR}/bzlmod.ok"
       ;;
@@ -951,12 +951,12 @@ function(_run_bazel_helper_regression name script_path)
   endif()
 endfunction()
 
-_run_bazel_helper_regression(textual "${SOURCE_DIR}/tests/cmake/scripts/CheckBazelTextualConsumer.cmake")
-if(NOT EXISTS "${_marker_dir}/textual.ok")
-  message(FATAL_ERROR "Textual Bazel helper did not invoke the configured-toolchain fake bazel harness")
+_run_bazel_helper_regression(header "${SOURCE_DIR}/tests/cmake/scripts/CheckBazelHeaderConsumer.cmake")
+if(NOT EXISTS "${_marker_dir}/header.ok")
+  message(FATAL_ERROR "Header Bazel helper did not invoke the configured-toolchain fake bazel harness")
 endif()
 if(NOT WIN32)
-  _run_bazel_helper_regression(textual_ccache_shim "${SOURCE_DIR}/tests/cmake/scripts/CheckBazelTextualConsumer.cmake" CCACHE_SHIM_INPUTS)
+  _run_bazel_helper_regression(header_ccache_shim "${SOURCE_DIR}/tests/cmake/scripts/CheckBazelHeaderConsumer.cmake" CCACHE_SHIM_INPUTS)
 endif()
 
 _run_bazel_helper_regression(module "${SOURCE_DIR}/tests/cmake/scripts/CheckBazelModuleConsumer.cmake")

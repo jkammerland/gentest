@@ -173,7 +173,7 @@ if(NOT _setup_rc EQUAL 0)
 endif()
 
 execute_process(
-  COMMAND "${CMAKE_COMMAND}" -E env ${_meson_env} "${_meson}" compile -C "${_out_dir}" -v gentest_downstream_textual_mocks
+  COMMAND "${CMAKE_COMMAND}" -E env ${_meson_env} "${_meson}" compile -C "${_out_dir}" -v gentest_downstream_header_mocks
   WORKING_DIRECTORY "${_scratch_root}/workspace"
   RESULT_VARIABLE _mock_build_rc
   OUTPUT_VARIABLE _mock_build_out
@@ -185,12 +185,12 @@ if(NOT _mock_build_rc EQUAL 0)
     "stderr:\n${_mock_build_err}")
 endif()
 
-set(_meson_textual_dir "${_out_dir}/subprojects/gentest/meson/textual")
+set(_meson_header_dir "${_out_dir}/subprojects/gentest/meson/textual")
 foreach(_expected_mock_file IN ITEMS
-    "${_meson_textual_dir}/downstream_textual_mocks_anchor.cpp"
-    "${_meson_textual_dir}/downstream_textual_mocks_mock_registry.hpp"
-    "${_meson_textual_dir}/downstream_textual_mocks_mock_impl.hpp"
-    "${_meson_textual_dir}/gentest_downstream_mocks.hpp")
+    "${_meson_header_dir}/downstream_header_mocks_anchor.cpp"
+    "${_meson_header_dir}/downstream_header_mocks_mock_registry.hpp"
+    "${_meson_header_dir}/downstream_header_mocks_mock_impl.hpp"
+    "${_meson_header_dir}/gentest_downstream_mocks.hpp")
   if(NOT EXISTS "${_expected_mock_file}")
     message(FATAL_ERROR
       "Building the Meson mock target alone did not produce expected artifact '${_expected_mock_file}'.\n"
@@ -200,7 +200,7 @@ foreach(_expected_mock_file IN ITEMS
 endforeach()
 
 execute_process(
-  COMMAND "${CMAKE_COMMAND}" -E env ${_meson_env} "${_meson}" compile -C "${_out_dir}" -v gentest_downstream_textual
+  COMMAND "${CMAKE_COMMAND}" -E env ${_meson_env} "${_meson}" compile -C "${_out_dir}" -v gentest_downstream_header
   WORKING_DIRECTORY "${_scratch_root}/workspace"
   RESULT_VARIABLE _build_rc
   OUTPUT_VARIABLE _build_out
@@ -213,12 +213,12 @@ if(NOT _build_rc EQUAL 0)
 endif()
 
 foreach(_expected_file IN ITEMS
-    "${_meson_textual_dir}/downstream_textual_mocks_anchor.cpp"
-    "${_meson_textual_dir}/downstream_textual_mocks_mock_registry.hpp"
-    "${_meson_textual_dir}/downstream_textual_mocks_mock_impl.hpp"
-    "${_meson_textual_dir}/gentest_downstream_mocks.hpp"
-    "${_meson_textual_dir}/tu_0000_downstream_textual_cases.header_registration.gentest.cpp"
-    "${_meson_textual_dir}/gentest_downstream_textual.artifact_manifest.json")
+    "${_meson_header_dir}/downstream_header_mocks_anchor.cpp"
+    "${_meson_header_dir}/downstream_header_mocks_mock_registry.hpp"
+    "${_meson_header_dir}/downstream_header_mocks_mock_impl.hpp"
+    "${_meson_header_dir}/gentest_downstream_mocks.hpp"
+    "${_meson_header_dir}/tu_0000_downstream_header_cases.header_registration.gentest.cpp"
+    "${_meson_header_dir}/gentest_downstream_header.artifact_manifest.json")
   if(NOT EXISTS "${_expected_file}")
     message(FATAL_ERROR
       "Meson wrap consumer build did not produce expected artifact '${_expected_file}'.\n"
@@ -242,8 +242,8 @@ foreach(_expected_depfile_flag IN ITEMS
     "--header-registration-output"
     "--scan-slot-kind"
     "--compile-context-id"
-    "downstream_textual_mocks_mock_codegen.d"
-    "downstream_textual.gentest.d")
+    "downstream_header_mocks_mock_codegen.d"
+    "downstream_header.gentest.d")
   string(FIND "${_combined_build_log}" "${_expected_depfile_flag}" _depfile_flag_pos)
   if(_depfile_flag_pos EQUAL -1)
     message(FATAL_ERROR
@@ -255,8 +255,8 @@ foreach(_expected_depfile_flag IN ITEMS
   endif()
 endforeach()
 
-set(_textual_manifest "${_meson_textual_dir}/gentest_downstream_textual.artifact_manifest.json")
-file(READ "${_textual_manifest}" _textual_manifest_json)
+set(_header_manifest "${_meson_header_dir}/gentest_downstream_header.artifact_manifest.json")
+file(READ "${_header_manifest}" _header_manifest_json)
 foreach(_expected_manifest_token IN ITEMS
     "\"kind\": \"cxx-header-declaration-registration\""
     "\"role\": \"registration\""
@@ -266,15 +266,15 @@ foreach(_expected_manifest_token IN ITEMS
     "\"replaces_authored_source\": false"
     "\"scan_slot_kind\": \"authored-tu\""
     "\"requires_module_scan\": false")
-  string(FIND "${_textual_manifest_json}" "${_expected_manifest_token}" _manifest_token_pos)
+  string(FIND "${_header_manifest_json}" "${_expected_manifest_token}" _manifest_token_pos)
   if(_manifest_token_pos EQUAL -1)
     message(FATAL_ERROR
-      "Meson wrap consumer textual artifact manifest is missing '${_expected_manifest_token}'.\n"
-      "${_textual_manifest_json}")
+      "Meson wrap consumer header artifact manifest is missing '${_expected_manifest_token}'.\n"
+      "${_header_manifest_json}")
   endif()
 endforeach()
 
-set(_registration_source "${_meson_textual_dir}/tu_0000_downstream_textual_cases.header_registration.gentest.cpp")
+set(_registration_source "${_meson_header_dir}/tu_0000_downstream_header_cases.header_registration.gentest.cpp")
 file(READ "${_registration_source}" _registration_source_content)
 string(FIND "${_registration_source_content}" "cases.cpp" _authored_include_pos)
 if(NOT _authored_include_pos EQUAL -1)
@@ -297,8 +297,8 @@ if(NOT _header_only_build_rc EQUAL 0)
 endif()
 
 foreach(_expected_file IN ITEMS
-    "${_meson_textual_dir}/tu_0000_downstream_header_only_header_only_cases.header_registration.gentest.cpp"
-    "${_meson_textual_dir}/gentest_downstream_header_only.artifact_manifest.json")
+    "${_meson_header_dir}/tu_0000_downstream_header_only_header_only_cases.header_registration.gentest.cpp"
+    "${_meson_header_dir}/gentest_downstream_header_only.artifact_manifest.json")
   if(NOT EXISTS "${_expected_file}")
     message(FATAL_ERROR
       "Meson wrap consumer header-only build did not produce expected artifact '${_expected_file}'.\n"
@@ -307,7 +307,7 @@ foreach(_expected_file IN ITEMS
   endif()
 endforeach()
 
-set(_header_only_manifest "${_meson_textual_dir}/gentest_downstream_header_only.artifact_manifest.json")
+set(_header_only_manifest "${_meson_header_dir}/gentest_downstream_header_only.artifact_manifest.json")
 file(READ "${_header_only_manifest}" _header_only_manifest_json)
 foreach(_expected_manifest_token IN ITEMS
     "\"kind\": \"cxx-header-declaration-registration\""
@@ -324,7 +324,7 @@ foreach(_expected_manifest_token IN ITEMS
   endif()
 endforeach()
 
-set(_header_only_bin "${_meson_textual_dir}/gentest_downstream_header_only")
+set(_header_only_bin "${_meson_header_dir}/gentest_downstream_header_only")
 if(NOT EXISTS "${_header_only_bin}")
   message(FATAL_ERROR "Expected built Meson header-only consumer binary was not found: ${_header_only_bin}")
 endif()
@@ -382,7 +382,7 @@ if(_invalid_rc EQUAL 0 OR NOT "${_invalid_out}\n${_invalid_err}" MATCHES "Death 
   message(FATAL_ERROR "Meson did not reject the invalid death test invocation.\n${_invalid_out}\n${_invalid_err}")
 endif()
 
-set(_consumer_bin "${_meson_textual_dir}/gentest_downstream_textual")
+set(_consumer_bin "${_meson_header_dir}/gentest_downstream_header")
 if(NOT EXISTS "${_consumer_bin}")
   message(FATAL_ERROR "Expected built Meson wrap consumer binary was not found: ${_consumer_bin}")
 endif()
@@ -400,11 +400,11 @@ if(NOT _list_rc EQUAL 0)
 endif()
 
 foreach(_expected IN ITEMS
-    "downstream/textual_test"
-    "downstream/textual_mock"
-    "downstream/textual_log_sink"
-    "downstream/textual_bench"
-    "downstream/textual_jitter")
+    "downstream/header_test"
+    "downstream/header_mock"
+    "downstream/header_log_sink"
+    "downstream/header_bench"
+    "downstream/header_jitter")
   string(FIND "${_list_out}" "${_expected}" _expected_pos)
   if(_expected_pos EQUAL -1)
     message(FATAL_ERROR
@@ -414,7 +414,7 @@ foreach(_expected IN ITEMS
 endforeach()
 
 execute_process(
-  COMMAND "${_consumer_bin}" --run=downstream/textual_test --kind=test
+  COMMAND "${_consumer_bin}" --run=downstream/header_test --kind=test
   RESULT_VARIABLE _test_rc
   OUTPUT_VARIABLE _test_out
   ERROR_VARIABLE _test_err)
@@ -426,7 +426,7 @@ if(NOT _test_rc EQUAL 0)
 endif()
 
 execute_process(
-  COMMAND "${_consumer_bin}" --run=downstream/textual_mock --kind=test
+  COMMAND "${_consumer_bin}" --run=downstream/header_mock --kind=test
   RESULT_VARIABLE _mock_rc
   OUTPUT_VARIABLE _mock_out
   ERROR_VARIABLE _mock_err)
@@ -438,7 +438,7 @@ if(NOT _mock_rc EQUAL 0)
 endif()
 
 execute_process(
-  COMMAND "${_consumer_bin}" --run=downstream/textual_log_sink --kind=test
+  COMMAND "${_consumer_bin}" --run=downstream/header_log_sink --kind=test
   RESULT_VARIABLE _log_sink_rc
   OUTPUT_VARIABLE _log_sink_out
   ERROR_VARIABLE _log_sink_err)
@@ -450,7 +450,7 @@ if(NOT _log_sink_rc EQUAL 0)
 endif()
 
 execute_process(
-  COMMAND "${_consumer_bin}" --run=downstream/textual_bench --kind=bench
+  COMMAND "${_consumer_bin}" --run=downstream/header_bench --kind=bench
   RESULT_VARIABLE _bench_rc
   OUTPUT_VARIABLE _bench_out
   ERROR_VARIABLE _bench_err)
@@ -462,7 +462,7 @@ if(NOT _bench_rc EQUAL 0)
 endif()
 
 execute_process(
-  COMMAND "${_consumer_bin}" --run=downstream/textual_jitter --kind=jitter
+  COMMAND "${_consumer_bin}" --run=downstream/header_jitter --kind=jitter
   RESULT_VARIABLE _jitter_rc
   OUTPUT_VARIABLE _jitter_out
   ERROR_VARIABLE _jitter_err)
@@ -477,7 +477,7 @@ endif()
 include("${CMAKE_CURRENT_LIST_DIR}/CheckRunOrFail.cmake")
 set(_meson_command "${CMAKE_COMMAND}" -E env ${_meson_env} "${_meson}")
 set(_compile ${_meson_command} compile -C "${_out_dir}" -v)
-set(_cache_root "${_meson_textual_dir}/downstream_header_only.gentest")
+set(_cache_root "${_meson_header_dir}/downstream_header_only.gentest")
 set(_cold "${_combined_build_log}\n${_header_only_build_out}\n${_header_only_build_err}")
 string(REGEX MATCHALL "--incremental" _incremental_flags "${_cold}")
 list(LENGTH _incremental_flags _incremental_count)
@@ -487,7 +487,7 @@ if(NOT _cold MATCHES "--discover-mocks" OR NOT _cold MATCHES "--scan-slot-kind a
 endif()
 if(NOT _cold MATCHES "discovery miss for '[^']*header_only_cases[.]hpp'" OR
    NOT _cold MATCHES "discovery miss for '[^']*death_cases[.]hpp'" OR
-   EXISTS "${_meson_textual_dir}/.gentest-discovery")
+   EXISTS "${_meson_header_dir}/.gentest-discovery")
   message(FATAL_ERROR "Expected a cold scan of both headers with no shared cache.\n${_cold}")
 endif()
 

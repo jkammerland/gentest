@@ -93,7 +93,7 @@ foreach(_slot IN ITEMS authored-tu fallback-header)
     gentest_check_run_or_fail(
       COMMAND "${PROG}" --compdb "${_work_dir}" --host-clang "${_clangxx}"
         --tu-out-dir "${_work_dir}/generated"
-        --textual-registration-output "${_registration}"
+        --header-registration-output "${_registration}"
         --artifact-manifest "${_manifest}" --scan-slot-kind "${_slot}" "${_input}"
       WORKING_DIRECTORY "${_work_dir}" STRIP_TRAILING_WHITESPACE)
     file(READ "${_registration}" _output)
@@ -136,7 +136,7 @@ file(REMOVE "${_registration}" "${_manifest}")
 execute_process(
   COMMAND "${PROG}" --compdb "${_work_dir}" --host-clang "${_clangxx}"
     --tu-out-dir "${_work_dir}/generated"
-    --textual-registration-output "${_registration}"
+    --header-registration-output "${_registration}"
     --artifact-manifest "${_manifest}" --scan-slot-kind fallback-header "${_header}"
   WORKING_DIRECTORY "${_work_dir}"
   RESULT_VARIABLE _value_rc OUTPUT_VARIABLE _value_out ERROR_VARIABLE _value_err)
@@ -155,7 +155,7 @@ file(REMOVE "${_registration}" "${_manifest}")
 execute_process(
   COMMAND "${PROG}" --compdb "${_work_dir}" --host-clang "${_clangxx}"
     --tu-out-dir "${_work_dir}/generated"
-    --textual-registration-output "${_registration}"
+    --header-registration-output "${_registration}"
     --artifact-manifest "${_manifest}" --scan-slot-kind fallback-header "${_header}"
   WORKING_DIRECTORY "${_work_dir}"
   RESULT_VARIABLE _operand_rc OUTPUT_VARIABLE _operand_out ERROR_VARIABLE _operand_err)

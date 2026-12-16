@@ -156,6 +156,7 @@ def _gentest_exec_driver_args(tools):
         ]
     return ["-nostdinc++"] + cxx_roots
 
+# Keep action mnemonics stable for users of Bazel --strategy and aquery filters.
 def _gentest_run_codegen(ctx, tools, inputs, outputs, args, mnemonic, requires_scan_deps = False):
     action_tools = [tools.codegen, tools.clang]
     if requires_scan_deps:

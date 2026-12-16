@@ -22,15 +22,15 @@ file(MAKE_DIRECTORY "${_source_dir}" "${_generated_dir}")
 
 set(_owner_source "${_source_dir}/cases.cpp")
 set(_declaration_header "${_source_dir}/cases.hpp")
-set(_run_marker "${_work_dir}/direct_textual.ran")
+set(_run_marker "${_work_dir}/direct_header.ran")
 file(TO_CMAKE_PATH "${_run_marker}" _run_marker_cxx)
 file(WRITE "${_declaration_header}" [=[
 #pragma once
 
 #include "gentest/attributes.h"
 
-[[using gentest: test("protocol/direct_textual")]]
-void directTextualCase();
+[[using gentest: test("protocol/direct_header")]]
+void directHeaderCase();
 ]=])
 file(WRITE "${_owner_source}" [=[
 #include <fstream>
@@ -40,7 +40,7 @@ file(WRITE "${_owner_source}" [=[
 
 using namespace gentest::asserts;
 
-void directTextualCase() {
+void directHeaderCase() {
     std::ofstream marker{"]=] "${_run_marker_cxx}" [=["};
     marker << "ran\n";
     EXPECT_EQ(6 * 7, 42);
@@ -48,9 +48,9 @@ void directTextualCase() {
 ]=])
 
 set(_registration_source "${_generated_dir}/tu_0000_cases.header_registration.gentest.cpp")
-set(_manifest "${_generated_dir}/direct_textual.artifact_manifest.json")
-set(_depfile "${_generated_dir}/direct_textual.d")
-set(_validation_stamp "${_generated_dir}/direct_textual.artifact_manifest.validated")
+set(_manifest "${_generated_dir}/direct_header.artifact_manifest.json")
+set(_depfile "${_generated_dir}/direct_header.d")
+set(_validation_stamp "${_generated_dir}/direct_header.artifact_manifest.validated")
 
 set(_clang_args)
 if(DEFINED TARGET_ARG AND NOT "${TARGET_ARG}" STREQUAL "")
@@ -73,7 +73,7 @@ gentest_check_run_or_fail(
     --header-registration-output "${_registration_source}"
     --scan-slot-kind authored-tu
     --artifact-manifest "${_manifest}"
-    --compile-context-id "direct_textual:${_owner_source}"
+    --compile-context-id "direct_header:${_owner_source}"
     --depfile "${_depfile}"
     --clang-scan-deps "${_work_dir}/missing-clang-scan-deps"
     "${_owner_source}"
@@ -88,7 +88,7 @@ foreach(_expected_file IN ITEMS "${_registration_source}" "${_manifest}" "${_dep
 endforeach()
 
 file(READ "${_registration_source}" _registration_text)
-string(FIND "${_registration_text}" "protocol/direct_textual" _case_name_pos)
+string(FIND "${_registration_text}" "protocol/direct_header" _case_name_pos)
 if(_case_name_pos EQUAL -1)
   message(FATAL_ERROR "Generated additive registration is missing the discovered case.\n${_registration_text}")
 endif()
@@ -146,7 +146,7 @@ set(_validator_args
   --expected-source-kind cxx-header-declaration-registration
   --expected-registration-output "${_registration_source}"
   --expected-source-registration-output "${_registration_source}"
-  --expected-compile-context-id "direct_textual:${_owner_source}"
+  --expected-compile-context-id "direct_header:${_owner_source}"
   --expected-scan-slot-kind authored-tu
   --expected-depfile "${_depfile}"
   --expected-target-attachment append-generated-source
@@ -183,7 +183,7 @@ foreach(_argument IN LISTS _response_args)
     set(_argument "${_response_manifest}")
   elseif(_argument STREQUAL "${_validation_stamp}")
     set(_argument "${_response_stamp}")
-  elseif(_argument STREQUAL "direct_textual:${_owner_source}")
+  elseif(_argument STREQUAL "direct_header:${_owner_source}")
     set(_argument "${_long_context}")
   endif()
   if(WIN32)
@@ -228,7 +228,7 @@ foreach(_argument IN LISTS _response_args)
     set(_argument "${_response_manifest}")
   elseif(_argument STREQUAL "${_validation_stamp}")
     set(_argument "${_response_stamp}")
-  elseif(_argument STREQUAL "direct_textual:${_owner_source}")
+  elseif(_argument STREQUAL "direct_header:${_owner_source}")
     set(_argument "${_long_context}")
   endif()
   file(APPEND "${_helper_source}/CMakeLists.txt" "list(APPEND _args [==[${_argument}]==])\n")
@@ -290,7 +290,7 @@ target_include_directories(protocol_direct PRIVATE "__GENTEST_SOURCE_DIR__")
 target_link_libraries(protocol_direct PRIVATE gentest::gentest_main)
 
 enable_testing()
-add_test(NAME protocol_direct COMMAND protocol_direct --run=protocol/direct_textual)
+add_test(NAME protocol_direct COMMAND protocol_direct --run=protocol/direct_header)
 ]=])
 file(READ "${_consumer_dir}/CMakeLists.txt" _consumer_cmake)
 string(REPLACE "__GENTEST_OWNER_SOURCE__" "${_owner_source}" _consumer_cmake "${_consumer_cmake}")
@@ -353,17 +353,17 @@ gentest_check_run_or_fail(
   COMMAND "${CMAKE_CTEST_COMMAND}" ${_consumer_ctest_args}
   STRIP_TRAILING_WHITESPACE)
 if(NOT EXISTS "${_run_marker}")
-  message(FATAL_ERROR "Expected direct textual test body to write '${_run_marker}'")
+  message(FATAL_ERROR "Expected direct header test body to write '${_run_marker}'")
 endif()
 file(READ "${_run_marker}" _run_marker_text)
 if(NOT "${_run_marker_text}" STREQUAL "ran\n")
-  message(FATAL_ERROR "Direct textual test body marker has unexpected content: '${_run_marker_text}'")
+  message(FATAL_ERROR "Direct header test body marker has unexpected content: '${_run_marker_text}'")
 endif()
 
-set(_bad_manifest "${_generated_dir}/direct_textual.bad_schema.artifact_manifest.json")
+set(_bad_manifest "${_generated_dir}/direct_header.bad_schema.artifact_manifest.json")
 string(JSON _bad_manifest_json SET "${_manifest_json}" schema "\"gentest.artifact_manifest.v0\"")
 file(WRITE "${_bad_manifest}" "${_bad_manifest_json}")
-set(_bad_validation_stamp "${_generated_dir}/direct_textual.bad_schema.artifact_manifest.validated")
+set(_bad_validation_stamp "${_generated_dir}/direct_header.bad_schema.artifact_manifest.validated")
 set(_bad_validator_args
   "${PROG}" validate-artifact-manifest
   --manifest "${_bad_manifest}"
@@ -372,7 +372,7 @@ set(_bad_validator_args
   --expected-source-kind cxx-header-declaration-registration
   --expected-registration-output "${_registration_source}"
   --expected-source-registration-output "${_registration_source}"
-  --expected-compile-context-id "direct_textual:${_owner_source}"
+  --expected-compile-context-id "direct_header:${_owner_source}"
   --expected-scan-slot-kind authored-tu
   --expected-depfile "${_depfile}"
   --expected-target-attachment append-generated-source
@@ -404,8 +404,8 @@ if(_bad_schema_msg_pos EQUAL -1)
 endif()
 
 function(_gentest_expect_additive_manifest_rejected suffix manifest_json expected_diagnostic)
-  set(_bad_manifest_path "${_generated_dir}/direct_textual.${suffix}.artifact_manifest.json")
-  set(_bad_stamp_path "${_generated_dir}/direct_textual.${suffix}.artifact_manifest.validated")
+  set(_bad_manifest_path "${_generated_dir}/direct_header.${suffix}.artifact_manifest.json")
+  set(_bad_stamp_path "${_generated_dir}/direct_header.${suffix}.artifact_manifest.validated")
   file(WRITE "${_bad_manifest_path}" "${manifest_json}")
   file(REMOVE "${_bad_stamp_path}")
   execute_process(
@@ -417,7 +417,7 @@ function(_gentest_expect_additive_manifest_rejected suffix manifest_json expecte
       --expected-source-kind cxx-header-declaration-registration
       --expected-registration-output "${_registration_source}"
       --expected-source-registration-output "${_registration_source}"
-      --expected-compile-context-id "direct_textual:${_owner_source}"
+      --expected-compile-context-id "direct_header:${_owner_source}"
       --expected-scan-slot-kind authored-tu
       --expected-depfile "${_depfile}"
       --expected-target-attachment append-generated-source

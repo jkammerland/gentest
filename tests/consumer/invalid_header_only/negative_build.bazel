@@ -1,14 +1,22 @@
-# Staged as the workspace root BUILD.bazel by CheckBazelTextualConsumer.cmake.
+# Staged as the workspace root BUILD.bazel by CheckBazelHeaderConsumer.cmake.
 # This fixture must stay out of the parent workspace's package tree: it fails
 # at load time on purpose, so an in-tree BUILD.bazel would break `bazel //...`
 # wildcards. The staged workspace references the parent tree through
 # local_path_override in a generated MODULE.bazel.
 #
-# A textual target with neither src nor source_hdrs must fail with a focused
+# A header target with neither src nor source_hdrs must fail with a focused
 # diagnostic instead of a generic Starlark error.
 load(
     '@gentest//bazel:defs.bzl',
+    'gentest_add_mocks_textual',
     'gentest_attach_codegen_textual',
+)
+
+# Both legacy macros must load and run before the diagnostic is issued.
+gentest_add_mocks_textual(
+    name = 'legacy_mocks',
+    defs = ['service.hpp'],
+    public_header = 'mocks.hpp',
 )
 
 gentest_attach_codegen_textual(

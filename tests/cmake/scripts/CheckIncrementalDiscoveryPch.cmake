@@ -37,7 +37,7 @@ endforeach()
 # Keep both sources and the PCH path fixed while changing only the PCH contents.
 set(ENV{GENTEST_CODEGEN_LOG_CACHE} 1)
 set(_scan "${PROG}" --incremental --host-clang "${_clangxx}" --source-root "${_src}" --tu-out-dir "${_out}"
-  --textual-registration-output "${_out}/cases.cpp" --textual-registration-output "${_out}/other.cpp"
+  --header-registration-output "${_out}/cases.cpp" --header-registration-output "${_out}/other.cpp"
   --scan-slot-kind authored-tu --scan-slot-kind authored-tu --compile-context-id first --compile-context-id second
   --artifact-manifest "${_out}/manifest.json" "${_src}/cases.cpp" "${_src}/other.cpp"
   -- -std=c++20 -Wno-unknown-attributes)
@@ -64,5 +64,5 @@ _scan_pch(2 after before)
 gentest_check_run_or_fail(COMMAND ${_scan} -include "${_src}/config.hpp")
 gentest_check_run_or_fail(COMMAND ${_scan} -include "${_src}/config.hpp" OUTPUT_VARIABLE _warm)
 if(NOT _warm MATCHES "discovery hit for '[^']*cases[.]cpp'" OR NOT _warm MATCHES "discovery hit for '[^']*other[.]cpp'")
-  message(FATAL_ERROR "Expected cached results for both textual inputs.\n${_warm}")
+  message(FATAL_ERROR "Expected cached results for both header inputs.\n${_warm}")
 endif()

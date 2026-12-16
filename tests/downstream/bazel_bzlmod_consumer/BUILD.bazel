@@ -1,9 +1,9 @@
 load(
     "@gentest//bazel:defs.bzl",
     "gentest_add_mocks_modules",
-    "gentest_add_mocks_textual",
+    "gentest_add_mocks",
     "gentest_attach_codegen_modules",
-    "gentest_attach_codegen_textual",
+    "gentest_attach_codegen",
     "gentest_death_test",
 )
 load(":quote_headers.bzl", "categorized_headers")
@@ -29,29 +29,29 @@ categorized_headers(
     quote_includes = ["tests/mock_codegen_dep"],
 )
 
-gentest_add_mocks_textual(
-    name = "gentest_downstream_textual_mocks",
+gentest_add_mocks(
+    name = "gentest_downstream_header_mocks",
     defs = ["tests/header_mock_defs.hpp"],
     public_header = "gentest_downstream_mocks.hpp",
     deps = [":mock_codegen_headers"],
 )
 
-gentest_attach_codegen_textual(
-    name = "gentest_downstream_textual",
+gentest_attach_codegen(
+    name = "gentest_downstream_header",
     src = "tests/cases.cpp",
     main = "tests/main.cpp",
     source_hdrs = [
         "tests/cases.hpp",
         "tests/private_case_value.hpp",
     ],
-    mock_targets = [":gentest_downstream_textual_mocks"],
+    mock_targets = [":gentest_downstream_header_mocks"],
     deps = [":codegen_headers"],
     source_includes = ["tests"],
 )
 
 gentest_death_test(
     name = "downstream_death_exit",
-    suite = ":gentest_downstream_textual",
+    suite = ":gentest_downstream_header",
     case = "downstream/death/exit",
     expect = "fatal 'input' $5; 42",
     timeout_ms = 10000,
@@ -59,7 +59,7 @@ gentest_death_test(
 
 gentest_death_test(
     name = "downstream_death_skip",
-    suite = ":gentest_downstream_textual",
+    suite = ":gentest_downstream_header",
     case = "downstream/death/skip",
 )
 

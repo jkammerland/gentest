@@ -116,7 +116,7 @@ endforeach()
 if(_fixture_uses_public_modules)
   list(APPEND _cmake_cache_args "-DGENTEST_ENABLE_PUBLIC_MODULES=AUTO")
 elseif(CMAKE_HOST_WIN32)
-  # Textual/mock helper fixtures do not need gentest's public modules on
+  # Header/mock helper fixtures do not need gentest's public modules on
   # Windows, and disabling them keeps nested object paths shorter.
   list(APPEND _cmake_cache_args "-DGENTEST_ENABLE_PUBLIC_MODULES=OFF")
 endif()

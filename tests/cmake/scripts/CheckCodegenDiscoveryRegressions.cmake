@@ -49,7 +49,7 @@ function(_gentest_cdr_scan case_name)
   execute_process(
     COMMAND "${PROG}" --compdb "${_work}" --host-clang "${_clangxx}"
       --tu-out-dir "${_work}/generated"
-      --textual-registration-output "${_registration_path}"
+      --header-registration-output "${_registration_path}"
       --artifact-manifest "${_work}/generated/manifest.json"
       --scan-slot-kind fallback-header ${CDR_CODEGEN_ARGS} "${_header}" ${_clang_args}
     WORKING_DIRECTORY "${_work}"

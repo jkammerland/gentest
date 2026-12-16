@@ -673,7 +673,7 @@ void cpp_only_case() {}
 execute_process(
   COMMAND "${PROG}"
     --tu-out-dir "${_work_dir}/cpp_only_generated"
-    --textual-registration-output "${_work_dir}/cpp_only_generated/registration.cpp"
+    --header-registration-output "${_work_dir}/cpp_only_generated/registration.cpp"
     "${_cpp_only_case}"
     --
     -std=c++20
@@ -708,7 +708,7 @@ file(WRITE "${_conflict_source}" "#include \"conflict_b.hpp\"\nvoid conflicting_
 execute_process(
   COMMAND "${PROG}"
     --tu-out-dir "${_work_dir}/conflict_generated"
-    --textual-registration-output "${_work_dir}/conflict_generated/registration.cpp"
+    --header-registration-output "${_work_dir}/conflict_generated/registration.cpp"
     "${_conflict_source}"
     --
     -std=c++20
@@ -744,7 +744,7 @@ foreach(_tag_variant IN ITEMS split_tag split_requirement matching)
   execute_process(
     COMMAND "${PROG}" --check
       --tu-out-dir "${_work_dir}/tag_conflict_generated"
-      --textual-registration-output "${_work_dir}/tag_conflict_generated/registration.cpp"
+      --header-registration-output "${_work_dir}/tag_conflict_generated/registration.cpp"
       "${_conflict_source}" -- -std=c++20
     RESULT_VARIABLE _tag_rc
     OUTPUT_VARIABLE _tag_stdout
@@ -777,7 +777,7 @@ void duplicate_name_two() {}
 execute_process(
   COMMAND "${PROG}"
     --tu-out-dir "${_work_dir}/duplicate_generated"
-    --textual-registration-output "${_work_dir}/duplicate_generated/registration.cpp"
+    --header-registration-output "${_work_dir}/duplicate_generated/registration.cpp"
     "${_duplicate_source}"
     --
     -std=c++20
@@ -805,7 +805,7 @@ file(WRITE "${_internal_source}" "#include \"${_internal_header}\"\n")
 execute_process(
   COMMAND "${PROG}"
     --tu-out-dir "${_work_dir}/internal_generated"
-    --textual-registration-output "${_work_dir}/internal_generated/registration.cpp"
+    --header-registration-output "${_work_dir}/internal_generated/registration.cpp"
     "${_internal_source}"
     --
     -std=c++20

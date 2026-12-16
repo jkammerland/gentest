@@ -365,12 +365,12 @@ endforeach
 
 consumer_mock_out_dir = meson.current_build_dir()
 consumer_mock_defs = join_paths(meson.project_source_root(), 'tests', 'consumer', 'header_mock_defs.hpp')
-consumer_mock_anchor_cpp = 'consumer_textual_mocks_anchor.cpp'
-consumer_mock_depfile = 'consumer_textual_mocks_mock_codegen.d'
-consumer_mock_registry_h = 'consumer_textual_mocks_mock_registry.hpp'
-consumer_mock_impl_h = 'consumer_textual_mocks_mock_impl.hpp'
-consumer_mock_domain_registry_h = 'consumer_textual_mocks_mock_registry__domain_0000_header.hpp'
-consumer_mock_domain_impl_h = 'consumer_textual_mocks_mock_impl__domain_0000_header.hpp'
+consumer_mock_anchor_cpp = 'consumer_header_mocks_anchor.cpp'
+consumer_mock_depfile = 'consumer_header_mocks_mock_codegen.d'
+consumer_mock_registry_h = 'consumer_header_mocks_mock_registry.hpp'
+consumer_mock_impl_h = 'consumer_header_mocks_mock_impl.hpp'
+consumer_mock_domain_registry_h = 'consumer_header_mocks_mock_registry__domain_0000_header.hpp'
+consumer_mock_domain_impl_h = 'consumer_header_mocks_mock_impl__domain_0000_header.hpp'
 consumer_mock_public_h = 'gentest_consumer_mocks.hpp'
 consumer_mock_anchor_config = configuration_data()
 consumer_mock_anchor_config.set('GENTEST_MOCK_PUBLIC_HEADER', consumer_mock_public_h)
@@ -381,7 +381,7 @@ consumer_mock_anchor = configure_file(
 )
 
 consumer_mocks = custom_target(
-  'gen_consumer_textual_mocks',
+  'gen_consumer_header_mocks',
   output: [
     consumer_mock_registry_h,
     consumer_mock_impl_h,
@@ -415,7 +415,7 @@ consumer_mocks = custom_target(
 consumer_mock_codegen_dep = declare_dependency(sources: consumer_mocks)
 
 consumer_mock_lib = static_library(
-  'gentest_consumer_textual_mocks_meson',
+  'gentest_consumer_header_mocks_meson',
   [consumer_mock_anchor, consumer_mocks],
   include_directories: project_includes + [build_inc],
   cpp_args: runtime_cargs,
@@ -423,12 +423,12 @@ consumer_mock_lib = static_library(
   link_with: [libgentest_runtime],
 )
 
-consumer_registration_cpp = 'tu_0000_consumer_textual_cases.header_registration.gentest.cpp'
-consumer_registration_depfile = 'gentest_consumer_textual_meson.gentest.d'
-consumer_registration_manifest = 'gentest_consumer_textual_meson.artifact_manifest.json'
+consumer_registration_cpp = 'tu_0000_consumer_header_cases.header_registration.gentest.cpp'
+consumer_registration_depfile = 'gentest_consumer_header_meson.gentest.d'
+consumer_registration_manifest = 'gentest_consumer_header_meson.artifact_manifest.json'
 consumer_owner_source = join_paths(meson.project_source_root(), 'tests', 'consumer', 'cases.cpp')
 consumer_codegen = custom_target(
-  'gen_consumer_textual_cases',
+  'gen_consumer_header_cases',
   output: [consumer_registration_cpp, consumer_registration_manifest],
   input: [consumer_owner_source, consumer_mocks] + support_inputs,
   command: [
@@ -439,7 +439,7 @@ consumer_codegen = custom_target(
     '--scan-slot-kind', 'authored-tu',
     '--depfile', join_paths(meson.current_build_dir(), consumer_registration_depfile),
     '--artifact-manifest', join_paths(meson.current_build_dir(), consumer_registration_manifest),
-    '--compile-context-id', 'gentest_consumer_textual_meson:@0@'.format(consumer_owner_source),
+    '--compile-context-id', 'gentest_consumer_header_meson:@0@'.format(consumer_owner_source),
     codegen_tool_args,
     '@INPUT0@',
     '--',
@@ -451,7 +451,7 @@ consumer_codegen = custom_target(
 )
 
 consumer_exe = executable(
-  'gentest_consumer_textual_meson',
+  'gentest_consumer_header_meson',
   [consumer_owner_source, consumer_codegen[0], 'tests/consumer/main.cpp'],
   include_directories: project_includes + [build_inc],
   link_with: [libgentest_main, libgentest_runtime, consumer_mock_lib],
@@ -459,7 +459,7 @@ consumer_exe = executable(
   dependencies: runtime_deps + [consumer_mock_codegen_dep]
 )
 
-test('meson_consumer_textual', consumer_exe)
+test('meson_consumer_header', consumer_exe)
 
 death_probe = executable('gentest_death_probe', 'tests/death_supervisor/probe.cpp', dependencies: gentest_runtime_dep)
 test('meson_death', gentest_supervise, args: ['--case', 'probe/death', '--expect', 'fatal diagnostic', '--', death_probe])

@@ -360,8 +360,8 @@ set(_build_args
   --repo_env=GENTEST_BAZEL_LOCAL_CLANG
   --repo_env=GENTEST_BAZEL_LOCAL_SDKROOT
   --repo_env=HOME
-  //:gentest_downstream_textual_mocks
-  //:gentest_downstream_textual
+  //:gentest_downstream_header_mocks
+  //:gentest_downstream_header
   //:gentest_downstream_module_mocks
   //:gentest_downstream_module)
 
@@ -384,8 +384,8 @@ endif()
 if(NOT GENTEST_BAZEL_HELPER_CONTRACT)
   set(_check_args ${_build_args})
   list(REMOVE_ITEM _check_args
-    //:gentest_downstream_textual_mocks
-    //:gentest_downstream_textual
+    //:gentest_downstream_header_mocks
+    //:gentest_downstream_header
     //:gentest_downstream_module_mocks
     //:gentest_downstream_module)
   # Each external suite should run its conditional failure. Losing the package
@@ -522,9 +522,9 @@ endif()
 file(TO_CMAKE_PATH "${_bazel_bin_out}" _bazel_bin_dir)
 
 foreach(_expected_file IN ITEMS
-    "${_bazel_bin_dir}/gen/gentest_downstream_textual_mocks/gentest_downstream_mocks.hpp"
-    "${_bazel_bin_dir}/gen/gentest_downstream_textual_mocks/gentest_downstream_textual_mocks_mock_registry.hpp"
-    "${_bazel_bin_dir}/gen/gentest_downstream_textual_mocks/gentest_downstream_textual_mocks_mock_impl.hpp"
+    "${_bazel_bin_dir}/gen/gentest_downstream_header_mocks/gentest_downstream_mocks.hpp"
+    "${_bazel_bin_dir}/gen/gentest_downstream_header_mocks/gentest_downstream_header_mocks_mock_registry.hpp"
+    "${_bazel_bin_dir}/gen/gentest_downstream_header_mocks/gentest_downstream_header_mocks_mock_impl.hpp"
     "${_bazel_bin_dir}/gen/gentest_downstream_module_mocks/downstream/bazel/consumer_mocks.cppm"
     "${_bazel_bin_dir}/gen/gentest_downstream_module_mocks/gentest_downstream_module_mocks_mock_registry.hpp"
     "${_bazel_bin_dir}/gen/gentest_downstream_module_mocks/gentest_downstream_module_mocks_mock_impl.hpp"
@@ -547,7 +547,7 @@ gentest_expect_module_artifact_manifest(
   "gentest_downstream_module/tu_0000_cases.registration.gentest.cpp")
 
 foreach(_binary IN ITEMS
-    "${_bazel_bin_dir}/gentest_downstream_textual"
+    "${_bazel_bin_dir}/gentest_downstream_header"
     "${_bazel_bin_dir}/gentest_downstream_module")
   set(_binary_base "${_binary}")
   _gentest_resolve_bazel_binary_path("${_binary_base}" _binary)

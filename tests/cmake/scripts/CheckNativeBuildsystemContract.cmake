@@ -38,12 +38,12 @@ endforeach()
 file(READ "${_meson_file}" _meson_content)
 string(FIND "${_meson_content}" "gentest_buildsystem_codegen.py" _meson_helper_pos)
 if(NOT _meson_helper_pos EQUAL -1)
-  message(FATAL_ERROR "meson.build must not route textual codegen through scripts/gentest_buildsystem_codegen.py anymore.")
+  message(FATAL_ERROR "meson.build must not route header codegen through scripts/gentest_buildsystem_codegen.py anymore.")
 endif()
 foreach(_expected IN ITEMS
     "Meson named-module support is"
-    "'gentest_consumer_textual_meson'"
-    "'gen_consumer_textual_mocks'"
+    "'gentest_consumer_header_meson'"
+    "'gen_consumer_header_mocks'"
     "'--tu-out-dir'"
     "'--textual-registration-output'"
     "'--scan-slot-kind'"
@@ -53,7 +53,7 @@ foreach(_expected IN ITEMS
     "depfile:")
   string(FIND "${_meson_content}" "${_expected}" _expected_pos)
   if(_expected_pos EQUAL -1)
-    message(FATAL_ERROR "meson.build is missing expected native-textual token: ${_expected}")
+    message(FATAL_ERROR "meson.build is missing expected native-header token: ${_expected}")
   endif()
 endforeach()
 file(READ "${_xmake_file}" _xmake_content)
@@ -141,7 +141,7 @@ foreach(_expected IN ITEMS
   endif()
 endforeach()
 
-foreach(_bazel_consumer_script IN ITEMS CheckBazelTextualConsumer.cmake CheckBazelModuleConsumer.cmake)
+foreach(_bazel_consumer_script IN ITEMS CheckBazelHeaderConsumer.cmake CheckBazelModuleConsumer.cmake)
   file(READ "${SOURCE_DIR}/tests/cmake/scripts/${_bazel_consumer_script}" _bazel_consumer_script_content)
   foreach(_expected IN ITEMS
       "if(WIN32)"

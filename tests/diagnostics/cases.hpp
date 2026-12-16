@@ -1,7 +1,7 @@
 #pragma once
 
 #include "gentest/runner.h"
-#include "public/gentest_textual_suite_mocks.hpp"
+#include "public/gentest_header_suite_mocks.hpp"
 
 namespace diagnostics_tests {
 

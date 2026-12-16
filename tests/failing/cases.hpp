@@ -3,7 +3,7 @@
 #include "gentest/runner.h"
 using namespace gentest::asserts;
 
-#include "public/gentest_textual_suite_mocks.hpp"
+#include "public/gentest_header_suite_mocks.hpp"
 
 #include <memory>
 #include <stdexcept>

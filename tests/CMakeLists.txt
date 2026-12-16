@@ -526,18 +526,18 @@ endforeach()
 
 unset(_gentest_test_suites)
 
-gentest_add_mocks(gentest_textual_suite_mocks
+gentest_add_mocks(gentest_header_suite_mocks
     DEFS
-        ${CMAKE_CURRENT_SOURCE_DIR}/explicit_textual_mocks.hpp
-    OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/explicit_textual_suite_mocks"
-    HEADER_NAME public/gentest_textual_suite_mocks.hpp)
+        ${CMAKE_CURRENT_SOURCE_DIR}/explicit_header_mocks.hpp
+    OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/explicit_header_suite_mocks"
+    HEADER_NAME public/gentest_header_suite_mocks.hpp)
 
-gentest_link_mocks(gentest_mocking_tests PRIVATE gentest_textual_suite_mocks)
-gentest_link_mocks(gentest_failing_tests PRIVATE gentest_textual_suite_mocks)
+gentest_link_mocks(gentest_mocking_tests PRIVATE gentest_header_suite_mocks)
+gentest_link_mocks(gentest_failing_tests PRIVATE gentest_header_suite_mocks)
 
 # Deliberately failing probes are driven by a subprocess contract, not a suite run.
 add_executable(gentest_result_correctness_tests result_correctness/cases.cpp result_correctness/cases.hpp support/test_entry.cpp)
-target_link_libraries(gentest_result_correctness_tests PRIVATE gentest::gentest gentest_textual_suite_mocks)
+target_link_libraries(gentest_result_correctness_tests PRIVATE gentest::gentest gentest_header_suite_mocks)
 target_compile_features(gentest_result_correctness_tests PRIVATE cxx_std_20)
 target_compile_options(gentest_result_correctness_tests PRIVATE
     $<$<CXX_COMPILER_ID:Clang,AppleClang>:-Werror=inline-namespace-reopened-noninline>)
@@ -555,7 +555,7 @@ set_tests_properties(measured_failure_outcomes PROPERTIES LABELS "public-api;run
 set_tests_properties(result_correctness_contract PROPERTIES LABELS "public-api;runner;reporting;cmake")
 
 add_executable(gentest_fixture_lifetime_tests regressions/fixture_lifetime.hpp support/test_entry.cpp)
-target_link_libraries(gentest_fixture_lifetime_tests PRIVATE gentest::gentest gentest_textual_suite_mocks)
+target_link_libraries(gentest_fixture_lifetime_tests PRIVATE gentest::gentest gentest_header_suite_mocks)
 target_compile_features(gentest_fixture_lifetime_tests PRIVATE cxx_std_20)
 gentest_attach_codegen(gentest_fixture_lifetime_tests)
 add_dependencies(gentest_test_suites gentest_fixture_lifetime_tests)
@@ -564,7 +564,7 @@ gentest_add_python_program_test(NAME fixture_lifetime_contract
     SCRIPT ${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_fixture_lifetime.py)
 
 add_executable(gentest_failure_diagnostics_tests diagnostics/cases.cpp diagnostics/cases.hpp support/test_entry.cpp)
-target_link_libraries(gentest_failure_diagnostics_tests PRIVATE gentest::gentest gentest_textual_suite_mocks)
+target_link_libraries(gentest_failure_diagnostics_tests PRIVATE gentest::gentest gentest_header_suite_mocks)
 target_compile_features(gentest_failure_diagnostics_tests PRIVATE cxx_std_20)
 gentest_attach_codegen(gentest_failure_diagnostics_tests)
 add_dependencies(gentest_test_suites gentest_failure_diagnostics_tests)
@@ -615,7 +615,7 @@ unset(_gentest_linked_codegen_whole_archive)
 target_compile_options(gentest_failing_tests PRIVATE
     $<$<CXX_COMPILER_ID:Clang,AppleClang>:-Werror=unneeded-internal-declaration>)
 if(TARGET ${PROJECT_NAME}_libassert_tests)
-    gentest_link_mocks(${PROJECT_NAME}_libassert_tests PRIVATE gentest_textual_suite_mocks)
+    gentest_link_mocks(${PROJECT_NAME}_libassert_tests PRIVATE gentest_header_suite_mocks)
 endif()
 
 # Optional generated helpers must be warning-free in both fixture and plain suites.
@@ -629,7 +629,7 @@ target_compile_options(gentest_runtime PRIVATE
 
 # Concurrency target (no default add_test to avoid suite-wide failure)
 gentest_add_suite(concurrency TARGET ${PROJECT_NAME}_concurrency_tests NO_CTEST)
-gentest_link_mocks(${PROJECT_NAME}_concurrency_tests PRIVATE gentest_textual_suite_mocks)
+gentest_link_mocks(${PROJECT_NAME}_concurrency_tests PRIVATE gentest_header_suite_mocks)
 
 # Outcome semantics target (no default add_test; contains deliberate FAIL/XPASS cases)
 gentest_add_suite(outcomes TARGET ${PROJECT_NAME}_outcomes_tests NO_CTEST)
@@ -647,7 +647,7 @@ gentest_add_suite(async_live_slow TARGET ${PROJECT_NAME}_async_live_slow_tests N
 # Generated registrations and mocks land in user translation units, so they must
 # never declare reserved identifiers ([lex.name]: names containing "__", or
 # starting with "_" plus an uppercase letter, or with "_" at global scope).
-# Compile the default codegen'd suites (including the generated textual mocks)
+# Compile the default codegen'd suites (including the generated header mocks)
 # and the async suites (async lookup helpers) with Clang's reserved-identifier
 # diagnostic promoted to an error. The macro subgroup stays off: fetched fmt
 # headers are not system headers and deliberately define
@@ -694,7 +694,7 @@ if(GENTEST_WITH_LIBASSERT)
         message(FATAL_ERROR "libassert not found for gentest_codegen_parallel_bench_obj")
     endif()
 endif()
-gentest_link_mocks(gentest_codegen_parallel_bench_obj PRIVATE gentest_textual_suite_mocks)
+gentest_link_mocks(gentest_codegen_parallel_bench_obj PRIVATE gentest_header_suite_mocks)
 
 gentest_resolve_test_std(_gentest_parallel_bench_std_feature _gentest_parallel_bench_codegen_std_arg)
 target_compile_features(gentest_codegen_parallel_bench_obj PRIVATE ${_gentest_parallel_bench_std_feature})
@@ -2818,7 +2818,7 @@ endif()
 if(GENTEST_WITH_LIBASSERT AND GENTEST_WITH_LIBASSERT_NOEXCEPT_TESTS)
     set(target_name_noexc "${PROJECT_NAME}_libassert_noexc_tests")
     gentest_add_suite(libassert TARGET ${target_name_noexc} OUTPUT_DIR libassert_noexc NO_CTEST)
-    gentest_link_mocks(${target_name_noexc} PRIVATE gentest_textual_suite_mocks)
+    gentest_link_mocks(${target_name_noexc} PRIVATE gentest_header_suite_mocks)
 
     # Disable exceptions for this target (Clang/GNU/AppleClang); MSVC uses different flags
     target_compile_options(${target_name_noexc}
@@ -5614,11 +5614,11 @@ _gentest_add_cmake_helper_test(
 set_property(TEST gentest_native_buildsystem_contract APPEND PROPERTY LABELS "contract")
 
 _gentest_add_cmake_helper_test(
-    gentest_meson_textual_fmt_fallback
+    gentest_meson_header_fmt_fallback
     ${PROJECT_SOURCE_DIR}
-    ${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckMesonTextualFmtFallback.cmake
+    ${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckMesonHeaderFmtFallback.cmake
     cmake)
-set_property(TEST gentest_meson_textual_fmt_fallback APPEND PROPERTY LABELS "meson")
+set_property(TEST gentest_meson_header_fmt_fallback APPEND PROPERTY LABELS "meson")
 
 _gentest_add_cmake_helper_test(
     gentest_meson_wrap_consumer
@@ -5628,20 +5628,20 @@ _gentest_add_cmake_helper_test(
 set_property(TEST gentest_meson_wrap_consumer APPEND PROPERTY LABELS "meson")
 
 _gentest_add_cmake_helper_test(
-    gentest_xmake_textual_consumer_registration
+    gentest_xmake_header_consumer_registration
     ${PROJECT_SOURCE_DIR}
-    ${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckXmakeTextualConsumerRegistration.cmake
+    ${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckXmakeHeaderConsumerRegistration.cmake
     cmake)
-set_property(TEST gentest_xmake_textual_consumer_registration APPEND PROPERTY LABELS "xmake")
-set_property(TEST gentest_xmake_textual_consumer_registration PROPERTY RESOURCE_LOCK "xmake")
+set_property(TEST gentest_xmake_header_consumer_registration APPEND PROPERTY LABELS "xmake")
+set_property(TEST gentest_xmake_header_consumer_registration PROPERTY RESOURCE_LOCK "xmake")
 
 _gentest_add_cmake_helper_test(
-    gentest_xmake_textual_consumer
+    gentest_xmake_header_consumer
     ${PROJECT_SOURCE_DIR}
-    ${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckXmakeTextualConsumer.cmake
+    ${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckXmakeHeaderConsumer.cmake
     cmake)
-set_property(TEST gentest_xmake_textual_consumer APPEND PROPERTY LABELS "xmake")
-set_property(TEST gentest_xmake_textual_consumer PROPERTY RESOURCE_LOCK "xmake")
+set_property(TEST gentest_xmake_header_consumer APPEND PROPERTY LABELS "xmake")
+set_property(TEST gentest_xmake_header_consumer PROPERTY RESOURCE_LOCK "xmake")
 
 _gentest_add_cmake_helper_test(
     gentest_xmake_module_consumer
@@ -5672,9 +5672,9 @@ set_property(TEST gentest_xmake_xrepo_consumer APPEND PROPERTY LABELS "xmake")
 set_property(TEST gentest_xmake_xrepo_consumer PROPERTY RESOURCE_LOCK "xmake")
 
 _gentest_add_cmake_helper_test(
-    gentest_bazel_textual_consumer
+    gentest_bazel_header_consumer
     ${PROJECT_SOURCE_DIR}
-    ${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckBazelTextualConsumer.cmake
+    ${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckBazelHeaderConsumer.cmake
     cmake)
 
 _gentest_add_cmake_helper_test(
@@ -6080,7 +6080,7 @@ set(_gentest_heavy_test_costs
     gentest_module_name_literal_false_match=190
     gentest_bazel_module_consumer=189
     gentest_explicit_mock_target_validation_native_smoke=185
-    gentest_bazel_textual_consumer=182
+    gentest_bazel_header_consumer=182
     gentest_codegen_module_cpp_source_builds=176
     gentest_xmake_xrepo_consumer=168
     gentest_codegen_additive_main_discovery=162
@@ -6089,12 +6089,12 @@ set(_gentest_heavy_test_costs
     gentest_module_mock_long_domain_outputs=133
     gentest_package_consumer_include_only=130
     gentest_codegen_artifact_protocol_direct_invocation=127
-    gentest_meson_textual_fmt_fallback=122
+    gentest_meson_header_fmt_fallback=122
     gentest_runtime_shared_context_exports=114
     gentest_module_registration_without_import=109
     gentest_xmake_module_consumer=92
     gentest_module_header_unit_import_preamble=90
-    gentest_xmake_textual_consumer=74
+    gentest_xmake_header_consumer=74
     gentest_meson_wrap_consumer=72)
 foreach(_gentest_heavy_test IN LISTS _gentest_heavy_test_costs)
     string(REPLACE "=" ";" _gentest_heavy_test "${_gentest_heavy_test}")

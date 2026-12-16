@@ -104,7 +104,7 @@ if(NOT _schema STREQUAL "gentest.mock_manifest.v1" OR NOT _mocks EQUAL 0)
   message(FATAL_ERROR "Expected an empty mock manifest, got ${_manifest}")
 endif()
 
-# Both module interfaces must be registered without textual discovery reuse.
+# Both module interfaces must be registered without header discovery reuse.
 # Long Ninja commands can be emitted in batch files on Windows.
 file(STRINGS "${_build_dir}/build.ninja" _commands REGEX "--module-registration-output")
 if(CMAKE_HOST_WIN32)
