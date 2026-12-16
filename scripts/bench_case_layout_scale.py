@@ -75,17 +75,11 @@ def quote_sources(names: list[str]) -> str:
     return "\n    ".join(f'"{name}"' for name in names)
 
 
-def write_doctest_support(source_dir: Path) -> None:
+def write_doctest_support(source_dir: Path, doctest_tag: str) -> None:
+    # The pinned fork uses std::tuple_cat without including <tuple>.
+    workaround = "#include <tuple>\n" if doctest_tag == DEFAULT_DOCTEST_TAG else ""
     (source_dir / "doctest_compat.hpp").write_text(
-        """#pragma once
-
-// jkammerland/doctest@397ce008 uses std::tuple_cat without including <tuple>.
-// Keep the compatibility include local to generated scale fixtures.
-// clang-format off
-#include <tuple>
-#include <doctest/doctest.h>
-// clang-format on
-""",
+        f"#pragma once\n{workaround}#include <doctest/doctest.h>\n",
         encoding="utf-8",
     )
     (source_dir / "doctest_main.cpp").write_text(
@@ -329,7 +323,7 @@ def write_scale_project(
 ) -> int:
     source_dir.mkdir(parents=True, exist_ok=True)
     ranges = shard_ranges(count, shards)
-    write_doctest_support(source_dir)
+    write_doctest_support(source_dir, doctest_tag)
     declarations = gentest_layout == "declarations"
     sources = write_case_sources(source_dir, ranges, gentest_layout, header)
     preamble = cmake_preamble(root, count, layout, doctest_repository, doctest_tag)
