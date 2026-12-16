@@ -12,7 +12,7 @@
 
 namespace gentest {
 
-// The handle follows the adopted context and never falls back to another case.
+// The handle follows the current test context and never falls back to another case.
 [[nodiscard]] GENTEST_RUNTIME_API auto currentNotifier() noexcept -> Notifier;
 
 class CurrentContext;
@@ -22,7 +22,7 @@ struct CurrentContextAccess;
 struct TestContextInfo;
 } // namespace detail
 
-// Public context lease API for multi-threaded/coroutine tests.
+// A copyable handle to a test's context.
 class CurrentContext {
   public:
     CurrentContext() noexcept = default;
@@ -42,7 +42,7 @@ class CurrentContext {
     bool                                     captured_during_stop_ = false;
 };
 
-// Legacy context spelling. Prefer CurrentContext; stop_token() separately exposes cooperative cancellation.
+// Legacy context spelling. Prefer TestContext; stop_token() separately exposes cooperative cancellation.
 using CurrentToken = CurrentContext;
 
 struct CurrentContextLease;
@@ -69,6 +69,14 @@ struct [[nodiscard]] CurrentContextLease {
     CurrentContext             leased_{};
     detail::CurrentContextRole previous_role_;
 };
+
+using TestContext  = CurrentContext;
+using ContextGuard = CurrentContextLease;
+
+[[nodiscard]] inline auto current_context() -> TestContext { return get_current_context(); }
+
+// Keep the guard alive while using the context on this thread.
+[[nodiscard]] inline auto use_context(TestContext context) -> ContextGuard { return set_current_context(std::move(context)); }
 
 // Lightweight per-test logging. Messages are captured on the active test and
 // immediately forwarded to registered log sinks.

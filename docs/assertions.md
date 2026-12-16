@@ -389,8 +389,8 @@ shows static and runtime skips as skipped, and XFAIL cases as passed.
 ## Where checks can run
 
 Checks, `gentest::fail()`, `skip` and `xfail` belong to the case's own thread or
-coroutine. A worker thread that [adopts](logging_and_threads.md) the test
+coroutine. A worker thread that [uses](logging_and_threads.md) the test
 context may log, but a check there aborts the process with
-`gentest: fatal: assertion/expectation called from an adopted test context.`
+`gentest: fatal: assertion/expectation called from a worker context.`
 Pass the worker's results back to the case and check them there.
 [Logging and threads](logging_and_threads.md) lists what a worker may call.
