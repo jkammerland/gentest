@@ -286,9 +286,9 @@ The first call or verification freezes the configuration. Protect any
 mutable state that concurrent actions share.
 
 > [!WARNING]
-> A failed mock call on a worker thread aborts the entire run, even on an
-> [adopted thread](logging_and_threads.md). Configuring a mock on an adopted
-> thread also aborts the run.
+> A failed mock call on a worker thread aborts the entire run, even if the
+> worker [uses the test context](logging_and_threads.md). Configure mocks on
+> the test thread.
 
 ## Non-virtual, static and template members
 

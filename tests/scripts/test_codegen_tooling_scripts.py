@@ -196,7 +196,9 @@ class ScaleProjectTests(unittest.TestCase):
     def test_incremental_mode_reads_only_generator_arguments(self) -> None:
         generator = 'cd build && "/tools with spaces/gentest_codegen" --tu-out-dir generated'
         other = "gentest_codegen validate-artifact-manifest --incremental"
-        self.assertEqual(bench_case_layout_scale.incremental_mode(generator + " --incremental", 1), "ON")
+        for option in ("--output-dir", "--tu-out-dir"):
+            command = generator.replace("--tu-out-dir", option)
+            self.assertEqual(bench_case_layout_scale.incremental_mode(command + " --incremental", 1), "ON")
         commands = f"{generator} -- --incremental\n{generator} && {other}"
         self.assertEqual(bench_case_layout_scale.incremental_mode(commands, 2), "OFF")
 
@@ -291,10 +293,11 @@ class ParallelOutputTests(unittest.TestCase):
                 )
             )
 
-            self.assertEqual(
-                set(verify_codegen_parallel.collect_outputs(command)),
-                {registration_a, registration_b, manifest, mock_registry},
-            )
+            for option in ("--output-dir", "--tu-out-dir"):
+                self.assertEqual(
+                    set(verify_codegen_parallel.collect_outputs(command.replace("--tu-out-dir", option))),
+                    {registration_a, registration_b, manifest, mock_registry},
+                )
 
 
 DIAGNOSTIC = "gentest_codegen: invalid_attrs.cpp:4: unknown gentest attribute 'unknown' (will_fail)"

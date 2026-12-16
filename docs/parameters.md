@@ -3,7 +3,7 @@
 | What varies? | Use |
 |---|---|
 | Independent inputs | [`parameters`](#value-parameters) for every combination |
-| Inputs paired with expected results | [`parameters_pack`](#rows-instead-of-combinations) for specific rows |
+| Inputs paired with expected results | [`parameter_rows`](#rows-instead-of-combinations) for specific rows |
 | Numeric bounds or sample counts | [Generated ranges](#generated-number-ranges) |
 | Types or compile-time values | [`template`](#templates) |
 
@@ -41,7 +41,7 @@ function parameter order. Quote the full name when running one combination.
 
 ### Rows instead of combinations
 
-When each input has one expected result, pair them with `parameters_pack`.
+When each input has one expected result, pair them with `parameter_rows`.
 The first tuple names the parameters. Each following tuple supplies one row.
 
 ```cpp
@@ -53,7 +53,7 @@ The first tuple names the parameters. Each following tuple supplies one row.
 
 namespace params {
 
-[[using gentest: parameters_pack((input, expected), ("", 0), ("abc", 3))]]
+[[using gentest: parameter_rows((input, expected), ("", 0), ("abc", 3))]]
 inline void length(std::string_view input, int expected) {
     gentest::expect_eq(input.size(), static_cast<std::size_t>(expected));
 }
@@ -78,7 +78,7 @@ Add a string before the values in every row.
 
 namespace params {
 
-[[using gentest: parameters_pack((input, accepted),
+[[using gentest: parameter_rows((input, accepted),
     ("empty input", "", false), ("decimal", "42", true))]]
 inline void accepts(std::string_view input, bool accepted) {
     gentest::expect_eq(!input.empty(), accepted);

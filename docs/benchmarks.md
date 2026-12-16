@@ -380,7 +380,7 @@ inline void pipeline(PipelineRun &run) { run_pipeline(run); }
 - Collect worker observations and publish them with `recordTimingSamples()`
   in a local fixture's `tearDown()` on the test thread. Calling this function,
   `setBenchmarkDuration()` or `currentMeasurement()` on a worker thread aborts
-  the process, even on an [adopted thread](logging_and_threads.md).
+  the process, even on a [worker with a test context](logging_and_threads.md).
 - Publish each non-empty name once per case.
 - A range of `std::chrono::duration` values carries its unit. A range of plain
   numbers (integers or floating point, not `bool`) needs a positive, finite unit

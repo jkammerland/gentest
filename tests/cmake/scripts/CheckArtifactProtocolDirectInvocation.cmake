@@ -69,9 +69,9 @@ list(APPEND _clang_args "${_codegen_std}" ${_public_include_args} "-I${_source_d
 
 gentest_check_run_or_fail(
   COMMAND "${PROG}"
-    --tu-out-dir "${_generated_dir}"
+    --output-dir "${_generated_dir}"
     --header-registration-output "${_registration_source}"
-    --scan-slot-kind authored-tu
+    --input-kind source
     --artifact-manifest "${_manifest}"
     --compile-context-id "direct_header:${_owner_source}"
     --depfile "${_depfile}"

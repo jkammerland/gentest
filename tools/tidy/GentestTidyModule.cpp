@@ -235,8 +235,8 @@ bool is_async_execution_lambda(const LambdaExpr &lambda, ASTContext &context) {
 
 bool is_current_context_lease_call(const CallExpr &call) {
     const FunctionDecl *callee = call.getDirectCallee();
-    return callee &&
-           (qualified_name_is(*callee, "gentest::set_current_context") || qualified_name_is(*callee, "gentest::set_current_token"));
+    return callee && (qualified_name_is(*callee, "gentest::use_context") || qualified_name_is(*callee, "gentest::set_current_context") ||
+                      qualified_name_is(*callee, "gentest::set_current_token"));
 }
 
 bool is_gentest_context_lease_type(QualType type) {
@@ -667,7 +667,7 @@ class GentestContextLeaseCheck : public clang::tidy::ClangTidyCheck {
             return;
         }
         if (*runtime_access == GentestRuntimeCallAccess::OwnerOnly) {
-            diag(call_loc, "%0 in %1 cannot run from a worker/adopted context; call it from the owning test")
+            diag(call_loc, "%0 in %1 cannot run in a worker context; call it from the owning test")
                 << gentest_runtime_call_name(*runtime_call) << risky_context->kind;
             return;
         }
@@ -677,9 +677,8 @@ class GentestContextLeaseCheck : public clang::tidy::ClangTidyCheck {
             return;
         }
 
-        diag(call_loc,
-             "gentest log call %0 in %1 may run without an active current context; keep the gentest::CurrentContextLease returned by "
-             "gentest::set_current_context() alive in this scope")
+        diag(call_loc, "gentest log call %0 in %1 may run without a test context. Keep the gentest::ContextGuard returned by "
+                       "gentest::use_context() alive in this scope")
             << gentest_runtime_call_name(*runtime_call) << risky_context->kind;
     }
 };
