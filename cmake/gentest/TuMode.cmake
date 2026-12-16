@@ -1612,7 +1612,10 @@ function(gentest_attach_codegen target)
         list(APPEND _command --artifact-manifest ${_gentest_artifact_manifest})
         list(LENGTH _gentest_textual_scan_sources _gentest_slot_count)
         if(GENTEST_CODEGEN_INCREMENTAL AND _gentest_slot_count GREATER 1)
-            list(APPEND _command --incremental)
+            _gentest_supports_incremental("${_gentest_codegen_target}" "${_gentest_codegen_executable}" _supports_incremental)
+            if(_supports_incremental)
+                list(APPEND _command --incremental)
+            endif()
         endif()
 
         # A previous configuration may have cached more inputs or enabled reuse.

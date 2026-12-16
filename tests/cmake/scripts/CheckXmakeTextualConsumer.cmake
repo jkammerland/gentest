@@ -163,7 +163,28 @@ file(REMOVE_RECURSE "${_out_dir}")
 file(REMOVE_RECURSE "${_xmake_global_dir}")
 file(MAKE_DIRECTORY "${_out_dir}/tmp")
 
+# Exercise the helper with two independent scan inputs in the isolated checkout.
+file(WRITE "${_project_dir}/tests/consumer/extra.hpp" "#pragma once\n")
+file(APPEND "${_project_dir}/xmake.lua" [=[
+
+local function discovery_suite(name, incremental)
+    target(name)
+    set_kind("binary")
+    gentest_apply_windows_llvm_toolchain()
+    gentest_attach_codegen({
+        name = name,
+        incremental = incremental,
+        headerfiles = {"tests/consumer/header_only_cases.hpp", "tests/consumer/extra.hpp"},
+        output_dir = path.join(current_gen_root(), name),
+        deps = {"gentest_main"},
+    })
+end
+discovery_suite("discovery")
+discovery_suite("uncached", false)
+]=])
+
 set(_xmake_env
+  "GENTEST_CODEGEN_LOG_CACHE=1"
   "GENTEST_CODEGEN=${_codegen}"
   "GENTEST_CODEGEN_HOST_CLANG=${_clang_cxx}"
   "GENTEST_CODEGEN_CLANG_SCAN_DEPS=${_out_dir}/must-not-be-resolved-clang-scan-deps"
@@ -415,10 +436,10 @@ if(NOT _jitter_rc EQUAL 0)
     "stderr:\n${_jitter_err}")
 endif()
 
-function(_rebuild_textual_consumer)
+function(_rebuild_textual_consumer target)
   execute_process(
     COMMAND "${CMAKE_COMMAND}" -E env ${_xmake_env}
-            "${_xmake}" ${_xmake_build_args} gentest_consumer_textual_xmake
+            "${_xmake}" ${_xmake_build_args} "${target}"
     WORKING_DIRECTORY "${_project_dir}"
     RESULT_VARIABLE _rc OUTPUT_VARIABLE _out ERROR_VARIABLE _err)
   if(NOT _rc EQUAL 0)
@@ -428,21 +449,21 @@ function(_rebuild_textual_consumer)
 endfunction()
 
 # Both commands use --tu-out-dir, including the mock dependency.
-_rebuild_textual_consumer()
+_rebuild_textual_consumer(gentest_consumer_textual_xmake)
 if(_rebuild_log MATCHES "--tu-out-dir")
   message(FATAL_ERROR "Unchanged Xmake build reran codegen.\n${_rebuild_log}")
 endif()
 
 file(APPEND "${_project_dir}/tests/consumer/cases.hpp"
   "\nnamespace consumer { [[gentest::test]] inline void added_case() {} }\n")
-_rebuild_textual_consumer()
+_rebuild_textual_consumer(gentest_consumer_textual_xmake)
 execute_process(COMMAND "${_consumer_bin}" --list OUTPUT_VARIABLE _updated_list COMMAND_ERROR_IS_FATAL ANY)
 if(NOT _updated_list MATCHES "consumer/added_case")
   message(FATAL_ERROR "Xmake missed a test added in an included header.\n${_updated_list}")
 endif()
 
 file(REMOVE "${_mock_impl}")
-_rebuild_textual_consumer()
+_rebuild_textual_consumer(gentest_consumer_textual_xmake)
 if(NOT EXISTS "${_mock_impl}")
   message(FATAL_ERROR "Xmake did not regenerate the deleted mock implementation.")
 endif()
@@ -450,7 +471,37 @@ endif()
 # A change in validation policy must take effect even without a source edit.
 list(REMOVE_ITEM _xmake_env "GENTEST_STRICT_FIXTURE=0")
 list(APPEND _xmake_env "GENTEST_STRICT_FIXTURE=1")
-_rebuild_textual_consumer()
+_rebuild_textual_consumer(gentest_consumer_textual_xmake)
 if(NOT _rebuild_log MATCHES "--textual-registration-output" OR NOT _rebuild_log MATCHES "--discover-mocks")
   message(FATAL_ERROR "Xmake ignored the change to GENTEST_STRICT_FIXTURE.")
+endif()
+
+_rebuild_textual_consumer(discovery)
+if(NOT _rebuild_log MATCHES "--incremental" OR NOT _rebuild_log MATCHES "discovery miss for")
+  message(FATAL_ERROR "Expected incremental discovery for two headers by default.\n${_rebuild_log}")
+endif()
+
+file(APPEND "${_project_dir}/tests/consumer/extra.hpp"
+  "namespace extra { [[gentest::test]] inline void extra_case() {} }\n")
+_rebuild_textual_consumer(discovery)
+if(NOT _rebuild_log MATCHES "discovery hit for '[^']*header_only_cases[.]hpp'" OR
+   NOT _rebuild_log MATCHES "discovery miss for '[^']*extra[.]hpp'")
+  message(FATAL_ERROR "Expected only the edited header to be rediscovered.\n${_rebuild_log}")
+endif()
+
+file(GLOB _cache_dirs LIST_DIRECTORIES TRUE "${_generated_glob_root}/discovery/.gentest-discovery")
+list(LENGTH _cache_dirs _count)
+if(NOT _count EQUAL 1)
+  message(FATAL_ERROR "Expected one discovery cache. Found ${_cache_dirs}")
+endif()
+execute_process(
+  COMMAND "${CMAKE_COMMAND}" -E env ${_xmake_env} "${_xmake}" clean -P . -F xmake.lua discovery
+  WORKING_DIRECTORY "${_project_dir}" COMMAND_ERROR_IS_FATAL ANY)
+if(EXISTS "${_cache_dirs}")
+  message(FATAL_ERROR "Xmake clean left discovery results behind.")
+endif()
+
+_rebuild_textual_consumer(uncached)
+if(NOT _rebuild_log MATCHES "--textual-registration-output" OR _rebuild_log MATCHES "--incremental")
+  message(FATAL_ERROR "Xmake ignored the discovery opt-out.\n${_rebuild_log}")
 endif()

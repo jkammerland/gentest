@@ -12,5 +12,5 @@ option(
   description: 'Path to the host Clang executable for the downstream Meson consumer',
 )
 
-option('incremental', type: 'boolean', value: false,
+option('incremental', type: 'boolean', value: true,
        description: 'Reuse discovery results for unchanged test inputs')

@@ -169,6 +169,7 @@ target("my_tests")
 | `kind` | `"textual"` (default) or `"modules"`. |
 | `output_dir` | Required. Directory for the generated files, relative to `project_root` or absolute. Use one directory per target. |
 | `headerfiles` | Annotated headers. |
+| `incremental` | Header-only suites with several headers reuse discovery results by default. Set to `false` to rescan all headers. |
 | `source` | Header registration: one `.cpp` file with out-of-line definitions. Modules: the module interface unit, required. |
 | `main` | An extra source file, normally your `main()`. |
 | `includes` | Include directories for the target and for codegen. |

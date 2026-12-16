@@ -149,6 +149,7 @@ file(COPY "${SOURCE_DIR}/third_party/include" DESTINATION "${_subproject_root}/t
 set(_out_dir "${_scratch_root}/workspace/build")
 
 set(_meson_env
+  "GENTEST_CODEGEN_LOG_CACHE=1"
   "CC=${_clang_cc}"
   "CXX=${_clang_cxx}"
   "TMPDIR=${_scratch_root}/workspace/tmp")
@@ -472,20 +473,12 @@ if(NOT _jitter_rc EQUAL 0)
     "stderr:\n${_jitter_err}")
 endif()
 
-# Enable reuse in the existing build. A single authored source and the mock
-# generator should never receive the multi-header discovery option.
+# Only the multi-header suite should enable incremental discovery by default.
 include("${CMAKE_CURRENT_LIST_DIR}/CheckRunOrFail.cmake")
-set(_meson_command "${CMAKE_COMMAND}" -E env ${_meson_env} GENTEST_CODEGEN_LOG_CACHE=1 "${_meson}")
+set(_meson_command "${CMAKE_COMMAND}" -E env ${_meson_env} "${_meson}")
 set(_compile ${_meson_command} compile -C "${_out_dir}" -v)
 set(_cache_root "${_meson_textual_dir}/downstream_header_only.gentest")
-if(EXISTS "${_cache_root}/.gentest-discovery" OR _header_only_build_out MATCHES "--incremental")
-  message(FATAL_ERROR "The default Meson build enabled incremental discovery.")
-endif()
-
-gentest_check_run_or_fail(COMMAND ${_meson_command} configure "${_out_dir}" -Dincremental=true)
-file(REMOVE "${_textual_manifest}" "${_meson_textual_dir}/gentest_downstream_mocks.hpp")
-gentest_check_run_or_fail(COMMAND ${_compile} gentest_downstream_header_only gentest_downstream_textual
-                          OUTPUT_VARIABLE _cold)
+set(_cold "${_combined_build_log}\n${_header_only_build_out}\n${_header_only_build_err}")
 string(REGEX MATCHALL "--incremental" _incremental_flags "${_cold}")
 list(LENGTH _incremental_flags _incremental_count)
 if(NOT _cold MATCHES "--discover-mocks" OR NOT _cold MATCHES "--scan-slot-kind authored-tu" OR
