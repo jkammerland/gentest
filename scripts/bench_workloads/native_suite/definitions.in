@@ -1,0 +1,52 @@
+void subtotal(int quantity) {
+    const std::vector<int> prices(quantity, 17);
+    gentest::expect_eq(std::accumulate(prices.begin(), prices.end(), 0), quantity * 17);
+}
+
+void catalog(Catalog &data) {
+    gentest::require_eq(data.price, 17);
+    gentest::expect_that(data.price, gentest::match::AllOf(gentest::match::Ge(10), gentest::match::Lt(20)));
+}
+
+void average() {
+    constexpr std::array values{10, 11, 12};
+    const auto           mean = std::accumulate(values.begin(), values.end(), 0.0) / values.size();
+    gentest::asserts::EXPECT_EQ(mean, gentest::approx::Approx(11.0).abs(0.001));
+}
+
+void labels() {
+    const std::string label = "order-" + std::to_string(42);
+    gentest::expect_that(label, gentest::match::StartsWith("order-"));
+    gentest::asserts::ASSERT_TRUE(label.ends_with("42"));
+}
+
+void ordering() {
+    std::vector<int> prices{5, 9, 3};
+    std::ranges::sort(prices);
+    gentest::expect_that(prices, gentest::match::ElementsAre(3, 5, 9));
+}
+
+void bounds() {
+    const std::array values{3, 5, 8};
+    gentest::asserts::EXPECT_THROW<std::out_of_range>([&] { (void)values.at(5); });
+}
+
+gentest::awaitable<void> lookup() {
+    const std::string key = "widget";
+    co_await gentest::async::yield();
+    gentest::expect_true(key == "widget");
+}
+
+void sort_batch() {
+    std::array values{8, 5, 3, 2, 1};
+    gentest::doNotOptimizeAway(values);
+    std::ranges::sort(values);
+    gentest::doNotOptimizeAway(values);
+}
+
+void sum_batch() {
+    std::array values{1, 2, 3, 4};
+    gentest::doNotOptimizeAway(values);
+    const auto total = std::accumulate(values.begin(), values.end(), 0);
+    gentest::doNotOptimizeAway(total);
+}
