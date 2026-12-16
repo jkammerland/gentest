@@ -81,6 +81,7 @@ The [mocking example](examples/mocking/) shows how to generate `public/payment_m
 
 ## Why gentest
 
+- [Speed up rebuilds](#build-times) by scanning only test declarations.
 - [Run one test with several inputs or types](docs/parameters.md).
 - [Share setup across tests](docs/fixtures.md) by passing fixtures as parameters.
 - [Generate mocks](docs/mock_generation.md) for virtual and non-virtual methods.
@@ -173,6 +174,31 @@ See [Test selection](docs/test_selection.md) and [Command-line options](docs/com
 Run `gentest_codegen` on the build machine and compile the runtime and your
 tests with the target toolchain. The [Arm Linux walkthrough](docs/buildsystems/host_toolchain_sysroots.md#cross-compile-a-cmake-project)
 runs the tests under QEMU. See also [QNX toolchains](docs/buildsystems/host_toolchain_sysroots.md#qnx-toolchains).
+
+## Build times
+
+In a suite of 5,000 tests, changing one assertion took **1.14 seconds** to
+rebuild with gentest, **1.67** with doctest and **7.52** with GoogleTest.
+[Separate the declarations from the test bodies](examples/declaration_headers/)
+and scan only the declarations. After an assertion edit, Ninja recompiles
+one file and relinks without running the generator.
+
+For a clean build of the same suite, gentest took **69% less time than
+GoogleTest**. GoogleTest was quicker at 100 tests. doctest had the shortest
+clean builds at all three sizes.
+
+| Clean build | gentest | GoogleTest 1.17.0 | doctest 2.5.3 |
+|---|---:|---:|---:|
+| 100 tests | 1.41 s | 1.03 s | 0.16 s |
+| 1,000 tests | 1.60 s | 2.18 s | 0.43 s |
+| 5,000 tests | 2.63 s | 8.51 s | 1.90 s |
+
+Each suite split simple integer equality tests across eight source files.
+gentest used `assertions.h` and compiled eight generated registration files.
+Times include registration and linking with prebuilt frameworks and tools.
+We took the median of three Release builds on Linux with Clang 23, eight
+Ninja jobs and no precompiled headers.
+[Reproduce the comparison](docs/developer_build_measurements.md#compare-consumer-builds-with-prebuilt-tools).
 
 ## Named modules
 
