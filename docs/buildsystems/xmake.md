@@ -283,6 +283,7 @@ gentest_configure({
     gentest_module_files = {
         "include/gentest/gentest.cppm",
         "include/gentest/gentest.mock.cppm",
+        "include/gentest/gentest.assertions.cppm",
         "include/gentest/gentest.bench_util.cppm",
     },
     codegen = {

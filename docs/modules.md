@@ -135,10 +135,13 @@ following names from the primary interface, for example in an
 
 ### Where definitions can live
 
-For a short case, keep the body with its declaration. To put the body in
-an implementation unit, export the declaration in the interface and compile
-the implementation as an ordinary source. If you move a template body there,
-explicitly instantiate every type you test.
+For a short case, keep the body with its declaration. For faster rebuilds,
+export the declaration and put the body in an implementation unit.
+Editing the body then leaves test registration and importing modules alone.
+See [the declarations](../examples/hello_modules/cases.cppm) and
+[their definitions](../examples/hello_modules/cases_impl.cpp).
+
+If you move a template body there, explicitly instantiate every type you test.
 
 `cases.cppm`:
 
@@ -239,9 +242,20 @@ gentest_attach_codegen(my_tests
 ## Use the gentest modules
 
 ```cpp
-import gentest;            // Tests, assertions, fixtures, async and runner APIs
+import gentest;            // Assertions, fixtures, async and runner APIs
 import gentest.mock;       // Mock expectations
 import gentest.bench_util; // doNotOptimizeAway and clobberMemory
+```
+
+If a file only needs assertions and matchers, use the smaller module.
+The full module already exports these functions.
+
+```cpp
+import gentest.assertions;
+
+void check_answer(int answer) {
+    gentest::expect_that(answer, gentest::match::Eq(42));
+}
 ```
 
 [Fixtures](fixtures.md) and [benchmarks](benchmarks.md) work as in headers.

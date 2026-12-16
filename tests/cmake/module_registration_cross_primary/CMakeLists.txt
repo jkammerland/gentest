@@ -17,7 +17,7 @@ endif()
 include("${GENTEST_SOURCE_DIR}/tests/cmake/GentestFixtureDependency.cmake")
 gentest_fixture_add_gentest(gentest)
 
-add_executable(module_registration_cross_primary_tests)
+add_executable(module_registration_cross_primary_tests cases_impl.cpp)
 target_sources(module_registration_cross_primary_tests
     PRIVATE
         FILE_SET module_cases TYPE CXX_MODULES FILES

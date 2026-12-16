@@ -168,6 +168,7 @@ file(GLOB _gentest_headers
 
 set(_gentest_module_interfaces
     ${PROJECT_SOURCE_DIR}/include/${PROJECT_NAME}/gentest.cppm
+    ${PROJECT_SOURCE_DIR}/include/${PROJECT_NAME}/gentest.assertions.cppm
     ${PROJECT_SOURCE_DIR}/include/${PROJECT_NAME}/gentest.bench_util.cppm
     ${PROJECT_SOURCE_DIR}/include/${PROJECT_NAME}/gentest.mock.cppm)
 

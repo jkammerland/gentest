@@ -176,8 +176,9 @@ runs the tests under QEMU. See also [QNX toolchains](docs/buildsystems/host_tool
 
 ## Named modules
 
-You can export test cases from a C++ module. The [module example](examples/hello_modules)
-uses `import gentest;`. See [Named modules](docs/modules.md) for setup.
+The [module example](examples/hello_modules) exports test declarations and
+compiles the test bodies separately for faster rebuilds.
+See [Named modules](docs/modules.md) for setup.
 
 ## Documentation
 

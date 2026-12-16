@@ -11,6 +11,7 @@ module;
 export module gentest.consumer_cases;
 
 import gentest;
+import gentest.assertions;
 import gentest.bench_util;
 import gentest.consumer_mocks;
 

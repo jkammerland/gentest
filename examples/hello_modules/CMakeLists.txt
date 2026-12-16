@@ -16,7 +16,7 @@ if(NOT _gentest_module_sets)
         "examples/hello_modules requires gentest to be installed with -DGENTEST_ENABLE_PUBLIC_MODULES=ON")
 endif()
 
-add_executable(gentest_hello_modules)
+add_executable(gentest_hello_modules cases_impl.cpp)
 target_compile_features(gentest_hello_modules PRIVATE cxx_std_20)
 target_sources(gentest_hello_modules
     PRIVATE

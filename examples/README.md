@@ -22,7 +22,7 @@ ctest --test-dir build/examples/hello_header_only \
 | --- | --- |
 | [`examples/hello_header_only/`](hello_header_only/) | Test cases defined in a single header. |
 | [`examples/hello/`](hello/) | Declarations in a header, definitions in a `.cpp` file. |
-| [`examples/hello_modules/`](hello_modules/) | Tests exported from a named module. |
+| [`examples/hello_modules/`](hello_modules/) | Export test declarations and compile their bodies separately. |
 
 To run the module example, install gentest with its public modules enabled.
 See the [module requirements](../docs/modules.md#requirements).

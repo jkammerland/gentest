@@ -58,6 +58,25 @@ class DeveloperCycleBenchmarkTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "missed consumer"):
             modules.phase_seconds("consumer", actions[:4])
 
+    def test_implementation_edit_only_recompiles_one_object_and_links(self):
+        actions = benchmark.ninja_actions([
+            "0\t10\t0\ttarget/cases_impl.cpp.o.ddi\taaaa",
+            "10\t80\t0\ttarget/cases_impl.cpp.o\tbbbb",
+            f"80\t100\t0\t{modules.TARGET}\tcccc",
+        ])
+        self.assertEqual(modules.phase_seconds("implementation", actions), (0, 0, 0.07))
+        modules.verify_module_build("implementation", "", True, actions)
+
+        for extra in ("provider.cppm.o", "consumer.pcm", "gentest.bmi", "tu.registration.gentest.cpp.o"):
+            with self.subTest(extra=extra), self.assertRaisesRegex(RuntimeError, "implementation compilation"):
+                modules.phase_seconds("implementation", [*actions, {"outputs": [extra]}])
+        for missing in (1, 2):
+            with self.assertRaisesRegex(RuntimeError, "relink"):
+                modules.phase_seconds("implementation", actions[:missing] + actions[missing + 1:])
+        for output in ("suite.mock_manifest.json", "tu.registration.gentest.cpp"):
+            with self.assertRaisesRegex(RuntimeError, "Unexpected module scan"):
+                modules.verify_module_build("implementation", "", False, [{"outputs": [output]}])
+
     def test_module_benchmark_requires_actual_reuse_on_edits(self):
         hit = "gentest_codegen: reused precompiled module 'gentest'"
         miss = "gentest_codegen: module precompile command for 'gentest':"

@@ -16,6 +16,7 @@ local codegen_bin = path.join(gentest_prefix, "bin", is_host("windows") and "gen
 local module_files = {
     path.join(gentest_prefix, "include", "gentest", "gentest.cppm"),
     path.join(gentest_prefix, "include", "gentest", "gentest.mock.cppm"),
+    path.join(gentest_prefix, "include", "gentest", "gentest.assertions.cppm"),
     path.join(gentest_prefix, "include", "gentest", "gentest.bench_util.cppm"),
 }
 

@@ -235,6 +235,8 @@ def _gentest_default_module_mappings(files):
         basename = file.basename
         if basename == "gentest.cppm":
             module_mappings.append("gentest={}".format(file.path))
+        elif basename == "gentest.assertions.cppm":
+            module_mappings.append("gentest.assertions={}".format(file.path))
         elif basename == "gentest.mock.cppm":
             module_mappings.append("gentest.mock={}".format(file.path))
         elif basename == "gentest.bench_util.cppm":

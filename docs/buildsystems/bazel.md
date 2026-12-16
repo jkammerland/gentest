@@ -302,10 +302,15 @@ bazel run \
 - `src` is required: the module interface unit. The test compiles it
   unchanged as its `module_interfaces`.
 - `main` is required.
-- The test gets no gentest library automatically. List `@gentest//:gentest` in
-  `deps`, and `@gentest//:gentest_bench_util` when you import
-  `gentest.bench_util`.
+- List the libraries for your imports in `deps`.
 - `mock_targets` come from `gentest_add_mocks_modules`.
+
+| Import | Bazel dependency |
+| --- | --- |
+| `gentest` | `@gentest//:gentest` |
+| `gentest.assertions` | `@gentest//:gentest_assertions` |
+| `gentest.bench_util` | `@gentest//:gentest_bench_util` |
+| `gentest.mock` | `@gentest//:gentest_mock` |
 
 `gentest_add_mocks_modules` takes these attributes. The library it creates
 depends on `@gentest//:gentest` and `@gentest//:gentest_mock`.

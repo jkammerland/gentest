@@ -235,11 +235,19 @@ python3 scripts/bench_module_registration.py --gentest-prefix "$GENTEST_PREFIX" 
 
 Each sample builds a fresh copy of the
 [two-module project](../tests/cmake/module_registration_cross_primary)
-in Release mode with two Ninja jobs and one codegen worker. After an
-unchanged build, the script edits a test in the importing module
-(`consumer`), then the fixture it imports (`provider`). It verifies both
-case names and runs the suite after every build. With reuse enabled, it
-checks that both edits reuse the compiled `gentest` module.
+in Release mode with two Ninja jobs and one codegen worker. The script
+verifies both case names and runs the suite after every build.
+
+| Scenario | What changes |
+|---|---|
+| `clean` | Build from scratch. |
+| `unchanged` | Build again without edits. |
+| `implementation` | Edit a test body in `cases_impl.cpp`. Only that file should recompile before linking. |
+| `consumer` | Edit a test body in the module interface. |
+| `provider` | Edit the fixture imported by the tests. |
+
+With reuse enabled, both interface edits must reuse the compiled `gentest`
+module. The implementation edit must skip registration in either mode.
 
 `wall` times the Ninja build, excluding configure and test execution.
 `register` includes any mock checks performed during test registration.

@@ -11,6 +11,10 @@ if(NOT EXISTS "${_module_path}")
 endif()
 
 file(READ "${_module_path}" _module_text)
+foreach(_interface IN ITEMS gentest.assertions.cppm detail/assertion_exports.h)
+  file(READ "${GENTEST_SOURCE_DIR}/include/gentest/${_interface}" _exports)
+  string(APPEND _module_text "\n${_exports}")
+endforeach()
 
 set(_forbidden_exports
   "using ::gentest::detail::SharedFixtureScope"

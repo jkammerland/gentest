@@ -1,32 +1,25 @@
 # Hello: a named module
 
-This example puts its cases in a named-module interface unit,
-[cases.cppm](cases.cppm), which uses `import gentest;`. The cases sit in an
-`export namespace`: module registration requires exported cases.
+Export test declarations in [cases.cppm](cases.cppm) and write their bodies
+in [cases_impl.cpp](cases_impl.cpp). The bodies only need assertions, so the
+implementation imports `gentest.assertions`.
 
-[CMakeLists.txt](CMakeLists.txt) adds the unit to a `CXX_MODULES` file set,
-links `gentest::gentest` (which provides the `gentest` module) and
-`gentest::gentest_main`, and attaches codegen with module registration:
-
-```cmake
-gentest_attach_codegen(gentest_hello_modules
-    MODULE_REGISTRATION
-    FILE_SET module_cases
-    OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/gentest_codegen")
-```
+[The CMake target](CMakeLists.txt) puts the interface in the module file set
+and compiles the implementation as an ordinary source. Editing a test body
+then skips registration.
 
 ## Build and run
 
-Install gentest with `-DGENTEST_ENABLE_PUBLIC_MODULES=ON` so the example can
-import it. See the [module toolchain requirements](../../docs/modules.md#requirements).
+[Install gentest with public modules](../../docs/modules.md#build-gentest-with-its-module-interfaces)
+and run these commands from the repository root.
 
 ```bash
-cmake -S examples/hello_modules -B build/examples/hello_modules -G Ninja -DCMAKE_PREFIX_PATH=/path/to/gentest/install
+cmake -S examples/hello_modules -B build/examples/hello_modules \
+    -G Ninja \
+    -DCMAKE_PREFIX_PATH=/path/to/gentest/install
 cmake --build build/examples/hello_modules
 ctest --test-dir build/examples/hello_modules --output-on-failure
 ```
 
-The cases are `hello_modules/addition` and `hello_modules/predicate`.
-
-For the full module workflow, including module mocks, see
-[Named modules](../../docs/modules.md).
+Change the expected sum in `cases_impl.cpp`, then repeat the build and test
+commands to see the failure in `hello_modules/addition`.

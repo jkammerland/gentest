@@ -42,6 +42,11 @@ def phase_seconds(step: str, actions: list[dict]) -> tuple[float, float, float]:
         if step in ("clean", unit) and not any(name.endswith(f"/{unit}.cppm.o") for name in outputs):
             raise RuntimeError(f"{step} build missed {unit}.cppm")
 
+    if step == "implementation":
+        compiled = [Path(name).name for name in outputs if name.endswith((".o", ".pcm", ".bmi", ".gcm"))]
+        if compiled != ["cases_impl.cpp.o"] or TARGET not in outputs:
+            raise RuntimeError(f"Expected only implementation compilation and relink, got {outputs}")
+
     # Count a multi-output edge once even if it generated two registrations.
     def seconds(*suffixes: str, exclude: str | None = None) -> float:
         return sum(
@@ -61,6 +66,11 @@ def verify_module_build(step: str, log: str, reuse_modules: bool, actions: list[
         any(name.endswith((".mock_manifest.json", ".registration.gentest.cpp")) for name in edge["outputs"])
         for edge in actions
     )
+    if step == "implementation":
+        if scans or "module precompile command for" in log or "reused precompiled module" in log:
+            raise RuntimeError("Unexpected module scan on implementation edit")
+        return
+
     if scans not in (1, 2) or (reuse_modules and scans != 1):
         raise RuntimeError(f"{step}: unexpected number of module scans: {scans}")
 
@@ -84,8 +94,10 @@ def sample(root: Path, prefix: Path, *, reuse_modules: bool = False) -> dict[str
 
     build_env = dict(os.environ, GENTEST_CODEGEN_LOG_PRECOMPILE="1")
     results = {}
-    for step in ("clean", "unchanged", "consumer", "provider"):
-        if step == "consumer":
+    for step in ("clean", "unchanged", "implementation", "consumer", "provider"):
+        if step == "implementation":
+            replace_once(src / "cases_impl.cpp", "fixture.value, 41", "fixture.value, 40 + 1")
+        elif step == "consumer":
             replace_once(src / "consumer.cppm", "fixture.value = 41;", "fixture.value = 40 + 1;")
         elif step == "provider":
             replace_once(src / "provider.cppm", "++setup_count;", "setup_count += 1;")
