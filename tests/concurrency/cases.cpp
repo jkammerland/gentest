@@ -1,17 +1,34 @@
 #include "cases.hpp"
 
+#include <type_traits>
+
+static_assert(!std::is_copy_constructible_v<gentest::ContextGuard>);
+static_assert(!std::is_move_constructible_v<gentest::ContextGuard>);
+
 namespace concurrency_tests {
 
 void child_log_pass() {
-    auto              context = gentest::get_current_context();
-    std::promise<int> result;
-    auto              done = result.get_future();
-    std::thread       t([context, result = std::move(result)]() mutable {
-        auto guard = gentest::set_current_context(context);
-        gentest::log("child worker logged");
+    gentest::TestContext context = gentest::current_context();
+    bool                 cleared = false, restored = false, released = false;
+    std::promise<int>    result;
+    auto                 done = result.get_future();
+    std::thread          t([&, context, result = std::move(result)]() mutable {
+        {
+            auto guard = gentest::use_context(context);
+            {
+                auto inner = gentest::use_context({});
+                cleared    = !gentest::current_context();
+            }
+            restored = gentest::current_context().stop_token() == context.stop_token();
+            gentest::log("child worker logged");
+        }
+        released = !gentest::current_context();
         result.set_value(2);
     });
     t.join();
+    EXPECT_TRUE(cleared);
+    EXPECT_TRUE(restored);
+    EXPECT_TRUE(released);
     ASSERT_EQ(done.wait_for(std::chrono::seconds(0)), std::future_status::ready);
     EXPECT_EQ(done.get(), 2);
 }
@@ -143,7 +160,7 @@ namespace concurrency_tests {
 void adopted_expect_pass_death() {
     auto        context = gentest::get_current_context();
     std::thread t([context] {
-        auto g = gentest::set_current_context(context);
+        auto g = gentest::use_context(context);
         EXPECT_TRUE(true);
     });
     t.join();

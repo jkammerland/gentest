@@ -373,7 +373,7 @@ def incremental_mode(commands: str, expected_generators: int, build_dir: Path | 
         # A Ninja rule can chain setup, generation and depfile conversion.
         for command in line.split(" && "):
             args = command.split(" -- ", 1)[0].split()
-            if "gentest_codegen" in command and "--tu-out-dir" in args:
+            if "gentest_codegen" in command and ("--output-dir" in args or "--tu-out-dir" in args):
                 modes.append("--incremental" in args)
     if len(modes) != expected_generators or len(set(modes)) != 1:
         raise RuntimeError(f"Expected {expected_generators} consistent generator commands, found incremental flags {modes}")

@@ -1040,7 +1040,7 @@ bool write_header_registration_manifest(const CollectorOptions &opts) {
         return true;
     }
     if (opts.compile_context_fingerprints.size() != opts.sources.size()) {
-        log_err("gentest_codegen: additive artifact manifest expected {} compile-context fingerprints, got {}\n", opts.sources.size(),
+        log_err("gentest_codegen: header registration manifest expected {} compile-context fingerprints, got {}\n", opts.sources.size(),
                 opts.compile_context_fingerprints.size());
         return false;
     }
@@ -1178,7 +1178,7 @@ bool validate_generated_artifact_outputs(const CollectorOptions &opts, std::stri
     if ((!opts.tu_output_headers.empty() || !opts.header_registration_outputs.empty() || !opts.module_wrapper_outputs.empty() ||
          !opts.module_registration_outputs.empty()) &&
         opts.tu_output_dir.empty()) {
-        error = "source-associated generated artifact outputs require --tu-out-dir";
+        error = "generated files for inputs require --output-dir";
         return false;
     }
     if (!validate_source_alignment(opts.tu_output_headers, "--tu-header-output") ||
@@ -1192,7 +1192,7 @@ bool validate_generated_artifact_outputs(const CollectorOptions &opts, std::stri
         for (std::size_t idx = 0; idx < opts.sources.size(); ++idx) {
             const bool        explicit_header = idx < opts.tu_output_headers.size() && !opts.tu_output_headers[idx].empty();
             const std::string owner           = fmt::format("source slot {} '{}' ({})", idx, opts.sources[idx],
-                                                            explicit_header ? "--tu-header-output" : "derived from --tu-out-dir");
+                                                            explicit_header ? "--tu-header-output" : "derived from --output-dir");
             if (!add_artifact(resolve_tu_header_output(opts, idx), "TU registration header", owner)) {
                 return false;
             }
@@ -1618,8 +1618,7 @@ int emit(const CollectorOptions &opts, const std::vector<TestCaseInfo> &cases, c
                     registration_source += "// No gentest registrations were assigned to this translation unit.\n";
                 } else {
                     if (headers_it == declared_headers_by_source.end() || headers_it->second.empty()) {
-                        log_err("gentest_codegen: missing declaring header for additive registration source '{}'\n",
-                                registration_out.string());
+                        log_err("gentest_codegen: missing declaring header for registration source '{}'\n", registration_out.string());
                         statuses[idx] = 1;
                         return;
                     }

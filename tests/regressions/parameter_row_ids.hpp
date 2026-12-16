@@ -9,7 +9,7 @@ namespace row_ids {
 enum class Mode { Strict };
 
 template <typename T>
-[[using gentest: test("matrix"), template(T, int, long), parameters_pack((input, expected), ("empty", 0, 1), ("\u03BB [a];%/\\", 2, 7)),
+[[using gentest: test("matrix"), template(T, int, long), parameter_rows((input, expected), ("empty", 0, 1), ("\u03BB [a];%/\\", 2, 7)),
   parameters_pack((mode), ("strict", Mode::Strict)), parameters(step, 3, 4)]]
 inline void matrix(T input, int expected, Mode mode, int step) {
     gentest::expect_eq(input * 3 + 1, static_cast<T>(expected));

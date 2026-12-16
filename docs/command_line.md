@@ -31,12 +31,12 @@ and a short summary of the options.
 | `--list` | Every case with its metadata and source location. |
 | `--list-json` | The inventory as one JSON array; see [Test inventory](test_inventory.md). |
 | `--list-tags` | Every distinct tag, in ASCII lowercase and sorted. |
-| `--list-death` | The death tests, except static skips. |
+| `--list-death` | Death tests except those marked `skip`. |
 | `--list-benches` | The benchmark and jitter cases. |
-| `--list-selected` | The names the selection options select, without running anything; see [Test selection](test_selection.md#previewing-a-selection). |
+| `--list-selected` | The names of the selected cases, without running anything; see [Test selection](test_selection.md#previewing-a-selection). |
 
-`--list` adds a `[gentest:...]` section when a case has tags, requirements, a
-static skip or an owner, followed by the declaration's file and line:
+`--list` adds a `[gentest:...]` section when a case has tags, requirements,
+a `skip` attribute or an owner, followed by the declaration's file and line:
 
 ```text
 math/add [gentest:tags=fast] (cases.hpp:16)
@@ -112,14 +112,13 @@ See [Reports](reports.md) for the report formats and
 
 ## Measured runs
 
-These options control benchmarks and jitter cases, the measured cases. The
-`--bench-*` timing settings apply to jitter cases too. A benchmark's own
-attributes, such as `bench_once` or `bench_warmup(...)`, take precedence over
+The `--bench-*` timing settings apply to both benchmarks and jitter tests.
+A benchmark's own attributes, such as `bench_once` or `bench_warmup(...)`, take precedence over
 them.
 
 | Option | Effect |
 | --- | --- |
-| `--report-format=<format>` | `table` (default), `markdown` (or `md`), `csv` or `json`. `csv` and `json` require a selection of measured cases only. |
+| `--report-format=<format>` | `table` (default), `markdown` (or `md`), `csv` or `json`. `csv` and `json` require a selection containing only benchmarks or jitter tests. |
 | `--time-unit=<unit>` | `auto` (default) picks a unit for each table cell; `ns` prints nanoseconds. |
 | `--bench-epochs=N` | Number of measured epochs per case (at least 1, default 12). |
 | `--bench-warmup=N` | Warmup epochs before measuring (default 1). |

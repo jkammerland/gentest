@@ -70,7 +70,7 @@ In coroutine tests and with threads:
   from their siblings and from the parent.
 - Destructors that run when a coroutine is cancelled see the scopes that were
   open at that point.
-- A worker thread that [adopts](logging_and_threads.md) the test context can't
+- A worker thread that [uses](logging_and_threads.md) the test context can't
   open a context scope or run checks. Return the worker's data to the case and
   check it there.
 

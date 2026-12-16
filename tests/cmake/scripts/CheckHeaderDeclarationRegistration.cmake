@@ -684,7 +684,7 @@ execute_process(
 if(_cpp_only_rc EQUAL 0)
   message(FATAL_ERROR "A Gentest attribute in an authored .cpp must be rejected by header-declaration registration.\n${_cpp_only_stdout}\n${_cpp_only_stderr}")
 endif()
-string(FIND "${_cpp_only_stdout}${_cpp_only_stderr}" "annotate the header declaration instead" _cpp_only_diag_pos)
+string(FIND "${_cpp_only_stdout}${_cpp_only_stderr}" "Move the attribute from the .cpp file to the header declaration." _cpp_only_diag_pos)
 if(_cpp_only_diag_pos EQUAL -1)
   message(FATAL_ERROR "Expected focused .cpp annotation diagnostic.\n${_cpp_only_stdout}\n${_cpp_only_stderr}")
 endif()

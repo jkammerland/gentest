@@ -49,9 +49,9 @@ For example, select both boundary values and leave out the negative one.
 metadata/bounded_value(11)
 ```
 
-Remove `--list-selected` to run the selection. The preview lists names in
-[inventory order](test_inventory.md) before shuffling. It includes static
-skips, runs no fixtures and writes no reports.
+Remove `--list-selected` to run the selection. The preview follows
+[`--list` order](test_inventory.md) before shuffling and includes cases
+marked `skip`. It runs no fixtures and writes no reports.
 
 Patterns match the whole name, including the suite. `*` matches any number
 of characters, including `/`. `?` matches one character. All other characters

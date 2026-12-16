@@ -140,7 +140,7 @@ execute_process(
     --artifact-manifest "${_manifest}" --scan-slot-kind fallback-header "${_header}"
   WORKING_DIRECTORY "${_work_dir}"
   RESULT_VARIABLE _value_rc OUTPUT_VARIABLE _value_out ERROR_VARIABLE _value_err)
-if(_value_rc EQUAL 0 OR NOT "${_value_out}${_value_err}" MATCHES "lost semantic compile-context token '--'")
+if(_value_rc EQUAL 0 OR NOT "${_value_out}${_value_err}" MATCHES "missing compiler argument '--'")
   message(FATAL_ERROR "A lost semantic '--' option value must be rejected:\n${_value_out}\n${_value_err}")
 endif()
 
@@ -159,6 +159,6 @@ execute_process(
     --artifact-manifest "${_manifest}" --scan-slot-kind fallback-header "${_header}"
   WORKING_DIRECTORY "${_work_dir}"
   RESULT_VARIABLE _operand_rc OUTPUT_VARIABLE _operand_out ERROR_VARIABLE _operand_err)
-if(_operand_rc EQUAL 0 OR NOT "${_operand_out}${_operand_err}" MATCHES "lost semantic compile-context token 'operand=-DOTHER=1'")
+if(_operand_rc EQUAL 0 OR NOT "${_operand_out}${_operand_err}" MATCHES "the scan no longer treats '-DOTHER=1' as a filename")
   message(FATAL_ERROR "An operand becoming an option must be rejected:\n${_operand_out}\n${_operand_err}")
 endif()

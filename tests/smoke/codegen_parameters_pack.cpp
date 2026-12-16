@@ -6,7 +6,7 @@ void pack_rows(int lhs, int rhs) {
     (void)rhs;
 }
 
-[[using gentest: test("smoke/parameters_pack/mixed"), parameters_pack((lhs, rhs), (10, 20), (30, 40)), parameters(scale, 7, 8)]]
+[[using gentest: test("smoke/parameters_pack/mixed"), parameter_rows((lhs, rhs), (10, 20), (30, 40)), parameters(scale, 7, 8)]]
 void pack_mixed(int lhs, int rhs, int scale) {
     (void)lhs;
     (void)rhs;
