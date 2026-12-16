@@ -36,8 +36,11 @@ inline void starts_empty(Cart &cart) {
 } // namespace shop
 ```
 
-A fresh object like `Cart` is a **local fixture**. To reuse a catalog
-across tests, add a **suite fixture** in the same header.
+## Share a catalog across tests
+
+Add these checkout tests to the same header. In one run, the tests
+share a single `Catalog` (**suite fixture**). Each test starts with its own
+empty `Cart` (**local fixture**).
 
 ```cpp
 namespace shop {
@@ -52,6 +55,15 @@ namespace checkout {
 inline void add_from_catalog(Cart &cart, Catalog &catalog) {
     cart.items.push_back(catalog.prices.front());
     gentest::expect_eq(cart.items.front(), 10);
+}
+
+[[gentest::test]]
+inline void total_two_items(Cart &cart, Catalog &catalog) {
+    cart.items.push_back(catalog.prices.front());
+    cart.items.push_back(catalog.prices.back());
+
+    gentest::expect_eq(cart.items.size(), 2u);
+    gentest::expect_eq(cart.items[0] + cart.items[1], 30);
 }
 
 } // namespace checkout
@@ -100,7 +112,7 @@ Give the fixture a default constructor or provide an
 ## Where shared fixtures are visible
 
 Declare the fixture in a header in the closest namespace shared by its users.
-In the [shop example](#a-first-example), `shop::checkout` can use `shop::Catalog`.
+In the [checkout example](#share-a-catalog-across-tests), `shop::checkout` can use `shop::Catalog`.
 A sibling of `shop` cannot.
 
 A suite fixture needs a named namespace. To share a fixture across all

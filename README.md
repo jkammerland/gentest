@@ -81,7 +81,7 @@ The [mocking example](examples/mocking/) shows how to generate `public/payment_m
 
 ## Why gentest
 
-- [Speed up rebuilds](#build-times) by scanning only test declarations.
+- [Competitive build performance](#build-times).
 - [Run one test with several inputs or types](docs/parameters.md).
 - [Share setup across tests](docs/fixtures.md) by passing fixtures as parameters.
 - [Generate mocks](docs/mock_generation.md) for virtual and non-virtual methods.
@@ -177,52 +177,51 @@ runs the tests under QEMU. See also [QNX toolchains](docs/buildsystems/host_tool
 
 ## Build times
 
-We measured two workloads on Linux with Clang 23 and eight Ninja jobs.
-We prebuilt the tools and libraries and used no precompiled headers.
-Times include registration and linking and show the median of three Release builds.
+We timed each build through linking, including code generation whenever it ran.
+The tools and libraries were already built. Configuration and test execution
+were outside the timer.
 
 ### C++20 with headers
 
-After we edited one assertion in a 5,000-test suite, the rebuild took
-**1.14 seconds** with gentest, **1.67** with doctest and **7.52** with
-GoogleTest.
+gentest had the fastest rebuild after a single assertion edit in the
+5,000-test suite. doctest had the fastest clean build at every size.
 
-[Separate the declarations from the test bodies](examples/declaration_headers/)
-and scan only the declarations. After an assertion edit, Ninja recompiles
-one file and relinks without running the generator.
+![C++20 with headers, 5,000 tests per framework. gentest recompiled one file and relinked in 1.14 seconds. Its 2.63-second clean build included code generation with cached discovery available, compilation and linking. doctest took 1.67 and 1.90 seconds, and GoogleTest 7.52 and 8.51.](docs/images/framework-build-times.svg)
 
-For a clean build of the same suite, gentest took **69% less time than
-GoogleTest**. GoogleTest was quicker at 100 tests. doctest had the shortest
-clean builds at all three sizes.
+[Test implementation](scripts/bench_case_layout_scale.py#L93-L163) · [Reproduce benchmark](docs/developer_build_measurements.md#compare-consumer-builds-with-prebuilt-tools)
 
-| Clean build | gentest | GoogleTest 1.17.0 | doctest 2.5.3 |
+To get the same rebuild behavior, put test bodies in `.cpp` files and
+[scan only the declaration headers](examples/declaration_headers/).
+
+<details>
+<summary>Clean build times by suite size and benchmark setup</summary>
+
+| Tests | gentest | doctest 2.5.3 | GoogleTest 1.17.0 |
 |---|---:|---:|---:|
-| 100 tests | 1.41 s | 1.03 s | 0.16 s |
-| 1,000 tests | 1.60 s | 2.18 s | 0.43 s |
-| 5,000 tests | 2.63 s | 8.51 s | 1.90 s |
+| 100 | 1.41 s | 0.16 s | 1.03 s |
+| 1,000 | 1.60 s | 0.43 s | 2.18 s |
+| 5,000 | 2.63 s | 1.90 s | 8.51 s |
 
 Each suite split simple integer equality tests across eight source files.
-gentest used `assertions.h` and compiled eight generated registration files.
-[Reproduce the framework comparison](docs/developer_build_measurements.md#compare-consumer-builds-with-prebuilt-tools).
+gentest used `assertions.h`. Each clean build compiled the eight test files
+and eight freshly generated registration files. The generator could reuse
+its cached list of tests for unchanged headers.
+
+</details>
 
 ### C++23 with headers and modules
 
-We also built a separate gentest suite with and without named modules.
-After we edited one test body, the rebuild took **51% less time** with
-modules and `import std` than with headers.
-Both layouts built the same 336 cases, including parameterized tests,
-fixtures, coroutine tests, matchers, benchmarks and jitter measurements.
+In a separate gentest suite, named modules with `import std` cut rebuild
+time by **51%** after editing one test body. Both layouts ran the same
+336 cases covering parameters, fixtures, coroutines, matchers, benchmarks
+and jitter measurements.
 
-| Build | Headers | Modules with `import std` |
-|---|---:|---:|
-| Clean build | 17.64 s | 13.88 s |
-| Edit one test body | 2.38 s | 1.18 s |
-| Edit all 24 implementation files | 6.96 s | 3.16 s |
-| Rename one test | 4.58 s | 4.35 s |
+![C++23, 336 gentest cases. Named modules with import std versus headers, in seconds. One edit 1.18 vs 2.38, all files 3.16 vs 6.96, rename 4.35 vs 4.58, clean build 13.88 vs 17.64.](docs/images/module-build-times.svg)
+
+[Test implementation](scripts/bench_workloads/native_suite/definitions.in) · [Reproduce benchmark](docs/developer_build_measurements.md#compare-headers-named-modules-and-import-std)
 
 Both layouts keep test bodies separate from declarations. See the
 [module example](examples/hello_modules) and [setup guide](docs/modules.md).
-[Reproduce the module comparison](docs/developer_build_measurements.md#compare-headers-named-modules-and-import-std).
 
 ## Documentation
 
