@@ -177,16 +177,15 @@ runs the tests under QEMU. See also [QNX toolchains](docs/buildsystems/host_tool
 
 ## Build times
 
-We timed Release builds on Linux with Clang 23 and eight Ninja jobs. Each
-time is the median of three runs, including registration and linking.
-We prebuilt the tools and libraries and used no precompiled headers.
+Both comparisons measure the time to build a test suite, including
+registration and linking. The tools and libraries were already built.
 
 ### C++20 with headers
 
 gentest had the fastest rebuild after a single assertion edit in the
 5,000-test suite. doctest had the fastest clean build at every size.
 
-![Rebuild and clean build times for 5,000 tests. gentest took 1.14 and 2.63 seconds, doctest 1.67 and 1.90, and GoogleTest 7.52 and 8.51.](docs/images/framework-build-times.svg)
+![C++20 with headers, 5,000 tests per framework. Rebuild after one assertion edit and clean build. gentest took 1.14 and 2.63 seconds, doctest 1.67 and 1.90, and GoogleTest 7.52 and 8.51.](docs/images/framework-build-times.svg)
 
 [Test implementation](scripts/bench_case_layout_scale.py#L93-L163) · [Reproduce benchmark](docs/developer_build_measurements.md#compare-consumer-builds-with-prebuilt-tools)
 
@@ -215,7 +214,7 @@ time by **51%** after editing one test body. Both layouts ran the same
 336 cases covering parameters, fixtures, coroutines, matchers, benchmarks
 and jitter measurements.
 
-![Modules with import std versus headers, in seconds. One edit 1.18 vs 2.38, all files 3.16 vs 6.96, rename 4.35 vs 4.58, clean build 13.88 vs 17.64.](docs/images/module-build-times.svg)
+![C++23, 336 gentest cases. Named modules with import std versus headers, in seconds. One edit 1.18 vs 2.38, all files 3.16 vs 6.96, rename 4.35 vs 4.58, clean build 13.88 vs 17.64.](docs/images/module-build-times.svg)
 
 [Test implementation](scripts/bench_workloads/native_suite/definitions.in) · [Reproduce benchmark](docs/developer_build_measurements.md#compare-headers-named-modules-and-import-std)
 

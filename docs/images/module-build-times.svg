@@ -1,8 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="780" height="488" viewBox="0 0 780 488"
-     font-family="DejaVu Sans, sans-serif" font-size="16" fill="#192b3a" role="img" aria-labelledby="title">
-  <title id="title">C++23  ·  336 gentest cases — build times in seconds, lower is better</title>
-  <rect width="780" height="488" rx="12" fill="#f6f8fa"/>
-  <text x="22" y="33" font-size="20" font-weight="bold">C++23  ·  336 gentest cases</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="780" height="548" viewBox="0 0 780 548"
+     font-family="DejaVu Sans, sans-serif" font-size="16" fill="#192b3a" role="img" aria-labelledby="title" aria-describedby="setup">
+  <title id="title">C++23 · 336 gentest cases · Headers vs. modules — build times in seconds, lower is better</title>
+  <rect width="780" height="548" rx="12" fill="#f6f8fa"/>
+  <text x="22" y="33" font-size="20" font-weight="bold">C++23 · 336 gentest cases · Headers vs. modules</text>
   <text x="758" y="32" text-anchor="end" fill="#45576b">Lower is better</text>
   <path d="M22 48H758" stroke="#cdd7e1"/>
   <text x="22" y="75" font-weight="bold">Rebuild after editing one test body</text>
@@ -33,4 +33,9 @@
   <text x="153" y="458" text-anchor="end">Headers</text>
   <rect x="168" y="443" width="511.56" height="18" rx="3" fill="#35679d"/>
   <text x="689.56" y="458">17.64 s</text>
+  <path d="M22 488H758" stroke="#cdd7e1"/>
+  <g id="setup" font-size="15" fill="#45576b">
+    <text x="22" y="511">The module build used named modules with import std. Both builds used the same tests.</text>
+    <text x="22" y="533">Linux · Clang 23 · Release · 8 Ninja jobs · Median of 3 runs · No precompiled headers</text>
+  </g>
 </svg>
