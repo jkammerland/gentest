@@ -39,6 +39,19 @@ class ScaleProjectTests(unittest.TestCase):
             self.assertEqual(source, '#include "gentest_cases.hpp"\n')
             self.assertIn("gentest_cases.cpp gentest_cases.hpp", cmake)
 
+    def test_layout_limits_tuple_include_to_pinned_doctest(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            header = root / "doctest_compat.hpp"
+            args = (root, ROOT, 2, "multi-tu", 2)
+            bench = bench_case_layout_scale
+
+            bench.write_scale_project(*args, bench.DEFAULT_DOCTEST_REPOSITORY, bench.DEFAULT_DOCTEST_TAG)
+            self.assertIn("#include <tuple>\n#include <doctest/doctest.h>", header.read_text(encoding="utf-8"))
+
+            bench.write_scale_project(*args, "https://github.com/doctest/doctest.git", "v2.5.3")
+            self.assertEqual(header.read_text(encoding="utf-8").splitlines(), ["#pragma once", "#include <doctest/doctest.h>"])
+
     def test_layout_shards_are_header_defined(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             source_dir = Path(tmp)

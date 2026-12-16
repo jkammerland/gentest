@@ -146,25 +146,29 @@ before you claim an improvement.
 
 ## Compare consumer builds with prebuilt tools
 
-To measure the cost of adding tests to an existing project, install gentest
-with its generator, make its fmt dependency visible to CMake, and check that
-`pkg-config --modversion gtest gtest_main` finds GoogleTest. Run from the
-repository root with `GENTEST_PREFIX` set to the install prefix. The script
-fetches a pinned doctest fork and uses Ninja for all three frameworks.
+To reproduce the [C++20 framework comparison](../README.md#c20-with-headers), install
+gentest with its generator and GoogleTest 1.17.0. Make fmt visible to CMake
+and set `GENTEST_PREFIX` to the gentest install directory. Run from the
+repository root with Ninja on your path. Use a fresh checkout when switching
+compilers so CMake picks up the new compiler.
 
 ```bash
-python3 scripts/bench_case_layout_scale.py \
+pkg-config --modversion gtest gtest_main
+
+CXX=clang++ python3 scripts/bench_case_layout_scale.py \
   --gentest-prefix "$GENTEST_PREFIX" \
   --layout multi-tu \
-  --shards 4 \
-  --counts 10,100,500 \
+  --shards 8 \
+  --counts 100,1000,5000 \
   --gentest-layout declarations \
-  --gentest-header test.h \
+  --gentest-header assertions.h \
+  --doctest-repository https://github.com/doctest/doctest.git \
+  --doctest-tag v2.5.3 \
   --edits \
   --samples 3 \
-  --jobs 4 \
-  --codegen-jobs 2 \
-  --output build/declarations.json
+  --jobs 8 \
+  --codegen-jobs 1 \
+  --output build/comparison.json
 ```
 
 Each sample rebuilds the consumer from clean outputs, including registration
@@ -197,9 +201,7 @@ Change one setting per run and give each result a separate output path.
   tracks `--incremental` in the generated Ninja commands. The harness warns
   if the requested setting differs, for example when each executable has
   only one input.
-- To compare upstream doctest v2.4.12, pass both
-  `--doctest-repository https://github.com/doctest/doctest.git` and
-  `--doctest-tag 1da23a3e8119ec5cce4f9388e91b065e20bf06f5`.
+- Omit both doctest options to use the pinned fork.
 
 In each JSON result, the framework's `median_s` is clean build wall time.
 Inspect `noop`, `body` and `declaration` for incremental wall times and
@@ -258,7 +260,8 @@ generator precompiles during each command.
 
 ### Compare headers, named modules and `import std`
 
-Use Linux, Ninja, CMake 4.5 or newer, and Clang with a matching
+To reproduce the [C++23 module comparison](../README.md#c23-with-headers-and-modules),
+use Linux, Ninja, CMake 4.5 or newer, and Clang with a matching
 `clang-scan-deps` and libc++ that provides the C++23 standard library module.
 Install gentest with [public modules](modules.md#build-gentest-with-its-module-interfaces).
 Build the gentest runtime, fmt and the consumer with the same standard library.

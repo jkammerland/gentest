@@ -81,6 +81,7 @@ The [mocking example](examples/mocking/) shows how to generate `public/payment_m
 
 ## Why gentest
 
+- [Speed up rebuilds](#build-times) by scanning only test declarations.
 - [Run one test with several inputs or types](docs/parameters.md).
 - [Share setup across tests](docs/fixtures.md) by passing fixtures as parameters.
 - [Generate mocks](docs/mock_generation.md) for virtual and non-virtual methods.
@@ -174,11 +175,54 @@ Run `gentest_codegen` on the build machine and compile the runtime and your
 tests with the target toolchain. The [Arm Linux walkthrough](docs/buildsystems/host_toolchain_sysroots.md#cross-compile-a-cmake-project)
 runs the tests under QEMU. See also [QNX toolchains](docs/buildsystems/host_toolchain_sysroots.md#qnx-toolchains).
 
-## Named modules
+## Build times
 
-The [module example](examples/hello_modules) exports test declarations and
-compiles the test bodies separately for faster rebuilds.
-See [Named modules](docs/modules.md) for setup.
+We measured two workloads on Linux with Clang 23 and eight Ninja jobs.
+We prebuilt the tools and libraries and used no precompiled headers.
+Times include registration and linking and show the median of three Release builds.
+
+### C++20 with headers
+
+After we edited one assertion in a 5,000-test suite, the rebuild took
+**1.14 seconds** with gentest, **1.67** with doctest and **7.52** with
+GoogleTest.
+
+[Separate the declarations from the test bodies](examples/declaration_headers/)
+and scan only the declarations. After an assertion edit, Ninja recompiles
+one file and relinks without running the generator.
+
+For a clean build of the same suite, gentest took **69% less time than
+GoogleTest**. GoogleTest was quicker at 100 tests. doctest had the shortest
+clean builds at all three sizes.
+
+| Clean build | gentest | GoogleTest 1.17.0 | doctest 2.5.3 |
+|---|---:|---:|---:|
+| 100 tests | 1.41 s | 1.03 s | 0.16 s |
+| 1,000 tests | 1.60 s | 2.18 s | 0.43 s |
+| 5,000 tests | 2.63 s | 8.51 s | 1.90 s |
+
+Each suite split simple integer equality tests across eight source files.
+gentest used `assertions.h` and compiled eight generated registration files.
+[Reproduce the framework comparison](docs/developer_build_measurements.md#compare-consumer-builds-with-prebuilt-tools).
+
+### C++23 with headers and modules
+
+We also built a separate gentest suite with and without named modules.
+After we edited one test body, the rebuild took **51% less time** with
+modules and `import std` than with headers.
+Both layouts built the same 336 cases, including parameterized tests,
+fixtures, coroutine tests, matchers, benchmarks and jitter measurements.
+
+| Build | Headers | Modules with `import std` |
+|---|---:|---:|
+| Clean build | 17.64 s | 13.88 s |
+| Edit one test body | 2.38 s | 1.18 s |
+| Edit all 24 implementation files | 6.96 s | 3.16 s |
+| Rename one test | 4.58 s | 4.35 s |
+
+Both layouts keep test bodies separate from declarations. See the
+[module example](examples/hello_modules) and [setup guide](docs/modules.md).
+[Reproduce the module comparison](docs/developer_build_measurements.md#compare-headers-named-modules-and-import-std).
 
 ## Documentation
 
