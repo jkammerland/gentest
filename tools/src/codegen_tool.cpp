@@ -2680,6 +2680,8 @@ struct ScanDepsPreparedCommand {
     std::string                          output_file;
     std::string                          working_directory;
     clang::tooling::CommandLineArguments command_line;
+
+    auto operator<=>(const ScanDepsPreparedCommand &) const = default;
 };
 
 struct ScanDepsSourceInfo {
@@ -5780,7 +5782,9 @@ int run_codegen_tool(int argc, const char **argv) {
         // External modules are resolved per importing source; when several importers lead
         // to the same precompile, they share its PCM.
         std::map<std::string, std::filesystem::path> external_pcm_by_identity;
-        bool                                         external_scan_deps_hard_failure = false;
+        // Resolve candidates per importer, but scan identical provider commands only once per invocation.
+        std::map<ScanDepsPreparedCommand, ScanDepsSourceInfo> external_scans;
+        bool                                                  external_scan_deps_hard_failure = false;
 
         auto note_external_scan_deps_failure = [&](std::string_view module_name, const std::filesystem::path &candidate,
                                                    std::string_view detail) {
@@ -5903,36 +5907,35 @@ int run_codegen_tool(int argc, const char **argv) {
                         auto adjusted_scan_deps_command = build_adjusted_command_line(
                             external_scan_deps_command_line, candidate.string(), resource_dir_for_compiler, default_compiler_path,
                             default_sysroot, extra_args, compdb_dir, {}, explicit_host_clang_path, external_forced_compiler_path, true);
-                        std::string external_scan_deps_error;
-                        if (const auto scan_deps_results = run_clang_scan_deps(
-                                std::array<ScanDepsPreparedCommand, 1>{ScanDepsPreparedCommand{
-                                    .source_file       = candidate.string(),
-                                    .output_file       = external_scan_command->Output,
-                                    .working_directory = external_working_directory,
-                                    .command_line      = std::move(adjusted_scan_deps_command),
-                                }},
-                                options.clang_scan_deps_executable ? options.clang_scan_deps_executable->string() : std::string{},
-                                external_scan_deps_error);
-                            scan_deps_results.has_value()) {
-                            if (const auto scan_deps_it = scan_deps_results->find(normalize_compdb_lookup_path(candidate.string()));
-                                scan_deps_it != scan_deps_results->end()) {
-                                external_scan_deps_succeeded = true;
-                                imported_modules             = scan_deps_it->second.named_module_deps;
-                                // Includes read while building an external PCM do not reach the importer's PPCallbacks.
-                                for (const auto &file : scan_deps_it->second.file_deps) {
-                                    depfile_dependencies.push_back(
-                                        (std::filesystem::path{external_working_directory} / file).generic_string());
-                                }
-                                std::erase(imported_modules, std::string(module_name));
-                                external_scan_deps_module_args = scan_deps_it->second.module_file_args;
-                            } else {
-                                note_external_scan_deps_failure(module_name, candidate,
-                                                                "clang-scan-deps produced no result for the external module source");
+                        ScanDepsPreparedCommand scan{
+                            .source_file       = candidate.string(),
+                            .output_file       = external_scan_command->Output,
+                            .working_directory = external_working_directory,
+                            .command_line      = std::move(adjusted_scan_deps_command),
+                        };
+                        auto found = external_scans.find(scan);
+                        if (found == external_scans.end()) {
+                            std::string error;
+                            auto        results = run_clang_scan_deps(
+                                std::span{&scan, 1},
+                                options.clang_scan_deps_executable ? options.clang_scan_deps_executable->string() : std::string{}, error);
+                            if (!results || !results->contains(candidate_key)) {
+                                note_external_scan_deps_failure(
+                                    module_name, candidate,
+                                    results ? "clang-scan-deps produced no result for the external module source" : error);
                                 return nullptr;
                             }
-                        } else {
-                            note_external_scan_deps_failure(module_name, candidate, external_scan_deps_error);
-                            return nullptr;
+                            found = external_scans.emplace(std::move(scan), std::move(results->at(candidate_key))).first;
+                        }
+
+                        external_scan_deps_succeeded = true;
+                        imported_modules             = found->second.named_module_deps;
+                        std::erase(imported_modules, std::string(module_name));
+                        external_scan_deps_module_args = found->second.module_file_args;
+
+                        // Includes read while building an external PCM do not reach the importer's PPCallbacks.
+                        for (const auto &file : found->second.file_deps) {
+                            depfile_dependencies.push_back((std::filesystem::path{external_working_directory} / file).generic_string());
                         }
                     } else {
                         note_external_scan_deps_failure(module_name, candidate,
