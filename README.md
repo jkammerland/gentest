@@ -177,14 +177,9 @@ runs the tests under QEMU. See also [QNX toolchains](docs/buildsystems/host_tool
 
 ## Build times
 
-We timed each build through linking, including code generation whenever it ran.
-The tools and libraries were already built. Configuration and test execution
-were outside the timer.
+gentest keeps rebuilds fast, even in large test suites.
 
 ### C++20 with headers
-
-gentest had the fastest rebuild after a single assertion edit in the
-5,000-test suite. doctest had the fastest clean build at every size.
 
 ![C++20 with headers, 5,000 tests per framework. gentest recompiled one file and relinked in 1.14 seconds. Its 2.63-second clean build included code generation with cached discovery available, compilation and linking. doctest took 1.67 and 1.90 seconds, and GoogleTest 7.52 and 8.51.](docs/images/framework-build-times.svg)
 
@@ -211,10 +206,8 @@ its cached list of tests for unchanged headers.
 
 ### C++23 with headers and modules
 
-In a separate gentest suite, named modules with `import std` cut rebuild
-time by **51%** after editing one test body. Both layouts ran the same
-336 cases covering parameters, fixtures, coroutines, matchers, benchmarks
-and jitter measurements.
+We also compared headers and named modules with `import std` on a gentest
+suite that includes fixtures, coroutines, matchers, benchmarks and jitter tests.
 
 ![C++23, 336 gentest cases. Named modules with import std versus headers, in seconds. One edit 1.18 vs 2.38, all files 3.16 vs 6.96, rename 4.35 vs 4.58, clean build 13.88 vs 17.64.](docs/images/module-build-times.svg)
 
