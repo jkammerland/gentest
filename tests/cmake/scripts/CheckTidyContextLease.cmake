@@ -261,11 +261,22 @@ endif()
 _gentest_tidy_assert_contains("${_bad_tidy_text}" "gentest-context-lease" "negative tidy fixture")
 _gentest_tidy_assert_contains("${_bad_tidy_text}" "thread-like callback" "negative tidy fixture")
 _gentest_tidy_assert_contains("${_bad_tidy_text}" "coroutine body" "negative tidy fixture")
-_gentest_tidy_assert_contains("${_bad_tidy_text}" "cannot run from a worker/adopted context" "negative tidy fixture")
-_gentest_tidy_assert_contains("${_bad_tidy_text}" "gentest::set_current_context()" "negative tidy fixture")
+_gentest_tidy_assert_contains("${_bad_tidy_text}" "cannot run in a worker context" "negative tidy fixture")
+_gentest_tidy_assert_contains("${_bad_tidy_text}" "gentest::use_context()" "negative tidy fixture")
+# Match the diagnostic on the log call even when clang-tidy hides source excerpts.
+file(READ "${SOURCE_DIR}/bad_cases.cpp" _bad_source)
+string(FIND "${_bad_source}" "discarded context guard" _log_offset)
+string(SUBSTRING "${_bad_source}" 0 ${_log_offset} _before_log)
+string(REGEX MATCHALL "\n" _newlines "${_before_log}")
+list(LENGTH _newlines _line_count)
+math(EXPR _log_line "${_line_count} + 1")
+if(NOT _bad_tidy_text MATCHES "bad_cases[.]cpp:${_log_line}:[0-9]+: [^\n]*gentest-context-lease")
+  message(FATAL_ERROR "Expected a diagnostic after guard destruction on line ${_log_line}:\n${_bad_tidy_text}")
+endif()
+
 foreach(_call IN ITEMS record_property record_data)
   _gentest_tidy_assert_contains("${_bad_tidy_text}"
-    "gentest::${_call} in thread-like callback cannot run from a worker/adopted context"
+    "gentest::${_call} in thread-like callback cannot run in a worker context"
     "recording in a worker inside a managed coroutine")
 endforeach()
 

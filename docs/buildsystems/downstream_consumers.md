@@ -41,15 +41,14 @@ It shows how to separate the host tools from the target libraries.
 
 ## Settings by build system
 
-The Meson, Xmake and Bazel APIs call header registration *textual*.
 Use these settings to add a test or a mock to an existing project.
 
 | Guide | Register tests | Generate mocks |
 | --- | --- | --- |
 | [CMake](#cmake) | `gentest_attach_codegen()` | `gentest_add_mocks()`, then `gentest_link_mocks()` |
-| [Meson](meson.md#test-executables) | `gentest_textual_suites` | `gentest_textual_mocks` |
+| [Meson](meson.md#test-executables) | `gentest_suites` | `gentest_mocks` |
 | [Xmake](xmake.md#test-targets) | `gentest_attach_codegen({...})` | `gentest_add_mocks({...})` |
-| [Bazel](bazel.md#rules) | `gentest_attach_codegen_textual()` | `gentest_add_mocks_textual()` |
+| [Bazel](bazel.md#rules) | `gentest_attach_codegen()` | `gentest_add_mocks()` |
 
 If you already have a host generator, select it here. For Clang and scanner
 settings, see [Host tools](host_toolchain_sysroots.md#set-the-host-clang).

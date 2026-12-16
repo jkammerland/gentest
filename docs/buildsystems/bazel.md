@@ -1,8 +1,8 @@
 # Bazel
 
-Use the Bzlmod rules in `@gentest//bazel:defs.bzl`. Choose `*_textual`
-for [tests declared in headers](../writing_tests.md) or `*_modules` for
-[named modules](#named-modules).
+The Bzlmod rules in `@gentest//bazel:defs.bzl` use
+[header registration](../writing_tests.md) by default. For
+[named modules](#named-modules), use the rules ending in `_modules`.
 
 ## Quick start
 
@@ -33,9 +33,9 @@ local_path_override(
 `BUILD.bazel`:
 
 ```starlark
-load("@gentest//bazel:defs.bzl", "gentest_attach_codegen_textual")
+load("@gentest//bazel:defs.bzl", "gentest_attach_codegen")
 
-gentest_attach_codegen_textual(
+gentest_attach_codegen(
     name = "my_tests",
     source_hdrs = ["tests/cases.hpp"],
 )
@@ -85,7 +85,7 @@ bazel test \
   //:my_tests
 ```
 
-`gentest_attach_codegen_textual` creates a `cc_test`, so `bazel test` runs all
+`gentest_attach_codegen` creates a `cc_test`, so `bazel test` runs all
 of its cases in one process. Use `bazel run` to pass runner options such as
 `--list` or `--run=demo/addition` (see [Command-line options](../command_line.md)).
 
@@ -114,8 +114,8 @@ notification model. Neither library requires a test runner or code generation.
 
 | Rule | Creates |
 | --- | --- |
-| `gentest_attach_codegen_textual` | A `cc_test` from annotated headers and an optional `.cpp` file. |
-| `gentest_add_mocks_textual` | A `cc_library` with gentest mocks generated from one mock definitions header. |
+| `gentest_attach_codegen` | A `cc_test` from annotated headers and an optional `.cpp` file. |
+| `gentest_add_mocks` | A `cc_library` with gentest mocks generated from one mock definitions header. |
 | `gentest_attach_codegen_modules` | A `cc_test` from a named-module interface unit. |
 | `gentest_add_mocks_modules` | A `cc_library` with a generated mock module. |
 | `gentest_codegen_toolchain` | The toolchain that supplies `gentest_codegen` and the host Clang. See [Exec toolchain contract](#exec-toolchain-contract). |
@@ -126,7 +126,7 @@ For a complete workspace with mocks and modules, see the
 
 ## Test targets
 
-`gentest_attach_codegen_textual` needs `src`, `source_hdrs`, or both:
+`gentest_attach_codegen` needs `src`, `source_hdrs`, or both:
 
 - **Header-only.** List the annotated headers in `source_hdrs` and leave out
   `src`. Codegen scans each header on its own.
@@ -140,7 +140,7 @@ For a complete workspace with mocks and modules, see the
 | `source_hdrs` | Annotated headers and other headers that the test reads, as file paths in the same package. |
 | `src` | One `.cpp` file with out-of-line definitions. |
 | `main` | A source file with your own `main()`. Without it, the test links `@gentest//:gentest_main`. The test always links `@gentest//:gentest_runtime`. |
-| `mock_targets` | Mock targets from `gentest_add_mocks_textual` in the same package. |
+| `mock_targets` | Mock targets from `gentest_add_mocks` in the same package. |
 | `deps` | Libraries the test uses. Their headers, include roots and definitions (`CcInfo`) reach codegen too. |
 | `defines` | Definitions for codegen and the compiler. |
 | `clang_args` | Flags for codegen and the compiler. |
@@ -153,7 +153,7 @@ in `source_hdrs`. Use `deps` for libraries in other packages and
 out-of-line definitions can depend on a library in another package.
 
 ```starlark
-gentest_attach_codegen_textual(
+gentest_attach_codegen(
     name = "service_tests",
     src = "tests/service_tests.cpp",
     source_hdrs = ["tests/service_tests.hpp"],
@@ -186,21 +186,21 @@ Bazel counts a runtime skip as a successful test. Its test log records
 
 ## Mocks
 
-`gentest_add_mocks_textual` creates a library of gentest mocks from a mock
+`gentest_add_mocks` creates a library of gentest mocks from a mock
 definitions header. A test uses it by listing it in `mock_targets`. The rules
 generate gentest mocks only; the gMock and Trompeloeil backends need CMake. See
 [Mocks](../mock_generation.md) for writing mock definitions and expectations.
 
 ```starlark
-load("@gentest//bazel:defs.bzl", "gentest_add_mocks_textual", "gentest_attach_codegen_textual")
+load("@gentest//bazel:defs.bzl", "gentest_add_mocks", "gentest_attach_codegen")
 
-gentest_add_mocks_textual(
+gentest_add_mocks(
     name = "app_mocks",
     defs = ["tests/mock_defs.hpp"],
     public_header = "app_mocks.hpp",
 )
 
-gentest_attach_codegen_textual(
+gentest_attach_codegen(
     name = "my_tests",
     source_hdrs = ["tests/cases.hpp"],
     mock_targets = [":app_mocks"],
@@ -297,7 +297,7 @@ bazel run \
 ```
 
 `gentest_attach_codegen_modules` takes the attributes of
-`gentest_attach_codegen_textual`, except:
+`gentest_attach_codegen`, except:
 
 - `src` is required: the module interface unit. The test compiles it
   unchanged as its `module_interfaces`.
@@ -321,7 +321,7 @@ depends on `@gentest//:gentest` and `@gentest//:gentest_mock`.
 | `defs` | One or more module interface units. |
 | `defs_modules` | The module name of each `defs` file, in the same order. |
 | `module_name` | The name of the generated module that tests import. |
-| `deps`, `defines`, `clang_args`, `linkopts`, `visibility` | As for `gentest_add_mocks_textual`. |
+| `deps`, `defines`, `clang_args`, `linkopts`, `visibility` | As for `gentest_add_mocks`. |
 
 Codegen knows the module names of gentest's own modules and of the mock targets
 in `mock_targets`. It doesn't map modules from other `deps`.

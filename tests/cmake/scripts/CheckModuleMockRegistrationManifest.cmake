@@ -274,7 +274,7 @@ _gentest_expect_result(
 _gentest_expect_result(
   "registration manifest requires module registration output"
   1
-  "--mock-registration-manifest requires --tu-out-dir and --module-registration-output"
+  "--mock-registration-manifest requires --output-dir and --module-registration-output"
   "${PROG}"
   ${_module_context_args}
   --tu-out-dir "${_generated_dir}/missing-registration"

@@ -63,7 +63,7 @@ gentest_discover_tests(my_tests
 The [wildcard pattern](test_selection.md#previewing-a-selection) matches
 the original case name before any prefix or suffix. Here `unit/add` becomes
 `project/unit/add`. `FAIL_ON_EMPTY` catches a misspelled pattern at discovery.
-A statically skipped test counts as registered, except for skipped death
+A test marked `skip` counts as registered, except for skipped death
 tests, which discovery omits.
 
 For different settings on different groups, make separate calls with

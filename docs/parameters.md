@@ -3,14 +3,14 @@
 | What varies? | Use |
 |---|---|
 | Independent inputs | [`parameters`](#value-parameters) for every combination |
-| Inputs paired with expected results | [`parameters_pack`](#rows-instead-of-combinations) for specific rows |
+| Inputs paired with expected results | [`parameter_rows`](#rows-instead-of-combinations) for specific rows |
 | Numeric bounds or sample counts | [Generated ranges](#generated-number-ranges) |
 | Types or compile-time values | [`template`](#templates) |
 
 ## Value parameters
 
 To check a string at several lengths with different fill characters,
-give each parameter a list of values. Each list is an **axis**.
+give each parameter a list of values. gentest runs every combination.
 
 ```cpp
 #pragma once
@@ -41,7 +41,7 @@ function parameter order. Quote the full name when running one combination.
 
 ### Rows instead of combinations
 
-When each input has one expected result, pair them with `parameters_pack`.
+When each input has one expected result, pair them with `parameter_rows`.
 The first tuple names the parameters. Each following tuple supplies one row.
 
 ```cpp
@@ -53,7 +53,7 @@ The first tuple names the parameters. Each following tuple supplies one row.
 
 namespace params {
 
-[[using gentest: parameters_pack((input, expected), ("", 0), ("abc", 3))]]
+[[using gentest: parameter_rows((input, expected), ("", 0), ("abc", 3))]]
 inline void length(std::string_view input, int expected) {
     gentest::expect_eq(input.size(), static_cast<std::size_t>(expected));
 }
@@ -61,8 +61,8 @@ inline void length(std::string_view input, int expected) {
 } // namespace params
 ```
 
-This generates two cases. Combine a pack with another pack or axis to
-run every combination of their rows and values.
+This generates two cases. If another parameter has its own list of values,
+gentest runs each row once for every value in that list.
 
 ### Name parameter rows
 
@@ -78,7 +78,7 @@ Add a string before the values in every row.
 
 namespace params {
 
-[[using gentest: parameters_pack((input, accepted),
+[[using gentest: parameter_rows((input, accepted),
     ("empty input", "", false), ("decimal", "42", true))]]
 inline void accepts(std::string_view input, bool accepted) {
     gentest::expect_eq(!input.empty(), accepted);
@@ -92,8 +92,8 @@ inline void accepts(std::string_view input, bool accepted) {
 ```
 
 The runner, CTest and JUnit use the same name. Template arguments come
-first, then each `[ID]` in attribute order, then values from axes and
-unnamed packs in parentheses.
+first, then each `[ID]` in attribute order, then the remaining values in
+parentheses, including those from unnamed rows.
 
 Use unique, nonblank UTF-8 string literals without control characters.
 Names encode `[`, `]`, `%`, `;`, `/` and `\` as `%5B`, `%5D`, `%25`,
@@ -129,7 +129,7 @@ not `"data.txt"`.
 
 ### Generated number ranges
 
-These attributes compute the values of one numeric axis:
+Use these attributes to generate numeric values for a parameter.
 
 | Attribute | Values | Example |
 |---|---|---|
@@ -151,14 +151,13 @@ Codegen computes these values while it generates code, so:
   parameter, `linspace`, `geom` and `logspace` round each value to the nearest
   integer.
 - A step of 0 counts as 1, and a count below 1 counts as 1. A step that moves
-  away from `end` is an error, and so is an axis with more than 1,000,000
-  values.
+  away from `end` is an error. Each parameter can have at most 1,000,000 values.
 - Floating-point values appear in names with up to 17 significant digits, so
   `logspace(f, -3, 3, 7)` includes a case ending in `(0.10000000000000001)`.
 
 ### Mix values with fixtures
 
-Name each parameter in at most one axis or pack. Supply one value per
+List each parameter in only one attribute. Supply one value per
 name in each row. A parameter without generated values keeps its default
 argument or, if it has none, receives a [fixture](fixtures.md).
 

@@ -262,7 +262,7 @@ bool enforce_unique_base_names(std::vector<TestCaseInfo> &cases) {
 
 bool merge_header_declaration_occurrences(std::vector<TestCaseInfo> &cases, std::vector<FixtureDeclInfo> &fixtures) {
     const auto context_label = [](std::string_view context, std::size_t slot) {
-        return context.empty() ? fmt::format("scan slot {}", slot) : std::string(context);
+        return context.empty() ? fmt::format("input {}", slot) : std::string(context);
     };
     const auto fixture_owner_key = [](const FixtureDeclInfo &item) {
         // File-entry unique IDs make alias detection reliable, but their
@@ -887,17 +887,17 @@ void append_depfile_escaped(std::string &out, std::string_view path) {
         return true;
     }
     if (!options.header_declaration_registration) {
-        error = "--scan-slot-kind requires --header-registration-output";
+        error = "--input-kind requires --header-registration-output";
         return false;
     }
     if (options.scan_slot_kinds.size() != options.sources.size()) {
-        error = fmt::format("expected {} --scan-slot-kind value(s) for {} input source(s), got {}", options.sources.size(),
+        error = fmt::format("expected {} --input-kind value(s) for {} input source(s), got {}", options.sources.size(),
                             options.sources.size(), options.scan_slot_kinds.size());
         return false;
     }
     for (const auto &kind : options.scan_slot_kinds) {
         if (kind != "authored-tu" && kind != "fallback-header") {
-            error = fmt::format("unsupported --scan-slot-kind '{}'; expected 'authored-tu' or 'fallback-header'", kind);
+            error = fmt::format("unsupported --input-kind '{}'; expected 'source' or 'header'", kind);
             return false;
         }
     }
@@ -916,7 +916,7 @@ void append_depfile_escaped(std::string &out, std::string_view path) {
         if (has_explicit_module_wrapper_output(options, idx)) {
             continue;
         }
-        error = fmt::format("named module source '{}' requires an explicit --module-wrapper-output path in TU mode", options.sources[idx]);
+        error = fmt::format("named module source '{}' requires an explicit --module-wrapper-output path", options.sources[idx]);
         return false;
     }
     return true;
@@ -4389,38 +4389,36 @@ ParsedArguments parse_arguments(int argc, const char **argv) {
                                                                    llvm::cl::init(1), llvm::cl::cat(category)};
     static llvm::cl::opt<std::string> output_option{"output", llvm::cl::desc("Removed legacy manifest/single-TU output source file option"),
                                                     llvm::cl::init(""), llvm::cl::cat(category), llvm::cl::Hidden};
-    static llvm::cl::opt<std::string> tu_out_dir_option{
-        "tu-out-dir", llvm::cl::desc("Emit per-translation-unit generated artifacts into this directory (enables TU mode)"),
-        llvm::cl::init(""), llvm::cl::cat(category)};
-    static llvm::cl::list<std::string> tu_header_output_option{
-        "tu-header-output", llvm::cl::desc("Explicit output header path for a TU-mode input source (repeat once per positional source)"),
-        llvm::cl::ZeroOrMore, llvm::cl::cat(category)};
+    static llvm::cl::opt<std::string> tu_out_dir_option{"output-dir", llvm::cl::desc("Directory for generated files"), llvm::cl::init(""),
+                                                        llvm::cl::cat(category)};
+    static llvm::cl::alias            legacy_output_dir{"tu-out-dir", llvm::cl::aliasopt(tu_out_dir_option), llvm::cl::Hidden,
+                                                        llvm::cl::cat(category)};
+    static llvm::cl::list<std::string> tu_header_output_option{"tu-header-output",
+                                                               llvm::cl::desc("Generated header path (repeat once per input, in order)"),
+                                                               llvm::cl::ZeroOrMore, llvm::cl::cat(category)};
     static llvm::cl::list<std::string> header_registration_output_option{
-        "header-registration-output",
-        llvm::cl::desc("Explicit additive header-declaration registration source path (repeat once per positional source)"),
+        "header-registration-output", llvm::cl::desc("Header registration source path (repeat once per input, in order)"),
         llvm::cl::ZeroOrMore, llvm::cl::cat(category)};
     // Older build helpers pass one occurrence per input, in source order.
     static llvm::cl::alias legacy_registration_output{"textual-registration-output", llvm::cl::aliasopt(header_registration_output_option),
                                                       llvm::cl::ZeroOrMore, llvm::cl::Hidden, llvm::cl::cat(category)};
-    static llvm::cl::list<std::string> module_wrapper_output_option{
-        "module-wrapper-output",
-        llvm::cl::desc("Explicit output module wrapper path for a TU-mode input source (repeat once per positional source)"),
-        llvm::cl::ZeroOrMore, llvm::cl::cat(category)};
+    static llvm::cl::list<std::string> module_wrapper_output_option{"module-wrapper-output",
+                                                                    llvm::cl::desc("Module wrapper path (repeat once per input, in order)"),
+                                                                    llvm::cl::ZeroOrMore, llvm::cl::cat(category)};
     static llvm::cl::list<std::string> module_registration_output_option{
-        "module-registration-output",
-        llvm::cl::desc("Explicit module-importer registration source path for a TU-mode input source (repeat once per positional source)"),
+        "module-registration-output", llvm::cl::desc("Module registration source path (repeat once per input, in order)"),
         llvm::cl::ZeroOrMore, llvm::cl::cat(category)};
     static llvm::cl::opt<std::string>  artifact_manifest_option{"artifact-manifest",
                                                                 llvm::cl::desc("Path to a generated artifact manifest JSON file"),
                                                                 llvm::cl::init(""), llvm::cl::cat(category)};
     static llvm::cl::list<std::string> compile_context_id_option{
-        "compile-context-id",
-        llvm::cl::desc("Build-system compile context identity for an input source (repeat once per positional source)"),
+        "compile-context-id", llvm::cl::desc("Identifier for the compiler settings (repeat once per input, in order)"),
         llvm::cl::ZeroOrMore, llvm::cl::cat(category)};
     static llvm::cl::list<std::string> scan_slot_kind_option{
-        "scan-slot-kind",
-        llvm::cl::desc("Header registration input kind: authored-tu or fallback-header (repeat once per positional source)"),
-        llvm::cl::ZeroOrMore, llvm::cl::cat(category)};
+        "input-kind", llvm::cl::desc("Header registration input: source or header (repeat once per input, in order)"), llvm::cl::ZeroOrMore,
+        llvm::cl::cat(category)};
+    static llvm::cl::alias            legacy_input_kind{"scan-slot-kind", llvm::cl::aliasopt(scan_slot_kind_option), llvm::cl::ZeroOrMore,
+                                                        llvm::cl::Hidden, llvm::cl::cat(category)};
     static llvm::cl::opt<std::string> compdb_option{"compdb", llvm::cl::desc("Directory containing compile_commands.json"),
                                                     llvm::cl::init(""), llvm::cl::cat(category)};
     static llvm::cl::opt<std::string> source_root_option{
@@ -4444,12 +4442,12 @@ ParsedArguments parse_arguments(int argc, const char **argv) {
         "module-provider-compdb", llvm::cl::desc("Directory of compile commands for linked module providers in the active configuration"),
         llvm::cl::init(""), llvm::cl::cat(category)};
     static llvm::cl::list<std::string> external_module_file_option{
-        "external-module-file", llvm::cl::desc("Module interface file to resolve in the importer's compile context"), llvm::cl::ZeroOrMore,
-        llvm::cl::cat(category)};
+        "external-module-file", llvm::cl::desc("Module interface to resolve with the importing file's compiler settings"),
+        llvm::cl::ZeroOrMore, llvm::cl::cat(category)};
     static llvm::cl::list<std::string> external_module_source_option{"external-module-source",
                                                                      llvm::cl::desc("Explicit named-module source mapping (module=path)"),
                                                                      llvm::cl::ZeroOrMore, llvm::cl::cat(category)};
-    static llvm::cl::opt<unsigned>     jobs_option{"jobs", llvm::cl::desc("Max concurrency for per-slot parsing/emission (0=auto)"),
+    static llvm::cl::opt<unsigned>     jobs_option{"jobs", llvm::cl::desc("Maximum number of files to process in parallel (0=auto)"),
                                                    llvm::cl::init(0), llvm::cl::cat(category)};
     static llvm::cl::opt<bool>         discover_mocks_option{
         "discover-mocks", llvm::cl::desc("Enable explicit gentest::mock<T> discovery and generated mock outputs"), llvm::cl::init(false),
@@ -4469,10 +4467,10 @@ ParsedArguments parse_arguments(int argc, const char **argv) {
     static llvm::cl::opt<std::string>  mock_public_header_option{"mock-public-header",
                                                                  llvm::cl::desc("Path to a generated public header for mock definitions"),
                                                                  llvm::cl::init(""), llvm::cl::cat(category)};
-    static llvm::cl::opt<std::string>  mock_aggregate_module_output_option{
-        "mock-aggregate-module-output", llvm::cl::desc("Path to a generated explicit mock aggregate module interface"), llvm::cl::init(""),
-        llvm::cl::cat(category)};
-    static llvm::cl::opt<std::string> mock_aggregate_module_name_option{
+    static llvm::cl::opt<std::string>  mock_aggregate_module_output_option{"mock-aggregate-module-output",
+                                                                           llvm::cl::desc("Generated module that re-exports mocks"),
+                                                                           llvm::cl::init(""), llvm::cl::cat(category)};
+    static llvm::cl::opt<std::string>  mock_aggregate_module_name_option{
         "mock-aggregate-module-name", llvm::cl::desc("Named module declared by --mock-aggregate-module-output"), llvm::cl::init(""),
         llvm::cl::cat(category)};
     static llvm::cl::opt<std::string> mock_manifest_output_option{"mock-manifest-output",
@@ -4485,17 +4483,15 @@ ParsedArguments parse_arguments(int argc, const char **argv) {
         "mock-registration-manifest", llvm::cl::desc("Read mock discovery data to reject unsupported direct module-owned mock attachment"),
         llvm::cl::init(""), llvm::cl::cat(category)};
     static llvm::cl::list<std::string> mock_domain_registry_output_option{
-        "mock-domain-registry-output",
-        llvm::cl::desc("Explicit output path for a generated mock registry domain header (repeat in domain order)"), llvm::cl::ZeroOrMore,
-        llvm::cl::cat(category)};
+        "mock-domain-registry-output", llvm::cl::desc("Mock registry header path (first outside modules, then one per named module)"),
+        llvm::cl::ZeroOrMore, llvm::cl::cat(category)};
     static llvm::cl::list<std::string> mock_include_root_option{
         "mock-include-root",
         llvm::cl::desc("Public include root used to spell mocked type definition headers (repeatable; closest root wins)"),
         llvm::cl::ZeroOrMore, llvm::cl::cat(category)};
     static llvm::cl::list<std::string> mock_domain_impl_output_option{
-        "mock-domain-impl-output",
-        llvm::cl::desc("Explicit output path for a generated mock implementation domain header (repeat in domain order)"),
-        llvm::cl::ZeroOrMore, llvm::cl::cat(category)};
+        "mock-domain-impl-output", llvm::cl::desc("Mock implementation header path (same order as registry headers)"), llvm::cl::ZeroOrMore,
+        llvm::cl::cat(category)};
     static llvm::cl::opt<std::string> depfile_option{"depfile", llvm::cl::desc("Path to the generated depfile"), llvm::cl::init(""),
                                                      llvm::cl::cat(category)};
     static llvm::cl::opt<bool>        reuse_modules_option{"reuse-modules", llvm::cl::desc("Reuse the precompiled gentest module on Linux"),
@@ -4549,6 +4545,14 @@ ParsedArguments parse_arguments(int argc, const char **argv) {
     opts.module_wrapper_outputs.assign(module_wrapper_output_option.begin(), module_wrapper_output_option.end());
     opts.module_registration_outputs.assign(module_registration_output_option.begin(), module_registration_output_option.end());
     opts.scan_slot_kinds.assign(scan_slot_kind_option.begin(), scan_slot_kind_option.end());
+    // Keep manifest and discovery cache values stable for existing build integrations.
+    for (auto &kind : opts.scan_slot_kinds) {
+        if (kind == "source")
+            kind = "authored-tu";
+        else if (kind == "header")
+            kind = "fallback-header";
+    }
+
     opts.compile_context_ids.assign(compile_context_id_option.begin(), compile_context_id_option.end());
     opts.header_declaration_registration = !opts.header_registration_outputs.empty();
     opts.module_importer_registration    = !opts.module_registration_outputs.empty();
@@ -4679,7 +4683,7 @@ ParsedArguments parse_arguments(int argc, const char **argv) {
     if (!inspect_source_option.getValue() && mock_phase == MockPhaseCommand::None && !opts.check_only && opts.tu_output_dir.empty() &&
         opts.mock_manifest_output_path.empty() && opts.mock_manifest_input_path.empty() && output_option.getNumOccurrences() == 0 &&
         template_option.getNumOccurrences() == 0) {
-        gentest::codegen::log_err_raw("gentest_codegen: --tu-out-dir is required unless --check is specified\n");
+        gentest::codegen::log_err_raw("gentest_codegen: --output-dir is required unless --check is specified\n");
     }
     const auto no_include_sources_env = get_env_value("GENTEST_NO_INCLUDE_SOURCES");
     return ParsedArguments{
@@ -4789,20 +4793,20 @@ int run_codegen_tool(int argc, const char **argv) {
     }
     if (parsed_arguments.removed_output_requested) {
         gentest::codegen::log_err_raw(
-            "gentest_codegen: --output legacy manifest/single-TU mode was removed in gentest 2.0.0; use --tu-out-dir with explicit "
+            "gentest_codegen: --output legacy manifest/single-TU mode was removed in gentest 2.0.0; use --output-dir with explicit "
             "per-input outputs instead\n");
         return 1;
     }
     if (parsed_arguments.removed_template_requested) {
         gentest::codegen::log_err_raw(
-            "gentest_codegen: --template was removed with legacy manifest/single-TU mode in gentest 2.0.0; use explicit per-slot "
+            "gentest_codegen: --template was removed with legacy manifest/single-TU mode in gentest 2.0.0; use explicit per-input "
             "registration outputs instead\n");
         return 1;
     }
     if (parsed_arguments.removed_no_include_sources_requested) {
         gentest::codegen::log_err_raw(
             "gentest_codegen: --no-include-sources/GENTEST_NO_INCLUDE_SOURCES was removed with legacy manifest mode in gentest 2.0.0; "
-            "additive header-declaration registration keeps authored sources in normal compilation units\n");
+            "gentest compiles your source files separately from the generated registration files\n");
         return 1;
     }
     diagnose_missing_mock_phase_manifest(parsed_arguments.mock_phase, options);
@@ -4939,12 +4943,12 @@ int run_codegen_tool(int argc, const char **argv) {
         }
         if (options.tu_output_dir.empty() || options.module_registration_outputs.empty()) {
             gentest::codegen::log_err_raw(
-                "gentest_codegen: --mock-registration-manifest requires --tu-out-dir and --module-registration-output\n");
+                "gentest_codegen: --mock-registration-manifest requires --output-dir and --module-registration-output\n");
             return 1;
         }
         if (!options.module_wrapper_outputs.empty()) {
             gentest::codegen::log_err_raw(
-                "gentest_codegen: --mock-registration-manifest is only supported with module importer registration outputs\n");
+                "gentest_codegen: --mock-registration-manifest is only supported with module registration outputs\n");
             return 1;
         }
         if (!options.mock_registry_path.empty() || !options.mock_impl_path.empty() || !options.mock_public_header_path.empty() ||
@@ -4959,16 +4963,16 @@ int run_codegen_tool(int argc, const char **argv) {
                                          !options.mock_public_header_path.empty() || !options.mock_aggregate_module_path.empty() ||
                                          !options.mock_domain_registry_outputs.empty() || !options.mock_domain_impl_outputs.empty())) {
         gentest::codegen::log_err_raw(
-            "gentest_codegen: --mock-manifest-output without --tu-out-dir cannot be combined with final mock output paths\n");
+            "gentest_codegen: --mock-manifest-output without --output-dir cannot be combined with final mock output paths\n");
         return 1;
     }
     if (mock_manifest_discovery_only && !options.artifact_manifest_path.empty()) {
-        gentest::codegen::log_err_raw("gentest_codegen: --mock-manifest-output without --tu-out-dir cannot emit artifact manifests\n");
+        gentest::codegen::log_err_raw("gentest_codegen: --mock-manifest-output without --output-dir cannot emit artifact manifests\n");
         return 1;
     }
 
     if (!options.tu_output_headers.empty() && options.tu_output_dir.empty()) {
-        gentest::codegen::log_err_raw("gentest_codegen: --tu-header-output requires --tu-out-dir\n");
+        gentest::codegen::log_err_raw("gentest_codegen: --tu-header-output requires --output-dir\n");
         return 1;
     }
     if (!options.tu_output_headers.empty() && options.tu_output_headers.size() != options.sources.size()) {
@@ -4977,7 +4981,7 @@ int run_codegen_tool(int argc, const char **argv) {
         return 1;
     }
     if (!options.header_registration_outputs.empty() && options.tu_output_dir.empty()) {
-        gentest::codegen::log_err_raw("gentest_codegen: --header-registration-output requires --tu-out-dir\n");
+        gentest::codegen::log_err_raw("gentest_codegen: --header-registration-output requires --output-dir\n");
         return 1;
     }
     if (!options.header_registration_outputs.empty() && options.header_registration_outputs.size() != options.sources.size()) {
@@ -4992,7 +4996,7 @@ int run_codegen_tool(int argc, const char **argv) {
         return 1;
     }
     if (!options.module_wrapper_outputs.empty() && options.tu_output_dir.empty()) {
-        gentest::codegen::log_err_raw("gentest_codegen: --module-wrapper-output requires --tu-out-dir\n");
+        gentest::codegen::log_err_raw("gentest_codegen: --module-wrapper-output requires --output-dir\n");
         return 1;
     }
     if (!options.module_wrapper_outputs.empty() && options.module_wrapper_outputs.size() != options.sources.size()) {
@@ -5001,7 +5005,7 @@ int run_codegen_tool(int argc, const char **argv) {
         return 1;
     }
     if (!options.module_registration_outputs.empty() && options.tu_output_dir.empty()) {
-        gentest::codegen::log_err_raw("gentest_codegen: --module-registration-output requires --tu-out-dir\n");
+        gentest::codegen::log_err_raw("gentest_codegen: --module-registration-output requires --output-dir\n");
         return 1;
     }
     if (!options.module_registration_outputs.empty() && options.module_registration_outputs.size() != options.sources.size()) {
@@ -5269,10 +5273,10 @@ int run_codegen_tool(int argc, const char **argv) {
             const auto &registration_output = options.header_registration_outputs[i];
             auto        slot_commands       = get_expanded_compile_commands_for_file(registration_output.string());
             if (slot_commands.size() != 1) {
-                gentest::codegen::log_err(
-                    "gentest_codegen: additive scan slot '{}' requires exactly one target-unique compile command for '{}'; found {}\n",
-                    i < options.compile_context_ids.size() ? options.compile_context_ids[i] : fmt::format("slot {}", i),
-                    registration_output.string(), slot_commands.size());
+                gentest::codegen::log_err("gentest_codegen: input '{}': expected one compile command for '{}', found {}\n",
+                                          i < options.compile_context_ids.size() ? options.compile_context_ids[i]
+                                                                                 : fmt::format("slot {}", i),
+                                          registration_output.string(), slot_commands.size());
                 return 1;
             }
 
@@ -5297,7 +5301,7 @@ int run_codegen_tool(int argc, const char **argv) {
                 semantic_compile_context_fingerprint(direct_compile_commands[i].front(), options.sources[i]);
             if (scan_fingerprint != compile_context_fingerprints[i]) {
                 gentest::codegen::log_err(
-                    "gentest_codegen: additive scan slot '{}' could not preserve its normalized semantic compile context while "
+                    "gentest_codegen: input '{}': compiler settings changed while "
                     "retargeting '{}' to '{}': generated={}, scan={}\n",
                     i < options.compile_context_ids.size() ? options.compile_context_ids[i] : fmt::format("slot {}", i),
                     registration_output.string(), options.sources[i], compile_context_fingerprints[i], scan_fingerprint);
@@ -5316,11 +5320,12 @@ int run_codegen_tool(int argc, const char **argv) {
             std::string missing_token;
             if (!adjusted_scan_preserves_semantic_context(direct_compile_commands[i].front(), options.sources[i], scan_command_lines[i],
                                                           missing_token)) {
-                gentest::codegen::log_err(
-                    "gentest_codegen: additive scan slot '{}' lost semantic compile-context token '{}' while constructing the "
-                    "host-Clang scan for '{}'; selected fingerprint={}\n",
-                    i < options.compile_context_ids.size() ? options.compile_context_ids[i] : fmt::format("slot {}", i), missing_token,
-                    options.sources[i], compile_context_fingerprints[i]);
+                const std::string_view     token          = missing_token;
+                constexpr std::string_view operand_prefix = "operand=";
+                const auto problem = token.starts_with(operand_prefix)
+                                         ? fmt::format("the scan no longer treats '{}' as a filename", token.substr(operand_prefix.size()))
+                                         : fmt::format("missing compiler argument '{}'", token);
+                gentest::codegen::log_err("gentest_codegen: cannot scan '{}': {}\n", options.sources[i], problem);
                 return 1;
             }
         }
@@ -5617,7 +5622,7 @@ int run_codegen_tool(int argc, const char **argv) {
             }
             if (!shape.exported_module_declaration) {
                 gentest::codegen::log_err(
-                    "gentest_codegen: module registration input '{}' is a module implementation unit; module importer registration "
+                    "gentest_codegen: module registration input '{}' is a module implementation unit; module registration "
                     "requires a primary module interface unit\n",
                     options.sources[idx]);
                 return 1;
@@ -5625,7 +5630,7 @@ int run_codegen_tool(int argc, const char **argv) {
             if (shape.module_name->find(':') != std::string::npos) {
                 gentest::codegen::log_err(
                     "gentest_codegen: module registration input '{}' declares module partition '{}'; partitions are not supported by "
-                    "module importer registration\n",
+                    "module registration\n",
                     options.sources[idx], *shape.module_name);
                 return 1;
             }
@@ -5743,9 +5748,8 @@ int run_codegen_tool(int argc, const char **argv) {
         std::ranges::any_of(imported_named_modules_by_source, [](const auto &imports) { return !imports.empty(); });
 
     if (options.header_declaration_registration && has_any_named_module_imports) {
-        gentest::codegen::log_err_raw(
-            "gentest_codegen: header-declaration registration does not support sources with active named-module imports; "
-            "use the MODULE_REGISTRATION path for module-authored tests\n");
+        gentest::codegen::log_err_raw("gentest_codegen: header registration does not support sources with active named-module imports. "
+                                      "Use MODULE_REGISTRATION for tests declared in a named module.\n");
         return 1;
     }
 
@@ -6752,7 +6756,7 @@ int run_codegen_tool(int argc, const char **argv) {
     std::ranges::sort(cases, {}, &TestCaseInfo::display_name);
 
     if (!options.check_only && options.tu_output_dir.empty() && options.mock_manifest_output_path.empty()) {
-        gentest::codegen::log_err_raw("gentest_codegen: --tu-out-dir is required unless --check is specified\n");
+        gentest::codegen::log_err_raw("gentest_codegen: --output-dir is required unless --check is specified\n");
         return 1;
     }
 

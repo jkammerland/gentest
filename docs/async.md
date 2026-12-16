@@ -192,8 +192,8 @@ in an awaiter, an object you can use with `co_await`.
 
 The worker example passes a status and a `std::unique_ptr<int>` through this
 handoff, and passes `next.stop_token()` to the worker so that a stop produces a
-cancelled completion instead of a dropped callback. The handoff doesn't need an
-[adopted context](logging_and_threads.md).
+cancelled completion instead of a dropped callback. The handoff doesn't need a
+[test context](logging_and_threads.md).
 
 ## Cancel a pending callback
 
@@ -219,13 +219,13 @@ case. Each fixture group finishes all its async cases before the next group
 starts, so don't make a case depend on a later group.
 
 A case that is suspended with no ready work, timers, live continuations or
-adopted work can never resume. It fails with `cannot resume async test`,
+workers holding context guards can never resume. It fails with `cannot resume async test`,
 followed by where it is suspended and what it waits for. For example, an event
 that nothing will set fails this way. Use `promise::set_blocked()` when the case
 should end as blocked instead.
 
 Assertions, failures, skips and mock configuration belong to the case's own
-coroutines. A worker thread needs an [adopted context](logging_and_threads.md)
+coroutines. A worker thread needs a [test context](logging_and_threads.md)
 only to log, to observe the case's stop or to publish progress with
 `gentest::currentNotifier()`; guarded continuations need none.
 

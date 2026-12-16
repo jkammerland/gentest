@@ -1,10 +1,9 @@
-# Measure adoption and edit/build/test costs
+# Measure first builds and rebuilds
 
-`scripts/bench_developer_cycle.py` measures two things for a small project that
-builds gentest from source: how long it takes to configure, build and run its
-first tests (adoption), and how long the edit, rebuild and test loop takes
-after typical changes. Use it to compare gentest revisions and to see which
-build phase a change makes slower.
+`scripts/bench_developer_cycle.py` times the first configure, build and test
+run for a small project that builds gentest from source. It then measures
+how long it takes to rebuild and run the tests after typical edits.
+Compare revisions to see which part of the build changed.
 
 ## Run a measurement
 
@@ -32,7 +31,7 @@ policy, and use the same LLVM for every run you compare.
 The script never edits the checkout given by `--source`. Each sample copies the
 workload into `<work-dir>/sample-NN/consumer/` and builds it in its own build
 directory. At the end the script prints the median and range of build plus
-CTest time for each scenario, and the median adoption time.
+CTest time for each scenario, and the median time for the first build and test run.
 
 | Option | Default | Meaning |
 | --- | --- | --- |

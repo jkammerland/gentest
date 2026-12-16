@@ -256,10 +256,8 @@ Build the runtime for the target. Configure the integration to run a host
 
 ### Meson
 
-Your cross file picks the compiler for your tests and gentest's runtime, but
-codegen doesn't see it. Repeat the target flags in the `clang_args` of each
-`gentest_textual_suites` and `gentest_textual_mocks` entry, and point
-`codegen_path` at a `gentest_codegen` built for the build machine:
+Meson uses your cross file to compile the tests and runtime. Give the
+generator the same target flags in each suite and mock definition.
 
 ```meson
 gentest_sp = subproject(
@@ -271,7 +269,7 @@ gentest_sp = subproject(
   ],
 )
 
-gentest_textual_suites = [
+gentest_suites = [
   {
     'name': 'my_tests',
     'declaration_headers': ['tests/cases.hpp'],
@@ -283,7 +281,7 @@ gentest_textual_suites = [
   },
 ]
 
-subdir('subprojects/gentest/meson/textual')
+subdir('subprojects/gentest/meson')
 ```
 
 ### Xmake

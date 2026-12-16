@@ -138,10 +138,10 @@ missing initializer.
 | `file`, `line` | none | Source location for listings, failure summaries and annotations. |
 | `is_benchmark` | `false` | Makes the case a bench case. |
 | `is_jitter` | `false` | Makes the case a jitter case. |
-| `is_baseline` | `false` | Marks a bench or jitter case as the baseline for the other measured cases; see [Benchmarks](benchmarks.md). |
+| `is_baseline` | `false` | Marks a bench or jitter case as the baseline for other benchmarks or jitter tests; see [Benchmarks](benchmarks.md). |
 | `tags` | none | User-defined labels for `--tag`, listings and reports; no label controls execution. |
 | `requirements` | none | Requirement IDs; see [Requirements traceability](traceability_standards.md). |
-| `skip_reason`, `should_skip` | none | `should_skip = true` makes the case a [static skip](assertions.md) with that reason. |
+| `skip_reason`, `should_skip` | none | `should_skip = true` [skips the case](assertions.md) before it starts and reports that reason. |
 | `fixture`, `fixture_lifetime` | none | The shared fixture the case uses. For a case without one, leave `fixture` empty and use `gentest::FixtureLifetime::None`. See [Use a shared fixture](#use-a-shared-fixture); [Test inventory](test_inventory.md) maps all values to fixture lifetimes. |
 | `suite` | none | The suite the case belongs to; it orders the case and names its group in reports. |
 | `async_fn`, `is_async` | `nullptr`, `false` | Set by generated code for coroutine cases. Leave them unset. |

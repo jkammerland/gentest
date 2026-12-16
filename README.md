@@ -25,7 +25,7 @@ inline void starts_empty() {
     EXPECT_TRUE(values.empty());
 }
 
-// Two template axes in one attribute list: four cases (int or long, vector or list).
+// Test each combination of element type and container.
 template <typename T, template <class...> class C>
 [[using gentest: template(T, int, long), template(C, std::vector, std::list)]]
 void emplace_matrix() {

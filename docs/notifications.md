@@ -49,7 +49,7 @@ never renew a deadline.
 The runner calls `start()` and `finish()` for each
 [case occurrence](command_line.md) and for each shared fixture setup and
 teardown. Use the handle you receive without changing its subject. Local
-fixtures, nested async work and [adopted threads](logging_and_threads.md)
+fixtures, nested async work and [worker threads](logging_and_threads.md)
 report for their owning case or fixture. After the case finishes, calls on a retained
 handle return `closed` without failing the run.
 
@@ -316,7 +316,7 @@ immediately.
 The [visitor hooks](../include/gentest/framework_events.h) for runs, cases,
 fixtures, phases and suspensions execute synchronously. Keep them short,
 nonblocking and `noexcept`. Do not reenter the runner. Event views last
-only for the callback, and adopted threads can invoke hooks concurrently.
+only for the callback, and worker threads can invoke hooks concurrently.
 
 ## Transport limits and wire format
 

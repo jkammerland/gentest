@@ -34,24 +34,22 @@ carries any other value.
 
 ## Header registration
 
-Header registration is gentest's default: annotated declarations live in
-headers, and codegen writes registration sources that the build adds to the test
-target next to its own sources. Each input is a *scan slot*, and each slot gets
-one registration source. The option names say `textual` where they mean header
-registration.
+For tests declared in headers, generate one registration source per input
+file. Compile the generated sources alongside your own.
 
-In this example, `tests/cases.cpp` includes `tests/cases.hpp`, which declares
-the annotated cases. The header is also listed as a slot of its own:
+Here, `tests/cases.cpp` includes `tests/cases.hpp`. Passing the header as
+a second input lets the generator find its tests even if the source stops
+including it.
 
 ```bash
 gentest_codegen \
   --source-root . \
-  --tu-out-dir gen \
-  --textual-registration-output gen/tu_0000_cases.header_registration.gentest.cpp \
-  --scan-slot-kind authored-tu \
+  --output-dir gen \
+  --header-registration-output gen/tu_0000_cases.header_registration.gentest.cpp \
+  --input-kind source \
   --compile-context-id my_tests:tests/cases.cpp \
-  --textual-registration-output gen/tu_0001_cases.header_registration.gentest.cpp \
-  --scan-slot-kind fallback-header \
+  --header-registration-output gen/tu_0001_cases.header_registration.gentest.cpp \
+  --input-kind header \
   --compile-context-id my_tests:tests/cases.hpp \
   --artifact-manifest gen/my_tests.artifact_manifest.json \
   --depfile gen/my_tests.gentest.d \
@@ -64,9 +62,9 @@ target, compiled with the same flags.
 
 | Option | Meaning |
 | --- | --- |
-| `--tu-out-dir <dir>` | Directory for generated files. Required. |
-| `--textual-registration-output <file>` | The registration source for one input. Repeat it once per input, in input order. |
-| `--scan-slot-kind <kind>` | `authored-tu` for a source file of the target, `fallback-header` for a header listed in the target's sources. Repeat it once per input. |
+| `--output-dir <dir>` | Directory for generated files. Required. |
+| `--header-registration-output <file>` | The registration source for one input. Repeat it once per input, in input order. |
+| `--input-kind <kind>` | Use `source` for a source file and `header` for a header. Repeat once per input, in order. |
 | `--compile-context-id <id>` | The compile context of one input, recorded in the manifest. The bundled integrations pass `<target>:<source>`. Repeat it once per input. |
 | `--artifact-manifest <file>` | Where to write the artifact manifest. |
 | `--depfile <file>` | Where to write the depfile. |
@@ -78,11 +76,9 @@ target, compiled with the same flags.
 - A non-empty registration source includes only the annotated headers and
   gentest's registration support. It never includes a `.cpp`; the linker joins
   the registrations with the definitions.
-- A slot that owns no case gets a source that contains only a comment.
-- Codegen scans `authored-tu` slots first. It scans a `fallback-header` slot
-  only when no authored slot reached that header through its includes, so in
-  the example `tu_0001_cases.header_registration.gentest.cpp` stays empty. A
-  header-only target has only `fallback-header` slots.
+- The generator scans source files first. It scans a listed header separately
+  only if no source included it. In this example the second registration
+  source contains just a comment, so the tests are registered once.
 - Codegen spells each header include as follows. When the source part of
   `--compile-context-id` is a relative path and the header's path contains
   that source's directory, the include starts at that directory. Otherwise,
@@ -92,12 +88,13 @@ target, compiled with the same flags.
   In the example the generated source includes `"tests/cases.hpp"`, so the
   arguments contain `-I.`.
 
-The artifact manifest has one `sources` entry and one `artifacts` entry per
-slot:
+The manifest has one entry in `sources` and one in `artifacts` per input file.
 
-- Each source has `kind: "cxx-header-declaration-registration"`, its
-  `scan_source`, its `scan_slot_kind`, and a `compile_context_fingerprint`: a
-  `sha256:` hash of the slot's normalized compile flags.
+- Each source records its path in `scan_source` and its kind in
+  `scan_slot_kind` (`authored-tu` for `source`, `fallback-header` for `header`).
+  Its `kind` is `"cxx-header-declaration-registration"`.
+  The `compile_context_fingerprint` is a `sha256:` hash of the normalized
+  compiler flags.
 - Each artifact has `compile_as: "cxx-header-declaration-registration"`,
   `target_attachment: "append-generated-source"`,
   `includes_authored_source: false`, `replaces_authored_source: false`, and the
@@ -105,14 +102,11 @@ slot:
 
 ### Compile commands and fingerprints
 
-Codegen takes each slot's compile context from the command for its registration
-output, so a compilation database must hold exactly one command for each
-registration output. Codegen computes the fingerprint from that command, then
-scans the input with an equivalent command: the input's own entry when one has
-the same fingerprint, or the registration output's command pointed at the input.
-It also checks that the final scan command keeps every flag that affects
-meaning, in order. If any check fails, codegen stops with an error that names
-the slot.
+If you supply a compilation database, include exactly one command per
+registration source. The generator uses that command's compiler flags to
+scan the corresponding input. It can use the input's own command when the
+fingerprints match. If the scan changes the meaning or order of those flags,
+the generator reports the affected input.
 
 ## Module registration
 
@@ -126,7 +120,7 @@ rules for module tests are in [Named modules](modules.md).
 gentest_codegen \
   --compdb build \
   --clang-scan-deps clang-scan-deps \
-  --tu-out-dir gen \
+  --output-dir gen \
   --tu-header-output gen/tu_0000_cases.gentest.h \
   --discover-mocks \
   --mock-manifest-output gen/my_tests.mock_manifest.json \
@@ -179,7 +173,7 @@ definitions header, `--mock-public-header` names the header that tests include:
 gentest_codegen \
   --source-root . \
   --discover-mocks \
-  --tu-out-dir gen \
+  --output-dir gen \
   --tu-header-output gen/tu_0000_service_mocks.gentest.h \
   --mock-registry gen/service_mock_registry.hpp \
   --mock-impl gen/service_mock_impl.hpp \
@@ -192,7 +186,7 @@ gentest_codegen \
 ```
 
 Codegen also writes one header per input. Name it with `--tu-header-output`;
-otherwise it is `<tu-out-dir>/<input stem>.h`.
+otherwise it is `<output-dir>/<input stem>.h`.
 
 ### Two runs around a mock manifest
 
@@ -216,20 +210,15 @@ gentest_codegen emit-mocks \
 ```
 
 `emit-mocks` rejects a manifest with another `schema` value, and a named-module
-mock whose module isn't one of the manifest's module domains.
+mock from a module missing from the manifest.
 
-### Mock output domains
+### Mock headers
 
-Mock headers are split into domains, and each domain needs one
-`--mock-domain-registry-output` and one `--mock-domain-impl-output`:
+Supply a registry header and an implementation header for types outside named
+modules, even when all your types belong to modules. Then supply one more
+pair for each named module in input order. The manifest lists those modules
+in `mock_output_domain_modules`.
 
-- The first pair is always the header domain, for mocked types outside named
-  modules.
-- Then one pair follows for each named module among the inputs, in input order.
-  A mock manifest lists these modules in `mock_output_domain_modules`.
-
-Codegen fails when the counts don't match, for example
-`expected 3 --mock-domain-registry-output/--mock-domain-impl-output value(s) for discovered mock output domains, got 2 and 2`.
 A build that knows its module names can declare all outputs without reading the
 manifest. In this example, `tests/service.cppm` declares `demo.service`, which
 defines the mocked type, and `tests/service_mocks.cppm` declares
@@ -270,7 +259,7 @@ gentest_codegen \
   --compdb build \
   --clang-scan-deps clang-scan-deps \
   --discover-mocks \
-  --tu-out-dir gen \
+  --output-dir gen \
   --tu-header-output gen/tu_0000_service.gentest.h \
   --module-wrapper-output gen/tu_0000_service.module.gentest.cppm \
   --tu-header-output gen/tu_0001_service_mocks.gentest.h \
@@ -290,9 +279,8 @@ gentest_codegen \
   -- -std=c++20 -I/path/to/gentest/include
 ```
 
-The aggregate module re-exports `gentest`, `gentest.mock`, and every module
-domain. It is a build output listed in the depfile; don't write it from the
-mock definitions at configure time.
+The aggregate module re-exports `gentest`, `gentest.mock`, and each named module
+supplied as an input. The generator lists this output in the depfile.
 
 ### External module sources
 
@@ -356,12 +344,6 @@ Codegen rejects these inputs. [Writing tests](writing_tests.md) and
 - Module registration: cases and fixture types that the module doesn't export.
   The inputs are primary module interface units; a manifest's `partition` is
   always `null`.
-
-## Removed options
-
-`--output`, `--template`, `--no-include-sources`, `--textual-wrapper-output`,
-`--artifact-owner-source`, and `--scan-deps-mode` are removed.
-[DEPRECATIONS.md](../DEPRECATIONS.md) lists what replaces them.
 
 ## Worker threads
 
