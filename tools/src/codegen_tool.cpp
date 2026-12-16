@@ -3824,7 +3824,7 @@ std::string precompile_identity(const clang::tooling::CommandLineArguments &comm
 
 bool execute_module_precompile(const clang::tooling::CommandLineArguments &command_line, std::string_view module_name,
                                std::string_view source_file, const std::filesystem::path &pcm_path, std::string_view working_directory,
-                               std::string_view generator = {}) {
+                               std::string_view generator = {}, std::string *snapshot_id = nullptr) {
     if (command_line.empty()) {
         gentest::codegen::log_err("gentest_codegen: failed to precompile '{}' from '{}': empty compiler command\n", module_name,
                                   source_file);
@@ -3859,6 +3859,8 @@ bool execute_module_precompile(const clang::tooling::CommandLineArguments &comma
     gentest::codegen::ModuleCache cache;
     if (!generator.empty() && is_clang_like_compiler(resolved_path) && launch_basename != "clang-cl" && !uses_cl_driver_mode(launch_args) &&
         cache.restore(launch_args, working_directory, pcm_path, generator)) {
+        if (snapshot_id)
+            *snapshot_id = cache.identity();
         if (const auto log = get_env_value("GENTEST_CODEGEN_LOG_PRECOMPILE"); log && *log != "0")
             gentest::codegen::log_err("gentest_codegen: reused precompiled module '{}'\n", module_name);
         return true;
@@ -4022,6 +4024,8 @@ bool execute_module_precompile(const clang::tooling::CommandLineArguments &comma
         if (const auto produced_path = wait_for_pcm_output(); produced_path.has_value()) {
             if (publish_pcm_output(*produced_path)) {
                 cache.store(pcm_path);
+                if (snapshot_id)
+                    *snapshot_id = cache.identity();
                 return true;
             }
             gentest::codegen::log_err("gentest_codegen: precompiled module '{}' from '{}' into '{}', "
@@ -5742,7 +5746,9 @@ int run_codegen_tool(int argc, const char **argv) {
         return 1;
     }
 
-    ModuleScratchDirectory module_scratch;
+    std::string                        module_generator;
+    std::map<std::string, std::string> module_snapshots;
+    ModuleScratchDirectory             module_scratch;
     if (!named_module_sources.empty() || has_any_named_module_imports) {
         const std::filesystem::path module_cache_dir = module_scratch.get(options);
         if (module_cache_dir.empty()) {
@@ -6162,7 +6168,6 @@ int run_codegen_tool(int argc, const char **argv) {
             return true;
         };
 
-        std::string module_generator;
 #if defined(__linux__)
         if (!options.module_registration_outputs.empty() && options.reuse_modules)
             module_generator = gentest::codegen::DiscoveryCache::generator_id(argv[0]);
@@ -6220,13 +6225,16 @@ int run_codegen_tool(int argc, const char **argv) {
                 state                                                = ModuleBuildState::Built;
                 return true;
             }
-            const bool cacheable = module_name == "gentest" && module_source->imported_modules.empty();
+            std::string snapshot_id;
+            const bool  cacheable = module_name == "gentest" && module_source->imported_modules.empty();
             if (!execute_module_precompile(precompile_command, module_name, module_source->source_path.string(), module_source->pcm_path,
-                                           external_working_directory,
-                                           cacheable ? std::string_view{module_generator} : std::string_view{})) {
+                                           external_working_directory, cacheable ? std::string_view{module_generator} : std::string_view{},
+                                           &snapshot_id)) {
                 state = ModuleBuildState::Failed;
                 return false;
             }
+            if (!snapshot_id.empty())
+                module_snapshots.emplace("-fmodule-file=gentest=" + module_source->pcm_path.string(), std::move(snapshot_id));
             external_pcm_by_identity.emplace(identity, module_source->pcm_path);
 
             state = ModuleBuildState::Built;
@@ -6403,6 +6411,25 @@ int run_codegen_tool(int argc, const char **argv) {
         const auto generator   = reuse ? gentest::codegen::DiscoveryCache::generator_id(argv[0]) : std::string{};
         const bool trace_cache = get_env_value("GENTEST_CODEGEN_LOG_CACHE").value_or("") == "1";
 
+        // A digest covers one validated external gentest PCM, never another
+        // provider or a transitive import. Resolve these keys before fan-out.
+        using gentest::codegen::DiscoveryContext;
+        std::vector<DiscoveryContext> module_inputs;
+        if (!module_snapshots.empty() && !options.check_only && !mock_manifest_discovery_only) {
+            module_inputs.resize(options.sources.size());
+            for (std::size_t idx = 0; idx < options.sources.size(); ++idx) {
+                const auto &imports = imported_named_modules_by_source[idx];
+                if (tool_compile_commands[idx].size() != 1 || imports.size() != 1 || imports.front() != "gentest")
+                    continue;
+                const auto args = extra_module_args_by_source.find(normalize_compdb_lookup_path(options.sources[idx]));
+                if (args == extra_module_args_by_source.end() || args->second.size() != 1)
+                    continue;
+                const auto snapshot = module_snapshots.find(args->second.front());
+                if (snapshot != module_snapshots.end())
+                    module_inputs[idx] = {.fingerprint = snapshot->second, .module_arg = snapshot->first};
+            }
+        }
+
         const auto parse_one = [&](std::size_t idx) {
             if (const auto delay = get_env_value("GENTEST_CODEGEN_TEST_DELAY_SLOT"); delay.has_value()) {
                 const std::size_t separator = delay->find(':');
@@ -6493,9 +6520,15 @@ int run_codegen_tool(int argc, const char **argv) {
 
             std::optional<gentest::codegen::DiscoveryCache> cache;
             // Older Clang versions can omit an explicit -fmodules when reconstructing cc1 arguments.
-            if (!generator.empty() && !mapped_source &&
-                std::find(scan_command_lines[idx].begin(), scan_command_lines[idx].end(), "-fmodules") == scan_command_lines[idx].end()) {
-                cache.emplace(options, generator, idx, compile_context_fingerprints[idx]);
+            const auto &command = scan_command_lines[idx];
+            if (!mapped_source && std::ranges::find(command, "-fmodules") == command.end()) {
+                if (!generator.empty()) {
+                    cache.emplace(options, generator, idx, DiscoveryContext{.fingerprint = compile_context_fingerprints[idx]});
+                } else if (!module_inputs.empty() && !module_inputs[idx].module_arg.empty()) {
+                    cache.emplace(options, module_generator, idx, module_inputs[idx]);
+                }
+            }
+            if (cache) {
                 const bool hit = cache->load(tool, results[idx]);
                 if (trace_cache)
                     gentest::codegen::log_err("gentest_codegen: discovery {} for '{}'\n", hit ? "hit" : "miss", options.sources[idx]);
@@ -6548,8 +6581,9 @@ int run_codegen_tool(int argc, const char **argv) {
             result.mocks        = std::move(local_mocks);
             result.dependencies = std::move(local_dependencies);
             diag_stream.flush();
-            if (cache && result.status == 0 && !result.had_test_errors && !result.had_fixture_errors && diag_buffer.empty() &&
-                prior_diagnostics == gentest::codegen::diagnostic_count)
+            // Discovery snapshots do not serialize mock definitions or diagnostics.
+            if (cache && result.status == 0 && !result.had_test_errors && !result.had_fixture_errors && !result.had_mock_errors &&
+                result.mocks.empty() && diag_buffer.empty() && prior_diagnostics == gentest::codegen::diagnostic_count)
                 cache->store(result);
             results[idx]    = std::move(result);
             diag_texts[idx] = std::move(diag_buffer);

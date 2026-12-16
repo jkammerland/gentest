@@ -23,9 +23,14 @@ struct Discovery {
     std::vector<std::string>     dependencies;
 };
 
+struct DiscoveryContext {
+    std::string_view fingerprint;
+    std::string_view module_arg{};
+};
+
 class DiscoveryCache {
   public:
-    DiscoveryCache(const CollectorOptions &options, std::string_view generator, std::size_t slot, std::string_view context);
+    DiscoveryCache(const CollectorOptions &options, std::string_view generator, std::size_t slot, DiscoveryContext context);
 
     // Check an existing entry with the preprocessor before running Sema.
     bool load(clang::tooling::ClangTool &tool, Discovery &out) const;
@@ -37,6 +42,7 @@ class DiscoveryCache {
   private:
     std::filesystem::path path_;
     std::filesystem::path registration_;
+    std::string           module_arg_;
     bool                  fallback_;
     llvm::SHA256          key_;
     bool                  usable_ = false;

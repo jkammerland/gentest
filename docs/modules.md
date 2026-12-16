@@ -443,15 +443,15 @@ For mock targets see the
 
 On Linux with Clang, try this option if you often rebuild module tests.
 It adds work to the first build so the generator can reuse the compiled
-`gentest` module while you edit your tests.
+`gentest` module. For interfaces that import only `gentest` and declare no
+mocks, it can also reuse test and fixture discovery across edits.
 
 ```bash
 cmake -S . -B build -G Ninja -DGENTEST_CODEGEN_REUSE_MODULES=ON
 cmake --build build
 ```
 
-The cache is off by default. Each target keeps one snapshot per configuration
-in its output directory. Cleaning the build removes it.
+The cache is off by default. Cleaning the build removes the cached results.
 
 ## Other build systems
 
