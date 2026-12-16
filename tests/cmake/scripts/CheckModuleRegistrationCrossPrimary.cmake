@@ -44,6 +44,7 @@ if(NOT _supported_ninja)
 endif()
 
 set(_cmake_cache_args
+  -DGENTEST_CODEGEN_INCREMENTAL=ON
   "-DGENTEST_SOURCE_DIR=${_gentest_source_dir}"
   "-DCMAKE_C_COMPILER=${_effective_c_compiler}"
   "-DCMAKE_CXX_COMPILER=${_effective_cxx_compiler}"
@@ -78,6 +79,25 @@ gentest_check_run_or_fail(
   COMMAND "${CMAKE_COMMAND}" --build "${_build_dir}" --target module_registration_cross_primary_tests
   WORKING_DIRECTORY "${_work_dir}"
   STRIP_TRAILING_WHITESPACE)
+
+# Both module interfaces must be registered without textual discovery reuse.
+# Long Ninja commands can be emitted in batch files on Windows.
+file(STRINGS "${_build_dir}/build.ninja" _commands REGEX "--module-registration-output")
+if(CMAKE_HOST_WIN32)
+  file(GLOB_RECURSE _batch_files "${_build_dir}/CMakeFiles/*.bat")
+  foreach(_file IN LISTS _batch_files)
+    file(STRINGS "${_file}" _batch REGEX "--module-registration-output")
+    string(APPEND _commands "\n${_batch}")
+  endforeach()
+endif()
+string(REGEX MATCHALL "--module-registration-output" _outputs "${_commands}")
+list(LENGTH _outputs _count)
+if(NOT _count EQUAL 2)
+  message(FATAL_ERROR "Expected two module registrations, found ${_count} in ${_build_dir}")
+endif()
+if(_commands MATCHES "--incremental" OR EXISTS "${_build_dir}/generated/.gentest-discovery")
+  message(FATAL_ERROR "Named modules must bypass incremental discovery.\n${_commands}")
+endif()
 
 set(_exe "${_build_dir}/module_registration_cross_primary_tests")
 if(CMAKE_HOST_WIN32)
