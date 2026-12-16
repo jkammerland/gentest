@@ -146,7 +146,7 @@ before you claim an improvement.
 
 ## Compare consumer builds with prebuilt tools
 
-To reproduce the [build time comparison](../README.md#build-times), install
+To reproduce the [C++20 framework comparison](../README.md#c20-with-headers), install
 gentest with its generator and GoogleTest 1.17.0. Make fmt visible to CMake
 and set `GENTEST_PREFIX` to the gentest install directory. Run from the
 repository root with Ninja on your path. Use a fresh checkout when switching
@@ -260,7 +260,8 @@ generator precompiles during each command.
 
 ### Compare headers, named modules and `import std`
 
-Use Linux, Ninja, CMake 4.5 or newer, and Clang with a matching
+To reproduce the [C++23 module comparison](../README.md#c23-with-headers-and-modules),
+use Linux, Ninja, CMake 4.5 or newer, and Clang with a matching
 `clang-scan-deps` and libc++ that provides the C++23 standard library module.
 Install gentest with [public modules](modules.md#build-gentest-with-its-module-interfaces).
 Build the gentest runtime, fmt and the consumer with the same standard library.
