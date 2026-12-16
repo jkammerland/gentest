@@ -174,6 +174,7 @@ local function discovery_suite(name, incremental)
     gentest_attach_codegen({
         name = name,
         incremental = incremental,
+        kind = incremental == false and "textual" or "headers",
         headerfiles = {"tests/consumer/header_only_cases.hpp", "tests/consumer/extra.hpp"},
         output_dir = path.join(current_gen_root(), name),
         deps = {"gentest_main"},
@@ -472,7 +473,7 @@ endif()
 list(REMOVE_ITEM _xmake_env "GENTEST_STRICT_FIXTURE=0")
 list(APPEND _xmake_env "GENTEST_STRICT_FIXTURE=1")
 _rebuild_textual_consumer(gentest_consumer_textual_xmake)
-if(NOT _rebuild_log MATCHES "--textual-registration-output" OR NOT _rebuild_log MATCHES "--discover-mocks")
+if(NOT _rebuild_log MATCHES "--header-registration-output" OR NOT _rebuild_log MATCHES "--discover-mocks")
   message(FATAL_ERROR "Xmake ignored the change to GENTEST_STRICT_FIXTURE.")
 endif()
 
@@ -502,6 +503,6 @@ if(EXISTS "${_cache_dirs}")
 endif()
 
 _rebuild_textual_consumer(uncached)
-if(NOT _rebuild_log MATCHES "--textual-registration-output" OR _rebuild_log MATCHES "--incremental")
+if(NOT _rebuild_log MATCHES "--header-registration-output" OR _rebuild_log MATCHES "--incremental")
   message(FATAL_ERROR "Xmake ignored the discovery opt-out.\n${_rebuild_log}")
 endif()

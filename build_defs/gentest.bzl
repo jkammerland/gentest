@@ -314,7 +314,7 @@ def _gentest_module_header_relpath(out_dir, source_name, index):
     stem = _gentest_sanitize_identifier(_gentest_basename_stem(source_name))
     return "{}/tu_{}_{}.gentest.h".format(out_dir, _gentest_index4(index), stem)
 
-def _gentest_textual_registration_relpath(out_dir, source_name, index):
+def _gentest_header_registration_relpath(out_dir, source_name, index):
     stem = _gentest_sanitize_identifier(_gentest_basename_stem(source_name))
     return "{}/tu_{}_{}.header_registration.gentest.cpp".format(out_dir, _gentest_index4(index), stem)
 
@@ -368,7 +368,7 @@ def _gentest_compile_db_entry(
         json_args,
     )
 
-def _gentest_textual_codegen_impl(ctx):
+def _gentest_header_codegen_impl(ctx):
     out_dir = ctx.attr.out_dir
     target_id = ctx.attr.target_id
     exec_tools = _gentest_exec_tools(ctx)
@@ -380,7 +380,7 @@ def _gentest_textual_codegen_impl(ctx):
     domain_registry_h = ctx.actions.declare_file("{}/{}_mock_registry__domain_0000_header.hpp".format(out_dir, target_id))
     domain_impl_h = ctx.actions.declare_file("{}/{}_mock_impl__domain_0000_header.hpp".format(out_dir, target_id))
     public_header = ctx.actions.declare_file("{}/{}".format(out_dir, ctx.attr.public_header))
-    textual_inputs = [ctx.file.defs] + ctx.files.support_hdrs
+    header_inputs = [ctx.file.defs] + ctx.files.support_hdrs
 
     args = ctx.actions.args()
     # Bazel executes a spawn from its declared execroot. This is not the host
@@ -411,7 +411,7 @@ def _gentest_textual_codegen_impl(ctx):
     _gentest_run_codegen(
         ctx,
         exec_tools,
-        textual_inputs + ctx.files._public_headers + codegen_support.headers,
+        header_inputs + ctx.files._public_headers + codegen_support.headers,
         codegen_outputs,
         args,
         "GentestTextualMocksCodegen",
@@ -422,10 +422,10 @@ def _gentest_textual_codegen_impl(ctx):
     )
 
     return [
-        DefaultInfo(files = depset([anchor_cpp] + codegen_outputs + textual_inputs)),
+        DefaultInfo(files = depset([anchor_cpp] + codegen_outputs + header_inputs)),
         OutputGroupInfo(
             srcs = depset([anchor_cpp]),
-            hdrs = depset([public_header] + generated_headers + textual_inputs),
+            hdrs = depset([public_header] + generated_headers + header_inputs),
             public_headers = depset([public_header]),
             artifact_manifests = depset([]),
         ),
@@ -447,13 +447,13 @@ def _gentest_textual_codegen_impl(ctx):
             defines = codegen_support.defines,
             module_mappings = [],
             codegen_inputs = depset(
-                [public_header] + generated_headers + textual_inputs + ctx.files._public_headers + codegen_support.headers,
+                [public_header] + generated_headers + header_inputs + ctx.files._public_headers + codegen_support.headers,
             ),
         ),
     ]
 
-_gentest_textual_codegen = rule(
-    implementation = _gentest_textual_codegen_impl,
+_gentest_header_codegen = rule(
+    implementation = _gentest_header_codegen_impl,
     attrs = {
         "defs": attr.label(allow_single_file = True, mandatory = True),
         "support_hdrs": attr.label_list(allow_files = True),
@@ -475,7 +475,7 @@ _gentest_textual_codegen = rule(
     toolchains = [config_common.toolchain_type(_GENTEST_CODEGEN_TOOLCHAIN_TYPE, mandatory = False)],
 )
 
-def _gentest_textual_suite_codegen_impl(ctx):
+def _gentest_header_suite_codegen_impl(ctx):
     out_dir = ctx.attr.out_dir
     exec_tools = _gentest_exec_tools(ctx)
     codegen_support = _gentest_codegen_support_info(ctx.attr.source_deps + ctx.attr._codegen_support_deps)
@@ -493,11 +493,11 @@ def _gentest_textual_suite_codegen_impl(ctx):
         scan_slot_kinds = ["fallback-header"] * len(scan_slots)
     if not scan_slots:
         fail(
-            ("{}: gentest_attach_codegen_textual requires at least one resolved scan slot; " +
+            ("{}: gentest_attach_codegen requires at least one resolved scan slot; " +
              "src is empty and source_hdrs resolved to no files").format(ctx.label),
         )
     registration_cpps = [
-        ctx.actions.declare_file(_gentest_textual_registration_relpath(out_dir, slot.basename, index))
+        ctx.actions.declare_file(_gentest_header_registration_relpath(out_dir, slot.basename, index))
         for index, slot in enumerate(scan_slots)
     ]
     artifact_manifest = ctx.actions.declare_file("{}/{}.artifact_manifest.json".format(out_dir, ctx.attr.target_id))
@@ -522,6 +522,8 @@ def _gentest_textual_suite_codegen_impl(ctx):
     source_root = ctx.label.workspace_root
     args.add("--source-root", source_root or ".")
     args.add("--tu-out-dir", registration_cpps[0].dirname)
+    # Packaged exec tools can predate --header-registration-output. Bazel
+    # cannot probe the executable during analysis, so use the shared spelling.
     for index, slot in enumerate(scan_slots):
         args.add("--textual-registration-output", registration_cpps[index].path)
         args.add("--scan-slot-kind", scan_slot_kinds[index])
@@ -561,8 +563,8 @@ def _gentest_textual_suite_codegen_impl(ctx):
         ),
     ]
 
-_gentest_textual_suite_codegen = rule(
-    implementation = _gentest_textual_suite_codegen_impl,
+_gentest_header_suite_codegen = rule(
+    implementation = _gentest_header_suite_codegen_impl,
     attrs = {
         "src": attr.label(allow_single_file = True),
         "source_hdrs": attr.label_list(allow_files = True),
@@ -679,7 +681,7 @@ def _gentest_module_mocks_codegen_impl(ctx):
             system_include_dirs = codegen_support.system_include_dirs,
             framework_include_dirs = codegen_support.framework_include_dirs,
             # Keep direct mock defines private for the same reason as the
-            # textual mock rule: downstream suite codegen must match the
+            # header mock rule: downstream suite codegen must match the
             # final suite compilation environment.
             defines = codegen_support.defines,
             module_mappings = module_mappings,
@@ -926,7 +928,7 @@ def gentest_suite(name, codegen_host_clang = None):
 
     source_headers = _gentest_source_headers(name, source_hdrs, [])
 
-    _gentest_textual_suite_codegen(
+    _gentest_header_suite_codegen(
         name = gen_name,
         src = src,
         source_deps = [source_headers],
@@ -944,7 +946,7 @@ def gentest_suite(name, codegen_host_clang = None):
         deps = [_GENTEST_MAIN_LABEL, source_headers],
     )
 
-def gentest_add_mocks_textual(
+def gentest_add_mocks(
         name,
         defs,
         public_header,
@@ -955,13 +957,13 @@ def gentest_add_mocks_textual(
         linkopts = [],
         visibility = None):
     if len(defs) != 1:
-        fail("gentest_add_mocks_textual currently requires exactly one defs file")
+        fail("gentest_add_mocks currently requires exactly one defs file")
     defs_file = defs[0]
-    support_hdrs = _gentest_textual_support_headers(defs_file)
+    support_hdrs = _gentest_header_support_headers(defs_file)
     gen_name = "{}__codegen".format(name)
     out_dir = "gen/{}".format(name)
 
-    _gentest_textual_codegen(
+    _gentest_header_codegen(
         name = gen_name,
         defs = defs_file,
         support_hdrs = support_hdrs,
@@ -994,7 +996,7 @@ def _gentest_validate_source_hdrs(name, source_hdrs):
                 "preserves cross-package include semantics"
             ).format(name, header))
 
-def gentest_attach_codegen_textual(
+def gentest_attach_codegen(
         name,
         src = None,
         main = None,
@@ -1009,14 +1011,14 @@ def gentest_attach_codegen_textual(
         visibility = None):
     _gentest_validate_source_hdrs(name, source_hdrs)
     if not src and not source_hdrs:
-        fail("{}: gentest_attach_codegen_textual requires src, source_hdrs, or both".format(name))
+        fail("{}: gentest_attach_codegen requires src, source_hdrs, or both".format(name))
     gen_name = "{}__codegen".format(name)
     out_dir = "gen/{}".format(name)
     codegen_mock_targets = [_gentest_codegen_target(target) for target in mock_targets]
 
     source_headers = _gentest_source_headers(name, source_hdrs, source_includes)
 
-    _gentest_textual_suite_codegen(
+    _gentest_header_suite_codegen(
         name = gen_name,
         src = src,
         source_hdrs = source_hdrs,
@@ -1142,9 +1144,9 @@ def gentest_attach_codegen_modules(
         visibility = visibility,
     )
 
-def _gentest_textual_support_headers(defs_file):
+def _gentest_header_support_headers(defs_file):
     if defs_file.startswith("//") or defs_file.startswith("@") or ":" in defs_file:
-        fail("gentest_add_mocks_textual currently expects defs to be same-package file paths")
+        fail("gentest_add_mocks currently expects defs to be same-package file paths")
     parent_dir = _gentest_parent_dir(defs_file)
     if not parent_dir:
         return []
@@ -1160,3 +1162,7 @@ def _gentest_header_include_dirs(paths):
         if parent_dir:
             include_dirs.append(parent_dir)
     return _gentest_unique(include_dirs)
+
+# Keep existing BUILD files working through the 2.x series.
+gentest_add_mocks_textual = gentest_add_mocks
+gentest_attach_codegen_textual = gentest_attach_codegen

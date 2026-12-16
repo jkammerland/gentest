@@ -22,17 +22,18 @@ gentest_sp = subproject(
   ],
 )
 
-gentest_textual_mocks = [
+mock_inputs = [
   {
     'name': 'gentest_downstream_textual_mocks',
     'id': 'downstream_textual_mocks',
+    'kind': get_option('legacy') ? 'textual' : 'headers',
     'defs': 'tests/header_mock_defs.hpp',
     'public_header': 'gentest_downstream_mocks.hpp',
     'source_includes': ['tests'],
   },
 ]
 
-gentest_textual_suites = [
+suite_inputs = [
   {
     'name': 'gentest_downstream_textual',
     'id': 'downstream_textual',
@@ -57,4 +58,23 @@ gentest_textual_suites = [
   } + (get_option('incremental') ? {} : {'incremental': false}),
 ]
 
-subdir('subprojects/gentest/meson/textual')
+if get_option('legacy')
+  assert(gentest_sp.get_variable('gentest_textual_mock_anchor_template').length() == 1)
+  gentest_textual_mocks = mock_inputs
+  gentest_textual_suites = suite_inputs
+  subdir('subprojects/gentest/meson/textual')
+  prefix = 'gentest_textual_'
+else
+  gentest_mocks = mock_inputs
+  gentest_suites = suite_inputs
+  subdir('subprojects/gentest/meson')
+  prefix = 'gentest_'
+endif
+
+foreach key : ['suite_targets', 'suite_codegen_targets']
+  assert(get_variable(prefix + key).keys().length() == 2)
+  assert(get_variable(prefix + key).has_key('gentest_downstream_header_only'))
+endforeach
+foreach key : ['mock_targets', 'mock_codegen_targets', 'mock_codegen_dependencies', 'mock_public_headers']
+  assert(get_variable(prefix + key).has_key('gentest_downstream_textual_mocks'))
+endforeach

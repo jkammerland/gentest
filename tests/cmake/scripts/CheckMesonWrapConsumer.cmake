@@ -239,7 +239,7 @@ endif()
 foreach(_expected_depfile_flag IN ITEMS
     "--depfile"
     "--artifact-manifest"
-    "--textual-registration-output"
+    "--header-registration-output"
     "--scan-slot-kind"
     "--compile-context-id"
     "downstream_textual_mocks_mock_codegen.d"
@@ -506,6 +506,14 @@ endif()
 gentest_check_run_or_fail(COMMAND "${_header_only_bin}" --list OUTPUT_VARIABLE _updated)
 if(NOT _updated MATCHES "downstream/added_case" OR NOT _updated MATCHES "downstream/death/exit")
   message(FATAL_ERROR "Meson lost a new or cached case.\n${_updated}")
+endif()
+
+# Reconfigure through the original entry point and verify its output path.
+gentest_check_run_or_fail(COMMAND ${_meson_command} configure "${_out_dir}" -Dlegacy=true)
+gentest_check_run_or_fail(COMMAND ${_compile} gentest_downstream_header_only)
+gentest_check_run_or_fail(COMMAND "${_header_only_bin}" --list OUTPUT_VARIABLE _legacy_list)
+if(NOT _legacy_list STREQUAL _updated)
+  message(FATAL_ERROR "The legacy Meson entry point changed the registered cases.")
 endif()
 
 # Disabling reuse must leave the previous snapshots covered by normal clean.

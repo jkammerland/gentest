@@ -34,6 +34,21 @@ endif
 gentest_codegen = codegen
 gentest_codegen_tool_args = codegen_tool_args
 
+# Share one capability check between self-tests and downstream suites.
+gentest_registration_option = '--textual-registration-output'
+gentest_incremental_args = []
+if fs.is_file(codegen)
+  codegen_help = run_command(codegen, '--help', check: false)
+  if codegen_help.returncode() == 0
+    if codegen_help.stdout().contains('--header-registration-output=')
+      gentest_registration_option = '--header-registration-output'
+    endif
+    if codegen_help.stdout().contains('--incremental ')
+      gentest_incremental_args = ['--incremental']
+    endif
+  endif
+endif
+
 fmt_dep = dependency('fmt', required: false, method: 'pkg-config')
 pkg_config = find_program('pkg-config', 'pkgconf', required: false)
 fmt_pkgconfig_include_dirs = []
@@ -100,7 +115,8 @@ endif
 
 gentest_public_include = include_directories('include')
 gentest_public_include_path = join_paths(meson.current_source_dir(), 'include')
-gentest_textual_mock_anchor_template = files('meson/textual/mock_anchor.cpp.in')
+gentest_mock_anchor_template = files('meson/textual/mock_anchor.cpp.in')
+gentest_textual_mock_anchor_template = gentest_mock_anchor_template
 gentest_third_party_include = include_directories('third_party/include')
 gentest_third_party_include_path = join_paths(meson.current_source_dir(), 'third_party', 'include')
 
@@ -250,7 +266,7 @@ meson.override_dependency('gentest', gentest_dep)
 # Helper to attach code generation via an external generator binary.
 # Configure the generator path via the Meson option `-Dcodegen_path=...`.
 # When the target compiler is not Clang, pass a separate repo-local host Clang
-# via `-Dcodegen_host_clang=...`. Meson remains textual-only here today.
+# via `-Dcodegen_host_clang=...`.
 # Example:
 #   meson setup build/meson -Dcodegen_path=build/host-codegen/tools/gentest_codegen \
 #     -Dcodegen_host_clang=/opt/llvm/bin/clang++
@@ -286,8 +302,7 @@ if get_option('build_self_tests')
   tests_suites = ['unit', 'integration', 'fixtures', 'skiponly']
 # The repo-local Meson integration keeps the explicit 2-step model:
 # generate mocks first, then attach codegen to the consuming test surface.
-# Only textual targets are wired here today. Meson named-module support is
-# intentionally unsupported for now.
+# Meson named-module support is outside this helper. It scans declaration headers.
 support_inputs_cmd = run_command(
   py,
   '-c',
@@ -322,7 +337,7 @@ foreach s : tests_suites
       codegen,
       '--source-root', meson.project_source_root(),
       '--tu-out-dir', out_dir,
-      '--textual-registration-output', join_paths(out_dir, registration_cpp),
+      gentest_registration_option, join_paths(out_dir, registration_cpp),
       '--scan-slot-kind', 'authored-tu',
       '--depfile', join_paths(out_dir, registration_depfile),
       '--artifact-manifest', join_paths(out_dir, registration_manifest),
@@ -360,7 +375,7 @@ consumer_mock_public_h = 'gentest_consumer_mocks.hpp'
 consumer_mock_anchor_config = configuration_data()
 consumer_mock_anchor_config.set('GENTEST_MOCK_PUBLIC_HEADER', consumer_mock_public_h)
 consumer_mock_anchor = configure_file(
-  input: gentest_textual_mock_anchor_template,
+  input: gentest_mock_anchor_template,
   output: consumer_mock_anchor_cpp,
   configuration: consumer_mock_anchor_config,
 )
@@ -420,7 +435,7 @@ consumer_codegen = custom_target(
     codegen,
     '--source-root', meson.project_source_root(),
     '--tu-out-dir', meson.current_build_dir(),
-    '--textual-registration-output', join_paths(meson.current_build_dir(), consumer_registration_cpp),
+    gentest_registration_option, join_paths(meson.current_build_dir(), consumer_registration_cpp),
     '--scan-slot-kind', 'authored-tu',
     '--depfile', join_paths(meson.current_build_dir(), consumer_registration_depfile),
     '--artifact-manifest', join_paths(meson.current_build_dir(), consumer_registration_manifest),

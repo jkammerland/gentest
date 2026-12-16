@@ -1,9 +1,9 @@
 load(
     '//bazel:defs.bzl',
     'gentest_add_mocks_modules',
-    'gentest_add_mocks_textual',
+    'gentest_add_mocks',
     'gentest_attach_codegen_modules',
-    'gentest_attach_codegen_textual',
+    'gentest_attach_codegen',
     'gentest_death_test',
     'gentest_suite',
 )
@@ -454,7 +454,7 @@ cc_library(
     includes = ['tests/consumer'],
 )
 
-gentest_add_mocks_textual(
+gentest_add_mocks(
     name = 'gentest_consumer_textual_mocks',
     defs = ['tests/consumer/header_mock_defs.hpp'],
     defines = ['GENTEST_BAZEL_MOCK_PRIVATE_DEFINE=1'],
@@ -463,7 +463,7 @@ gentest_add_mocks_textual(
     linkopts = _gentest_linkopts,
 )
 
-gentest_attach_codegen_textual(
+gentest_attach_codegen(
     name = 'gentest_consumer_textual_bazel',
     src = 'tests/consumer/cases.cpp',
     main = 'tests/consumer/main.cpp',
@@ -477,7 +477,7 @@ gentest_attach_codegen_textual(
     source_includes = ['tests', 'tests/consumer'],
 )
 
-gentest_attach_codegen_textual(
+gentest_attach_codegen(
     name = 'gentest_consumer_header_only_bazel',
     source_hdrs = ['tests/consumer/header_only_cases.hpp'],
     linkopts = _gentest_linkopts,

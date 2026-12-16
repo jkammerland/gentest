@@ -190,7 +190,6 @@ local function gentest_suite(name)
         gentest_apply_windows_llvm_toolchain()
         gentest_attach_codegen({
             name = "gentest_" .. name .. "_xmake",
-            kind = "textual",
             source = path.join("tests", name, "cases.cpp"),
             headerfiles = {path.join("tests", name, "cases.hpp")},
             output_dir = path.join(current_gen_root(), name),
@@ -224,7 +223,6 @@ target("gentest_consumer_textual_mocks_xmake")
     gentest_apply_windows_llvm_toolchain()
     gentest_add_mocks({
         name = "gentest_consumer_textual_mocks_xmake",
-        kind = "textual",
         defs = {"tests/consumer/header_mock_defs.hpp", "tests/consumer/additional_header_mock_defs.hpp"},
         headerfiles = {
             "tests/consumer/header_mock_defs.hpp",
@@ -245,7 +243,6 @@ target("gentest_consumer_textual_xmake")
     gentest_apply_windows_llvm_toolchain()
     gentest_attach_codegen({
         name = "gentest_consumer_textual_xmake",
-        kind = "textual",
         source = "tests/consumer/cases.cpp",
         headerfiles = {"tests/consumer/cases.hpp"},
         main = "tests/consumer/main.cpp",
@@ -260,7 +257,6 @@ target("gentest_consumer_header_only_xmake")
     gentest_apply_windows_llvm_toolchain()
     gentest_attach_codegen({
         name = "gentest_consumer_header_only_xmake",
-        kind = "textual",
         headerfiles = {"tests/consumer/header_only_cases.hpp"},
         output_dir = path.join(current_gen_root(), "consumer_header_only"),
         deps = {"gentest_main"},

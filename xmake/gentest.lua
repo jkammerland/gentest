@@ -413,9 +413,12 @@ local function require_opt(opts, key, operation)
 end
 
 local function require_kind(opts, operation)
-    local kind = opts.kind or "textual"
-    if kind ~= "textual" and kind ~= "modules" then
-        fail(operation .. " only supports kind='textual' or kind='modules'")
+    local kind = opts.kind or "headers"
+    if kind == "textual" then
+        return "headers"
+    end
+    if kind ~= "headers" and kind ~= "modules" then
+        fail(operation .. " only supports kind='headers' or kind='modules'")
     end
     return kind
 end
@@ -725,7 +728,7 @@ local function ensure_fallback_compdb(filepath, sources, defines, include_dirs, 
     end
 end
 
-local function ensure_textual_mock_aggregate(filepath, defs, runtime_os, runtime_io)
+local function ensure_header_mock_aggregate(filepath, defs, runtime_os, runtime_io)
     local output_dir = path.directory(filepath)
     if output_dir and output_dir ~= "" then
         runtime_os.mkdir(output_dir)
@@ -743,7 +746,7 @@ local function ensure_textual_mock_aggregate(filepath, defs, runtime_os, runtime
     end
 end
 
-local function ensure_textual_mock_anchor(filepath, public_header, runtime_os, runtime_io)
+local function ensure_header_mock_anchor(filepath, public_header, runtime_os, runtime_io)
     local output_dir = path.directory(filepath)
     if output_dir and output_dir ~= "" then
         runtime_os.mkdir(output_dir)
@@ -882,11 +885,12 @@ local function collect_target_package_include_dirs(target)
     return include_dirs
 end
 
-local function textual_mock_metadata_payload(config)
+local function header_mock_metadata_payload(config)
     return {
         schema_version = 1,
         mode = "mocks",
         backend = "xmake",
+        -- Preserve the version 1 mock metadata contract.
         kind = "textual",
         target_id = config.target_id,
         out_dir = config.out_dir_abs,
@@ -1195,9 +1199,9 @@ local function current_codegen_files(depfile, runtime_os, runtime_io)
     return not escaped and #filename == 0
 end
 
-local function track_textual_codegen(target, batchcmds, codegen, compdb_dir, host_clang, config, runtime_os, runtime_io)
-    -- Module imports have additional inputs outside the textual depfile.
-    if config.kind ~= "textual" then
+local function track_header_codegen(target, batchcmds, codegen, compdb_dir, host_clang, config, runtime_os, runtime_io)
+    -- Module imports have additional inputs outside the header depfile.
+    if config.kind ~= "headers" then
         return
     end
     batchcmds:set_depcache(target:dependfile(config.depfile))
@@ -1241,7 +1245,7 @@ local function run_mock_codegen(batchcmds, codegen, compdb_dir, host_clang, scan
         table.insert(args, "--mock-domain-impl-output")
         table.insert(args, domain_output)
     end
-    if config.kind == "textual" then
+    if config.kind == "headers" then
         table.insert(args, "--mock-public-header")
         table.insert(args, config.public_header)
         table.insert(args, config.source_file)
@@ -1283,7 +1287,7 @@ local function run_mock_codegen(batchcmds, codegen, compdb_dir, host_clang, scan
         table.insert(args, compdb_dir)
     end
     append_common_codegen_driver_args(args, config.extra_includes, config.defines, config.clang_args, config.forced_includes)
-    if config.kind == "textual" then
+    if config.kind == "headers" then
         batchcmds:add_depvalues(args)
     end
     run_command(batchcmds, codegen, args)
@@ -1330,7 +1334,7 @@ local function run_suite_codegen(batchcmds, codegen, compdb_dir, host_clang, sca
             table.insert(args, "--incremental")
         end
         for index, scan_source in ipairs(config.scan_sources) do
-            table.insert(args, "--textual-registration-output")
+            table.insert(args, config.registration_option or "--textual-registration-output")
             table.insert(args, config.registration_outputs[index])
             table.insert(args, "--scan-slot-kind")
             table.insert(args, config.scan_slot_kinds[index])
@@ -1350,7 +1354,7 @@ local function run_suite_codegen(batchcmds, codegen, compdb_dir, host_clang, sca
         table.insert(args, scan_deps)
     end
     append_common_codegen_driver_args(args, config.extra_includes, config.defines, config.clang_args)
-    if config.kind == "textual" then
+    if config.kind == "headers" then
         batchcmds:add_depvalues(args)
     end
     run_command(batchcmds, codegen, args)
@@ -1411,7 +1415,7 @@ function gentest_add_mocks(opts)
     local seen_registered_includes = {[out_dir_abs] = true}
     local anchor_cpp = nil
     local public_header = nil
-    if kind == "textual" then
+    if kind == "headers" then
         local public_header_name = require_opt(opts, "header_name", "gentest_add_mocks")
         anchor_cpp = path.join(output_dir, target_id .. "_anchor.cpp")
         local defs_input = path.join(output_dir, target_id .. "_defs_input.cpp")
@@ -1568,8 +1572,8 @@ function gentest_add_mocks(opts)
         )
         ensure_materialized_public_modules(config.public_module_entries, os)
         if config.aggregate_source then
-            ensure_textual_mock_aggregate(config.aggregate_source, defs, os, io)
-            ensure_textual_mock_anchor(config.anchor_source, public_header, os, io)
+            ensure_header_mock_aggregate(config.aggregate_source, defs, os, io)
+            ensure_header_mock_anchor(config.anchor_source, public_header, os, io)
         end
     end)
     on_load(function (target)
@@ -1607,7 +1611,7 @@ function gentest_add_mocks(opts)
         if not compdb_dir then
             compdb_dir = config.fallback_compdb_dir
         end
-        track_textual_codegen(target, batchcmds, codegen, compdb_dir, host_clang, config, os, io)
+        track_header_codegen(target, batchcmds, codegen, compdb_dir, host_clang, config, os, io)
         run_mock_codegen(batchcmds, codegen, compdb_dir, host_clang, scan_deps, config)
     end)
 
@@ -1616,7 +1620,7 @@ function gentest_add_mocks(opts)
         include_dir = out_dir_abs,
         include_dirs = include_dirs,
         deps = opts.deps or {},
-        mock_metadata = kind == "textual" and textual_mock_metadata_payload(config) or module_mock_metadata_payload(config),
+        mock_metadata = kind == "headers" and header_mock_metadata_payload(config) or module_mock_metadata_payload(config),
     }
 end
 
@@ -1648,7 +1652,7 @@ function gentest_attach_codegen(opts)
     local scan_slot_kinds = {}
     local registration_outputs = {}
     local registration_cpps = {}
-    if kind == "textual" then
+    if kind == "headers" then
         local slot_inputs = (source ~= nil and source ~= "") and {source} or headerfiles
         local slot_kind = (source ~= nil and source ~= "") and "authored-tu" or "fallback-header"
         for index, slot_input in ipairs(slot_inputs) do
@@ -1754,7 +1758,7 @@ function gentest_attach_codegen(opts)
     if source and source ~= "" then
         add_files(source, {public = kind == "modules", always_added = true})
     end
-    if kind == "textual" then
+    if kind == "headers" then
         -- Clean previous snapshots even after reducing the suite to one input.
         add_cleanfiles(path.join(out_dir_abs, ".gentest-discovery"))
         for _, slot_cpp in ipairs(registration_cpps) do
@@ -1843,21 +1847,26 @@ function gentest_attach_codegen(opts)
         if not compdb_dir then
             compdb_dir = config.fallback_compdb_dir
         end
-        track_textual_codegen(target, batchcmds, codegen, compdb_dir, host_clang, config, os, io)
+        track_header_codegen(target, batchcmds, codegen, compdb_dir, host_clang, config, os, io)
         -- Recheck capabilities when the host tool changes. A wrapper that
         -- rejects --help can still perform ordinary discovery.
-        if #scan_sources > 1 and opts.incremental ~= false and os.isfile(codegen) then
+        if config.kind == "headers" and os.isfile(codegen) then
             local cache = import("core.cache.detectcache", {anonymous = true})
-            local key = "gentest.incremental:" .. codegen
+            local key = "gentest.codegen_options:" .. codegen
             local result = cache:get(key)
             local modified = os.mtime(codegen)
             if not result or result.modified ~= modified then
                 local help = try {function () return os.iorunv(codegen, {"--help"}) end}
-                result = {modified = modified, supported = help and help:find("--incremental ", 1, true) ~= nil}
+                result = {
+                    modified = modified,
+                    incremental = help and help:find("--incremental ", 1, true) ~= nil,
+                    headers = help and help:find("--header-registration-output=", 1, true) ~= nil,
+                }
                 cache:set(key, result)
                 cache:save()
             end
-            config.incremental = result.supported
+            config.incremental = #scan_sources > 1 and opts.incremental ~= false and result.incremental
+            config.registration_option = result.headers and "--header-registration-output" or nil
         end
         run_suite_codegen(batchcmds, codegen, compdb_dir, host_clang, scan_deps, config)
     end)
