@@ -1458,13 +1458,6 @@ function(gentest_attach_codegen target)
         endforeach()
     endif()
     set(_gentest_depfile "${_gentest_output_dir}/${_gentest_target_id}.gentest.d")
-    set(_gentest_mock_registration_manifest "")
-    set(_gentest_mock_registration_manifest_depfile "")
-    if(_gentest_mode STREQUAL "module_registration")
-        set(_gentest_mock_registration_manifest "${_gentest_output_dir}/${_gentest_target_id}.mock_manifest.json")
-        set(_gentest_mock_registration_manifest_depfile "${_gentest_output_dir}/${_gentest_target_id}.mock_manifest.d")
-    endif()
-
     set(_gentest_codegen_compdb_dir "")
     set(_gentest_config_compdb "")
     if(CMAKE_GENERATOR MATCHES "Ninja|Makefiles")
@@ -1597,7 +1590,10 @@ function(gentest_attach_codegen target)
     if(_gentest_mode STREQUAL "module_registration")
         list(APPEND _command --tu-out-dir ${_gentest_output_dir})
         list(APPEND _command --artifact-manifest ${_gentest_artifact_manifest})
-        list(APPEND _command --mock-registration-manifest ${_gentest_mock_registration_manifest})
+        # Collect mock uses and tests in the same Clang invocation so both
+        # checks share the compiled module dependencies.
+        set(_gentest_mock_registration_manifest "${_gentest_output_dir}/${_gentest_target_id}.mock_manifest.json")
+        list(APPEND _command --discover-mocks --mock-manifest-output ${_gentest_mock_registration_manifest})
         foreach(_gentest_wrap_header IN LISTS _gentest_wrapper_headers)
             list(APPEND _command --tu-header-output ${_gentest_wrap_header})
         endforeach()
@@ -1693,53 +1689,12 @@ function(gentest_attach_codegen target)
         cmake_policy(SET CMP0171 NEW)
     endif()
 
-    if(_gentest_mock_registration_manifest)
-        set(_gentest_mock_inspect_command ${_command_launcher}
-            inspect-mocks
-            --mock-manifest-output ${_gentest_mock_registration_manifest}
-            --depfile ${_gentest_mock_registration_manifest_depfile}
-            --source-root ${CMAKE_SOURCE_DIR})
-        if(_gentest_codegen_compdb_dir)
-            list(APPEND _gentest_mock_inspect_command --compdb ${_gentest_codegen_compdb_dir})
-        endif()
-        if(GENTEST_QUIET_CLANG)
-            list(APPEND _gentest_mock_inspect_command --quiet-clang)
-        endif()
-        _gentest_append_codegen_module_context_args(
-            _gentest_mock_inspect_command ${target} "${_gentest_clang_scan_deps}" ${_gentest_module_context_args})
-        list(APPEND _gentest_mock_inspect_command ${_gentest_tus})
-        list(APPEND _gentest_mock_inspect_command --)
-        list(APPEND _gentest_mock_inspect_command ${_gentest_source_inspection_clang_args})
-        list(APPEND _gentest_mock_inspect_command ${_gentest_source_inspection_system_include_args})
-
-        set(_gentest_mock_inspect_command_args
-            OUTPUT ${_gentest_mock_registration_manifest}
-            COMMAND "${CMAKE_COMMAND}" -E make_directory "${_gentest_output_dir}"
-            COMMAND ${_gentest_mock_inspect_command}
-            COMMAND_EXPAND_LISTS
-            DEPENDS
-                ${_gentest_codegen_deps}
-                ${_gentest_codegen_tool_depends}
-                ${_gentest_tus}
-                ${GENTEST_DEPENDS}
-                "$<$<BOOL:$<TARGET_PROPERTY:${target},GENTEST_CODEGEN_EXTRA_DEPENDS>>:$<TARGET_PROPERTY:${target},GENTEST_CODEGEN_EXTRA_DEPENDS>>"
-            COMMENT "Inspecting gentest mocks for target ${target}"
-            VERBATIM)
-        if(CMAKE_GENERATOR MATCHES "Ninja|Makefiles")
-            list(APPEND _gentest_mock_inspect_command_args DEPFILE ${_gentest_mock_registration_manifest_depfile})
-        endif()
-        if(POLICY CMP0171)
-            list(APPEND _gentest_mock_inspect_command_args CODEGEN)
-        endif()
-        add_custom_command(${_gentest_mock_inspect_command_args})
-        unset(_gentest_mock_inspect_command_args)
-    endif()
-
     if(_gentest_mode STREQUAL "module_registration")
         set(_gentest_codegen_outputs
             ${_gentest_wrapper_headers}
             ${_gentest_generated_sources}
-            ${_gentest_artifact_manifest})
+            ${_gentest_artifact_manifest}
+            ${_gentest_mock_registration_manifest})
     elseif(_gentest_mode STREQUAL "header_declaration")
         set(_gentest_codegen_outputs
             ${_gentest_generated_sources}
@@ -1760,12 +1715,8 @@ function(gentest_attach_codegen target)
             list(APPEND _gentest_codegen_outputs ${GENTEST_MOCK_AGGREGATE_MODULE_OUTPUT})
         endif()
     endif()
-    set(_gentest_all_codegen_outputs ${_gentest_codegen_outputs})
-    if(_gentest_mock_registration_manifest)
-        list(APPEND _gentest_all_codegen_outputs ${_gentest_mock_registration_manifest})
-    endif()
-    set(_gentest_codegen_target_depends ${_gentest_all_codegen_outputs})
-    set_property(TARGET ${target} PROPERTY GENTEST_CODEGEN_OUTPUTS "${_gentest_all_codegen_outputs}")
+    set(_gentest_codegen_target_depends ${_gentest_codegen_outputs})
+    set_property(TARGET ${target} PROPERTY GENTEST_CODEGEN_OUTPUTS "${_gentest_codegen_outputs}")
     set_property(TARGET ${target} PROPERTY GENTEST_CODEGEN_EXTRA_DEPENDS "")
     set(_gentest_codegen_input_dependencies ${_gentest_tus})
     if(_gentest_mode STREQUAL "header_declaration")
@@ -1780,7 +1731,6 @@ function(gentest_attach_codegen target)
             ${_gentest_codegen_deps}
             ${_gentest_codegen_tool_depends}
             ${_gentest_codegen_input_dependencies}
-            ${_gentest_mock_registration_manifest}
             ${GENTEST_DEPENDS}
             "$<$<BOOL:$<TARGET_PROPERTY:${target},GENTEST_CODEGEN_EXTRA_DEPENDS>>:$<TARGET_PROPERTY:${target},GENTEST_CODEGEN_EXTRA_DEPENDS>>"
         COMMENT "Running gentest_codegen for target ${target}"
@@ -1887,8 +1837,7 @@ function(gentest_attach_codegen target)
             CODEGEN_OUTPUTS ${_gentest_codegen_target_depends})
     endif()
 
-    # MODULE_REGISTRATION consumes the split inspect-mocks manifest directly;
-    # only explicit named-module mock provider targets publish module wrappers.
+    # Only explicit named-module mock provider targets publish module wrappers.
     if(_gentest_mode STREQUAL "module_mock_provider" AND _gentest_attach_discovers_mocks AND _gentest_module_wrapper_outputs)
         set(_gentest_explicit_mock_module_build_sources "")
         set(_gentest_explicit_mock_module_rel_sources "")

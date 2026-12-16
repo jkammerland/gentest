@@ -237,8 +237,8 @@ unchanged build, the script edits a test in the importing module
 case names and runs the suite after every build.
 
 `wall` times the Ninja build, excluding configure and test execution.
-`inspect` and `register` measure the generator commands for mock inspection
-and test registration. `compile` sums Ninja's compiler times, including
+`register` includes any mock checks performed during test registration.
+`inspect` counts only separate mock inspection commands. `compile` sums Ninja's compiler times, including
 compiled module interfaces. Commands can overlap. For a separate diagnostic
 run, set `GENTEST_CODEGEN_LOG_PRECOMPILE=1` to see which modules the
 generator precompiles during each command.

@@ -43,13 +43,16 @@ def phase_seconds(step: str, actions: list[dict]) -> tuple[float, float, float]:
             raise RuntimeError(f"{step} build missed {unit}.cppm")
 
     # Count a multi-output edge once even if it generated two registrations.
-    def seconds(*suffixes: str) -> float:
+    def seconds(*suffixes: str, exclude: str | None = None) -> float:
         return sum(
             edge["end_ms"] - edge["start_ms"] for edge in actions
             if any(name.endswith(suffixes) for name in edge["outputs"])
+            and not (exclude and any(name.endswith(exclude) for name in edge["outputs"]))
         ) / 1000
 
-    return seconds(".mock_manifest.json"), seconds(".registration.gentest.cpp"), seconds(".bmi", ".o")
+    # Charge a combined scan to registration only.
+    registration = ".registration.gentest.cpp"
+    return seconds(".mock_manifest.json", exclude=registration), seconds(registration), seconds(".bmi", ".o")
 
 
 def sample(root: Path, prefix: Path) -> dict[str, tuple[float, ...]]:
