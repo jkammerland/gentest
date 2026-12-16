@@ -18,7 +18,7 @@
 // Fixture composition for test/bench/jitter function parameters:
 //   [[using gentest : test("suite/free")]]
 //   void my_free_test(A& a, B& b, C& c);
-//   - Any parameter not listed by `parameters(...)` / `parameters_pack(...)` /
+//   - Any parameter not listed by `parameters(...)` / `parameter_rows(...)` /
 //     range/linspace/geom/logspace is treated as a fixture argument.
 //   - Trailing parameters with C++ default arguments are passed through as
 //     normal defaulted values (not fixture-inferred).

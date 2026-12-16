@@ -776,8 +776,7 @@ int main() {
 
     // Row IDs are decoded independently of the C++ values passed to a case.
     {
-        const auto attrs =
-            parse_attribute_list(R"attrs(test, parameters_pack((s, n), ("empty, input", "", 7), ("\u03BB", "a,b", 9)))attrs");
+        const auto attrs = parse_attribute_list(R"attrs(test, parameter_rows((s, n), ("empty, input", "", 7), ("\u03BB", "a,b", 9)))attrs");
         std::vector<std::string> diags;
         const auto               summary = validate_attributes(attrs, [&](const std::string &m) { diags.push_back(m); });
         t.expect(!summary.had_error && diags.empty(), "named rows validate");
@@ -804,15 +803,20 @@ int main() {
             {R"attrs(("\xFF", 1))attrs", "UTF-8 string literal"},
             {R"attrs(("\q", 1))attrs", "valid escapes"},
             {R"attrs(("a" + "b", 1))attrs", "UTF-8 string literal"},
-            {R"attrs((1, 2))attrs", "value tuple arity mismatch"},
+            {R"attrs((1, 2))attrs", "expected 1 value per row, got 2"},
         };
-        for (const auto &[rows, expected] : failures) {
-            const auto               attrs = parse_attribute_list("test, parameters_pack((n), " + std::string(rows) + ")");
-            std::vector<std::string> diags;
-            const auto               summary = validate_attributes(attrs, [&](const std::string &m) { diags.push_back(m); });
-            t.expect(summary.had_error &&
-                         std::ranges::any_of(diags, [&](const auto &diag) { return diag.find(expected) != std::string::npos; }),
-                     "named row rejection: " + std::string(rows));
+        for (const std::string spelling : {"parameter_rows", "parameters_pack"}) {
+            for (const auto &[rows, expected] : failures) {
+                const auto               attrs = parse_attribute_list("test, " + spelling + "((n), " + std::string(rows) + ")");
+                std::vector<std::string> diags;
+                const auto               summary = validate_attributes(attrs, [&](const std::string &m) { diags.push_back(m); });
+                t.expect(summary.had_error && std::ranges::any_of(diags,
+                                                                  [&](const auto &diag) {
+                                                                      return diag.find(spelling) != std::string::npos &&
+                                                                             diag.find(expected) != std::string::npos;
+                                                                  }),
+                         spelling + " rejection: " + std::string(rows));
+            }
         }
     }
 

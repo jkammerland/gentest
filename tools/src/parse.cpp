@@ -56,9 +56,9 @@ bool is_known_gentest_attribute_name(std::string_view name) {
            lowered == "req" || lowered == "requires" || lowered == "skip" || lowered == "template" || lowered == "parameters" ||
            lowered == "items_per_call" || lowered == "ops_per_call" || lowered == "bench_once" || lowered == "bench_warmup" ||
            lowered == "bench_time" || lowered == "range" || lowered == "linspace" || lowered == "geom" || lowered == "geomspace" ||
-           lowered == "geospace" || lowered == "logspace" || lowered == "parameters_pack" || lowered == "fixtures" || lowered == "fast" ||
-           lowered == "slow" || lowered == "linux" || lowered == "windows" || lowered == "death" || lowered == "tag" ||
-           lowered == "owner" || lowered == "fixture" || lowered == "suite";
+           lowered == "geospace" || lowered == "logspace" || lowered == "parameter_rows" || lowered == "parameters_pack" ||
+           lowered == "fixtures" || lowered == "fast" || lowered == "slow" || lowered == "linux" || lowered == "windows" ||
+           lowered == "death" || lowered == "tag" || lowered == "owner" || lowered == "fixture" || lowered == "suite";
 }
 
 bool is_gentest_scoped_attribute_token(std::string_view token) {

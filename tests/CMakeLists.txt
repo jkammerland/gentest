@@ -2167,6 +2167,19 @@ gentest_add_check_death(
         ${_gentest_codegen_direct_clang_args})
 
 gentest_add_check_death(
+    NAME gentest_codegen_invalid_axis_unknown_row_name
+    NO_EMULATOR
+    PROG ${_gentest_codegen_prog}
+    REQUIRED_SUBSTRING "unknown parameter name 'absent' in parameter_rows(...)"
+    ARGS
+        --check
+        --compdb
+        ${CMAKE_BINARY_DIR}
+        ${CMAKE_CURRENT_SOURCE_DIR}/smoke/invalid_axis_discovery.cpp
+        --
+        ${_gentest_codegen_direct_clang_args})
+
+gentest_add_check_death(
     NAME gentest_codegen_invalid_axis_unknown_pack_name
     NO_EMULATOR
     PROG ${_gentest_codegen_prog}
@@ -2196,7 +2209,7 @@ gentest_add_check_death(
     NAME gentest_codegen_invalid_axis_overlap_pack
     NO_EMULATOR
     PROG ${_gentest_codegen_prog}
-    REQUIRED_SUBSTRING "parameter 'i' supplied by multiple parameter sets/packs"
+    REQUIRED_SUBSTRING "parameter 'i' is listed more than once"
     ARGS
         --check
         --compdb
@@ -2620,6 +2633,7 @@ set_tests_properties(
     gentest_codegen_baseline_requires_bench
     gentest_codegen_invalid_axis_unknown_parameters_name
     gentest_codegen_invalid_axis_unknown_pack_name
+    gentest_codegen_invalid_axis_unknown_row_name
     gentest_codegen_invalid_axis_duplicate_axis
     gentest_codegen_invalid_axis_overlap_pack
     gentest_codegen_invalid_axis_range_inconsistent

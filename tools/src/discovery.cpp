@@ -1822,12 +1822,12 @@ void TestCaseCollector::run(const MatchFinder::MatchResult &result) {
         for (const auto &nm : pp.names) {
             if (!param_types.contains(nm)) {
                 had_error_ = true;
-                report(fmt::format("unknown parameter name '{}' in parameters_pack(...)", nm));
+                report(fmt::format("unknown parameter name '{}' in {}(...)", nm, pp.attribute));
                 return;
             }
             if (!value_axis_names.insert(nm).second) {
                 had_error_ = true;
-                report(fmt::format("parameter '{}' supplied by multiple parameter sets/packs", nm));
+                report(fmt::format("parameter '{}' is listed more than once", nm));
                 return;
             }
         }
@@ -2326,13 +2326,13 @@ void TestCaseCollector::run(const MatchFinder::MatchResult &result) {
 
             if (param.name.empty()) {
                 had_error_ = true;
-                report("missing value for unnamed function parameter in parameters(...) or parameters_pack(...)");
+                report("missing value for unnamed function parameter");
                 return;
             }
             auto it = current.find(param.name);
             if (it == current.end()) {
                 had_error_ = true;
-                report(fmt::format("missing value for function parameter '{}' in parameters(...) or parameters_pack(...)", param.name));
+                report(fmt::format("missing value for function parameter '{}'", param.name));
                 return;
             }
             auto kind = classify_type(param.type_spelling);

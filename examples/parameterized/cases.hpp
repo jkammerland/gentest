@@ -20,7 +20,7 @@ inline void filledVector(int count, int value) {
 }
 
 // Rows keep input/expected pairs together instead of forming a Cartesian product.
-[[using gentest: test("clamp_rows"), parameters_pack((input, expected), (-1, 0), (0, 0), (5, 5), (10, 10), (11, 10))]]
+[[using gentest: test("clamp_rows"), parameter_rows((input, expected), (-1, 0), (0, 0), (5, 5), (10, 10), (11, 10))]]
 inline void clampRows(int input, int expected) {
     EXPECT_EQ(std::clamp(input, 0, 10), expected);
 }

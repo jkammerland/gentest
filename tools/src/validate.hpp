@@ -69,12 +69,13 @@ struct AttributeSummary {
     std::vector<LinspaceSpec> parameter_linspaces;
     std::vector<GeomSpec>     parameter_geoms;
     std::vector<LogspaceSpec> parameter_logspaces;
-    // Parameter packs: bundle multiple arguments per test row to avoid Cartesian products.
+    // Parameter rows: bundle multiple arguments per test row to avoid Cartesian products.
     struct ParamPack {
         struct Row {
             std::string              id;
             std::vector<std::string> values;
         };
+        std::string              attribute;
         std::vector<std::string> names; // function parameter names, in order
         std::vector<Row>         rows;
     };

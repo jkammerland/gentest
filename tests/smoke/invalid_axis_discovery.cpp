@@ -26,3 +26,9 @@ void overlap_pack(int i, int j) {
 void range_inconsistent(int i) {
     (void)i;
 }
+
+[[using gentest: test("smoke/invalid_axis/unknown_row_name"), parameters_pack((lhs), (1)), parameter_rows((absent), (2))]]
+void unknown_row_name(int lhs, int rhs) {
+    (void)lhs;
+    (void)rhs;
+}

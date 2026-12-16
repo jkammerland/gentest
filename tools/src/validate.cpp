@@ -377,10 +377,10 @@ auto validate_attributes(const std::vector<ParsedAttribute> &parsed, const std::
             if (attr.arguments.size() == 5)
                 spec.base = attr.arguments[4];
             summary.parameter_logspaces.push_back(std::move(spec));
-        } else if (lowered == "parameters_pack") {
+        } else if (lowered == "parameter_rows" || lowered == "parameters_pack") {
             if (attr.arguments.size() < 2) {
                 summary.had_error = true;
-                report("'parameters_pack' requires a parameter name tuple and at least one value tuple");
+                report("'" + lowered + "' requires a parameter name tuple and at least one value tuple");
                 continue;
             }
             saw_case         = true;
@@ -392,11 +392,12 @@ auto validate_attributes(const std::vector<ParsedAttribute> &parsed, const std::
                 return split_expression_list(text);
             };
             AttributeSummary::ParamPack pack;
+            pack.attribute = lowered;
             // First argument: parameter names tuple
             pack.names = parse_tuple(attr.arguments.front());
             if (pack.names.empty()) {
                 summary.had_error = true;
-                report("'parameters_pack' first tuple must list at least one parameter name");
+                report("'" + lowered + "' first tuple must list at least one parameter name");
                 continue;
             }
             // Each row can start with an ID in addition to its parameter values.
@@ -410,31 +411,33 @@ auto validate_attributes(const std::vector<ParsedAttribute> &parsed, const std::
                         id = decode_string_literal(row.front(), &valid_literal);
                     if (!valid_literal || !isValidRowId(id)) {
                         summary.had_error = true;
-                        report("'parameters_pack' row ID must be a nonblank UTF-8 string literal with valid escapes and no control "
+                        report("'" + lowered +
+                               "' row ID must be a nonblank UTF-8 string literal with valid escapes and no control "
                                "characters");
                         continue;
                     }
                     if (!row_ids.insert(id).second) {
                         summary.had_error = true;
-                        report(fmt::format("'parameters_pack' duplicate row ID '{}'", id));
+                        report(fmt::format("'{}' duplicate row ID '{}'", lowered, id));
                         continue;
                     }
                     row.erase(row.begin());
                 } else if (row.size() != pack.names.size()) {
                     summary.had_error = true;
-                    report("'parameters_pack' value tuple arity mismatch");
+                    report(fmt::format("'{}' expected {} {} per row, got {}", lowered, pack.names.size(),
+                                       pack.names.size() == 1 ? "value" : "values", row.size()));
                     continue;
                 }
                 if (!pack.rows.empty() && (pack.rows.front().id.empty() != id.empty())) {
                     summary.had_error = true;
-                    report("'parameters_pack' requires an ID on every row in a named pack");
+                    report("'" + lowered + "' requires an ID on every row when any row has one");
                     continue;
                 }
                 pack.rows.push_back({.id = std::move(id), .values = std::move(row)});
             }
             if (pack.rows.empty()) {
                 summary.had_error = true;
-                report("'parameters_pack' requires at least one value tuple");
+                report("'" + lowered + "' requires at least one value tuple");
                 continue;
             }
             summary.param_packs.push_back(std::move(pack));
