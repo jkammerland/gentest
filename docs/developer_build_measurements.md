@@ -256,6 +256,50 @@ module. The implementation edit must skip registration in either mode.
 Commands can overlap. Set `GENTEST_CODEGEN_LOG_PRECOMPILE=1` to see which modules the
 generator precompiles during each command.
 
+### Compare headers, named modules and `import std`
+
+Use Linux, Ninja, CMake 4.5 or newer, and Clang with a matching
+`clang-scan-deps` and libc++ that provides the C++23 standard library module.
+Install gentest with [public modules](modules.md#build-gentest-with-its-module-interfaces).
+Build the gentest runtime, fmt and the consumer with the same standard library.
+
+```bash
+export CXX=clang++
+export CXXFLAGS="-stdlib=libc++"
+
+python3 scripts/bench_native_suite.py \
+    --gentest-prefix "$GENTEST_PREFIX" \
+    --codegen "$GENTEST_PREFIX/bin/gentest_codegen" \
+    --groups 24 \
+    --jobs 8 \
+    --samples 3 \
+    --output native-suite.json
+```
+
+If you built the host generator separately, point `--codegen` at that binary.
+Each group uses the [same declarations and bodies](../scripts/bench_workloads/native_suite)
+for 12 tests, a benchmark and a jitter case. The tests cover parameters,
+a suite fixture, a coroutine, exceptions, assertions and matchers.
+
+| Layout | Declarations | Test bodies |
+|---|---|---|
+| `headers` | Header including `gentest/runner.h` | Ordinary source with standard headers |
+| `modules` | Named module interface | Implementation unit with standard headers |
+| `modules-std` | Same interface | Implementation unit importing `std` |
+
+Compare `headers` with `modules-std` for the overall difference. Compare
+the two module layouts to isolate the effect of replacing standard headers.
+
+Each sample rotates the build order and uses fresh Release builds. After
+the clean build, the script rebuilds without changes, edits one test body,
+edits every implementation file, then renames one registered test.
+`--jobs` sets both Ninja parallelism and the codegen worker count.
+
+Use `wall_s` in the JSON file for elapsed build time. It includes registration,
+compilation and linking. Configuration, inventory checks and running the
+cases are outside the timer. The file also records compiler settings,
+object counts and summed action times. Parallel actions overlap.
+
 ### Compare the repository's tests
 
 For the repository's unit, integration and skip tests, use

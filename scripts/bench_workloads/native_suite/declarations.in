@@ -1,0 +1,31 @@
+struct [[gentest::fixture(suite)]] Catalog : gentest::FixtureSetup {
+    int  price = 0;
+    void setUp() override { price = 17; }
+};
+
+[[using gentest: test("subtotal"), parameters(quantity, 1, 2, 3, 5, 8, 13)]]
+void subtotal(int quantity);
+
+[[gentest::test("catalog")]]
+void catalog(Catalog &data);
+
+[[gentest::test("average")]]
+void average();
+
+[[gentest::test("labels")]]
+void labels();
+
+[[gentest::test("ordering")]]
+void ordering();
+
+[[gentest::test("bounds")]]
+void bounds();
+
+[[gentest::test("lookup")]]
+gentest::awaitable<void> lookup();
+
+[[gentest::bench("sort")]]
+void sort_batch();
+
+[[gentest::jitter("sum")]]
+void sum_batch();
