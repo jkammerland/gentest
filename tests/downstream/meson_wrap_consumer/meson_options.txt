@@ -14,3 +14,5 @@ option(
 
 option('incremental', type: 'boolean', value: true,
        description: 'Reuse discovery results for unchanged test inputs')
+
+option('legacy', type: 'boolean', value: false, description: 'Exercise the original Meson helper')

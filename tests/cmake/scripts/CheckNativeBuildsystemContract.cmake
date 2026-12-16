@@ -90,7 +90,7 @@ if(NOT _bazel_helper_pos EQUAL -1)
 endif()
 foreach(_expected IN ITEMS
     "GentestGeneratedInfo = provider("
-    "_gentest_textual_codegen = rule("
+    "_gentest_header_codegen = rule("
     "_gentest_module_mocks_codegen = rule("
     "_gentest_module_suite_codegen = rule("
     "ctx.actions.expand_template("

@@ -1,6 +1,6 @@
-load("@gentest//bazel:defs.bzl", "gentest_attach_codegen_modules", "gentest_attach_codegen_textual")
+load("@gentest//bazel:defs.bzl", "gentest_attach_codegen_modules", "gentest_attach_codegen")
 
-gentest_attach_codegen_textual(
+gentest_attach_codegen(
     name = "headers",
     source_hdrs = ["cases.hpp", "include/widget/config.hpp"],
     source_includes = ["include"],
@@ -13,7 +13,7 @@ genrule(
     cmd = "cp $< $@",
 )
 
-gentest_attach_codegen_textual(
+gentest_attach_codegen(
     name = "generated_headers",
     source_hdrs = ["emitted/cases.hpp", "include/widget/config.hpp"],
     source_includes = ["include"],
