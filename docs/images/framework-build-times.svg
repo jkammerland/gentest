@@ -1,33 +1,35 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="780" height="392" viewBox="0 0 780 392"
+<svg xmlns="http://www.w3.org/2000/svg" width="780" height="440" viewBox="0 0 780 440"
      font-family="DejaVu Sans, sans-serif" font-size="16" fill="#192b3a" role="img" aria-labelledby="title" aria-describedby="setup">
   <title id="title">C++20 with headers · 5,000 tests per framework — build times in seconds, lower is better</title>
-  <rect width="780" height="392" rx="12" fill="#f6f8fa"/>
+  <rect width="780" height="440" rx="12" fill="#f6f8fa"/>
   <text x="22" y="33" font-size="20" font-weight="bold">C++20 with headers · 5,000 tests per framework</text>
   <text x="758" y="32" text-anchor="end" fill="#45576b">Lower is better</text>
   <path d="M22 48H758" stroke="#cdd7e1"/>
   <text x="22" y="75" font-weight="bold">Rebuild after editing one assertion</text>
-  <text x="153" y="104" text-anchor="end">gentest</text>
-  <rect x="168" y="89" width="68.4" height="18" rx="3" fill="#00806a"/>
-  <text x="246.4" y="104">1.14 s</text>
-  <text x="153" y="134" text-anchor="end">doctest</text>
-  <rect x="168" y="119" width="100.2" height="18" rx="3" fill="#35679d"/>
-  <text x="278.2" y="134">1.67 s</text>
-  <text x="153" y="164" text-anchor="end">GoogleTest</text>
-  <rect x="168" y="149" width="451.2" height="18" rx="3" fill="#636f85"/>
-  <text x="629.2" y="164">7.52 s</text>
-  <text x="22" y="213" font-weight="bold">Clean build</text>
-  <text x="153" y="242" text-anchor="end">gentest</text>
-  <rect x="168" y="227" width="157.8" height="18" rx="3" fill="#00806a"/>
-  <text x="335.8" y="242">2.63 s</text>
-  <text x="153" y="272" text-anchor="end">doctest</text>
-  <rect x="168" y="257" width="114" height="18" rx="3" fill="#35679d"/>
-  <text x="292" y="272">1.90 s</text>
-  <text x="153" y="302" text-anchor="end">GoogleTest</text>
-  <rect x="168" y="287" width="510.6" height="18" rx="3" fill="#636f85"/>
-  <text x="688.6" y="302">8.51 s</text>
-  <path d="M22 332H758" stroke="#cdd7e1"/>
+  <text x="22" y="96" font-size="15" fill="#45576b">gentest recompiled one source file and relinked. The generator did not run.</text>
+  <text x="153" y="128" text-anchor="end">gentest</text>
+  <rect x="168" y="113" width="68.4" height="18" rx="3" fill="#00806a"/>
+  <text x="246.4" y="128">1.14 s</text>
+  <text x="153" y="158" text-anchor="end">doctest</text>
+  <rect x="168" y="143" width="100.2" height="18" rx="3" fill="#35679d"/>
+  <text x="278.2" y="158">1.67 s</text>
+  <text x="153" y="188" text-anchor="end">GoogleTest</text>
+  <rect x="168" y="173" width="451.2" height="18" rx="3" fill="#636f85"/>
+  <text x="629.2" y="188">7.52 s</text>
+  <text x="22" y="237" font-weight="bold">Clean build</text>
+  <text x="22" y="258" font-size="15" fill="#45576b">gentest generated registration code, compiled 8 test files and 8 generated files, then linked.</text>
+  <text x="153" y="290" text-anchor="end">gentest</text>
+  <rect x="168" y="275" width="157.8" height="18" rx="3" fill="#00806a"/>
+  <text x="335.8" y="290">2.63 s</text>
+  <text x="153" y="320" text-anchor="end">doctest</text>
+  <rect x="168" y="305" width="114" height="18" rx="3" fill="#35679d"/>
+  <text x="292" y="320">1.90 s</text>
+  <text x="153" y="350" text-anchor="end">GoogleTest</text>
+  <rect x="168" y="335" width="510.6" height="18" rx="3" fill="#636f85"/>
+  <text x="688.6" y="350">8.51 s</text>
+  <path d="M22 380H758" stroke="#cdd7e1"/>
   <g id="setup" font-size="15" fill="#45576b">
-    <text x="22" y="355">gentest scanned declaration headers and compiled test bodies separately.</text>
-    <text x="22" y="377">Linux · Clang 23 · Release · 8 Ninja jobs · Median of 3 runs · No precompiled headers</text>
+    <text x="22" y="403">The generator could skip rescanning unchanged headers by reusing cached test declarations.</text>
+    <text x="22" y="425">Linux · Clang 23 · Release · 8 Ninja jobs · Median of 3 runs · No precompiled headers</text>
   </g>
 </svg>

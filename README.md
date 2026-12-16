@@ -177,21 +177,21 @@ runs the tests under QEMU. See also [QNX toolchains](docs/buildsystems/host_tool
 
 ## Build times
 
-Both comparisons measure the time to build a test suite, including
-registration and linking. The tools and libraries were already built.
+We timed each build through linking, including code generation whenever it ran.
+The tools and libraries were already built. Configuration and test execution
+were outside the timer.
 
 ### C++20 with headers
 
 gentest had the fastest rebuild after a single assertion edit in the
 5,000-test suite. doctest had the fastest clean build at every size.
 
-![C++20 with headers, 5,000 tests per framework. Rebuild after one assertion edit and clean build. gentest took 1.14 and 2.63 seconds, doctest 1.67 and 1.90, and GoogleTest 7.52 and 8.51.](docs/images/framework-build-times.svg)
+![C++20 with headers, 5,000 tests per framework. gentest recompiled one file and relinked in 1.14 seconds. Its 2.63-second clean build included code generation with cached discovery available, compilation and linking. doctest took 1.67 and 1.90 seconds, and GoogleTest 7.52 and 8.51.](docs/images/framework-build-times.svg)
 
 [Test implementation](scripts/bench_case_layout_scale.py#L93-L163) · [Reproduce benchmark](docs/developer_build_measurements.md#compare-consumer-builds-with-prebuilt-tools)
 
 To get the same rebuild behavior, put test bodies in `.cpp` files and
 [scan only the declaration headers](examples/declaration_headers/).
-After an assertion edit, Ninja recompiles one file and relinks.
 
 <details>
 <summary>Clean build times by suite size and benchmark setup</summary>
@@ -203,7 +203,9 @@ After an assertion edit, Ninja recompiles one file and relinks.
 | 5,000 | 2.63 s | 1.90 s | 8.51 s |
 
 Each suite split simple integer equality tests across eight source files.
-gentest used `assertions.h` and compiled eight generated registration files.
+gentest used `assertions.h`. Each clean build compiled the eight test files
+and eight freshly generated registration files. The generator could reuse
+its cached list of tests for unchanged headers.
 
 </details>
 

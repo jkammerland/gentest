@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="780" height="548" viewBox="0 0 780 548"
+<svg xmlns="http://www.w3.org/2000/svg" width="780" height="570" viewBox="0 0 780 570"
      font-family="DejaVu Sans, sans-serif" font-size="16" fill="#192b3a" role="img" aria-labelledby="title" aria-describedby="setup">
   <title id="title">C++23 · 336 gentest cases · Headers vs. modules — build times in seconds, lower is better</title>
-  <rect width="780" height="548" rx="12" fill="#f6f8fa"/>
+  <rect width="780" height="570" rx="12" fill="#f6f8fa"/>
   <text x="22" y="33" font-size="20" font-weight="bold">C++23 · 336 gentest cases · Headers vs. modules</text>
   <text x="758" y="32" text-anchor="end" fill="#45576b">Lower is better</text>
   <path d="M22 48H758" stroke="#cdd7e1"/>
@@ -35,7 +35,8 @@
   <text x="689.56" y="458">17.64 s</text>
   <path d="M22 488H758" stroke="#cdd7e1"/>
   <g id="setup" font-size="15" fill="#45576b">
-    <text x="22" y="511">The module build used named modules with import std. Both builds used the same tests.</text>
-    <text x="22" y="533">Linux · Clang 23 · Release · 8 Ninja jobs · Median of 3 runs · No precompiled headers</text>
+    <text x="22" y="511">Both layouts ran the generator on clean builds and test renames. Body edits skipped it.</text>
+    <text x="22" y="533">The module build used named modules with import std.</text>
+    <text x="22" y="555">Linux · Clang 23 · Release · 8 Ninja jobs · Median of 3 runs · No precompiled headers</text>
   </g>
 </svg>

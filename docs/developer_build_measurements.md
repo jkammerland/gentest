@@ -170,10 +170,18 @@ CXX=clang++ python3 scripts/bench_case_layout_scale.py \
   --output build/comparison.json
 ```
 
-Each sample rebuilds the consumer from clean outputs, including registration
-and linking. With `--edits` it then builds without changes, edits one
-assertion and renames the same case, rebuilding after each edit. Configure,
-framework builds, test execution and inventory checks are outside the timer.
+Before each clean build the script removes the executable, object files and
+generated registration sources. It keeps gentest's discovery cache. The timed
+build runs the generator, which can reuse test declarations from unchanged
+headers, compiles the tests and generated sources, then links the executable.
+
+With `--edits` the script also times an unchanged build, an assertion edit
+and a test rename. In the layout above, editing an assertion recompiles one
+source file and relinks. Renaming a test changes its declaration and runs
+the generator again.
+
+Configuration, framework builds, test execution and inventory checks are
+outside the timer.
 The script checks every expected name, including the renamed case, and
 warns if the unchanged build runs any Ninja commands. The first framework
 rotates between samples.
