@@ -34,23 +34,22 @@ carries any other value.
 
 ## Header registration
 
-Header registration is gentest's default: annotated declarations live in
-headers, and codegen writes registration sources that the build adds to the test
-target next to its own sources. Each input is a *scan slot*, and each slot gets
-one registration source. The option names say `textual` where they mean header
-registration.
+By default, gentest looks for tests declared in headers. Each input file
+has a *scan slot* with its own registration source. Compile the generated
+sources alongside your own.
 
-In this example, `tests/cases.cpp` includes `tests/cases.hpp`, which declares
-the annotated cases. The header is also listed as a slot of its own:
+Here, `tests/cases.cpp` includes `tests/cases.hpp`. Passing the header as
+a second input lets the generator find its tests even if the source stops
+including it.
 
 ```bash
 gentest_codegen \
   --source-root . \
   --tu-out-dir gen \
-  --textual-registration-output gen/tu_0000_cases.header_registration.gentest.cpp \
+  --header-registration-output gen/tu_0000_cases.header_registration.gentest.cpp \
   --scan-slot-kind authored-tu \
   --compile-context-id my_tests:tests/cases.cpp \
-  --textual-registration-output gen/tu_0001_cases.header_registration.gentest.cpp \
+  --header-registration-output gen/tu_0001_cases.header_registration.gentest.cpp \
   --scan-slot-kind fallback-header \
   --compile-context-id my_tests:tests/cases.hpp \
   --artifact-manifest gen/my_tests.artifact_manifest.json \
@@ -65,7 +64,7 @@ target, compiled with the same flags.
 | Option | Meaning |
 | --- | --- |
 | `--tu-out-dir <dir>` | Directory for generated files. Required. |
-| `--textual-registration-output <file>` | The registration source for one input. Repeat it once per input, in input order. |
+| `--header-registration-output <file>` | The registration source for one input. Repeat it once per input, in input order. |
 | `--scan-slot-kind <kind>` | `authored-tu` for a source file of the target, `fallback-header` for a header listed in the target's sources. Repeat it once per input. |
 | `--compile-context-id <id>` | The compile context of one input, recorded in the manifest. The bundled integrations pass `<target>:<source>`. Repeat it once per input. |
 | `--artifact-manifest <file>` | Where to write the artifact manifest. |
@@ -356,12 +355,6 @@ Codegen rejects these inputs. [Writing tests](writing_tests.md) and
 - Module registration: cases and fixture types that the module doesn't export.
   The inputs are primary module interface units; a manifest's `partition` is
   always `null`.
-
-## Removed options
-
-`--output`, `--template`, `--no-include-sources`, `--textual-wrapper-output`,
-`--artifact-owner-source`, and `--scan-deps-mode` are removed.
-[DEPRECATIONS.md](../DEPRECATIONS.md) lists what replaces them.
 
 ## Worker threads
 

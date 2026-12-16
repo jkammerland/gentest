@@ -1,8 +1,8 @@
 # Xmake
 
 Load the Lua helper from a [gentest installation](../install/linux.md).
-Use `kind = "textual"` (the default) for [header registration](../writing_tests.md)
-or `kind = "modules"` for [named modules](#named-modules).
+The helper uses [header registration](../writing_tests.md) by default.
+Set `kind = "modules"` for [named modules](#named-modules).
 
 ## Quick start
 
@@ -139,8 +139,7 @@ helper does not define the checkout's targets.
 `gentest_attach_codegen({...})` turns the current target into a gentest test
 executable. Call it inside a `target(...)` block with `set_kind("binary")`.
 
-For header registration (`kind = "textual"`), give `source`, `headerfiles`, or
-both:
+For header registration, give `source`, `headerfiles`, or both.
 
 - **Header-only.** List the annotated headers in `headerfiles` and leave out
   `source`. Codegen scans each header on its own.
@@ -166,7 +165,7 @@ target("my_tests")
 | Option | Meaning |
 | --- | --- |
 | `name` | Required. The target name. |
-| `kind` | `"textual"` (default) or `"modules"`. |
+| `kind` | `"headers"` (default) or `"modules"`. |
 | `output_dir` | Required. Directory for the generated files, relative to `project_root` or absolute. Use one directory per target. |
 | `headerfiles` | Annotated headers. |
 | `incremental` | Header-only suites with several headers reuse discovery results by default. Set to `false` to rescan all headers. |
@@ -248,7 +247,7 @@ out-of-line definitions, add `source = "tests/cases.cpp",` to the
 | Option | Meaning |
 | --- | --- |
 | `name` | Required. The target name. |
-| `kind` | `"textual"` (default) or `"modules"`. |
+| `kind` | `"headers"` (default) or `"modules"`. |
 | `defs` | Required. Mock definitions headers, or module interface units for modules. One or more. |
 | `output_dir` | Required. Directory for the generated files. |
 | `header_name` | Header registration: required. File name of the generated header that tests include. |

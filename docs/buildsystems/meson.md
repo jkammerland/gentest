@@ -1,7 +1,7 @@
 # Meson
 
 Use Meson for [tests declared in headers](../writing_tests.md).
-The `textual` helper builds one executable per suite and registers it with
+The gentest helper builds one executable per suite and registers it with
 `meson test`. For named modules, [choose another integration](downstream_consumers.md).
 
 ## Quick start
@@ -30,7 +30,7 @@ project('my_tests', 'cpp', default_options: ['cpp_std=c++20'])
 
 gentest_sp = subproject('gentest', default_options: ['build_self_tests=false'])
 
-gentest_textual_suites = [
+gentest_suites = [
   {
     'name': 'my_tests',
     'declaration_headers': ['tests/cases.hpp'],
@@ -38,7 +38,7 @@ gentest_textual_suites = [
   },
 ]
 
-subdir('subprojects/gentest/meson/textual')
+subdir('subprojects/gentest/meson')
 ```
 
 `tests/cases.hpp`:
@@ -69,19 +69,19 @@ meson compile -C build
 meson test \
   -C build \
   --print-errorlogs
-build/subprojects/gentest/meson/textual/my_tests --run=demo/addition
+meson test -C build my_tests --test-args="--run=demo/addition"
 ```
 
 ## Define suites and mocks
 
 Set these variables in the root `meson.build` before calling
-`subdir('subprojects/gentest/meson/textual')`.
+`subdir('subprojects/gentest/meson')`.
 
 | Variable | Contents |
 | --- | --- |
 | `gentest_sp` | The result of `subproject('gentest', ...)`. The name is fixed: the helper reads gentest's variables from it. |
-| `gentest_textual_suites` | A list with one dictionary per test executable. Optional. |
-| `gentest_textual_mocks` | A list with one dictionary per mock target. Optional. |
+| `gentest_suites` | A list with one dictionary per test executable. Optional. |
+| `gentest_mocks` | A list with one dictionary per mock target. Optional. |
 
 For multiple suites, follow the [complete Meson example](../../tests/downstream/meson_wrap_consumer).
 
@@ -93,9 +93,8 @@ For multiple suites, follow the [complete Meson example](../../tests/downstream/
   `meson.build`, for example `files('tests/main.cpp')`. The helper runs in a
   directory of the gentest subproject, so a plain string would name a file
   there.
-- All generated files land in one directory,
-  `<builddir>/subprojects/gentest/meson/textual/`. Give each entry its own
-  `name` (or `id`) and each mock its own `public_header`.
+- Give each target a unique `name`. If you override `id`, keep it unique too.
+  Give each mock a unique `public_header`.
 
 ## gentest's Meson options
 
@@ -133,7 +132,7 @@ that the `host-codegen` preset fetched (`_deps/fmt-src/include` next to
 
 ## Test executables
 
-Each dictionary in `gentest_textual_suites` creates one executable. It needs
+Each dictionary in `gentest_suites` creates one executable. It needs
 `source`, `declaration_headers`, or both:
 
 - **Header-only.** List the annotated headers in `declaration_headers` and
@@ -146,7 +145,7 @@ For out-of-line definitions in `tests/cases.cpp` and your own `main()`,
 use this configuration.
 
 ```meson
-gentest_textual_suites = [
+gentest_suites = [
   {
     'name': 'service_tests',
     'source': 'tests/cases.cpp',
@@ -161,13 +160,12 @@ gentest_textual_suites = [
 | --- | --- | --- |
 | `name` | required | Executable name, and the key in the lookup dictionaries. |
 | `id` | `name` | Used in generated file names and in the codegen target name `gen_<id>`. |
-| `kind` | `'textual'` | Any other value stops configuration. |
 | `declaration_headers` | `[]` | Annotated headers. |
 | `incremental` | `true` | Reuse discovery results for unchanged headers in a header-only suite with several headers. |
 | `source` | none | One `.cpp` file with out-of-line definitions. |
 | `main` | none | Extra sources as `files()` objects, such as your own `main()`. Without them, the executable takes `main()` from gentest's `gentest_main` library. |
 | `source_includes` | `[]` | Include directories for codegen and for the compiler. |
-| `mocks` | `[]` | Names of entries in `gentest_textual_mocks` to use. |
+| `mocks` | `[]` | Names of entries in `gentest_mocks` to use. |
 | `clang_args` | `[]` | Extra arguments for codegen only. |
 | `cpp_args` | `[]` | Extra arguments for the compiler only. |
 | `include_directories` | `[]` | `include_directories()` objects for the compiler. Codegen doesn't see them. |
@@ -207,7 +205,7 @@ for Meson's outer timeout (default 30).
 
 ## Mocks
 
-Each dictionary in `gentest_textual_mocks` creates a static library from one
+Each dictionary in `gentest_mocks` creates a static library from one
 mock definitions header (`defs`). A test executable uses it by listing its
 `name` in `mocks`: the executable links the library, and its codegen runs after
 the mock codegen. The Meson helper generates gentest mocks only; the gMock and
@@ -215,7 +213,7 @@ Trompeloeil backends need CMake. See [Mocks](../mock_generation.md) for
 writing mock definitions and expectations.
 
 ```meson
-gentest_textual_mocks = [
+gentest_mocks = [
   {
     'name': 'app_mocks',
     'defs': 'tests/mock_defs.hpp',
@@ -224,7 +222,7 @@ gentest_textual_mocks = [
   },
 ]
 
-gentest_textual_suites = [
+gentest_suites = [
   {
     'name': 'my_tests',
     'declaration_headers': ['tests/cases.hpp'],
@@ -233,7 +231,7 @@ gentest_textual_suites = [
   },
 ]
 
-subdir('subprojects/gentest/meson/textual')
+subdir('subprojects/gentest/meson')
 ```
 
 Write the mock definitions header and the test as in
@@ -244,7 +242,6 @@ Write the mock definitions header and the test as in
 | --- | --- | --- |
 | `name` | required | Static library name, and the name that `mocks` refers to. |
 | `id` | `name` | Used in generated file names and in the codegen target name `gen_<id>`. |
-| `kind` | `'textual'` | Any other value stops configuration. |
 | `defs` | required | The mock definitions header, one file. |
 | `public_header` | `<name>.hpp` | File name of the generated header that tests include. |
 | `source_includes` | `[]` | Include directories for codegen and for the compiler. |
@@ -264,12 +261,12 @@ your project's scope:
 
 | Variable | Value for each entry |
 | --- | --- |
-| `gentest_textual_suite_targets` | The test executable. |
-| `gentest_textual_suite_codegen_targets` | The codegen custom target that writes the registration sources and the artifact manifest. |
-| `gentest_textual_mock_targets` | The mock static library. |
-| `gentest_textual_mock_codegen_targets` | The mock codegen custom target. |
-| `gentest_textual_mock_codegen_dependencies` | A dependency that orders compilation after the mock codegen. Add it to your own targets that include a generated mock header. |
-| `gentest_textual_mock_public_headers` | The generated public header. |
+| `gentest_suite_targets` | The test executable. |
+| `gentest_suite_codegen_targets` | The codegen custom target that writes the registration sources and the artifact manifest. |
+| `gentest_mock_targets` | The mock static library. |
+| `gentest_mock_codegen_targets` | The mock codegen custom target. |
+| `gentest_mock_codegen_dependencies` | A dependency that orders compilation after the mock codegen. Add it to your own targets that include a generated mock header. |
+| `gentest_mock_public_headers` | The generated public header. |
 
 The gentest subproject also defines variables that you can read with
 `gentest_sp.get_variable('<name>')`:

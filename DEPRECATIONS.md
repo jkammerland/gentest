@@ -11,6 +11,10 @@ Other changes in each release are in [CHANGELOG.md](CHANGELOG.md).
 
 | Feature | Deprecated in | Status | Use instead |
 | --- | --- | --- | --- |
+| Bazel `gentest_attach_codegen_textual` and `gentest_add_mocks_textual` | Unreleased | Aliases until 3.0. | [`gentest_attach_codegen` and `gentest_add_mocks`](docs/buildsystems/bazel.md#rules). |
+| Meson `meson/textual` and `gentest_textual_*` variables | Unreleased | Supported until 3.0. | [`meson` and `gentest_*` variables](docs/buildsystems/meson.md#define-suites-and-mocks). |
+| Meson and Xmake `kind = "textual"` | Unreleased | Supported until 3.0. | Omit `kind` for header registration. |
+| `gentest_codegen --textual-registration-output` | Unreleased | Alias until 3.0. | [`--header-registration-output`](docs/codegen_artifact_protocols.md#header-registration). |
 | Member tests: annotated member functions of a fixture class | 2.0.0 | Works, without a warning. Removal is not scheduled. | Free-function tests, benchmarks, and jitters that take their fixtures as parameters. See [Fixtures](docs/fixtures.md). |
 | The `GENTEST_STRICT_FIXTURE` environment variable, read by `gentest_codegen` | 1.0.0 | Works, without a warning. Removal is not scheduled. | `gentest_codegen --strict-fixture`, or the `STRICT_FIXTURE` option of `gentest_attach_codegen()`. |
 
@@ -55,6 +59,6 @@ They are listed here so that maintainers keep them from coming back.
 | The installed `share/cmake/gentest/scan_inspector/` helper directory | `gentest_codegen --inspect-source`, and validation of mock and artifact manifests. The package-consumer test fails if an install contains this directory (`tests/cmake/scripts/CheckPackageConsumer.cmake`). |
 | Configure-time source-inspection probes in CMake | Codegen classifies sources and named modules itself. Mock manifests carry module data, and codegen writes the mock aggregate modules and the artifact manifests. |
 | CMake helpers that collected include directories and macros for scans | Codegen reads `compile_commands.json`. |
-| The `meson/*.in` generated-source skeletons | Codegen writes the `--textual-registration-output` and `--mock-public-header` files directly. `meson/textual/mock_anchor.cpp.in`, a one-line source that includes the generated mock header, remains. |
+| The `meson/*.in` generated-source skeletons | Codegen writes the `--header-registration-output` and `--mock-public-header` files directly. `meson/textual/mock_anchor.cpp.in`, a one-line source that includes the generated mock header, remains. |
 | The `xmake/templates/*.in` generated-source skeletons | Codegen writes the registration sources directly. |
 | Wrapper-source planning in Xmake and Bazel | Both compile your sources unchanged and add the generated registration sources. |
