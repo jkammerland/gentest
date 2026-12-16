@@ -914,7 +914,7 @@ void active_import_case();
 set(GENTEST_SCENARIO_FILE "${_active_import_header}")
 set(GENTEST_SCENARIO_CASES_A_PREFIX "#include \"active_import.hpp\"")
 _gentest_expect_fixture_build_failure("active_import" CODEGEN
-  "does not support textual sources with active named-module imports")
+  "does not support sources with active named-module imports")
 unset(GENTEST_SCENARIO_FILE)
 unset(GENTEST_SCENARIO_CASES_A_PREFIX)
 

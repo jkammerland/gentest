@@ -388,7 +388,7 @@ function(_gentest_prepare_tu_mode)
             if(_needs_module_scan)
                 set(_gentest_shim_preamble
 "// Keep registration support declarations before any import in the owner TU.
-// GCC rejects textual standard-library/runtime declarations after importing
+// GCC rejects standard-library/runtime declarations from headers after importing
 // the same declarations from a named module.
 #include <array>
 #include <chrono>
@@ -535,7 +535,7 @@ function(_gentest_prepare_header_declaration_mode)
         TU_SOURCE_ENTRIES ${GENTEST_TU_SOURCE_ENTRIES}
         TUS ${GENTEST_TUS}
         GENERATED_SOURCES ${_gentest_registration_cpp})
-    # Header-declaration registration is textual. Keep module scanning disabled
+    # For header registration, keep module scanning disabled
     # after copying the authored source properties.
     set_source_files_properties(${_gentest_registration_cpp} PROPERTIES CXX_SCAN_FOR_MODULES OFF)
 
@@ -1250,7 +1250,7 @@ function(gentest_attach_codegen target)
             "codegen. Pass concrete files via SOURCES=... instead. Offending entries: '${_gentest_skipped_genex_joined}'")
     endif()
 
-    # Ordinary textual targets may consist only of annotated headers. Their
+    # Targets with header registration may consist only of annotated headers. Their
     # generated registration sources are the target's translation units, so an
     # authored .cpp is not required; every header simply becomes a fallback
     # scan slot below. Named-module registration always owns an authored module
@@ -1283,7 +1283,6 @@ function(gentest_attach_codegen target)
         endif()
     endforeach()
 
-    # Ordinary textual targets use additive header-declaration registration.
     # Named-module test targets must select importer registration explicitly.
     # The only remaining TU transformation is private to explicit named-module
     # mock generation until that provider surface is emitted additively.
@@ -1311,7 +1310,7 @@ function(gentest_attach_codegen target)
     endif()
 
     if(_gentest_mode STREQUAL "header_declaration")
-        # This mode deliberately rejects textual TUs with active named-module
+        # This mode rejects sources with active named-module
         # imports. Disable CMake's module dependency scan and unity aggregation
         # for this target so GCC-only mapper/P1689 flags do not leak into its
         # compilation database and every authored slot keeps an exact clangd
@@ -1322,17 +1321,17 @@ function(gentest_attach_codegen target)
         set_property(TARGET ${target} PROPERTY UNITY_BUILD OFF)
     endif()
 
-    set(_gentest_textual_scan_sources ${_gentest_tus})
-    set(_gentest_textual_scan_source_entries ${_gentest_tu_source_entries})
-    set(_gentest_textual_scan_slot_kinds "")
+    set(_gentest_registration_scan_sources ${_gentest_tus})
+    set(_gentest_registration_scan_source_entries ${_gentest_tu_source_entries})
+    set(_gentest_registration_scan_slot_kinds "")
     foreach(_gentest_unused IN LISTS _gentest_tus)
-        list(APPEND _gentest_textual_scan_slot_kinds "authored-tu")
+        list(APPEND _gentest_registration_scan_slot_kinds "authored-tu")
     endforeach()
     if(_gentest_mode STREQUAL "header_declaration")
-        list(APPEND _gentest_textual_scan_sources ${_gentest_header_sources})
-        list(APPEND _gentest_textual_scan_source_entries ${_gentest_header_source_entries})
+        list(APPEND _gentest_registration_scan_sources ${_gentest_header_sources})
+        list(APPEND _gentest_registration_scan_source_entries ${_gentest_header_source_entries})
         foreach(_gentest_unused IN LISTS _gentest_header_sources)
-            list(APPEND _gentest_textual_scan_slot_kinds "fallback-header")
+            list(APPEND _gentest_registration_scan_slot_kinds "fallback-header")
         endforeach()
     endif()
 
@@ -1360,8 +1359,8 @@ function(gentest_attach_codegen target)
             TARGET ${target}
             TARGET_ID ${_gentest_target_id}
             OUTPUT_DIR "${GENTEST_OUTPUT_DIR}"
-            TUS ${_gentest_textual_scan_sources}
-            TU_SOURCE_ENTRIES ${_gentest_textual_scan_source_entries}
+            TUS ${_gentest_registration_scan_sources}
+            TU_SOURCE_ENTRIES ${_gentest_registration_scan_source_entries}
             OUT_OUTPUT_ROOT _gentest_output_root
             OUT_OUTPUT_DIR _gentest_output_dir
             OUT_REGISTRATION_CPP _gentest_generated_sources
@@ -1506,7 +1505,7 @@ function(gentest_attach_codegen target)
 
     set(_gentest_codegen_scan_inputs "")
     if(_gentest_mode STREQUAL "header_declaration")
-        set(_gentest_codegen_scan_inputs ${_gentest_textual_scan_sources})
+        set(_gentest_codegen_scan_inputs ${_gentest_registration_scan_sources})
     else()
         list(LENGTH _gentest_tus _gentest_tu_count)
         math(EXPR _gentest_last_tu "${_gentest_tu_count} - 1")
@@ -1612,9 +1611,9 @@ function(gentest_attach_codegen target)
     elseif(_gentest_mode STREQUAL "header_declaration")
         list(APPEND _command --tu-out-dir ${_gentest_output_dir})
         list(APPEND _command --artifact-manifest ${_gentest_artifact_manifest})
-        list(LENGTH _gentest_textual_scan_sources _gentest_slot_count)
+        list(LENGTH _gentest_registration_scan_sources _gentest_slot_count)
         if(GENTEST_CODEGEN_INCREMENTAL AND _gentest_slot_count GREATER 1)
-            _gentest_supports_incremental("${_gentest_codegen_target}" "${_gentest_codegen_executable}" _supports_incremental)
+            _gentest_supports_codegen_option(incremental "${_gentest_codegen_target}" "${_gentest_codegen_executable}" _supports_incremental)
             if(_supports_incremental)
                 list(APPEND _command --incremental)
             endif()
@@ -1623,13 +1622,19 @@ function(gentest_attach_codegen target)
         # A previous configuration may have cached more inputs or enabled reuse.
         set_property(TARGET ${target} APPEND PROPERTY ADDITIONAL_CLEAN_FILES "${_gentest_output_dir}/.gentest-discovery")
 
+        _gentest_supports_codegen_option(header-registration-output "${_gentest_codegen_target}" "${_gentest_codegen_executable}" _header_output)
+        if(_header_output)
+            set(_registration_option --header-registration-output)
+        else()
+            set(_registration_option --textual-registration-output)
+        endif()
         foreach(_gentest_registration_cpp IN LISTS _gentest_generated_sources)
-            list(APPEND _command --textual-registration-output ${_gentest_registration_cpp})
+            list(APPEND _command ${_registration_option} ${_gentest_registration_cpp})
         endforeach()
         foreach(_gentest_context_id IN LISTS _gentest_compile_context_ids)
             list(APPEND _command --compile-context-id "${_gentest_context_id}")
         endforeach()
-        foreach(_gentest_slot_kind IN LISTS _gentest_textual_scan_slot_kinds)
+        foreach(_gentest_slot_kind IN LISTS _gentest_registration_scan_slot_kinds)
             list(APPEND _command --scan-slot-kind "${_gentest_slot_kind}")
         endforeach()
     else()
@@ -1726,7 +1731,7 @@ function(gentest_attach_codegen target)
     set_property(TARGET ${target} PROPERTY GENTEST_CODEGEN_EXTRA_DEPENDS "")
     set(_gentest_codegen_input_dependencies ${_gentest_tus})
     if(_gentest_mode STREQUAL "header_declaration")
-        set(_gentest_codegen_input_dependencies ${_gentest_textual_scan_sources})
+        set(_gentest_codegen_input_dependencies ${_gentest_registration_scan_sources})
     endif()
     set(_gentest_custom_command_args
         OUTPUT ${_gentest_codegen_outputs}
@@ -1785,7 +1790,7 @@ function(gentest_attach_codegen target)
     elseif(_gentest_mode STREQUAL "header_declaration")
         set(_gentest_manifest_validation_stamp "${_gentest_output_dir}/${_gentest_target_id}.artifact_manifest.validated")
         set(_gentest_manifest_source_kinds "")
-        foreach(_gentest_unused IN LISTS _gentest_textual_scan_sources)
+        foreach(_gentest_unused IN LISTS _gentest_registration_scan_sources)
             list(APPEND _gentest_manifest_source_kinds "cxx-header-declaration-registration")
         endforeach()
         _gentest_make_artifact_manifest_validation_args(
@@ -1799,11 +1804,11 @@ function(gentest_attach_codegen target)
             REQUIRES_MODULE_SCAN "OFF"
             INCLUDES_AUTHORED_SOURCE "OFF"
             REPLACES_AUTHORED_SOURCE "OFF"
-            SOURCES ${_gentest_textual_scan_sources}
+            SOURCES ${_gentest_registration_scan_sources}
             SOURCE_KINDS ${_gentest_manifest_source_kinds}
             REGISTRATION_OUTPUTS ${_gentest_generated_sources}
             COMPILE_CONTEXT_IDS ${_gentest_compile_context_ids}
-            SCAN_SLOT_KINDS ${_gentest_textual_scan_slot_kinds}
+            SCAN_SLOT_KINDS ${_gentest_registration_scan_slot_kinds}
             SOURCE_REGISTRATION_OUTPUTS ${_gentest_generated_sources}
             OUT_ARGS _gentest_manifest_validation_args)
         _gentest_add_artifact_manifest_validation_command(

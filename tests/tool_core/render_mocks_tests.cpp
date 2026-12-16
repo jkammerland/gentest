@@ -395,7 +395,7 @@ int main() {
         cls.definition_module_name    = "fixture.service";
         const MockRenderResult result = gentest::codegen::render::render_mocks(mock_options(MockBackend::Trompeloeil), {std::move(cls)});
         t.expect(!result.error.empty(), "trompeloeil backend rejects named-module mocks");
-        t.contains(result.error, "only supports header/textual mock targets", "trompeloeil backend diagnoses named modules");
+        t.contains(result.error, "only supports header-based mock targets", "trompeloeil backend diagnoses named modules");
     }
 
     {
