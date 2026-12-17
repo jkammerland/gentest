@@ -16,15 +16,14 @@ import time
 import bench_frameworks as frameworks
 import bench_mixed_suite as mixed
 from bench_developer_cycle import new_ninja_lines, ninja_actions, read_ninja_log, replace_once
-from bench_module_registration import run
+from bench_module_registration import run, verify_registration_imports
 
 PROJECT = Path(__file__).parent / "bench_workloads/module_targets"
 
 
 def generate(src: Path, args: argparse.Namespace, layout: str) -> None:
     src.mkdir()
-    for name in ("CMakeLists.txt", "registration.cppm", "import.cpp.in"):
-        shutil.copyfile(PROJECT / name, src / name)
+    shutil.copyfile(PROJECT / "CMakeLists.txt", src / "CMakeLists.txt")
 
     # Include the same fixture definition inside each exported namespace.
     basket = frameworks.without_includes((mixed.WORKLOAD / "basket.hpp").read_text())
@@ -69,7 +68,7 @@ def account(outputs: list[str], log: str, step: str, layout: str, targets: list[
     if log.count("using CMake module 'gentest'") != expected_imports:
         raise RuntimeError(f"{step}: expected one shared gentest import per discovery")
     if cold and layout == "registration":
-        expected.extend(("CMakeFiles/registration.cppm.o", "CMakeFiles/bench_registration.pcm"))
+        expected.extend(("CMakeFiles/registration.cppm.o", "CMakeFiles/gentest_registration.pcm"))
     if step == "body":
         expected.extend(("suite_1/gentest_cases_000.cpp.o", "suite_1/gentest_scale"))
     if scans:
@@ -81,7 +80,7 @@ def account(outputs: list[str], log: str, step: str, layout: str, targets: list[
                 stem = f"{target}/gentest_cases_{i:03}"
                 registration = f"{target}/tu_{i:04}_gentest_cases_{i:03}.registration.gentest.cpp"
                 expected.extend((stem + ".cpp.o", stem + ".cppm.o", f"{target}/orders{i:03}.pcm", registration))
-                expected.append(f"{target}/import_{i:03}.cpp.o" if layout == "registration" else registration + ".o")
+                expected.append(registration + ".o")
 
     actual = [f"{n.split('/')[0]}/{Path(n).name}" for n in outputs
               if not Path(n).is_absolute() and n.endswith((".o", ".pcm", ".registration.gentest.cpp", "/gentest_scale"))]
@@ -128,6 +127,7 @@ def measure(root: Path, args: argparse.Namespace, layout: str, jobs: int, toolch
             account(outputs, log, step, layout, targets, args.shards)
             if step != "noop":
                 for suite in targets:
+                    verify_registration_imports(build / suite, args.shards, layout == "registration")
                     mixed.verify(build / suite, "gentest", args.shards * args.groups_per_file)
     return timings
 

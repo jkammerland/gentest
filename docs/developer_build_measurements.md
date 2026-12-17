@@ -375,6 +375,7 @@ python3 scripts/bench_native_suite.py \
     --gentest-prefix "$GENTEST_PREFIX" \
     --codegen "$GENTEST_PREFIX/bin/gentest_codegen" \
     --groups 24 \
+    --shared-registration \
     --jobs 8 \
     --samples 3 \
     --output native-suite.json
@@ -390,9 +391,12 @@ a suite fixture, a coroutine, exceptions, assertions and matchers.
 | `headers` | Header including `gentest/runner.h` | Ordinary source with standard headers |
 | `modules` | Named module interface | Implementation unit with standard headers |
 | `modules-std` | Same interface | Implementation unit importing `std` |
+| `modules-shared` | Same interface | Same as `modules-std`, with [shared registration](modules.md#share-registration-code-across-executables) |
 
 Compare `headers` with `modules-std` for the overall difference. Compare
-the two module layouts to isolate the effect of replacing standard headers.
+`modules` with `modules-std` to isolate the effect of replacing standard headers.
+The optional `--shared-registration` flag adds `modules-shared` so you can
+measure the extra target against `modules-std`.
 Add `--reuse-modules` to measure [module reuse](modules.md#module-build-performance).
 On the rename, the benchmark checks that the generator reused the compiled
 `gentest` module and discovered only the changed interface again.
@@ -440,11 +444,12 @@ rebuilt and runs the tests outside the timer.
 | `full` | Imports `gentest` | Imports `gentest` | Headers |
 | `body` | Declarations only | Imports `gentest` | Headers |
 | `assertions` | Declarations only | Imports `gentest.assertions` | Headers |
-| `registration` | Declarations only | Imports `gentest.assertions` | Experimental shared module |
+| `registration` | Declarations only | Imports `gentest.assertions` | Shared module |
 
 All implementations import `std` and include `<cstdio>` to record which
-cases ran. The [registration module](../scripts/bench_workloads/module_targets/registration.cppm)
-is specific to this benchmark's synchronous tests and local fixtures.
+cases ran. Compare `assertions` with `registration` to isolate the cost of
+compiling the [registration support](../cmake/gentest/registration.cppm)
+once across all executables.
 
 ### Compare the repository's tests
 

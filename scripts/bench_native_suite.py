@@ -15,10 +15,11 @@ import tempfile
 import time
 
 from bench_developer_cycle import new_ninja_lines, ninja_actions, read_ninja_log, replace_once
-from bench_module_registration import run
+from bench_module_registration import run, verify_registration_imports
 
 WORKLOAD = Path(__file__).parent / "bench_workloads/native_suite"
 LAYOUTS = ("headers", "modules", "modules-std")
+STD_LAYOUTS = ("modules-std", "modules-shared")
 STANDARD = ("algorithm", "array", "coroutine", "numeric", "stdexcept", "string", "vector")
 
 
@@ -38,9 +39,9 @@ def generate(src: Path, layout: str, groups: int) -> None:
             suffix = ".hpp"
         else:
             interface = f"export module {name};\nimport gentest;\n\nexport namespace"
-            prefix = "" if layout == "modules-std" else f"module;\n{includes}\n"
+            prefix = "" if layout in STD_LAYOUTS else f"module;\n{includes}\n"
             body = f"{prefix}module {name};\nimport gentest;\nimport gentest.bench_util;\n"
-            if layout == "modules-std":
+            if layout in STD_LAYOUTS:
                 body += "import std;\n"
             suffix = ".cppm"
         (src / (name + suffix)).write_text(f"{interface} {name} {{\n{declarations}}}\n")
@@ -94,9 +95,13 @@ def account(actions: list[dict], layout: str, step: str, groups: int) -> dict:
         raise RuntimeError(f"{step}: missing link")
     if step == "clean":
         expected_interfaces = 0 if layout == "headers" else groups
+        if layout == "modules-shared":
+            expected_interfaces += 1
+            if interfaces.count("registration.cppm.o") != 1 or sum(n.endswith("/gentest_registration.pcm") for n in outputs) != 1:
+                raise RuntimeError("Missing shared registration module")
         if len(interfaces) != expected_interfaces or len(registrations) != groups:
             raise RuntimeError(f"Unexpected compilation: {objects}")
-        if len(std) != int(layout == "modules-std") or (layout == "headers" and bmis):
+        if len(std) != int(layout in STD_LAYOUTS) or (layout == "headers" and bmis):
             raise RuntimeError(f"Unexpected module dependencies: {bmis}")
     if step in ("clean", "all-bodies"):
         if sorted(bodies) != sorted(f"orders{i:03}.cpp.o" for i in range(groups)):
@@ -167,6 +172,8 @@ def sample(root: Path, layout: str, args: argparse.Namespace, settings: dict) ->
         stats = account(actions, layout, step, args.groups)
         if reuse:
             stats["discovery_hits"] = verify_reuse(log, step, args.groups)
+        if layout != "headers":
+            verify_registration_imports(build, args.groups, layout == "modules-shared")
         verify_run(build / "suite", args.groups, step == "declaration")
         results[step] = dict(wall_s=wall, **stats)
         print(f"{layout:13} {step:12} {wall:8.3f}s  codegen {stats['codegen_s']:7.3f}s", flush=True)
@@ -178,6 +185,7 @@ def main() -> None:
     parser.add_argument("--gentest-prefix", type=Path, required=True)
     parser.add_argument("--codegen", type=Path)
     parser.add_argument("--reuse-modules", action="store_true", help="Require module and discovery reuse on Linux")
+    parser.add_argument("--shared-registration", action="store_true", help="Also compare shared registration with import std")
     parser.add_argument("--groups", type=int, default=24)
     parser.add_argument("--jobs", type=int, default=8)
     parser.add_argument("--samples", type=int, default=3)
@@ -194,18 +202,19 @@ def main() -> None:
     samples = []
     report = dict(groups=args.groups, jobs=args.jobs, samples=samples, settings={}, platform=platform.platform(),
                   cmake=run(["cmake", "--version"]).splitlines()[0], ninja=run(["ninja", "--version"]).strip())
+    layouts = (*LAYOUTS, "modules-shared") if args.shared_registration else LAYOUTS
     for i in range(args.samples):
         # Rotate which layout gets the first build of each sample.
-        offset = i % len(LAYOUTS)
+        offset = i % len(layouts)
         samples.append({})
-        for layout in LAYOUTS[offset:] + LAYOUTS[:offset]:
+        for layout in layouts[offset:] + layouts[:offset]:
             with tempfile.TemporaryDirectory() as work:
                 samples[-1][layout] = sample(Path(work), layout, args, report["settings"])
             args.output.write_text(json.dumps(report, indent=2) + "\n")
 
-    print("median wall seconds", *LAYOUTS)
+    print("median wall seconds", *layouts)
     for step in samples[0]["headers"]:
-        print(step, *(f"{statistics.median(s[layout][step]['wall_s'] for s in samples):.3f}" for layout in LAYOUTS))
+        print(step, *(f"{statistics.median(s[layout][step]['wall_s'] for s in samples):.3f}" for layout in layouts))
 
 
 if __name__ == "__main__":

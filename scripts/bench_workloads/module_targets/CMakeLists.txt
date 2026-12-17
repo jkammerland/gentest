@@ -8,9 +8,7 @@ set(CMAKE_CXX_SCAN_FOR_MODULES ON)
 find_package(gentest CONFIG REQUIRED)
 
 if(LAYOUT STREQUAL "registration")
-    add_library(registration STATIC)
-    target_sources(registration PUBLIC FILE_SET CXX_MODULES FILES registration.cppm)
-    target_link_libraries(registration PRIVATE gentest::gentest_runtime)
+    gentest_add_registration_module(registration)
 endif()
 
 foreach(index RANGE 1 ${SUITES})

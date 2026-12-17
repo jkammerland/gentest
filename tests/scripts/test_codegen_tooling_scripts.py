@@ -307,9 +307,9 @@ class ModuleTargetTests(unittest.TestCase):
     def test_second_target_reuses_providers_and_registration_module(self) -> None:
         outputs = ["suite_2/gentest_scale", "suite_2/gentest_cases_000.cpp.o",
                    "suite_2/gentest_cases_000.cppm.o", "suite_2/orders000.pcm",
-                   "suite_2/tu_0000_gentest_cases_000.registration.gentest.cpp", "suite_2/import_000.cpp.o"]
+                   "suite_2/tu_0000_gentest_cases_000.registration.gentest.cpp", "suite_2/tu_0000_gentest_cases_000.registration.gentest.cpp.o"]
         bench_module_targets.account(outputs, "", "second", "registration", ["suite_2"], 1)
-        for extra in ("gentest.bmi", "CMakeFiles/bench_registration.pcm", "suite_1/import_000.cpp.o"):
+        for extra in ("gentest.bmi", "CMakeFiles/gentest_registration.pcm", "suite_1/tu_0000_gentest_cases_000.registration.gentest.cpp.o"):
             with self.subTest(extra=extra), self.assertRaises(RuntimeError):
                 bench_module_targets.account([*outputs, extra], "", "second", "registration", ["suite_2"], 1)
         with self.assertRaises(RuntimeError):

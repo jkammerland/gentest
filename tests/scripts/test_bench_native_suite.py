@@ -16,7 +16,7 @@ def edge(*outputs):
 class NativeSuiteTests(unittest.TestCase):
     def test_only_the_preludes_differ(self):
         with tempfile.TemporaryDirectory() as work:
-            for layout in suite.LAYOUTS:
+            for layout in (*suite.LAYOUTS, "modules-shared"):
                 src = Path(work) / layout
                 suite.generate(src, layout, 2)
                 for name in ("orders000", "orders001"):
@@ -25,10 +25,10 @@ class NativeSuiteTests(unittest.TestCase):
                     body = (src / (name + ".cpp")).read_text()
                     self.assertIn("void subtotal(int quantity);", declaration)
                     self.assertIn("co_await gentest::async::yield()", body)
-                    self.assertEqual("import std;" in body, layout == "modules-std")
-                    self.assertEqual("#include <vector>" in body, layout != "modules-std")
+                    self.assertEqual("import std;" in body, layout in ("modules-std", "modules-shared"))
+                    self.assertEqual("#include <vector>" in body, layout not in ("modules-std", "modules-shared"))
                     self.assertEqual("import gentest;" in declaration, layout != "headers")
-                    if layout == "modules-std":
+                    if layout in ("modules-std", "modules-shared"):
                         self.assertNotIn("#include", body + declaration)
 
                     marker = f"namespace {name} {{"
@@ -47,9 +47,28 @@ class NativeSuiteTests(unittest.TestCase):
         self.assertEqual(stats["codegen_s"], 0.1)
         self.assertEqual(stats["object_s"], 0.3)
         self.assertEqual(stats["imported_bmis"], 3)
+        shared = edge("CMakeFiles/registration.cppm.o", "CMakeFiles/gentest_registration.pcm")
+        self.assertEqual(suite.account([*native, shared], "modules-shared", "clean", 1)["interfaces"], 2)
+        for invalid in (native, [*native, shared, shared], [*native, edge("registration.cppm.o")]):
+            with self.assertRaisesRegex(RuntimeError, "Missing shared registration module"):
+                suite.account(invalid, "modules-shared", "clean", 1)
         for layout, invalid in (("modules-std", actions), ("modules", native)):
             with self.assertRaisesRegex(RuntimeError, "module dependencies"):
                 suite.account(invalid, layout, "clean", 1)
+
+    def test_every_generated_source_imports_the_selected_provider(self):
+        with tempfile.TemporaryDirectory() as work:
+            build = Path(work)
+            generated = build / "gentest/suite"
+            generated.mkdir(parents=True)
+            with self.assertRaises(RuntimeError):
+                suite.verify_registration_imports(build, 1, True)
+            (generated / "tu_0000.registration.gentest.cpp").write_text("import gentest_registration;\n")
+            suite.verify_registration_imports(build, 1, True)
+            (generated / "tu_0001.registration.gentest.cpp").write_text("import orders001;\n")
+            for shared in (False, True):
+                with self.assertRaises(RuntimeError):
+                    suite.verify_registration_imports(build, 2, shared)
 
     def test_reuse_requires_the_provider_and_every_unchanged_interface(self):
         provider = "reused precompiled module 'gentest'\n"
