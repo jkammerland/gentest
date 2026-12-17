@@ -16,4 +16,10 @@ void plain_sync_case() {
     gentest::expect(captured.stdout_text.empty() && captured.stderr_text.empty());
 }
 
+template <class T>
+[[using gentest: test, template(T, int, long)]]
+void typed() {
+    gentest::expect_eq(T{2}, T{1} + T{1});
+}
+
 } // namespace public_module_surface::sync_cases
