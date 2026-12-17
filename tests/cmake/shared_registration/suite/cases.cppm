@@ -6,8 +6,9 @@ export module lifecycle;
 import gentest;
 
 export namespace lifecycle {
-inline int global_setups, global_teardowns, suite_setups, suite_teardowns;
-inline int local_setups, local_teardowns, calls, benches, jitters;
+inline bool fail_async;
+inline int  global_setups, global_teardowns, suite_setups, suite_teardowns;
+inline int  local_setups, local_teardowns, calls, benches, jitters;
 
 struct [[gentest::fixture(global)]] Global : gentest::FixtureSetup, gentest::FixtureTearDown {
     void setUp() override { ++global_setups; }
@@ -30,13 +31,16 @@ struct Local : gentest::AsyncFixtureSetup, gentest::AsyncFixtureTearDown {
     }
 };
 
-[[using gentest: test, parameters(value, 1, 2)]]
+[[using gentest: test("std::check"), parameters(value, 1, 2)]]
 gentest::awaitable<void> check(Suite &, Local &, int value) {
     co_await gentest::async::yield();
     gentest::expect_true(value == 1 || value == 2);
     gentest::expect_eq(suite_setups, 1);
     gentest::expect_eq(local_setups, local_teardowns + 1);
     ++calls;
+    if (fail_async) {
+        gentest::require_eq(value, 2);
+    }
 }
 
 [[using gentest: test, parameters(value, 3, 4)]]

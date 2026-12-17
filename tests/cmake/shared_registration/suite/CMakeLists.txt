@@ -1,20 +1,25 @@
 add_executable(${suite} main.cpp)
-target_sources(${suite} PRIVATE FILE_SET cases TYPE CXX_MODULES
-    FILES cases.cppm)
 target_link_libraries(${suite} PRIVATE gentest::gentest)
 
-# The registration target supplies the C++23 requirement to this consumer.
-if(suite STREQUAL "second")
-    set_property(TARGET ${suite} PROPERTY CXX_STANDARD 20)
+# Only the first consumer changes size when reconfiguring the same tree.
+if(suite STREQUAL "first")
+    set(count ${FIRST_COUNT})
+else()
+    set(count 13)
+    set_property(TARGET ${suite} PROPERTY CXX_STANDARD 23)
 endif()
 
-set(options)
-if(INVALID_CASE STREQUAL "wrong_target")
-    list(APPEND options REGISTRATION_MODULE gentest::gentest_runtime)
-elseif(INVALID_CASE STREQUAL "missing_target")
-    list(APPEND options REGISTRATION_MODULE)
-elseif(NOT suite STREQUAL "ordinary")
-    list(APPEND options REGISTRATION_MODULE test_support)
-endif()
-gentest_attach_codegen(${suite} MODULE_REGISTRATION FILE_SET cases ${options}
+set(interfaces cases.cppm fallback.cppm)
+math(EXPR extra_count "${count} - 2")
+foreach(index RANGE 1 ${extra_count})
+    file(CONFIGURE OUTPUT "${CMAKE_CURRENT_SOURCE_DIR}/extra${index}.cppm" CONTENT [=[
+export module extra@index@;
+
+export [[gentest::test]] void extra_case_@index@() {}
+]=] @ONLY)
+    list(APPEND interfaces "extra${index}.cppm")
+endforeach()
+
+target_sources(${suite} PRIVATE FILE_SET cases TYPE CXX_MODULES FILES ${interfaces})
+gentest_attach_codegen(${suite} MODULE_REGISTRATION FILE_SET cases
     OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")

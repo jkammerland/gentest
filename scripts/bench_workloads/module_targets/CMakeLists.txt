@@ -7,10 +7,6 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_CXX_SCAN_FOR_MODULES ON)
 find_package(gentest CONFIG REQUIRED)
 
-if(LAYOUT STREQUAL "registration")
-    gentest_add_registration_module(registration)
-endif()
-
 foreach(index RANGE 1 ${SUITES})
     add_subdirectory(suite_${index})
 endforeach()

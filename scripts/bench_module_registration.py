@@ -26,13 +26,18 @@ def run(command: list[str], *, env: dict[str, str] | None = None) -> str:
     return result.stdout
 
 
-def verify_registration_imports(build: Path, count: int, shared: bool) -> None:
-    # Linking the provider alone builds its module even if no wrapper imports it.
+def plans_registration_module(build: Path) -> bool:
+    # Each benchmark tree has one layout and the same interface count per executable.
+    return "registration.cppm.o" in (build / "build.ninja").read_text()
+
+
+def verify_registration_imports(build: Path, count: int, private_module: bool) -> None:
+    # Ninja can compile the module even if no wrapper imports it.
     sources = list(build.glob("gentest/*/tu_*.registration.gentest.cpp"))
     if len(sources) != count:
         raise RuntimeError(f"Expected {count} registration sources under {build}, got {len(sources)}")
     for source in sources:
-        if ("import gentest_registration;" in source.read_text().splitlines()) != shared:
+        if ("import gentest_registration;" in source.read_text().splitlines()) != private_module:
             raise RuntimeError(f"Unexpected registration imports in {source}")
 
 

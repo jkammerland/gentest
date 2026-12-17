@@ -16,7 +16,7 @@ import time
 import bench_frameworks as frameworks
 import bench_mixed_suite as mixed
 from bench_developer_cycle import new_ninja_lines, ninja_actions, read_ninja_log, replace_once
-from bench_module_registration import run, verify_registration_imports
+from bench_module_registration import plans_registration_module, run, verify_registration_imports
 
 PROJECT = Path(__file__).parent / "bench_workloads/module_targets"
 
@@ -41,12 +41,13 @@ def generate(src: Path, args: argparse.Namespace, layout: str) -> None:
                 raise ValueError(f"Unexpected imports in {interface}")
             if layout != "full":
                 text = text.replace("import gentest;\n", "")
-            if layout in ("assertions", "registration"):
+            if layout == "assertions":
                 replace_once(interface.with_suffix(".cpp"), "import gentest;", "import gentest.assertions;")
             interface.write_text(text)
 
 
-def account(outputs: list[str], log: str, step: str, layout: str, targets: list[str], shards: int) -> None:
+def account(outputs: list[str], log: str, step: str, layout: str, targets: list[str], shards: int,
+            private_module: bool = False) -> None:
     if step == "noop" and outputs:
         raise RuntimeError(f"Unchanged build did work: {outputs}")
     if "module precompile command for 'gentest'" in log or "module precompile command for 'gentest.assertions'" in log:
@@ -67,13 +68,13 @@ def account(outputs: list[str], log: str, step: str, layout: str, targets: list[
     expected_imports = len(targets) if scans and layout == "full" else 0
     if log.count("using CMake module 'gentest'") != expected_imports:
         raise RuntimeError(f"{step}: expected one shared gentest import per discovery")
-    if cold and layout == "registration":
-        expected.extend(("CMakeFiles/registration.cppm.o", "CMakeFiles/gentest_registration.pcm"))
     if step == "body":
         expected.extend(("suite_1/gentest_cases_000.cpp.o", "suite_1/gentest_scale"))
     if scans:
         for target in targets:
             expected.append(f"{target}/gentest_scale")
+            if private_module and step != "fixture":
+                expected.extend((f"{target}/registration.cppm.o", f"{target}/gentest_registration.pcm"))
             if layout == "full" and step != "fixture":
                 expected.extend((f"{target}/gentest_import.cpp.o", f"{target}/gentest_import_std.cpp.o"))
             for i in range(shards):
@@ -99,8 +100,10 @@ def measure(root: Path, args: argparse.Namespace, layout: str, jobs: int, toolch
         build = root / tree
         run(["cmake", "-S", str(src), "-B", str(build), "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release",
              "-DCMAKE_CXX_COMPILER_LAUNCHER=", f"-DCMAKE_PREFIX_PATH={args.gentest_prefix}",
-             f"-DGENTEST_CODEGEN_EXECUTABLE={args.codegen}", f"-DSUITES={args.targets}", f"-DGENTEST_CODEGEN_JOBS={args.codegen_jobs}",
-             f"-DLAYOUT={layout}"])
+             f"-DGENTEST_CODEGEN_EXECUTABLE={args.codegen}", f"-DSUITES={args.targets}", f"-DGENTEST_CODEGEN_JOBS={args.codegen_jobs}"])
+        private_module = plans_registration_module(build)
+        if toolchain.setdefault("private_registration_module", private_module) != private_module:
+            raise RuntimeError("Registration strategy changed across builds")
         for line in (build / "settings.txt").read_text().splitlines():
             key, value = line.split("=", 1)
             if toolchain.setdefault(key, value) != value:
@@ -124,10 +127,10 @@ def measure(root: Path, args: argparse.Namespace, layout: str, jobs: int, toolch
             timings[step] = time.perf_counter() - start
             actions = ninja_actions(new_ninja_lines(before, read_ninja_log(build)))
             outputs = [name for edge in actions for name in edge["outputs"]]
-            account(outputs, log, step, layout, targets, args.shards)
+            account(outputs, log, step, layout, targets, args.shards, private_module)
             if step != "noop":
                 for suite in targets:
-                    verify_registration_imports(build / suite, args.shards, layout == "registration")
+                    verify_registration_imports(build / suite, args.shards, private_module)
                     mixed.verify(build / suite, "gentest", args.shards * args.groups_per_file)
     return timings
 
@@ -152,7 +155,7 @@ def main() -> None:
         parser.error("Use at least two targets and positive counts")
     report = {"settings": vars(args), "toolchain": {"ninja": run(["ninja", "--version"]).strip()}, "samples_s": {}, "median_s": {}}
     for jobs in args.jobs:
-        samples = {layout: [] for layout in ("full", "body", "assertions", "registration")}
+        samples = {layout: [] for layout in ("full", "body", "assertions")}
         for i in range(args.samples):
             order = list(samples)
             offset = i % len(order)

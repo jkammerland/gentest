@@ -148,9 +148,9 @@ struct gentest_local_cleanup {
             // The assertion API already recorded its full diagnostic.
             if (!pending) pending = std::current_exception();
         } catch (const ::gentest::assertion &e) {
-            ::gentest::detail::record_failure(std::string("fixture teardown failed: ") + e.message());
+            ::gentest::detail::record_failure(std::string("fixture teardown failed: ").append(e.message()));
         } catch (const std::exception &e) {
-            ::gentest::detail::record_failure(std::string("fixture teardown failed: ") + e.what());
+            ::gentest::detail::record_failure(std::string("fixture teardown failed: ").append(e.what()));
         } catch (...) {
             ::gentest::detail::record_failure("fixture teardown failed: unknown exception");
         }

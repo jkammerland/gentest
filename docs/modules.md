@@ -414,39 +414,6 @@ The package configuration file must find gentest first with
 `find_dependency(gentest CONFIG REQUIRED)`. [Installing mocks](mock_generation.md#install-and-export-a-mock-target) shows
 the rest of the packaging steps.
 
-## Share registration code across executables
-
-If your project has many test modules, you can compile the support code
-for registering cases once. This can speed up clean builds and edits to
-shared fixtures. It requires a native Linux build with Clang, Ninja,
-CMake 4.5 or later and C++23 `import std;`.
-
-```cmake
-cmake_minimum_required(VERSION 4.5)
-project(shop_tests LANGUAGES CXX)
-
-set(CMAKE_CXX_STANDARD 23)
-set(CMAKE_CXX_EXTENSIONS OFF)
-find_package(gentest CONFIG REQUIRED)
-
-gentest_add_registration_module(test_support)
-
-foreach(suite IN ITEMS checkout catalog)
-    add_executable(${suite}_tests)
-    target_sources(${suite}_tests PRIVATE
-        FILE_SET cases TYPE CXX_MODULES FILES ${suite}.cppm)
-    target_link_libraries(${suite}_tests PRIVATE
-        gentest::gentest gentest::gentest_main)
-    gentest_attach_codegen(${suite}_tests
-        MODULE_REGISTRATION
-        FILE_SET cases
-        REGISTRATION_MODULE test_support)
-endforeach()
-```
-
-Use the same compiler settings for the support target and the executables
-that share it. Your test files keep their usual imports.
-
 ## CMake reference
 
 ### `gentest_attach_codegen()` with `MODULE_REGISTRATION`
@@ -455,7 +422,6 @@ that share it. Your test files keep their usual imports.
 gentest_attach_codegen(<target>
   MODULE_REGISTRATION
   FILE_SET <name>
-  [REGISTRATION_MODULE <target>]
   [OUTPUT_DIR <dir>]
   [CLANG_ARGS <arg>...]
   [DEPENDS <dependency>...]
@@ -466,7 +432,6 @@ gentest_attach_codegen(<target>
 | Argument | When to use it |
 |---|---|
 | `FILE_SET` | Select the [primary interfaces](#what-the-file-set-can-contain) to scan. |
-| `REGISTRATION_MODULE` | Use a [shared registration target](#share-registration-code-across-executables). |
 | `OUTPUT_DIR` | Choose a unique concrete directory per target. Multi-config builds add a directory per configuration. |
 | `CLANG_ARGS` | Pass extra flags only to the code generator's Clang parser. |
 | `DEPENDS` | Wait for targets or files such as generated headers. |

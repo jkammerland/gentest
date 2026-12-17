@@ -10,58 +10,111 @@ gentest_public_module_dependency_cache_args(_deps)
 
 set(_build "${BUILD_ROOT}/shared_registration")
 file(REMOVE_RECURSE "${_build}")
-set(_configure "${CMAKE_COMMAND}" -G Ninja -S "${SOURCE_DIR}"
+set(_configure "${CMAKE_COMMAND}" -G Ninja -S "${SOURCE_DIR}" -B "${_build}"
     "-DCMAKE_CXX_COMPILER=${_clangxx}" "-DCMAKE_CXX_COMPILER_CLANG_SCAN_DEPS=${_target_scan_deps}"
     "-DCMAKE_MAKE_PROGRAM=${_ninja}" "-DCMAKE_BUILD_TYPE=${BUILD_TYPE}" ${_deps}
     "-DCMAKE_PREFIX_PATH=${_pm_install_prefix}" "-DGENTEST_CODEGEN_EXECUTABLE=${PROG}")
-gentest_check_run_or_fail(COMMAND ${_configure} -B "${_build}")
-if(EXISTS "${_build}/no_std_module")
-  gentest_skip_test("shared registration requires a standard library module")
-  return()
-endif()
+set(_command "${CMAKE_COMMAND}" --build "${_build}" --target first second)
 
-# The unmodified target must still use the header path in the same project.
-set(_command "${CMAKE_COMMAND}" --build "${_build}" --target first second ordinary)
-gentest_check_run_or_fail(COMMAND ${_command})
-foreach(suite IN ITEMS first second ordinary)
-  file(READ "${_build}/${suite}/generated/tu_0000_cases.registration.gentest.cpp" importer)
-  if(suite STREQUAL "ordinary")
-    if(importer MATCHES "import gentest_registration" OR NOT importer MATCHES "generated_runtime[.]h")
-      message(FATAL_ERROR "Default registration changed: ${importer}")
+function(check_suite suite count shared expected_cases)
+  set(directory "${_build}/${suite}")
+  file(GLOB manifests "${directory}/generated/*.artifact_manifest.json")
+  file(READ "${manifests}" manifest)
+
+  # A removed slot may remain on disk, but must leave the active registrations.
+  string(JSON sources LENGTH "${manifest}" sources)
+  string(JSON artifacts LENGTH "${manifest}" artifacts)
+  if(NOT sources EQUAL count OR NOT artifacts EQUAL count)
+    message(FATAL_ERROR "${suite}: expected ${count} interfaces, found ${sources} sources and ${artifacts} artifacts")
+  endif()
+
+  set(expected_modules lifecycle fallback)
+  math(EXPR extra_count "${count} - 2")
+  foreach(index RANGE 1 ${extra_count})
+    list(APPEND expected_modules "extra${index}")
+  endforeach()
+
+  math(EXPR last "${count} - 1")
+  foreach(index RANGE 0 ${last})
+    string(JSON module GET "${manifest}" sources ${index} module)
+    list(REMOVE_ITEM expected_modules "${module}")
+    string(JSON path GET "${manifest}" sources ${index} registration_output)
+    file(READ "${path}" importer)
+    if(NOT importer MATCHES "import ${module};" OR importer MATCHES "import std;")
+      message(FATAL_ERROR "Unexpected module imports in ${path}: ${importer}")
     endif()
-  elseif(NOT importer MATCHES "import gentest_registration;" OR importer MATCHES "generated_runtime[.]h")
-    message(FATAL_ERROR "Expected shared registration for ${suite}: ${importer}")
+
+    # Only the slot using a qualified chrono expression needs the full headers.
+    if(shared AND NOT module STREQUAL "fallback")
+      if(NOT importer MATCHES "import gentest_registration;" OR importer MATCHES "(generated|registration)_runtime[.]h")
+        message(FATAL_ERROR "Expected shared registration in ${path}: ${importer}")
+      endif()
+    elseif(importer MATCHES "import gentest_registration;" OR NOT importer MATCHES "(generated|registration)_runtime[.]h")
+      message(FATAL_ERROR "Expected header registration support in ${path}: ${importer}")
+    endif()
+  endforeach()
+
+  if(expected_modules)
+    message(FATAL_ERROR "${suite}: missing module registrations for ${expected_modules}")
   endif()
 
   gentest_check_run_or_fail(
-    COMMAND "${_build}/${suite}/${suite}" --kind=all --no-color --bench-epochs=1 --bench-warmup=0
+    COMMAND "${directory}/${suite}" --kind=all --no-color --bench-epochs=1 --bench-warmup=0
       --bench-min-epoch-time-s=0.00001 --bench-min-total-time-s=0
     OUTPUT_VARIABLE result)
-  if(NOT result MATCHES "Summary: passed 6/6;")
+  if(NOT result MATCHES "Summary: passed ${expected_cases}/${expected_cases};" OR
+      NOT result MATCHES "lifecycle/std::check" OR NOT result MATCHES "check_delay")
     message(FATAL_ERROR "Incomplete ${suite} execution: ${result}")
   endif()
-endforeach()
+endfunction()
 
-gentest_check_run_or_fail(COMMAND ${_command} OUTPUT_VARIABLE unchanged)
-if(NOT unchanged MATCHES "no work to do")
-  message(FATAL_ERROR "Unexpected shared registration rebuild: ${unchanged}")
-endif()
-
-# Reject unsupported setups at configure time, before an importer could be built.
-function(expect_configuration_error name diagnostic)
-  execute_process(COMMAND ${_configure} -B "${_build}/invalid/${name}" "-DINVALID_CASE=${name}" ${ARGN}
-    RESULT_VARIABLE status OUTPUT_VARIABLE output ERROR_VARIABLE error)
-  if(status EQUAL 0 OR NOT error MATCHES "${diagnostic}")
-    message(FATAL_ERROR "Unexpected ${name} result: ${output}\n${error}")
+function(check_no_work)
+  gentest_check_run_or_fail(COMMAND ${_command} OUTPUT_VARIABLE unchanged)
+  if(NOT unchanged MATCHES "no work to do")
+    message(FATAL_ERROR "Unexpected registration rebuild: ${unchanged}")
   endif()
 endfunction()
-expect_configuration_error(no_std "import std support")
-expect_configuration_error(wrong_target "gentest_add_registration_module")
-expect_configuration_error(missing_target "requires a target")
-expect_configuration_error(old_generator "--shared-registration" "-DGENTEST_CODEGEN_EXECUTABLE=${CMAKE_COMMAND}")
+
+# Six lifecycle cases, one chrono case and one case per extra interface.
+gentest_check_run_or_fail(COMMAND ${_configure} -DFIRST_COUNT=12)
+gentest_check_run_or_fail(COMMAND ${_command})
+check_suite(first 12 TRUE 17)
+check_suite(second 13 TRUE 18)
+check_no_work()
+
+# A failed coroutine must still release the local fixture and both shared fixtures.
+# The consumer reserves exit codes 2-4 for lifecycle errors after the runner returns.
+execute_process(COMMAND "${_build}/first/first" --fail-async --kind=all --no-color --bench-epochs=1
+    --bench-warmup=0 --bench-min-epoch-time-s=0.00001 --bench-min-total-time-s=0
+    RESULT_VARIABLE status OUTPUT_VARIABLE output ERROR_VARIABLE error)
+if(NOT status EQUAL 1 OR NOT output MATCHES "Summary: passed 16/17; failed 1;" OR NOT output MATCHES "std::check[(]1[)]")
+  message(FATAL_ERROR "Unexpected async failure or teardown (exit ${status}): ${output}${error}")
+endif()
+
+# Edit the copied interface without reconfiguring. The next configure restores it.
+file(APPEND "${_build}/src/first/extra1.cppm" "\nexport [[gentest::test]] void edited_case() {}\n")
+gentest_check_run_or_fail(COMMAND ${_command})
+check_suite(first 12 TRUE 18)
+check_no_work()
+
+# Reuse the output directory across both transitions to catch stale importers.
+gentest_check_run_or_fail(COMMAND ${_configure} -DFIRST_COUNT=11)
+gentest_check_run_or_fail(COMMAND ${_command})
+check_suite(first 11 FALSE 16)
+check_suite(second 13 TRUE 18)
+
+gentest_check_run_or_fail(COMMAND ${_configure} -DFIRST_COUNT=12)
+gentest_check_run_or_fail(COMMAND ${_command})
+check_suite(first 12 TRUE 17)
+check_no_work()
+
+gentest_check_run_or_fail(COMMAND ${_command} --clean-first)
+check_suite(first 12 TRUE 17)
+check_suite(second 13 TRUE 18)
+check_no_work()
 
 execute_process(COMMAND "${PROG}" --shared-registration --tu-out-dir "${_build}/invalid/cli"
-    "${SOURCE_DIR}/suite/cases.cppm" -- -std=c++23
+    "${SOURCE_DIR}/suite/cases.cppm" -- -std=c++20
   RESULT_VARIABLE status ERROR_VARIABLE error)
 if(status EQUAL 0 OR NOT error MATCHES "--shared-registration requires --module-registration-output")
   message(FATAL_ERROR "Expected a diagnostic for missing module registration outputs: ${error}")

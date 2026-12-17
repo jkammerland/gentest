@@ -2,7 +2,15 @@ module;
 
 #include "gentest/detail/generated_runtime.h"
 
+#include <array>
+#include <exception>
 #include <fmt/format.h>
+#include <memory>
+#include <span>
+#include <string>
+#include <string_view>
+#include <type_traits>
+#include <utility>
 
 export module gentest_registration;
 
@@ -20,6 +28,13 @@ using ::gentest::BenchmarkExecution, ::gentest::BenchmarkTimeSource, ::gentest::
 using ::gentest::FixtureSetup, ::gentest::FixtureTearDown, ::gentest::FrameworkPhase, ::gentest::assertion;
 
 namespace detail {
+// Only the names spelled by the generated wrappers need to be visible.
+namespace registration_std {
+using std::addressof, std::array, std::current_exception, std::exception, std::exception_ptr;
+using std::is_base_of_v, std::move, std::rethrow_exception, std::size_t;
+using std::span, std::string, std::string_view;
+} // namespace registration_std
+
 using ::gentest::detail::AsyncTaskPtr, ::gentest::detail::CaseBodyScope, ::gentest::detail::ContextCancelHookToken;
 using ::gentest::detail::BenchPhase, ::gentest::detail::FixtureHandle, ::gentest::detail::FrameworkPhaseScope;
 using ::gentest::detail::make_async_task, ::gentest::detail::register_context_cancel_hook, ::gentest::detail::register_shared_fixture;

@@ -177,7 +177,7 @@ std::string build_fixture_inits(const std::vector<FreeFixtureUse> &types) {
         const char       *scope_literal = (fx.scope == FixtureScope::Suite) ? "::gentest::detail::SharedFixtureScope::Suite"
                                                                             : "::gentest::detail::SharedFixtureScope::Global";
         const std::string suite_literal =
-            (fx.scope == FixtureScope::Suite) ? ("\"" + escape_string(fx.suite_name) + "\"") : std::string("std::string_view{}");
+            (fx.scope == FixtureScope::Suite) ? ("\"" + escape_string(fx.suite_name) + "\"") : std::string("{}");
         const auto &registry_name = fx.registry_name.empty() ? fx.type_name : fx.registry_name;
         append_format(inits, "    if (!gentest_init_shared_fixture(fx{}_, {}, {}, \"{}\")) return;\n", i, scope_literal, suite_literal,
                       escape_string(registry_name));
@@ -197,7 +197,7 @@ std::string build_fixture_async_inits(const std::vector<FreeFixtureUse> &types) 
         const char       *scope_literal = (fx.scope == FixtureScope::Suite) ? "::gentest::detail::SharedFixtureScope::Suite"
                                                                             : "::gentest::detail::SharedFixtureScope::Global";
         const std::string suite_literal =
-            (fx.scope == FixtureScope::Suite) ? ("\"" + escape_string(fx.suite_name) + "\"") : std::string("std::string_view{}");
+            (fx.scope == FixtureScope::Suite) ? ("\"" + escape_string(fx.suite_name) + "\"") : std::string("{}");
         const auto &registry_name = fx.registry_name.empty() ? fx.type_name : fx.registry_name;
         append_format(inits, "    if (!gentest_init_shared_fixture(fx{}_, {}, {}, \"{}\")) co_return;\n", i, scope_literal, suite_literal,
                       escape_string(registry_name));
@@ -331,7 +331,7 @@ std::string build_fixture_bench_inits(const std::vector<FreeFixtureUse> &types) 
         const char       *scope_literal = (fx.scope == FixtureScope::Suite) ? "::gentest::detail::SharedFixtureScope::Suite"
                                                                             : "::gentest::detail::SharedFixtureScope::Global";
         const std::string suite_literal =
-            (fx.scope == FixtureScope::Suite) ? ("\"" + escape_string(fx.suite_name) + "\"") : std::string("std::string_view{}");
+            (fx.scope == FixtureScope::Suite) ? ("\"" + escape_string(fx.suite_name) + "\"") : std::string("{}");
         const auto &registry_name = fx.registry_name.empty() ? fx.type_name : fx.registry_name;
         append_format(inits, "            if (!gentest_init_shared_fixture(bench_state.fx{}_, {}, {}, \"{}\")) return;\n", i, scope_literal,
                       suite_literal, escape_string(registry_name));
@@ -1008,23 +1008,22 @@ std::string render_case_entries(const std::vector<TestCaseInfo> &cases, const st
             fmt::arg("line", test.line), fmt::arg("is_bench", test.is_benchmark ? "true" : "false"),
             fmt::arg("is_jitter", test.is_jitter ? "true" : "false"), fmt::arg("is_baseline", test.is_baseline ? "true" : "false"),
             fmt::arg("tags", tag_names[idx]), fmt::arg("reqs", req_names[idx]),
-            fmt::arg("skip_reason",
-                     !test.skip_reason.empty() ? "\"" + escape_string(test.skip_reason) + "\"" : std::string("std::string_view{}")),
+            fmt::arg("skip_reason", !test.skip_reason.empty() ? "\"" + escape_string(test.skip_reason) + "\"" : std::string("{}")),
             fmt::arg("should_skip", test.should_skip ? "true" : "false"),
-            fmt::arg("fixture", !fixture_name.empty() ? "\"" + escape_string(fixture_name) + "\"" : std::string("std::string_view{}")),
+            fmt::arg("fixture", !fixture_name.empty() ? "\"" + escape_string(fixture_name) + "\"" : std::string("{}")),
             fmt::arg("lifetime", fixture_lifetime_literal(fixture_lifetime)),
-            fmt::arg("suite", !test.suite_name.empty() ? "\"" + escape_string(test.suite_name) + "\"" : std::string("std::string_view{}")),
+            fmt::arg("suite", !test.suite_name.empty() ? "\"" + escape_string(test.suite_name) + "\"" : std::string("{}")),
             fmt::arg("async_wrapper",
                      test.returns_async ? std::string("&::kCaseAsyncInvoke_") + std::to_string(idx) : std::string("nullptr")),
             fmt::arg("is_async", test.returns_async ? "true" : "false"), fmt::arg("is_death", test.is_death ? "true" : "false"),
             fmt::arg("items_per_call", fmt::format("{}ULL", test.items_per_call)),
-            fmt::arg("owner", !test.owner.empty() ? "\"" + escape_string(test.owner) + "\"" : std::string("std::string_view{}")),
+            fmt::arg("owner", !test.owner.empty() ? "\"" + escape_string(test.owner) + "\"" : std::string("{}")),
             fmt::arg("benchmark_execution",
                      test.benchmark.once ? "gentest::BenchmarkExecution::Once" : "gentest::BenchmarkExecution::Calibrated"),
             fmt::arg("benchmark_time_source",
                      test.benchmark.supplied_time ? "gentest::BenchmarkTimeSource::Supplied" : "gentest::BenchmarkTimeSource::Runner"),
             fmt::arg("benchmark_warmup",
-                     test.benchmark.warmup_epochs ? fmt::format("std::size_t{{{}ULL}}", *test.benchmark.warmup_epochs) : "std::nullopt"),
+                     test.benchmark.warmup_epochs ? fmt::format("std::size_t{{{}ULL}}", *test.benchmark.warmup_epochs) : "{}"),
             fmt::arg("measured_wrapper", has_measured_entrypoint ? "&::kCaseInvoke_" + std::to_string(idx) + "_measured" : "nullptr"));
     }
     return out;
@@ -1044,7 +1043,7 @@ std::string render_fixture_registrations(const std::vector<FixtureDeclInfo> &fix
         const char       *scope_literal = (fx.scope == FixtureScope::Suite) ? "::gentest::detail::SharedFixtureScope::Suite"
                                                                             : "::gentest::detail::SharedFixtureScope::Global";
         const std::string suite_literal =
-            (fx.scope == FixtureScope::Suite) ? ("\"" + escape_string(fx.suite_name) + "\"") : std::string("std::string_view{}");
+            (fx.scope == FixtureScope::Suite) ? ("\"" + escape_string(fx.suite_name) + "\"") : std::string("{}");
         append_format(out, "        ::gentest::detail::register_shared_fixture<{}>({}, {}, \"{}\");\n", type_name, scope_literal,
                       suite_literal, escape_string(fx.qualified_name));
     }
