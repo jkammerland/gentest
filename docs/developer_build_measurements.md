@@ -145,11 +145,13 @@ before you claim an improvement.
 
 ## Compare consumer builds with prebuilt tools
 
-To reproduce the [C++20 framework comparison](../README.md#c20-with-headers), install
-gentest with its generator and GoogleTest 1.17.0. Make fmt visible to CMake
-and set `GENTEST_PREFIX` to the gentest install directory. Run from the
-repository root with Ninja on your path. Use a fresh checkout when switching
-compilers so CMake picks up the new compiler.
+To reproduce the [C++20 framework comparison](../README.md#c20-with-headers),
+install gentest with its generator and set `GENTEST_PREFIX` to the install
+directory. Install GoogleTest 1.17.0 with its pkg-config files. Make fmt,
+Catch2 3.16.1 and Boost.UT 2.3.1 visible to CMake. The script fetches doctest.
+
+Run from the repository root with Ninja on your path. Use a fresh checkout
+when switching compilers so CMake picks up the new compiler.
 
 ```bash
 pkg-config --modversion gtest gtest_main
@@ -163,12 +165,18 @@ CXX=clang++ python3 scripts/bench_case_layout_scale.py \
   --gentest-header assertions.h \
   --doctest-repository https://github.com/doctest/doctest.git \
   --doctest-tag v2.5.3 \
+  --extra-frameworks catch2 boost_ut \
   --edits \
-  --samples 3 \
+  --samples 5 \
   --jobs 8 \
   --codegen-jobs 1 \
   --output build/comparison.json
 ```
+
+Omit either name from `--extra-frameworks` to leave out that framework.
+Omit the option entirely to compare gentest, GoogleTest and doctest.
+Catch2 uses its prebuilt main library. The script builds the Boost.UT
+entry point once before timing.
 
 Before each clean build the script removes the executable, object files and
 generated registration sources. It keeps gentest's discovery cache. The timed
@@ -188,9 +196,9 @@ rotates between samples.
 
 Change one setting per run and give each result a separate output path.
 
-- `--shards` splits cases into groups. GoogleTest and doctest compile one
-  test source per group. Gentest compiles a generated registration source
-  per group. `multi-tu` links one executable per framework and
+- `--shards` splits cases into groups. In this example each framework compiles
+  one test source per group. gentest also compiles a generated registration
+  source per group. `multi-tu` links one executable per framework and
   `multi-binary` links one per group.
 - `--gentest-layout declarations` scans only the declaration headers via
   `SOURCES` and compiles the bodies in separate `.cpp` files. `inline` (the

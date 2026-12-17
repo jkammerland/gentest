@@ -46,11 +46,9 @@ from bench_case_scale import (  # type: ignore[import-not-found]
 )
 
 
-FRAMEWORK_PREFIXES = {
-    "gentest": "gentest_scale",
-    "gtest": "gtest_scale",
-    "doctest": "doctest_scale",
-}
+DEFAULT_FRAMEWORKS = ("gentest", "gtest", "doctest")
+EXTRA_LIBRARIES = {"catch2": "Catch2::Catch2WithMain", "boost_ut": "boost_ut_scale_main"}
+TARGET_PREFIXES = {name: f"{name}_scale" for name in (*DEFAULT_FRAMEWORKS, *EXTRA_LIBRARIES)}
 
 
 def log(message: str) -> None:
@@ -163,7 +161,28 @@ def write_doctest_cases(path: Path, case_range: range, shard: int) -> None:
     path.write_text("\n".join(lines), encoding="utf-8")
 
 
-def write_case_sources(source_dir: Path, ranges: list[range], gentest_layout: str, header: str) -> dict[str, list[str]]:
+def write_catch2_cases(path: Path, indices: range) -> None:
+    lines = ["#include <catch2/catch_test_macros.hpp>", ""]
+    for idx in indices:
+        lines.append(f'TEST_CASE("case/{idx:06d}") {{ CHECK({idx} == {idx}); }}')
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def write_boost_ut_cases(path: Path, indices: range, shard: int) -> None:
+    lines = [
+        "#include <boost/ut.hpp>",
+        "using namespace boost::ut;",
+        f'static suite<"shard_{shard:03d}"> cases = [] {{',
+    ]
+    for idx in indices:
+        lines.append(f'    "case/{idx:06d}"_test = [] {{ expect(eq({idx}, {idx})); }};')
+    lines.append("};")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def write_case_sources(
+    source_dir: Path, ranges: list[range], gentest_layout: str, header: str, extras: tuple[str, ...] = (),
+) -> dict[str, list[str]]:
     sources: dict[str, list[str]] = {"gentest": [], "gtest": [], "doctest": []}
     for shard, case_range in enumerate(ranges):
         gentest_name = f"gentest_cases_{shard:03d}.cpp"
@@ -176,6 +195,15 @@ def write_case_sources(source_dir: Path, ranges: list[range], gentest_layout: st
         sources["gentest"].append(gentest_header_name if gentest_layout == "header-only" else gentest_name)
         sources["gtest"].append(gtest_name)
         sources["doctest"].append(doctest_name)
+        for framework in extras:
+            path = source_dir / f"{framework}_cases_{shard:03d}.cpp"
+            if framework == "catch2":
+                write_catch2_cases(path, case_range)
+            elif framework == "boost_ut":
+                write_boost_ut_cases(path, case_range, shard)
+            else:
+                raise ValueError(f"Unknown framework {framework}")
+            sources.setdefault(framework, []).append(path.name)
     return sources
 
 
@@ -309,6 +337,43 @@ target_compile_features({doctest_target} PRIVATE cxx_std_20)
     (source_dir / "CMakeLists.txt").write_text("".join(chunks), encoding="utf-8")
 
 
+def add_extra_targets(source_dir: Path, layout: str, sources: dict[str, list[str]], framework: str) -> None:
+    # Build the Boost.UT entry point once, just like the other prebuilt runners.
+    if framework == "boost_ut":
+        (source_dir / "boost_ut_main.cpp").write_text(
+            "#include <boost/ut.hpp>\n"
+            "int main(int argc, const char** argv) {\n"
+            "    return boost::ut::cfg<>.run({.argc = argc, .argv = argv});\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        lines = [
+            "find_package(ut 2.3.1 CONFIG REQUIRED)",
+            "add_library(boost_ut_scale_main STATIC boost_ut_main.cpp)",
+            "target_link_libraries(boost_ut_scale_main PUBLIC Boost::ut)",
+            "target_compile_features(boost_ut_scale_main PUBLIC cxx_std_20)",
+            'file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/boost_ut.version" "${ut_VERSION}")',
+        ]
+    else:
+        lines = [
+            "find_package(Catch2 3 CONFIG REQUIRED)",
+            'file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/catch2.version" "${Catch2_VERSION}")',
+        ]
+
+    targets = framework_targets(framework, layout, len(sources[framework]))
+    for shard, target in enumerate(targets):
+        files = [sources[framework][shard]] if layout == "multi-binary" else sources[framework]
+        lines.extend([
+            f"add_executable({target} {quote_sources(files)})",
+            f"target_link_libraries({target} PRIVATE {EXTRA_LIBRARIES[framework]})",
+            f"target_compile_features({target} PRIVATE cxx_std_20)",
+        ])
+    if layout == "multi-binary":
+        lines.append(f"add_custom_target({build_target(framework, layout)} DEPENDS {' '.join(targets)})")
+    with (source_dir / "CMakeLists.txt").open("a", encoding="utf-8") as cmake:
+        cmake.write("\n" + "\n".join(lines) + "\n")
+
+
 def write_scale_project(
     source_dir: Path,
     root: Path,
@@ -320,12 +385,13 @@ def write_scale_project(
     gentest_layout: str = "inline",
     header: str = "test.h",
     pch: bool = False,
+    extras: tuple[str, ...] = (),
 ) -> int:
     source_dir.mkdir(parents=True, exist_ok=True)
     ranges = shard_ranges(count, shards)
     write_doctest_support(source_dir, doctest_tag)
     declarations = gentest_layout == "declarations"
-    sources = write_case_sources(source_dir, ranges, gentest_layout, header)
+    sources = write_case_sources(source_dir, ranges, gentest_layout, header, extras)
     preamble = cmake_preamble(root, count, layout, doctest_repository, doctest_tag)
     if layout == "multi-tu":
         write_multi_tu_cmake(source_dir, declarations, sources, preamble, header if pch else None)
@@ -333,6 +399,8 @@ def write_scale_project(
         write_multi_binary_cmake(source_dir, declarations, sources, preamble)
     else:
         raise ValueError(f"unsupported layout: {layout}")
+    for framework in extras:
+        add_extra_targets(source_dir, layout, sources, framework)
     return len(ranges)
 
 
@@ -342,14 +410,14 @@ def executable_path(build_dir: Path, target: str) -> Path:
 
 
 def framework_targets(framework: str, layout: str, active_shards: int) -> list[str]:
-    prefix = FRAMEWORK_PREFIXES[framework]
+    prefix = TARGET_PREFIXES[framework]
     if layout == "multi-binary":
         return [f"{prefix}_{shard:03d}" for shard in range(active_shards)]
     return [prefix]
 
 
 def build_target(framework: str, layout: str) -> str:
-    prefix = FRAMEWORK_PREFIXES[framework]
+    prefix = TARGET_PREFIXES[framework]
     if layout == "multi-binary":
         return f"{prefix}_all"
     return prefix
@@ -449,18 +517,11 @@ def classify_outputs(outputs: list[str]) -> str:
             return "gentest_pch"
         if any(output.endswith((".o", ".obj")) for output in outputs):
             return "gentest_body_compile"
-    if any(output.endswith((".o", ".obj")) and "gentest_scale" in output for output in outputs):
-        return "gentest_tu_compile"
-    if any(output.endswith((".o", ".obj")) and "gtest_scale" in output for output in outputs):
-        return "gtest_tu_compile"
-    if any(output.endswith((".o", ".obj")) and "doctest_scale" in output for output in outputs):
-        return "doctest_tu_compile"
-    if any(output_is_link(output, "gentest_scale") for output in outputs):
-        return "gentest_link"
-    if any(output_is_link(output, "gtest_scale") for output in outputs):
-        return "gtest_link"
-    if any(output_is_link(output, "doctest_scale") for output in outputs):
-        return "doctest_link"
+    for framework, prefix in TARGET_PREFIXES.items():
+        if any(output.endswith((".o", ".obj")) and prefix in output for output in outputs):
+            return f"{framework}_tu_compile"
+        if any(output_is_link(output, prefix) for output in outputs):
+            return f"{framework}_link"
     return "other"
 
 
@@ -515,6 +576,19 @@ def check_pch_edges(categories: dict, scenario: str, shards: int) -> None:
             raise RuntimeError(f"{scenario}: expected {count} {category} edges, got {actual}")
 
 
+def check_extra_build(framework: str, scenario: str, layout: str, shards: int, categories: dict) -> None:
+    # A runner rebuild would charge setup work to the measured consumer build.
+    clean = scenario == "clean"
+    expected = {
+        f"{framework}_tu_compile": shards if clean else 1,
+        f"{framework}_link": shards if clean and layout == "multi-binary" else 1,
+    }
+    for key, count in expected.items():
+        actual = categories.get(key, {}).get("count", 0)
+        if actual != count:
+            raise RuntimeError(f"{scenario}: expected {count} {key} edges, got {actual}")
+
+
 def time_framework(
     root: Path,
     build_dir: Path,
@@ -561,6 +635,8 @@ def verify_scale(build_dir: Path, framework: str, layout: str, ranges: list[rang
             "gentest": f"scale/shard_{shard:03d}/case/",
             "gtest": f"ScaleShard{shard:03d}.Case",
             "doctest": "case/",
+            "catch2": "case/",
+            "boost_ut": "case/",
         }[framework]
         for idx in indices:
             suffix = "Edited" if renamed and idx == 0 else ""
@@ -576,7 +652,10 @@ def edit_case(source_dir: Path, framework: str, declarations: bool, scenario: st
     if framework == "gentest" and (scenario == "declaration" or not declarations):
         path = path.with_suffix(".hpp")
     if scenario == "body":
-        before, after = "_EQ(0, 0)", "_EQ(42, 42)"
+        before, after = {
+            "boost_ut": ("eq(0, 0)", "eq(42, 42)"),
+            "catch2": ("CHECK(0 == 0)", "CHECK(42 == 42)"),
+        }.get(framework, ("_EQ(0, 0)", "_EQ(42, 42)"))
     else:
         before = "Case000000" if framework == "gtest" else "case/000000"
         after = before + "Edited"
@@ -620,6 +699,9 @@ def print_summary(result: dict[str, object]) -> None:
     fits = result["fits"]
     assert isinstance(results, list)
     assert isinstance(fits, dict)
+    extra_versions = result.get("extra_versions", {})
+    assert isinstance(extra_versions, dict)
+    frameworks = (*DEFAULT_FRAMEWORKS, *extra_versions)
     gentest_fit = fits["gentest"]
     gtest_fit = fits["gtest"]
     doctest_fit = fits["doctest"]
@@ -659,11 +741,13 @@ def print_summary(result: dict[str, object]) -> None:
             f"{float(doctest['median_s']):>8.3f} | {float(entry['delta_s']):>+8.3f} | "
             f"{float(entry['doctest_delta_s']):>+9.3f}"
         )
+        for name, version in extra_versions.items():
+            print(f"  {name} {version} clean={entry[name]['median_s']:.3f}s")
         if result["gentest_pch"]:
             print(f"  gentest PCH creation={gentest['pch_s']:.3f}s")
         if result["edits"]:
             for scenario in ("noop", "body", "declaration"):
-                medians = " ".join(f"{key}={entry[key][scenario]['median_s']:.3f}s" for key in FRAMEWORK_PREFIXES)
+                medians = " ".join(f"{key}={entry[key][scenario]['median_s']:.3f}s" for key in frameworks)
                 print(f"  {scenario:<11} {medians}")
     if len(results) < 2:
         return
@@ -689,6 +773,8 @@ def print_summary(result: dict[str, object]) -> None:
 def argument_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--layout", choices=["multi-tu", "multi-binary"], required=True)
+    ap.add_argument("--extra-frameworks", choices=tuple(EXTRA_LIBRARIES), nargs="+", default=[],
+                    help="Include additional installed CMake packages in the comparison")
     ap.add_argument("--edits", action="store_true", help="Also time unchanged builds, a body edit and a case rename")
     ap.add_argument("--gentest-prefix", type=Path, help="Use an installed gentest package and generator")
     ap.add_argument("--gentest-layout", choices=["inline", "declarations", "header-only"], default="inline")
@@ -727,6 +813,8 @@ def main() -> int:
         ap.error("--gentest-pch requires --layout multi-tu --gentest-layout declarations")
     if args.codegen_jobs < 0:
         ap.error("--codegen-jobs must be non-negative")
+    extras = tuple(dict.fromkeys(args.extra_frameworks))
+    frameworks = (*DEFAULT_FRAMEWORKS, *extras)
     counts = parse_counts(args.counts)
     root = repo_root()
     env = os.environ.copy()
@@ -758,7 +846,7 @@ def main() -> int:
         build_dir = build_root / f"build_n_{count}"
         active_shards = write_scale_project(
             source_dir, root, count, args.layout, args.shards, args.doctest_repository, args.doctest_tag,
-            args.gentest_layout, args.gentest_header, args.gentest_pch,
+            args.gentest_layout, args.gentest_header, args.gentest_pch, extras,
         )
         run(
             [
@@ -782,7 +870,7 @@ def main() -> int:
             run(["cmake", "--build", str(build_dir), "--target", "gentest_main", "-j", str(args.jobs)], cwd=root, env=env)
         run(["cmake", "--build", str(build_dir), "--target", "doctest_scale_main", "-j", str(args.jobs)], cwd=root, env=env)
 
-        for framework in ("gentest", "gtest", "doctest"):
+        for framework in frameworks:
             run(["cmake", "--build", str(build_dir), "--target", build_target(framework, args.layout), "-j", str(args.jobs)], cwd=root, env=env)
         commands = run(["ninja", "-t", "commands", build_target("gentest", args.layout)], cwd=build_dir, env=env, capture=True)
         effective = incremental_mode(commands.stdout, len(framework_targets("gentest", args.layout, active_shards)), build_dir)
@@ -794,7 +882,7 @@ def main() -> int:
 
         ranges = shard_ranges(count, args.shards)
         scenarios = ["clean", "noop", "body", "declaration"] if args.edits else ["clean"]
-        order = list(FRAMEWORK_PREFIXES)
+        order = list(frameworks)
         samples = {framework: {scenario: [] for scenario in scenarios} for framework in order}
         for sample in range(1, args.samples + 1):
             # Avoid Ninja compacting its log in the middle of a measured build.
@@ -808,13 +896,15 @@ def main() -> int:
                         root, build_dir, framework, args.layout, scenario, args.jobs, env, sample,
                         pch_shards=active_shards if framework == "gentest" and args.gentest_pch else 0,
                     )
+                    if framework in EXTRA_LIBRARIES and scenario != "noop":
+                        check_extra_build(framework, scenario, args.layout, active_shards, timed["ninja_log"]["categories"])
                     samples[framework][scenario].append(timed)
                     if not args.skip_run and scenario != "noop":
                         verify_scale(build_dir, framework, args.layout, ranges, env, scenario == "declaration")
             # Rotate the first framework to spread warm-cache effects across samples.
             order = order[1:] + order[:1]
             if args.edits and sample < args.samples:
-                write_case_sources(source_dir, ranges[:1], args.gentest_layout, args.gentest_header)
+                write_case_sources(source_dir, ranges[:1], args.gentest_layout, args.gentest_header, extras)
 
         entry = {
             "count": count,
@@ -889,6 +979,7 @@ def main() -> int:
         "codegen_sha256": hashlib.sha256(codegen_exe.read_bytes()).hexdigest(),
         "doctest_sha": git(build_root / "_deps" / "doctest_scale-src", "rev-parse", "HEAD"),
         "gtest_version": gtest_version,
+        "extra_versions": {name: (build_dir / f"{name}.version").read_text(encoding="utf-8") for name in extras},
         "cxx_compiler": compiler,
         "cxx_version": version,
         "samples": args.samples,

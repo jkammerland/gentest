@@ -181,9 +181,9 @@ gentest keeps rebuilds fast, even in large test suites.
 
 ### C++20 with headers
 
-![C++20 with headers, 5,000 tests per framework. gentest recompiled one file and relinked in 1.14 seconds. Its 2.63-second clean build included code generation with cached discovery available, compilation and linking. doctest took 1.67 and 1.90 seconds, and GoogleTest 7.52 and 8.51.](docs/images/framework-build-times.svg)
+![C++20 with headers, 5,000 tests per framework. Assertion edit and clean build times in seconds. gentest 1.15 and 2.70, doctest 1.72 and 1.90, Catch2 2.61 and 2.77, Boost.UT 3.68 and 4.06, GoogleTest 7.69 and 8.77. gentest ran the generator only for the clean build and could reuse cached declarations.](docs/images/framework-build-times.svg)
 
-[Test implementation](scripts/bench_case_layout_scale.py#L93-L163) · [Reproduce benchmark](docs/developer_build_measurements.md#compare-consumer-builds-with-prebuilt-tools)
+[Test implementation](scripts/bench_case_layout_scale.py#L91-L180) · [Reproduce benchmark](docs/developer_build_measurements.md#compare-consumer-builds-with-prebuilt-tools)
 
 To get the same rebuild behavior, put test bodies in `.cpp` files and
 [scan only the declaration headers](examples/declaration_headers/).
@@ -191,11 +191,11 @@ To get the same rebuild behavior, put test bodies in `.cpp` files and
 <details>
 <summary>Clean build times by suite size and benchmark setup</summary>
 
-| Tests | gentest | doctest 2.5.3 | GoogleTest 1.17.0 |
-|---|---:|---:|---:|
-| 100 | 1.41 s | 0.16 s | 1.03 s |
-| 1,000 | 1.60 s | 0.43 s | 2.18 s |
-| 5,000 | 2.63 s | 1.90 s | 8.51 s |
+| Tests | gentest | doctest 2.5.3 | Catch2 3.16.1 | Boost.UT 2.3.1 | GoogleTest 1.17.0 |
+|---|---:|---:|---:|---:|---:|
+| 100 | 1.41 s | 0.17 s | 0.96 s | 1.90 s | 1.05 s |
+| 1,000 | 1.62 s | 0.45 s | 1.26 s | 2.23 s | 2.21 s |
+| 5,000 | 2.70 s | 1.90 s | 2.77 s | 4.06 s | 8.77 s |
 
 Each suite split simple integer equality tests across eight source files.
 gentest used `assertions.h`. Each clean build compiled the eight test files
