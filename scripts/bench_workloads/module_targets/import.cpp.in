@@ -1,0 +1,8 @@
+#include "gentest/detail/runtime_config.h"
+
+import std;
+import bench_registration;
+import orders@shard@;
+
+#define GENTEST_TU_REGISTRATION_HEADER_NO_PREAMBLE 1
+#include "@header@"

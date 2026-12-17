@@ -138,8 +138,10 @@ following names from the primary interface, for example in an
 For a short case, keep the body with its declaration. For faster rebuilds,
 export the declaration and put the body in an implementation unit.
 Editing the body then leaves test registration and importing modules alone.
-See [the declarations](../examples/hello_modules/cases.cppm) and
-[their definitions](../examples/hello_modules/cases_impl.cpp).
+
+If the [declarations](../examples/hello_modules/cases.cppm) only use gentest
+attributes, they need no import. You can import `gentest.assertions` in
+[the implementation](../examples/hello_modules/cases_impl.cpp) alone.
 
 If you move a template body there, explicitly instantiate every type you test.
 

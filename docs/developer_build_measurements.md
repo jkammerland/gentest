@@ -407,6 +407,45 @@ compilation and linking. Configuration, inventory checks and running the
 cases are outside the timer. The file also records compiler settings,
 object counts and summed action times. Parallel actions overlap.
 
+### Build several test executables
+
+Use the Linux toolchain and installed package from the C++23 comparison
+above. The [project](../scripts/bench_workloads/module_targets) builds ten
+executables from the mixed test workload. Each has two implementation
+files and shares a fixture definition with the other executables.
+
+```bash
+export CXX=clang++
+export CXXFLAGS="-stdlib=libc++"
+
+# Use the same compiler for discovery and compilation.
+unset GENTEST_CODEGEN_HOST_CLANG
+python3 scripts/bench_module_targets.py \
+    --gentest-prefix "$GENTEST_PREFIX" \
+    --codegen "$GENTEST_PREFIX/bin/gentest_codegen" \
+    --jobs 8 16 \
+    --codegen-jobs 2 \
+    --samples 3 \
+    --output module-targets.json
+```
+
+Compare the first executable with the second to see how much work the
+compiler reuses. A fresh build directory measures all ten together, then
+a rebuild without edits, a single assertion edit and a shared fixture edit.
+The timer covers Ninja through linking. The script checks which files
+rebuilt and runs the tests outside the timer.
+
+| Layout | Test interface | Implementation | Registration |
+|---|---|---|---|
+| `full` | Imports `gentest` | Imports `gentest` | Headers |
+| `body` | Declarations only | Imports `gentest` | Headers |
+| `assertions` | Declarations only | Imports `gentest.assertions` | Headers |
+| `registration` | Declarations only | Imports `gentest.assertions` | Experimental shared module |
+
+All implementations import `std` and include `<cstdio>` to record which
+cases ran. The [registration module](../scripts/bench_workloads/module_targets/registration.cppm)
+is specific to this benchmark's synchronous tests and local fixtures.
+
 ### Compare the repository's tests
 
 For the repository's unit, integration and skip tests, use
