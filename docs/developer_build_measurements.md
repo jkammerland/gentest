@@ -182,8 +182,8 @@ outside the timer.
   declarations in headers and compiles the test bodies separately.
 - **Modules** build the framework and standard library modules during the
   clean build. gentest exports declarations and imports `gentest` and `std`
-  in implementation units. Its generated registration files import the test
-  modules and include runtime headers. Boost.UT re-exports `std` from
+  in implementation units. With eight test files, generated registration
+  files import the test modules and include runtime headers. Boost.UT re-exports `std` from
   `boost.ut`. Both module variants include `<cstdio>` in the mixed suite to
   report which inputs ran.
 - **Runners** are prebuilt except for Boost.UT, whose entry point compiles
