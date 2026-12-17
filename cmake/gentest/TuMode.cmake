@@ -1043,6 +1043,24 @@ function(gentest_link_mocks target)
     endif()
 endfunction()
 
+# Create the provider where the project defines common compile settings.
+# Consumers in sibling directories can then share one compiled interface.
+function(gentest_add_registration_module target)
+    if(CMAKE_VERSION VERSION_LESS 4.5 OR NOT CMAKE_GENERATOR STREQUAL "Ninja" OR
+       NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_CROSSCOMPILING OR
+       NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang" OR NOT EXISTS "${CMAKE_CXX_STDLIB_MODULES_JSON}")
+        message(FATAL_ERROR "gentest_add_registration_module requires native Linux, CMake 4.5+, Ninja and Clang with import std support")
+    endif()
+
+    add_library(${target} STATIC EXCLUDE_FROM_ALL)
+    target_sources(${target} PUBLIC FILE_SET CXX_MODULES
+        BASE_DIRS "${CMAKE_CURRENT_FUNCTION_LIST_DIR}"
+        FILES "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/registration.cppm")
+    target_link_libraries(${target} PRIVATE gentest::gentest_runtime)
+    target_compile_features(${target} PUBLIC cxx_std_23)
+    set_target_properties(${target} PROPERTIES GENTEST_REGISTRATION_MODULE TRUE UNITY_BUILD OFF)
+endfunction()
+
 function(gentest_attach_codegen target)
     foreach(_gentest_removed_arg IN LISTS ARGN)
         if(_gentest_removed_arg STREQUAL "OUTPUT")
@@ -1058,9 +1076,25 @@ function(gentest_attach_codegen target)
     endforeach()
 
     set(options STRICT_FIXTURE QUIET_CLANG MODULE_REGISTRATION)
-    set(one_value_args OUTPUT_DIR ENTRY FILE_SET MOCK_BACKEND MOCK_AGGREGATE_MODULE_NAME MOCK_AGGREGATE_MODULE_OUTPUT)
+    set(one_value_args OUTPUT_DIR ENTRY FILE_SET REGISTRATION_MODULE MOCK_BACKEND MOCK_AGGREGATE_MODULE_NAME MOCK_AGGREGATE_MODULE_OUTPUT)
     set(multi_value_args SOURCES CLANG_ARGS DEPENDS MOCK_INCLUDE_ROOTS)
     cmake_parse_arguments(GENTEST "${options}" "${one_value_args}" "${multi_value_args}" ${ARGN})
+
+    if("REGISTRATION_MODULE" IN_LIST GENTEST_KEYWORDS_MISSING_VALUES)
+        message(FATAL_ERROR "gentest_attach_codegen(${target}): REGISTRATION_MODULE requires a target")
+    endif()
+    if(DEFINED GENTEST_REGISTRATION_MODULE)
+        if(NOT GENTEST_MODULE_REGISTRATION OR NOT TARGET "${GENTEST_REGISTRATION_MODULE}")
+            message(FATAL_ERROR "gentest_attach_codegen(${target}): REGISTRATION_MODULE requires MODULE_REGISTRATION and a registration target")
+        endif()
+        get_target_property(_is_registration_module "${GENTEST_REGISTRATION_MODULE}" GENTEST_REGISTRATION_MODULE)
+        if(NOT _is_registration_module)
+            message(FATAL_ERROR "Create ${GENTEST_REGISTRATION_MODULE} with gentest_add_registration_module()")
+        endif()
+        # The discovery importer needs the effective standard at configure time.
+        target_compile_features(${target} PRIVATE cxx_std_23)
+        target_link_libraries(${target} PRIVATE "${GENTEST_REGISTRATION_MODULE}")
+    endif()
 
     if(NOT GENTEST_ENTRY)
         set(GENTEST_ENTRY gentest::run_all_tests)
@@ -1588,6 +1622,13 @@ function(gentest_attach_codegen target)
     if(_gentest_mode STREQUAL "module_registration")
         list(APPEND _command --tu-out-dir ${_gentest_output_dir})
         list(APPEND _command --artifact-manifest ${_gentest_artifact_manifest})
+        if(DEFINED GENTEST_REGISTRATION_MODULE)
+            _gentest_supports_codegen_option(shared-registration "${_gentest_codegen_target}" "${_gentest_codegen_executable}" supported)
+            if(NOT supported)
+                message(FATAL_ERROR "REGISTRATION_MODULE requires gentest_codegen with --shared-registration support")
+            endif()
+            list(APPEND _command --shared-registration)
+        endif()
         _gentest_prepare_module_importer("${target}" "${_gentest_target_id}"
             "${_gentest_codegen_target}" "${_gentest_codegen_executable}" _gentest_import_object _gentest_import_objects ${_gentest_tus})
         if(_gentest_import_object)

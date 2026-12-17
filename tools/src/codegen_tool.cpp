@@ -4469,6 +4469,9 @@ ParsedArguments parse_arguments(int argc, const char **argv) {
     static llvm::cl::opt<std::string> host_clang_option{
         "host-clang", llvm::cl::desc("Path to the host Clang executable used for Clang-only codegen operations"), llvm::cl::init(""),
         llvm::cl::cat(category)};
+    static llvm::cl::opt<bool> shared_registration_option{
+        "shared-registration", llvm::cl::desc("Import gentest_registration in generated module registration sources"),
+        llvm::cl::init(false), llvm::cl::cat(category)};
     static llvm::cl::opt<std::string> cmake_module_map_option{
         "cmake-module-map", llvm::cl::desc("Clang version and module map of the CMake gentest importer (version:path)"), llvm::cl::init(""),
         llvm::cl::cat(category)};
@@ -4604,7 +4607,8 @@ ParsedArguments parse_arguments(int argc, const char **argv) {
     } else if (const auto scan_deps_env = get_env_value("GENTEST_CODEGEN_CLANG_SCAN_DEPS"); scan_deps_env && !scan_deps_env->empty()) {
         opts.clang_scan_deps_executable = std::filesystem::path{*scan_deps_env};
     }
-    opts.cmake_module_map = cmake_module_map_option.getValue();
+    opts.shared_registration = shared_registration_option.getValue();
+    opts.cmake_module_map    = cmake_module_map_option.getValue();
     if (!module_provider_compdb_option.getValue().empty()) {
         opts.module_provider_compdb = std::filesystem::path{module_provider_compdb_option.getValue()};
     }
@@ -5037,6 +5041,10 @@ int run_codegen_tool(int argc, const char **argv) {
     if (!options.module_wrapper_outputs.empty() && options.module_wrapper_outputs.size() != options.sources.size()) {
         gentest::codegen::log_err("gentest_codegen: expected {} --module-wrapper-output value(s) for {} input source(s), got {}\n",
                                   options.sources.size(), options.sources.size(), options.module_wrapper_outputs.size());
+        return 1;
+    }
+    if (options.shared_registration && options.module_registration_outputs.empty()) {
+        gentest::codegen::log_err_raw("gentest_codegen: --shared-registration requires --module-registration-output\n");
         return 1;
     }
     if (!options.module_registration_outputs.empty() && options.tu_output_dir.empty()) {

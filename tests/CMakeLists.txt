@@ -5273,6 +5273,15 @@ _gentest_add_cmake_helper_test(
 set_property(TEST gentest_codegen_public_module_imports APPEND PROPERTY LABELS "codegen")
 set_tests_properties(gentest_public_module_surface gentest_codegen_public_module_imports PROPERTIES
     FIXTURES_REQUIRED "${_gentest_public_module_fixture}")
+if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_VERSION VERSION_GREATER_EQUAL 4.5 AND NOT CMAKE_CROSSCOMPILING)
+    _gentest_add_cmake_helper_test(
+        gentest_shared_registration
+        ${PROJECT_SOURCE_DIR}/tests/cmake/shared_registration
+        ${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckSharedRegistration.cmake
+        modules
+        -DPUBLIC_MODULE_PRODUCER_ROOT=${_gentest_public_module_producer_root})
+    set_tests_properties(gentest_shared_registration PROPERTIES FIXTURES_REQUIRED "${_gentest_public_module_fixture}")
+endif()
 unset(_gentest_public_module_package_args)
 unset(_gentest_public_module_fixture)
 unset(_gentest_public_module_producer_root)

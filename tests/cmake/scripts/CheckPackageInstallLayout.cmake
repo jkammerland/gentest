@@ -94,11 +94,11 @@ foreach(_installed IN ITEMS
     "${_config_dir}/gentestConfig.cmake"
     "${_config_dir}/GentestCodegen.cmake"
     "${_config_dir}/gentest/CodegenToolchain.cmake"
-    "${_config_dir}/gentest/TuMode.cmake")
+    "${_config_dir}/gentest/TuMode.cmake"
+    "${_config_dir}/gentest/registration.cppm")
   if(NOT EXISTS "${_installed}")
     message(FATAL_ERROR
-      "Expected '${_installed}' in the install tree: GentestCodegen.cmake and the gentest/*.cmake helpers it "
-      "includes must be installed together under CMAKE_INSTALL_DATADIR.")
+      "Expected '${_installed}' under CMAKE_INSTALL_DATADIR.")
   endif()
 endforeach()
 if(EXISTS "${_install_prefix}/share/cmake/gentest")

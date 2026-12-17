@@ -65,7 +65,7 @@ function(_gentest_prepare_module_importer target target_id tool executable out o
         get_target_property(sources ${target} SOURCES)
         list(FILTER sources INCLUDE REGEX "[.](cpp|cc|cxx|cppm)$")
         _gentest_has_plain_import(std uses_std ${sources})
-        if(uses_std)
+        if(uses_std OR DEFINED GENTEST_REGISTRATION_MODULE)
             set(std_source "${output_dir}/gentest_import_std.cpp")
             file(GENERATE OUTPUT "${std_source}" CONTENT "import std;\n")
             set_source_files_properties("${std_source}" PROPERTIES SKIP_LINTING ON)
