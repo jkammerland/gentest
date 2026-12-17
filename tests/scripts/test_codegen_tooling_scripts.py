@@ -21,6 +21,7 @@ import bench_case_layout_scale  # noqa: E402
 import bench_case_scale  # noqa: E402
 import bench_gtest_compare  # noqa: E402
 import bench_inventory  # noqa: E402
+import bench_mixed_suite  # noqa: E402
 import verify_codegen_parallel  # noqa: E402
 
 
@@ -278,6 +279,57 @@ class ScaleProjectTests(unittest.TestCase):
         with patch.object(bench_case_layout_scale, "run_inventory", return_value=stale):
             with self.assertRaisesRegex(ValueError, "000000Edited"):
                 bench_case_layout_scale.verify_scale(ROOT, "gentest", "multi-tu", [range(1)], {}, renamed=True)
+
+
+class MixedSuiteTests(unittest.TestCase):
+    def test_expanded_inputs_and_types_must_each_run_once(self) -> None:
+        names = ["addition/0", "basket/0", "label/0", "ordering/0", "contains/0", "bounds/0",
+                 "int/0", "long/0", "subtotal/1", "subtotal/2", "subtotal/3", "subtotal/5"]
+        markers = ["mixed/orders_000/" + name for name in names]
+        bench_mixed_suite.check_runs("framework output\n" + "\n".join(reversed(markers)), 1)
+
+        # The total count stays correct if a duplicate masks a missing input.
+        for missing in ("long/0", "subtotal/5"):
+            wrong = "\n".join(markers).replace(missing, "int/0")
+            with self.subTest(missing=missing), self.assertRaisesRegex(RuntimeError, missing):
+                bench_mixed_suite.check_runs(wrong, 1)
+        with self.assertRaises(RuntimeError):
+            bench_mixed_suite.check_runs("", 0)
+
+    def test_sources_have_disjoint_groups_and_one_edit_per_group(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "src"
+            bench_mixed_suite.write_project(src, 2, 2)
+            for framework in ("gentest", "gtest", "doctest", "boost_ut", "catch2"):
+                with self.subTest(framework=framework):
+                    first = (src / f"{framework}_cases_000.cpp").read_text()
+                    second = (src / f"{framework}_cases_001.cpp").read_text()
+                    self.assertEqual(first.count("17 + 25"), 2)
+                    self.assertIn('record("orders_001", "addition")', first)
+                    self.assertNotIn("orders_001", second)
+                    self.assertIn('record("orders_003", "subtotal", quantity)', second)
+
+    def test_mixed_clean_clears_discovery_only_for_gentest(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            build = Path(tmp)
+            cache = build / "gentest_generated" / ".gentest-discovery"
+            cache.mkdir(parents=True)
+            (cache / "0.bin").write_bytes(b"stale")
+            bench_mixed_suite.clean(build, "catch2", 2)
+            self.assertTrue((cache / "0.bin").exists())
+            bench_mixed_suite.clean(build, "gentest", 2)
+            self.assertFalse(cache.exists())
+
+    def test_unexpected_work_or_missing_registration_invalidates_sample(self) -> None:
+        check = bench_mixed_suite.check_actions
+        edit = {"gentest_tu_compile": 1, "gentest_link": 1}
+        check("gentest", "body", 2, edit)
+        with self.assertRaises(RuntimeError):
+            check("gentest", "noop", 2, edit)
+        with self.assertRaises(RuntimeError):
+            check("gentest", "body", 2, dict(edit, gentest_codegen=1))
+        with self.assertRaises(RuntimeError):
+            check("gentest", "clean", 2, {"gentest_tu_compile": 4, "gentest_link": 1})
 
 
 class BenchmarkInventoryTests(unittest.TestCase):

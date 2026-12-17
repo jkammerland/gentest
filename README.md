@@ -204,6 +204,15 @@ its cached list of tests for unchanged headers.
 
 </details>
 
+### C++20 with mixed tests
+
+This suite combines ordinary assertions, value and type parameters, fixtures,
+string and container comparisons, exception checks and substring matchers.
+
+![Mixed C++20 suite with headers, 288 executions per framework. Assertion edit and clean build times in seconds. doctest 0.74 and 0.76, gentest 1.29 and 3.00, Catch2 1.32 and 1.39, GoogleTest 2.33 and 2.47, Boost.UT 3.05 and 3.25. Clean builds included fresh gentest discovery.](docs/images/mixed-build-times.svg)
+
+[Test implementations](scripts/bench_workloads/mixed_suite/) · [Reproduce benchmark](docs/developer_build_measurements.md#compare-mixed-test-suites)
+
 ### C++23 with headers and modules
 
 We also compared headers and named modules with `import std` on a gentest

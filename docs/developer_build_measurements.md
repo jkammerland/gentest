@@ -237,6 +237,41 @@ separately. Clean wall time includes creating the PCH, recorded as
 `pch_s`. The harness checks that every clean build compiles all bodies
 and one PCH, then each edit reuses the PCH and recompiles one body.
 
+### Compare mixed test suites
+
+Use the [same five framework installations](#compare-consumer-builds-with-prebuilt-tools)
+to reproduce the [mixed C++20 comparison](../README.md#c20-with-mixed-tests).
+
+```bash
+CXX=clang++ python3 scripts/bench_mixed_suite.py \
+  --gentest-prefix "$GENTEST_PREFIX" \
+  --shards 8 \
+  --groups-per-file 3 \
+  --samples 5 \
+  --jobs 8 \
+  --output build/mixed-suite.json
+```
+
+Each [group](../scripts/bench_workloads/mixed_suite/) runs four quantities,
+two template types and six other checks. Frameworks can register several
+inputs under one name, so the script verifies each input and type as it runs.
+Every test body includes the same lightweight reporting call. Execution and
+verification happen outside the timer.
+
+The suite uses each framework's parameter and fixture support where available.
+doctest uses subcases for the quantities. Boost.UT constructs a local fixture.
+GoogleTest and Boost.UT check for a substring with `std::string::find`.
+The other frameworks use substring matchers.
+
+The script builds the runners once and rotates the framework order. Each
+clean build starts with no object files for the tests and an empty gentest
+discovery cache. The timer includes scanning, registration, compilation and
+linking. An unchanged build must do no work. Editing an addition assertion
+must recompile one source file and relink.
+
+The JSON contains elapsed seconds and counts of build commands for each
+sample. Use `median_s` to compare clean builds and assertion edits.
+
 ### Measure named-module registration
 
 Use a Linux gentest install built with public modules and the generator.

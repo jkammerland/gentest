@@ -1,0 +1,17 @@
+#include "basket.hpp"
+#include "gentest/attributes.h"
+
+namespace orders_000 {
+
+[[gentest::test]] void                                         addition();
+[[using gentest: test, parameters(quantity, 1, 2, 3, 5)]] void subtotal(int quantity);
+
+template <class T> [[using gentest: test, template(T, int, long)]] void typed();
+
+[[gentest::test]] void basket(Basket &cart);
+[[gentest::test]] void label();
+[[gentest::test]] void ordering();
+[[gentest::test]] void bounds();
+[[gentest::test]] void contains();
+
+} // namespace orders_000

@@ -1,0 +1,63 @@
+#include <gtest/gtest.h>
+
+namespace orders_000 {
+
+struct Quantities_000 : testing::TestWithParam<int> {};
+struct WithBasket_000 : testing::Test, Basket {};
+
+template <class T> struct Numbers_000 : testing::Test {};
+using Types = testing::Types<int, long>;
+TYPED_TEST_SUITE(Numbers_000, Types);
+
+TEST(Orders_000, addition) {
+    EXPECT_EQ(17 + 25, 42);
+    record("orders_000", "addition");
+}
+
+TEST_P(Quantities_000, subtotal) {
+    const int        quantity = GetParam();
+    const std::array totals{0, 17, 34, 51, 68, 85};
+    EXPECT_EQ(quantity * 17, totals.at(quantity));
+    record("orders_000", "subtotal", quantity);
+}
+INSTANTIATE_TEST_SUITE_P(Rows, Quantities_000, testing::Values(1, 2, 3, 5));
+
+TYPED_TEST(Numbers_000, typed) {
+    using T = TypeParam;
+    std::vector<T> values{T{3}, T{5}};
+    EXPECT_EQ(values.front() + values.back(), T{8});
+    record_type<T>("orders_000");
+}
+
+TEST_F(WithBasket_000, basket) {
+    EXPECT_EQ(total(), 34);
+    record("orders_000", "basket");
+}
+
+TEST(Orders_000, label) {
+    const std::string name = "order-" + std::to_string(42);
+    EXPECT_EQ(name, std::string("order-42"));
+    record("orders_000", "label");
+}
+
+TEST(Orders_000, ordering) {
+    std::vector<int> prices{5, 9, 3};
+    std::ranges::sort(prices);
+    const std::vector<int> expected{3, 5, 9};
+    EXPECT_EQ(prices, expected);
+    record("orders_000", "ordering");
+}
+
+TEST(Orders_000, bounds) {
+    const std::array values{3, 5, 8};
+    EXPECT_THROW((void)values.at(5), std::out_of_range);
+    record("orders_000", "bounds");
+}
+
+TEST(Orders_000, contains) {
+    const std::string name = "shop/order-42";
+    EXPECT_NE(name.find("order"), std::string::npos);
+    record("orders_000", "contains");
+}
+
+} // namespace orders_000
