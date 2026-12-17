@@ -73,6 +73,15 @@ inline constexpr std::string_view registration_preamble_full = R"CPP(#include <a
 )CPP";
 ;
 
+inline constexpr std::string_view local_fixture_includes = R"CPP(
+#include <exception>
+
+#include "gentest/detail/fixture_api.h"
+#include "gentest/detail/fixture_storage.h"
+#include "gentest/detail/framework_phase.h"
+#include "gentest/detail/runtime_hooks.h"
+)CPP";
+
 inline constexpr std::string_view wrapper_support_common = R"CPP(
 namespace {
 template <typename T>
@@ -91,33 +100,10 @@ template <typename T>
     }
 }
 
-template <typename T>
-[[maybe_unused]] inline ::gentest::awaitable<void> gentest_maybe_async_setup(T& t) {
-    if constexpr (std::is_base_of_v<gentest::AsyncFixtureSetup, T>) {
-        ::gentest::detail::FrameworkPhaseScope events(::gentest::FrameworkPhase::setup, true);
-        co_await t.setUp();
-    } else if constexpr (std::is_base_of_v<gentest::FixtureSetup, T>) {
-        ::gentest::detail::FrameworkPhaseScope events(::gentest::FrameworkPhase::setup, true);
-        t.setUp();
-    }
-    co_return;
-}
-
-template <typename T>
-[[maybe_unused]] inline ::gentest::awaitable<void> gentest_maybe_async_teardown(T& t) {
-    if constexpr (std::is_base_of_v<gentest::AsyncFixtureTearDown, T>) {
-        ::gentest::detail::FrameworkPhaseScope events(::gentest::FrameworkPhase::teardown, true);
-        co_await t.tearDown();
-    } else if constexpr (std::is_base_of_v<gentest::FixtureTearDown, T>) {
-        ::gentest::detail::FrameworkPhaseScope events(::gentest::FrameworkPhase::teardown, true);
-        t.tearDown();
-    }
-    co_return;
-}
-
 [[maybe_unused]] inline void gentest_record_fixture_failure(std::string_view fixture, std::string_view reason) {
-    std::string msg =
-        reason.empty() ? fmt::format("fixture allocation failed for '{}'", fixture) : fmt::format("fixture allocation failed for '{}': {}", fixture, reason);
+    std::string msg = "fixture allocation failed for '";
+    msg.append(fixture).append("'");
+    if (!reason.empty()) msg.append(": ").append(reason);
     if (::gentest::detail::bench_phase() != ::gentest::detail::BenchPhase::None) {
         ::gentest::detail::record_bench_error(std::move(msg));
         return;
@@ -162,9 +148,9 @@ struct gentest_local_cleanup {
             // The assertion API already recorded its full diagnostic.
             if (!pending) pending = std::current_exception();
         } catch (const ::gentest::assertion &e) {
-            ::gentest::detail::record_failure(fmt::format("fixture teardown failed: {}", e.message()));
+            ::gentest::detail::record_failure(std::string("fixture teardown failed: ") + e.message());
         } catch (const std::exception &e) {
-            ::gentest::detail::record_failure(fmt::format("fixture teardown failed: {}", e.what()));
+            ::gentest::detail::record_failure(std::string("fixture teardown failed: ") + e.what());
         } catch (...) {
             ::gentest::detail::record_failure("fixture teardown failed: unknown exception");
         }
@@ -219,6 +205,44 @@ template <typename BodyFn, typename TeardownFn>
     body();
     teardown_state.run_now();
 #endif
+}
+
+template <typename Handle>
+[[maybe_unused]] inline bool gentest_init_fixture(Handle& handle, std::string_view fixture) {
+    if (!handle.init()) {
+        gentest_record_fixture_failure(fixture, "returned null");
+        return false;
+    }
+    return true;
+}
+
+} // namespace
+)CPP";
+
+inline constexpr std::string_view wrapper_support_full = R"CPP(
+namespace {
+template <typename T>
+[[maybe_unused]] inline ::gentest::awaitable<void> gentest_maybe_async_setup(T& t) {
+    if constexpr (std::is_base_of_v<gentest::AsyncFixtureSetup, T>) {
+        ::gentest::detail::FrameworkPhaseScope events(::gentest::FrameworkPhase::setup, true);
+        co_await t.setUp();
+    } else if constexpr (std::is_base_of_v<gentest::FixtureSetup, T>) {
+        ::gentest::detail::FrameworkPhaseScope events(::gentest::FrameworkPhase::setup, true);
+        t.setUp();
+    }
+    co_return;
+}
+
+template <typename T>
+[[maybe_unused]] inline ::gentest::awaitable<void> gentest_maybe_async_teardown(T& t) {
+    if constexpr (std::is_base_of_v<gentest::AsyncFixtureTearDown, T>) {
+        ::gentest::detail::FrameworkPhaseScope events(::gentest::FrameworkPhase::teardown, true);
+        co_await t.tearDown();
+    } else if constexpr (std::is_base_of_v<gentest::FixtureTearDown, T>) {
+        ::gentest::detail::FrameworkPhaseScope events(::gentest::FrameworkPhase::teardown, true);
+        t.tearDown();
+    }
+    co_return;
 }
 
 // Both completion and cancellation consume the same stack. Claim a hook before
@@ -297,15 +321,6 @@ template <std::size_t Capacity, typename BodyFn>
 #endif
     }
     cleanup.rethrow_pending();
-}
-
-template <typename Handle>
-[[maybe_unused]] inline bool gentest_init_fixture(Handle& handle, std::string_view fixture) {
-    if (!handle.init()) {
-        gentest_record_fixture_failure(fixture, "returned null");
-        return false;
-    }
-    return true;
 }
 
 template <typename T>
@@ -401,7 +416,7 @@ inline constexpr std::string_view wrapper_free = R"FMT(static void {w}(void* ctx
 
 )FMT";
 
-inline constexpr std::string_view wrapper_free_fixtures = R"FMT(static auto& {w}_bench_state() {{
+inline constexpr std::string_view wrapper_free_fixtures_measured_prefix = R"FMT(static auto& {w}_bench_state() {{
     struct BenchState {{
 {bench_decls}{bench_setup_flags}        bool ready = false;
     }};
@@ -433,7 +448,13 @@ static void {w}(void* ctx_) {{
         }}
         return;
     }}
-{decls}{inits}{setup_flags}    gentest_run_with_local_teardown(
+)FMT";
+
+inline constexpr std::string_view wrapper_free_fixtures_test_prefix = R"FMT(static void {w}(void* ctx_) {{
+    (void)ctx_;
+)FMT";
+
+inline constexpr std::string_view wrapper_free_fixtures = R"FMT({decls}{inits}{setup_flags}    gentest_run_with_local_teardown(
         [&] {{
 {setup}            {invoke}
         }},

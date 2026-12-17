@@ -1328,6 +1328,7 @@ struct RegistrationRenderTemplates {
     std::string wrapper_free_test;
     std::string wrapper_free;
     std::string wrapper_free_fixtures;
+    std::string wrapper_free_fixtures_measured;
     std::string wrapper_ephemeral;
     std::string wrapper_stateful;
     std::string case_entry;
@@ -1338,58 +1339,76 @@ struct RegistrationRenderTemplates {
 
     [[nodiscard]] render::WrapperTemplates wrapper_templates() const {
         return render::WrapperTemplates{
-            .free_test     = wrapper_free_test,
-            .free          = wrapper_free,
-            .free_fixtures = wrapper_free_fixtures,
-            .ephemeral     = wrapper_ephemeral,
-            .stateful      = wrapper_stateful,
+            .free_test              = wrapper_free_test,
+            .free                   = wrapper_free,
+            .free_fixtures          = wrapper_free_fixtures,
+            .free_fixtures_measured = wrapper_free_fixtures_measured,
+            .ephemeral              = wrapper_ephemeral,
+            .stateful               = wrapper_stateful,
         };
     }
 };
 
+enum class RegistrationSupport { Basic, LocalFixtures, Full };
+
 struct RenderedRegistrationCore {
-    std::string forward_decls;
-    std::string trait_decls;
-    std::string wrapper_impls;
-    std::string case_inits;
-    std::string fixture_registrations;
-    std::size_t case_count                      = 0;
-    bool        needs_full_registration_support = false;
+    std::string         forward_decls;
+    std::string         trait_decls;
+    std::string         wrapper_impls;
+    std::string         case_inits;
+    std::string         fixture_registrations;
+    std::size_t         case_count = 0;
+    RegistrationSupport support    = RegistrationSupport::Basic;
 };
 
 [[nodiscard]] RegistrationRenderTemplates load_registration_render_templates() {
     return RegistrationRenderTemplates{
-        .wrapper_free_test     = std::string(tpl::wrapper_free_test),
-        .wrapper_free          = std::string(tpl::wrapper_free),
-        .wrapper_free_fixtures = std::string(tpl::wrapper_free_fixtures),
-        .wrapper_ephemeral     = std::string(tpl::wrapper_ephemeral),
-        .wrapper_stateful      = std::string(tpl::wrapper_stateful),
-        .case_entry            = std::string(tpl::case_entry),
-        .array_decl_empty      = std::string(tpl::array_decl_empty),
-        .array_decl_nonempty   = std::string(tpl::array_decl_nonempty),
-        .forward_decl_line     = std::string(tpl::forward_decl_line),
-        .forward_decl_ns       = std::string(tpl::forward_decl_ns),
+        .wrapper_free_test              = std::string(tpl::wrapper_free_test),
+        .wrapper_free                   = std::string(tpl::wrapper_free),
+        .wrapper_free_fixtures          = std::string(tpl::wrapper_free_fixtures_test_prefix) + std::string(tpl::wrapper_free_fixtures),
+        .wrapper_free_fixtures_measured = std::string(tpl::wrapper_free_fixtures_measured_prefix) + std::string(tpl::wrapper_free_fixtures),
+        .wrapper_ephemeral              = std::string(tpl::wrapper_ephemeral),
+        .wrapper_stateful               = std::string(tpl::wrapper_stateful),
+        .case_entry                     = std::string(tpl::case_entry),
+        .array_decl_empty               = std::string(tpl::array_decl_empty),
+        .array_decl_nonempty            = std::string(tpl::array_decl_nonempty),
+        .forward_decl_line              = std::string(tpl::forward_decl_line),
+        .forward_decl_ns                = std::string(tpl::forward_decl_ns),
     };
 }
 
-[[nodiscard]] bool needs_full_registration_support(const std::vector<TestCaseInfo> &cases, const std::vector<FixtureDeclInfo> &fixtures,
-                                                   bool has_mocks) {
+[[nodiscard]] RegistrationSupport registration_support(const std::vector<TestCaseInfo> &cases, const std::vector<FixtureDeclInfo> &fixtures,
+                                                       bool has_mocks, bool module_registration) {
     if (!fixtures.empty() || has_mocks) {
-        return true;
+        return RegistrationSupport::Full;
     }
-    return std::ranges::any_of(cases, [](const TestCaseInfo &test) {
-        return test.is_benchmark || test.is_jitter || !test.fixture_qualified_name.empty() || !test.free_fixtures.empty() ||
-               test.is_function_template || !test.call_arguments.empty() || test.returns_async;
-    });
+    auto support = RegistrationSupport::Basic;
+    for (const auto &test : cases) {
+        if (test.is_benchmark || test.is_jitter || !test.fixture_qualified_name.empty() || test.returns_async) {
+            return RegistrationSupport::Full;
+        }
+        // Module providers supply their own preamble before importing the test module.
+        if (module_registration && (!test.free_fixtures.empty() || test.is_function_template || !test.call_arguments.empty())) {
+            return RegistrationSupport::Full;
+        }
+        for (const auto &fixture : test.free_fixtures) {
+            if (fixture.scope != FixtureScope::Local) {
+                return RegistrationSupport::Full;
+            }
+            support = RegistrationSupport::LocalFixtures;
+        }
+    }
+    return support;
 }
 
 [[nodiscard]] RenderedRegistrationCore render_registration_core(const std::vector<TestCaseInfo>    &cases,
                                                                 const std::vector<FixtureDeclInfo> &fixtures,
-                                                                const RegistrationRenderTemplates &templates, bool has_mocks) {
+                                                                const RegistrationRenderTemplates &templates, bool has_mocks,
+                                                                bool module_registration) {
     RenderedRegistrationCore core;
-    core.case_count                      = cases.size();
-    core.needs_full_registration_support = needs_full_registration_support(cases, fixtures, has_mocks);
-    core.forward_decls                   = render::render_forward_decls(cases, templates.forward_decl_line, templates.forward_decl_ns);
+    core.case_count    = cases.size();
+    core.support       = registration_support(cases, fixtures, has_mocks, module_registration);
+    core.forward_decls = render::render_forward_decls(cases, templates.forward_decl_line, templates.forward_decl_ns);
 
     auto traits      = render::render_trait_arrays(cases, templates.array_decl_empty, templates.array_decl_nonempty);
     core.trait_decls = std::move(traits.declarations);
@@ -1445,13 +1464,25 @@ struct RenderedRegistrationCore {
 }
 
 void apply_registration_core(std::string &output, const RenderedRegistrationCore &core, std::string_view register_fn) {
+    const bool  full = core.support == RegistrationSupport::Full;
+    std::string preamble(full ? tpl::registration_preamble_full : tpl::registration_preamble_light);
+    std::string helpers;
+    if (core.support == RegistrationSupport::LocalFixtures) {
+        preamble += tpl::local_fixture_includes;
+    }
+    if (core.support != RegistrationSupport::Basic) {
+        helpers += tpl::wrapper_support_common;
+    }
+    if (full) {
+        helpers += tpl::wrapper_support_full;
+    }
+
     // Template partials are trusted text that itself contains placeholders:
     // expand them first. Generated and user-derived text is only inserted by
     // the second pass and is therefore never scanned for placeholders.
     const std::array<std::pair<std::string_view, std::string_view>, 3> partials{{
-        {"REGISTRATION_PREAMBLE",
-         core.needs_full_registration_support ? tpl::registration_preamble_full : tpl::registration_preamble_light},
-        {"WRAPPER_SUPPORT_COMMON", core.needs_full_registration_support ? tpl::wrapper_support_common : std::string_view{}},
+        {"REGISTRATION_PREAMBLE", preamble},
+        {"WRAPPER_SUPPORT_COMMON", helpers},
         {"REGISTRATION_COMMON", tpl::registration_common},
     }};
     output                            = substitute_placeholders(output, partials);
@@ -1589,18 +1620,19 @@ int emit(const CollectorOptions &opts, const std::vector<TestCaseInfo> &cases, c
         const std::vector<FixtureDeclInfo>       empty_fixtures;
         const std::vector<const MockClassInfo *> empty_mocks;
         parallel_for(opts.sources.size(), jobs, [&](std::size_t idx) {
-            const fs::path           source_path                     = fs::path(opts.sources[idx]);
-            const std::string        key                             = normalize_path_key(source_path);
-            const auto               source_it                       = per_source.find(key);
-            const PerSourceEmitData *source_data                     = source_it != per_source.end() ? &source_it->second : nullptr;
-            const auto              &tu_cases                        = source_data ? source_data->cases : empty_cases;
-            const auto              &tu_fixtures                     = source_data ? source_data->fixtures : empty_fixtures;
-            const auto              &source_mocks                    = source_data ? source_data->direct_module_mocks : empty_mocks;
-            const bool               needs_mock_codegen_include      = source_data && source_data->needs_mock_codegen_include;
-            bool                     needs_full_registration_support = !source_mocks.empty() || needs_mock_codegen_include;
+            const fs::path           source_path                = fs::path(opts.sources[idx]);
+            const std::string        key                        = normalize_path_key(source_path);
+            const auto               source_it                  = per_source.find(key);
+            const PerSourceEmitData *source_data                = source_it != per_source.end() ? &source_it->second : nullptr;
+            const auto              &tu_cases                   = source_data ? source_data->cases : empty_cases;
+            const auto              &tu_fixtures                = source_data ? source_data->fixtures : empty_fixtures;
+            const auto              &source_mocks               = source_data ? source_data->direct_module_mocks : empty_mocks;
+            const bool               needs_mock_codegen_include = source_data && source_data->needs_mock_codegen_include;
+            const bool               has_mocks                  = !source_mocks.empty() || needs_mock_codegen_include;
+            const bool               module_registration        = is_module_interface_source(opts, source_path);
 
             if (!opts.header_registration_outputs.empty()) {
-                if (is_module_interface_source(opts, source_path)) {
+                if (module_registration) {
                     log_err("gentest_codegen: --header-registration-output does not support named module source '{}'\n",
                             source_path.string());
                     statuses[idx] = 1;
@@ -1627,10 +1659,9 @@ int emit(const CollectorOptions &opts, const std::vector<TestCaseInfo> &cases, c
                                        additive_header_include(opts, idx, registration_out, source_path, header));
                     }
                     registration_source += '\n';
-                    const bool has_mocks            = !source_mocks.empty() || needs_mock_codegen_include;
-                    const auto core                 = render_registration_core(tu_cases, tu_fixtures, templates, has_mocks);
-                    needs_full_registration_support = core.needs_full_registration_support;
-                    std::string body                = std::string(tpl::tu_registration_header);
+                    const bool  has_mocks = !source_mocks.empty() || needs_mock_codegen_include;
+                    const auto  core      = render_registration_core(tu_cases, tu_fixtures, templates, has_mocks, module_registration);
+                    std::string body      = std::string(tpl::tu_registration_header);
                     replace_all(body, "// This file is auto-generated by gentest_codegen.\n// Do not edit manually.\n\n", "");
                     replace_all(body, "#pragma once\n\n", "");
                     const std::string register_fn = fmt::format("register_tu_{:04d}", static_cast<std::uint32_t>(idx));
@@ -1653,6 +1684,7 @@ int emit(const CollectorOptions &opts, const std::vector<TestCaseInfo> &cases, c
             const std::string register_fn =
                 fmt::format("register_tu_{:04d}", parsed_idx.has_value() ? *parsed_idx : static_cast<std::uint32_t>(idx));
 
+            bool        needs_full_registration_support = has_mocks;
             std::string header_content;
             if (tu_cases.empty() && tu_fixtures.empty()) {
                 header_content = "// This file is auto-generated by gentest_codegen.\n"
@@ -1662,10 +1694,9 @@ int emit(const CollectorOptions &opts, const std::vector<TestCaseInfo> &cases, c
             } else {
                 // Registration header consumed by the generated named-module
                 // mock provider path.
-                header_content                  = std::string(tpl::tu_registration_header);
-                const bool has_mocks            = !source_mocks.empty() || needs_mock_codegen_include;
-                const auto core                 = render_registration_core(tu_cases, tu_fixtures, templates, has_mocks);
-                needs_full_registration_support = core.needs_full_registration_support;
+                header_content  = std::string(tpl::tu_registration_header);
+                const auto core = render_registration_core(tu_cases, tu_fixtures, templates, has_mocks, module_registration);
+                needs_full_registration_support = core.support == RegistrationSupport::Full;
                 apply_registration_core(header_content, core, register_fn);
             }
 
@@ -1674,7 +1705,7 @@ int emit(const CollectorOptions &opts, const std::vector<TestCaseInfo> &cases, c
                 return;
             }
 
-            if (is_module_interface_source(opts, source_path)) {
+            if (module_registration) {
                 const std::string registration_header_name =
                     (!tu_cases.empty() || !tu_fixtures.empty()) ? header_out.filename().string() : "";
                 if (!opts.module_registration_outputs.empty()) {
