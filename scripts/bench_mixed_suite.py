@@ -48,7 +48,7 @@ def verify(build: Path, framework: str, groups: int) -> None:
     check_runs(proc.stderr, groups)
 
 
-def write_project(src: Path, shards: int, per_file: int) -> None:
+def write_sources(src: Path, shards: int, per_file: int) -> dict[str, list[str]]:
     src.mkdir(parents=True)
     scale.write_doctest_support(src, DOCTEST_TAG)
     for header in ("common.hpp", "basket.hpp"):
@@ -71,6 +71,11 @@ def write_project(src: Path, shards: int, per_file: int) -> None:
             body = includes + '#include "common.hpp"\n' + expand(framework + ".cpp.in", shard)
             (src / name).write_text(body, encoding="utf-8")
 
+    return sources
+
+
+def write_project(src: Path, shards: int, per_file: int) -> None:
+    sources = write_sources(src, shards, per_file)
     preamble = scale.cmake_preamble(
         Path(__file__).resolve().parents[1], shards * per_file, LAYOUT, "https://github.com/doctest/doctest.git", DOCTEST_TAG
     )

@@ -337,16 +337,20 @@ target_compile_features({doctest_target} PRIVATE cxx_std_20)
     (source_dir / "CMakeLists.txt").write_text("".join(chunks), encoding="utf-8")
 
 
+def write_boost_ut_main(source_dir: Path) -> None:
+    (source_dir / "boost_ut_main.cpp").write_text(
+        "#include <boost/ut.hpp>\n"
+        "int main(int argc, const char** argv) {\n"
+        "    return boost::ut::cfg<>.run({.argc = argc, .argv = argv});\n"
+        "}\n",
+        encoding="utf-8",
+    )
+
+
 def add_extra_targets(source_dir: Path, layout: str, sources: dict[str, list[str]], framework: str) -> None:
     # Build the Boost.UT entry point once, just like the other prebuilt runners.
     if framework == "boost_ut":
-        (source_dir / "boost_ut_main.cpp").write_text(
-            "#include <boost/ut.hpp>\n"
-            "int main(int argc, const char** argv) {\n"
-            "    return boost::ut::cfg<>.run({.argc = argc, .argv = argv});\n"
-            "}\n",
-            encoding="utf-8",
-        )
+        write_boost_ut_main(source_dir)
         lines = [
             "find_package(ut 2.3.1 CONFIG REQUIRED)",
             "add_library(boost_ut_scale_main STATIC boost_ut_main.cpp)",
