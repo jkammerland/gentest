@@ -3822,6 +3822,28 @@ std::string precompile_identity(const clang::tooling::CommandLineArguments &comm
     return identity;
 }
 
+// Trust only the map of the importer built by this invocation's dependency graph.
+// Its exact output must belong to the selected provider, not a sibling target
+// compiling the same source with different flags.
+std::optional<std::filesystem::path> shared_gentest_bmi(std::string_view mapping, const clang::tooling::CompileCommand &provider) {
+    constexpr std::string_view prefix = CLANG_VERSION_STRING ":";
+    if (!mapping.starts_with(prefix) || !provider.Output.ends_with(".bmi")) {
+        return std::nullopt;
+    }
+    std::ifstream input(std::string{mapping.substr(prefix.size())});
+    const auto    expected = fmt::format("-fmodule-file=\"gentest={}\"", provider.Output);
+    for (std::string line; std::getline(input, line);) {
+        if (line == expected) {
+            auto            path = std::filesystem::path(provider.Directory) / provider.Output;
+            std::error_code ec;
+            if (std::filesystem::is_regular_file(path, ec)) {
+                return path;
+            }
+        }
+    }
+    return std::nullopt;
+}
+
 bool execute_module_precompile(const clang::tooling::CommandLineArguments &command_line, std::string_view module_name,
                                std::string_view source_file, const std::filesystem::path &pcm_path, std::string_view working_directory,
                                std::string_view generator = {}, std::string *snapshot_id = nullptr) {
@@ -4438,6 +4460,9 @@ ParsedArguments parse_arguments(int argc, const char **argv) {
     static llvm::cl::opt<std::string> host_clang_option{
         "host-clang", llvm::cl::desc("Path to the host Clang executable used for Clang-only codegen operations"), llvm::cl::init(""),
         llvm::cl::cat(category)};
+    static llvm::cl::opt<std::string> cmake_module_map_option{
+        "cmake-module-map", llvm::cl::desc("Clang version and module map of the CMake gentest importer (version:path)"), llvm::cl::init(""),
+        llvm::cl::cat(category)};
     static llvm::cl::opt<std::string> module_provider_compdb_option{
         "module-provider-compdb", llvm::cl::desc("Directory of compile commands for linked module providers in the active configuration"),
         llvm::cl::init(""), llvm::cl::cat(category)};
@@ -4570,6 +4595,7 @@ ParsedArguments parse_arguments(int argc, const char **argv) {
     } else if (const auto scan_deps_env = get_env_value("GENTEST_CODEGEN_CLANG_SCAN_DEPS"); scan_deps_env && !scan_deps_env->empty()) {
         opts.clang_scan_deps_executable = std::filesystem::path{*scan_deps_env};
     }
+    opts.cmake_module_map = cmake_module_map_option.getValue();
     if (!module_provider_compdb_option.getValue().empty()) {
         opts.module_provider_compdb = std::filesystem::path{module_provider_compdb_option.getValue()};
     }
@@ -6232,6 +6258,31 @@ int run_codegen_tool(int argc, const char **argv) {
                 state                                                = ModuleBuildState::Built;
                 return true;
             }
+
+            // CMake already compiled this leaf module before discovery. Leave host
+            // precompilation in charge of all other providers and custom contexts.
+            if (module_name == "gentest" && module_source->imported_modules.empty() && !options.cmake_module_map.empty() &&
+                !options.reuse_modules && explicit_host_clang_path.empty() && !options.module_registration_outputs.empty()) {
+                for (const auto &provider : provider_commands) {
+                    if (provider.Filename != module_source->resolution_context.owner_key ||
+                        provider.Directory != external_working_directory || provider.CommandLine != external_command_line ||
+                        precompile_command.empty() || provider.CommandLine.empty() ||
+                        precompile_command.front() != provider.CommandLine.front()) {
+                        continue;
+                    }
+                    if (const auto bmi = shared_gentest_bmi(options.cmake_module_map, provider)) {
+                        external_named_module_sources.at(cache_key).pcm_path = *bmi;
+                        external_pcm_by_identity.emplace(identity, *bmi);
+                        depfile_dependencies.push_back(bmi->generic_string());
+                        if (const auto log = get_env_value("GENTEST_CODEGEN_LOG_PRECOMPILE"); log && *log != "0") {
+                            gentest::codegen::log_err("gentest_codegen: using CMake module 'gentest' from '{}'\n", bmi->string());
+                        }
+                        state = ModuleBuildState::Built;
+                        return true;
+                    }
+                }
+            }
+
             std::string snapshot_id;
             const bool  cacheable = module_name == "gentest" && module_source->imported_modules.empty();
             if (!execute_module_precompile(precompile_command, module_name, module_source->source_path.string(), module_source->pcm_path,

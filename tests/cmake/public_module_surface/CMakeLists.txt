@@ -23,6 +23,17 @@ gentest_attach_codegen(public_module_surface
     FILE_SET module_cases
     OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/gentest_codegen")
 
+# Only a matching native compiler can supply a module to the host tool.
+if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING AND
+   CMAKE_VERSION VERSION_GREATER_EQUAL 4.5 AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND
+   NOT GENTEST_CODEGEN_HOST_CLANG)
+    execute_process(COMMAND "${GENTEST_CODEGEN_EXECUTABLE}" --version OUTPUT_VARIABLE version COMMAND_ERROR_IS_FATAL ANY)
+    string(FIND "${version}" "LLVM version ${CMAKE_CXX_COMPILER_VERSION}" match)
+    if(NOT match EQUAL -1)
+        file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/expect_shared_module" "")
+    endif()
+endif()
+
 function(gentest_add_public_module_hidden_probe target source)
     add_executable(${target} EXCLUDE_FROM_ALL ${source})
     target_compile_features(${target} PRIVATE cxx_std_20)

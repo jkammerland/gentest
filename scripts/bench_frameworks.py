@@ -98,11 +98,13 @@ def account(actions: list[dict], variant: str, step: str, shards: int) -> None:
     if framework == "boost_ut":
         expected.add("boost_ut_main.cpp.o")
     if variant.endswith("-modules"):
-        if not any("@cmake_cxx_std" in name for name in modules):
-            raise RuntimeError(f"Missing standard library module: {modules}")
+        if sum("@cmake_cxx_std" in name for name in modules) != 1:
+            raise RuntimeError(f"Expected one standard library module: {modules}")
         if framework == "gentest":
-            if not any("gentest__gentest@" in name for name in modules):
-                raise RuntimeError(f"Missing gentest module: {modules}")
+            if sum("gentest__gentest@" in name for name in modules) != 1:
+                raise RuntimeError(f"Expected one gentest module: {modules}")
+            if "gentest_import.cpp.o" in objects:
+                expected.update(("gentest_import.cpp.o", "gentest_import_std.cpp.o"))
             expected.update(f"gentest_cases_{i:03}.cppm.o" for i in range(shards))
         else:
             expected.add("ut.cppm.o")

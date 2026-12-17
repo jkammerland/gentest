@@ -1,5 +1,91 @@
 include_guard(GLOBAL)
 
+# Look only for unconditional imports near the start of a source file. Leave
+# conditional or ambiguous sources to the normal dependency scanner.
+function(_gentest_has_plain_import module_name out)
+    set(${out} FALSE PARENT_SCOPE)
+    foreach(path IN LISTS ARGN)
+        cmake_path(ABSOLUTE_PATH path BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+        if(NOT EXISTS "${path}" OR IS_DIRECTORY "${path}")
+            continue()
+        endif()
+        file(READ "${path}" prefix LIMIT 8192)
+        string(REGEX REPLACE "(#[ \t]*if|/[*]|R\"|\\\\\n).*" "" prefix "${prefix}")
+        if(prefix MATCHES "(^|\n)[ \t]*(export[ \t]+)?import[ \t]+${module_name}[ \t]*;")
+            set(${out} TRUE PARENT_SCOPE)
+            return()
+        endif()
+    endforeach()
+endfunction()
+
+# A tiny importer lets Ninja build the installed module before discovery. Otherwise
+# the first consumer scan waits for the generated registration files to exist.
+function(_gentest_prepare_module_importer target target_id tool executable out out_all)
+    set(${out} "" PARENT_SCOPE)
+    set(${out_all} "" PARENT_SCOPE)
+    if(NOT GENTEST_CODEGEN_SHARE_MODULES OR GENTEST_CODEGEN_REUSE_MODULES OR
+       CMAKE_CROSSCOMPILING OR NOT CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" OR
+       NOT CMAKE_GENERATOR STREQUAL "Ninja" OR CMAKE_VERSION VERSION_LESS 4.5 OR
+       NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang" OR GENTEST_CODEGEN_HOST_CLANG OR
+       NOT "$ENV{GENTEST_CODEGEN_HOST_CLANG}" STREQUAL "" OR GENTEST_CLANG_ARGS OR
+       NOT GENTEST_CODEGEN_DEFAULT_CLANG_ARGS STREQUAL _gentest_default_warnings OR
+       NOT TARGET gentest::gentest)
+        return()
+    endif()
+
+    get_target_property(imported gentest::gentest IMPORTED)
+    get_target_property(sets gentest::gentest INTERFACE_CXX_MODULE_SETS)
+    get_target_property(libraries ${target} LINK_LIBRARIES)
+    get_target_property(standard ${target} CXX_STANDARD)
+    if(NOT imported OR NOT sets OR NOT "gentest::gentest" IN_LIST libraries OR NOT standard OR standard LESS 20)
+        return()
+    endif()
+    _gentest_supports_codegen_option(cmake-module-map "${tool}" "${executable}" supported)
+    if(NOT supported)
+        return()
+    endif()
+
+    _gentest_has_plain_import(gentest uses_gentest ${ARGN})
+    if(NOT uses_gentest)
+        return()
+    endif()
+
+    set(importer gentest_import_${target_id})
+    set(output_dir "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/${importer}")
+    set(source "${output_dir}/gentest_import.cpp")
+    file(GENERATE OUTPUT "${source}" CONTENT "import gentest;\n")
+    set_source_files_properties("${source}" PROPERTIES SKIP_LINTING ON)
+    add_library(${importer} OBJECT EXCLUDE_FROM_ALL "${source}")
+    target_link_libraries(${importer} PRIVATE gentest::gentest)
+
+    # A separate object lets discovery start while the standard library builds.
+    get_property(std_enabled TARGET ${target} PROPERTY CXX_MODULE_STD)
+    if(standard GREATER_EQUAL 23 AND EXISTS "${CMAKE_CXX_STDLIB_MODULES_JSON}" AND
+       ("${std_enabled}" STREQUAL "" OR std_enabled))
+        get_target_property(sources ${target} SOURCES)
+        list(FILTER sources INCLUDE REGEX "[.](cpp|cc|cxx|cppm)$")
+        _gentest_has_plain_import(std uses_std ${sources})
+        if(uses_std)
+            set(std_source "${output_dir}/gentest_import_std.cpp")
+            file(GENERATE OUTPUT "${std_source}" CONTENT "import std;\n")
+            set_source_files_properties("${std_source}" PROPERTIES SKIP_LINTING ON)
+            target_sources(${importer} PRIVATE "${std_source}")
+        endif()
+    endif()
+
+    set_target_properties(${importer} PROPERTIES CXX_STANDARD "${standard}" CXX_SCAN_FOR_MODULES ON
+        UNITY_BUILD OFF EXPORT_COMPILE_COMMANDS OFF)
+    foreach(prop CXX_EXTENSIONS CXX_STANDARD_REQUIRED CXX_MODULE_STD)
+        get_property(defined TARGET ${target} PROPERTY ${prop} SET)
+        if(defined)
+            get_target_property(value ${target} ${prop})
+            set_property(TARGET ${importer} PROPERTY ${prop} "${value}")
+        endif()
+    endforeach()
+    set(${out} "$<FILTER:$<TARGET_OBJECTS:${importer}>,INCLUDE,/gentest_import[.]cpp[.]o$>" PARENT_SCOPE)
+    set(${out_all} "$<TARGET_OBJECTS:${importer}>" PARENT_SCOPE)
+endfunction()
+
 function(_gentest_add_module_provider_commands target output)
     get_property(multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
     set(manifest build.ninja)

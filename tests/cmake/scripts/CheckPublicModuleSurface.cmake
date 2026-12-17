@@ -49,6 +49,11 @@ endif()
 gentest_append_windows_native_llvm_cache_args(_common_cache_args "${_clangxx}" ${_common_cache_args})
 gentest_append_host_apple_sysroot(_common_cache_args)
 
+# Exercise the native compiler path even when CI exports a host override.
+if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_VERSION VERSION_GREATER_EQUAL 4.5)
+  unset(ENV{GENTEST_CODEGEN_HOST_CLANG})
+endif()
+
 message(STATUS "Configure public module consumer fixture...")
 gentest_check_run_or_fail(
   COMMAND
@@ -67,9 +72,26 @@ gentest_assert_windows_native_llvm_cache_args(
 
 message(STATUS "Build public module consumer fixture...")
 gentest_check_run_or_fail(
-  COMMAND "${CMAKE_COMMAND}" --build "${_consumer_build_dir}" --target public_module_surface
+  COMMAND "${CMAKE_COMMAND}" -E env GENTEST_CODEGEN_LOG_PRECOMPILE=1
+    "${CMAKE_COMMAND}" --build "${_consumer_build_dir}" --target public_module_surface
+  OUTPUT_VARIABLE _build_log
   WORKING_DIRECTORY "${_work_dir}"
   STRIP_TRAILING_WHITESPACE)
+
+if(EXISTS "${_consumer_build_dir}/expect_shared_module")
+  if(NOT _build_log MATCHES "using CMake module 'gentest'" OR
+     _build_log MATCHES "module precompile command for 'gentest'")
+    message(FATAL_ERROR "Expected discovery to reuse the installed module.\n${_build_log}")
+  endif()
+
+  gentest_check_run_or_fail(
+    COMMAND "${CMAKE_COMMAND}" --build "${_consumer_build_dir}" --target public_module_surface
+    WORKING_DIRECTORY "${_work_dir}"
+    OUTPUT_VARIABLE _noop_log)
+  if(NOT _noop_log MATCHES "no work to do")
+    message(FATAL_ERROR "Unexpected work after sharing the module.\n${_noop_log}")
+  endif()
+endif()
 
 set(_exe "${_consumer_build_dir}/public_module_surface${CMAKE_EXECUTABLE_SUFFIX}")
 gentest_check_run_or_fail(

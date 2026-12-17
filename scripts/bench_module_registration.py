@@ -89,6 +89,8 @@ def sample(root: Path, prefix: Path, *, reuse_modules: bool = False) -> dict[str
         "cmake", "-G", "Ninja", "-S", str(src), "-B", str(build), "-DCMAKE_BUILD_TYPE=Release",
         "-DCMAKE_CXX_COMPILER_LAUNCHER=", "-DGENTEST_CODEGEN_JOBS=1", f"-DGENTEST_SOURCE_DIR={ROOT}",
         f"-DGENTEST_FIXTURE_PREFIX={prefix}",
+        # Compare cold and cached private precompiles on the same build graph.
+        "-DGENTEST_CODEGEN_SHARE_MODULES=OFF",
         f"-DGENTEST_CODEGEN_REUSE_MODULES={'ON' if reuse_modules else 'OFF'}",
     ])
 

@@ -316,6 +316,12 @@ class FrameworkComparisonTests(unittest.TestCase):
             ("boost_ut-modules", ["boost_ut_scale", "boost_ut_cases_000.cpp.o", "boost_ut_main.cpp.o", "ut.cppm.o", std]),
         ):
             bench_frameworks.account([{"outputs": outputs}], variant, "clean", 1)
+            if variant == "gentest-modules":
+                shared = outputs + ["gentest_import.cpp.o", "gentest_import_std.cpp.o"]
+                bench_frameworks.account([{"outputs": shared}], variant, "clean", 1)
+                for invalid in (shared[:-1], shared + [std], shared + [outputs[-2]]):
+                    with self.assertRaises(RuntimeError):
+                        bench_frameworks.account([{"outputs": invalid}], variant, "clean", 1)
             for missing in outputs:
                 with self.subTest(variant=variant, missing=missing), self.assertRaises(RuntimeError):
                     bench_frameworks.account([{"outputs": [x for x in outputs if x != missing]}], variant, "clean", 1)

@@ -1588,6 +1588,12 @@ function(gentest_attach_codegen target)
     if(_gentest_mode STREQUAL "module_registration")
         list(APPEND _command --tu-out-dir ${_gentest_output_dir})
         list(APPEND _command --artifact-manifest ${_gentest_artifact_manifest})
+        _gentest_prepare_module_importer("${target}" "${_gentest_target_id}"
+            "${_gentest_codegen_target}" "${_gentest_codegen_executable}" _gentest_import_object _gentest_import_objects ${_gentest_tus})
+        if(_gentest_import_object)
+            list(APPEND _gentest_codegen_deps "${_gentest_import_object}")
+            list(APPEND _command "--cmake-module-map=${CMAKE_CXX_COMPILER_VERSION}:${_gentest_import_object}.modmap")
+        endif()
         if(GENTEST_CODEGEN_REUSE_MODULES AND CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
             list(APPEND _command --reuse-modules)
         endif()
@@ -1828,7 +1834,7 @@ function(gentest_attach_codegen target)
             TARGET ${target}
             TARGET_ID ${_gentest_target_id}
             REGISTRATION_CPP ${_gentest_generated_sources}
-            CODEGEN_OUTPUTS ${_gentest_codegen_target_depends})
+            CODEGEN_OUTPUTS ${_gentest_codegen_target_depends} ${_gentest_import_objects})
     elseif(_gentest_mode STREQUAL "header_declaration")
         _gentest_attach_header_declaration_registration_sources(
             TARGET ${target}

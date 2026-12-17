@@ -439,9 +439,15 @@ gentest_attach_codegen(<target>
 For mock targets see the
 [`gentest_add_mocks()` reference](mock_generation.md#gentest_add_mocks-reference).
 
-### Reuse the gentest module between edits
+### Module build performance
 
-On Linux with Clang, try this option if you often rebuild module tests.
+With an installed package, discovery can use the same compiled `gentest`
+module as your tests. This happens automatically on native Linux builds
+with matching Clang versions, CMake 4.5 or later and single-config Ninja.
+To disable sharing, configure with `-DGENTEST_CODEGEN_SHARE_MODULES=OFF`.
+
+For frequent edits to test declarations, you can instead enable a separate
+discovery cache on Linux with Clang.
 It adds work to the first build so the generator can reuse the compiled
 `gentest` module. For interfaces that import only `gentest` and declare no
 mocks, it can also reuse test and fixture discovery across edits.

@@ -53,11 +53,13 @@ if(NOT DEFINED GENTEST_SUPERVISE_EXECUTABLE)
         "Path to a host-built gentest_supervise executable for discovered death tests.")
 endif()
 
+set(_gentest_default_warnings "-Wno-unknown-attributes;-Wno-attributes;-Wno-unknown-warning-option")
 if(NOT DEFINED GENTEST_CODEGEN_DEFAULT_CLANG_ARGS)
-    set(GENTEST_CODEGEN_DEFAULT_CLANG_ARGS "-Wno-unknown-attributes;-Wno-attributes;-Wno-unknown-warning-option" CACHE STRING
+    set(GENTEST_CODEGEN_DEFAULT_CLANG_ARGS "${_gentest_default_warnings}" CACHE STRING
         "Default extra clang arguments for gentest_codegen. Set empty to disable.")
 endif()
 
+option(GENTEST_CODEGEN_SHARE_MODULES "Share the installed gentest module with discovery on native Linux Clang builds" ON)
 option(GENTEST_CODEGEN_REUSE_MODULES "Reuse the precompiled gentest module across registration runs on Linux" OFF)
 option(GENTEST_CODEGEN_INCREMENTAL "Reuse unchanged discovery results for multi-file header registration" ON)
 
