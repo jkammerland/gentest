@@ -24,7 +24,7 @@ gentest_attach_codegen(public_module_surface
     OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/gentest_codegen")
 
 # Only a matching native compiler can supply a module to the host tool.
-if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING AND
+if(CMAKE_HOST_SYSTEM_NAME MATCHES "^(Linux|Windows)$" AND NOT CMAKE_CROSSCOMPILING AND
    CMAKE_VERSION VERSION_GREATER_EQUAL 4.5 AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND
    NOT GENTEST_CODEGEN_HOST_CLANG)
     execute_process(COMMAND "${GENTEST_CODEGEN_EXECUTABLE}" --version OUTPUT_VARIABLE version COMMAND_ERROR_IS_FATAL ANY)

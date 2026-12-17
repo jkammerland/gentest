@@ -50,8 +50,11 @@ gentest_append_windows_native_llvm_cache_args(_common_cache_args "${_clangxx}" $
 gentest_append_host_apple_sysroot(_common_cache_args)
 
 # Exercise the native compiler path even when CI exports a host override.
-if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_VERSION VERSION_GREATER_EQUAL 4.5)
+if(CMAKE_HOST_SYSTEM_NAME MATCHES "^(Linux|Windows)$" AND CMAKE_VERSION VERSION_GREATER_EQUAL 4.5)
   unset(ENV{GENTEST_CODEGEN_HOST_CLANG})
+  if(CMAKE_HOST_WIN32)
+    list(APPEND _common_cache_args "-DGENTEST_CODEGEN_SHARE_MODULES=ON")
+  endif()
 endif()
 
 message(STATUS "Configure public module consumer fixture...")

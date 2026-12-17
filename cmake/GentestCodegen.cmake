@@ -59,7 +59,12 @@ if(NOT DEFINED GENTEST_CODEGEN_DEFAULT_CLANG_ARGS)
         "Default extra clang arguments for gentest_codegen. Set empty to disable.")
 endif()
 
-option(GENTEST_CODEGEN_SHARE_MODULES "Share the installed gentest module with discovery on native Linux Clang builds" ON)
+set(_gentest_share_modules_default OFF)
+if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
+    set(_gentest_share_modules_default ON)
+endif()
+option(GENTEST_CODEGEN_SHARE_MODULES "Share the installed gentest module with discovery on native Linux or Windows Clang builds"
+    ${_gentest_share_modules_default})
 option(GENTEST_CODEGEN_REUSE_MODULES "Reuse the precompiled gentest module across registration runs on Linux" OFF)
 option(GENTEST_CODEGEN_INCREMENTAL "Reuse unchanged discovery results for multi-file header registration" ON)
 

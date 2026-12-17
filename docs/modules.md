@@ -444,9 +444,14 @@ For mock targets see the
 ### Module build performance
 
 With an installed package, discovery can use the same compiled `gentest`
-module as your tests. This happens automatically on native Linux builds
-with matching Clang versions, CMake 4.5 or later and single-config Ninja.
-To disable sharing, configure with `-DGENTEST_CODEGEN_SHARE_MODULES=OFF`.
+module as your tests. This requires a native build with matching Clang
+versions, CMake 4.5 or later and single-config Ninja. Linux enables sharing
+by default. On Windows with Clang, you can opt in when configuring your
+project.
+
+```bash
+cmake -S . -B build -G Ninja -DGENTEST_CODEGEN_SHARE_MODULES=ON
+```
 
 For frequent edits to test declarations, you can instead enable a separate
 discovery cache on Linux with Clang.

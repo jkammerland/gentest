@@ -3830,15 +3830,24 @@ std::optional<std::filesystem::path> shared_gentest_bmi(std::string_view mapping
     if (!mapping.starts_with(prefix) || !provider.Output.ends_with(".bmi")) {
         return std::nullopt;
     }
-    std::ifstream input(std::string{mapping.substr(prefix.size())});
-    const auto    expected = fmt::format("-fmodule-file=\"gentest={}\"", provider.Output);
+
+    // Ninja and CMake may spell the same Windows path with different separators.
+    constexpr std::string_view  flag = "-fmodule-file=\"gentest=";
+    const std::filesystem::path output(provider.Output);
+    std::ifstream               input(std::string{mapping.substr(prefix.size())});
     for (std::string line; std::getline(input, line);) {
-        if (line == expected) {
-            auto            path = std::filesystem::path(provider.Directory) / provider.Output;
-            std::error_code ec;
-            if (std::filesystem::is_regular_file(path, ec)) {
-                return path;
-            }
+        if (!line.starts_with(flag) || !line.ends_with('"')) {
+            continue;
+        }
+        const auto mapped = std::string_view(line).substr(flag.size(), line.size() - flag.size() - 1);
+        if (std::filesystem::path(mapped) != output) {
+            continue;
+        }
+
+        auto            path = std::filesystem::path(provider.Directory) / output;
+        std::error_code ec;
+        if (std::filesystem::is_regular_file(path, ec)) {
+            return path;
         }
     }
     return std::nullopt;

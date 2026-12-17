@@ -24,7 +24,7 @@ function(_gentest_prepare_module_importer target target_id tool executable out o
     set(${out} "" PARENT_SCOPE)
     set(${out_all} "" PARENT_SCOPE)
     if(NOT GENTEST_CODEGEN_SHARE_MODULES OR GENTEST_CODEGEN_REUSE_MODULES OR
-       CMAKE_CROSSCOMPILING OR NOT CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" OR
+       CMAKE_CROSSCOMPILING OR NOT CMAKE_HOST_SYSTEM_NAME MATCHES "^(Linux|Windows)$" OR
        NOT CMAKE_GENERATOR STREQUAL "Ninja" OR CMAKE_VERSION VERSION_LESS 4.5 OR
        NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang" OR GENTEST_CODEGEN_HOST_CLANG OR
        NOT "$ENV{GENTEST_CODEGEN_HOST_CLANG}" STREQUAL "" OR GENTEST_CLANG_ARGS OR
@@ -82,7 +82,7 @@ function(_gentest_prepare_module_importer target target_id tool executable out o
             set_property(TARGET ${importer} PROPERTY ${prop} "${value}")
         endif()
     endforeach()
-    set(${out} "$<FILTER:$<TARGET_OBJECTS:${importer}>,INCLUDE,/gentest_import[.]cpp[.]o$>" PARENT_SCOPE)
+    set(${out} "$<FILTER:$<TARGET_OBJECTS:${importer}>,INCLUDE,/gentest_import[.]cpp[.]o(bj)?$>" PARENT_SCOPE)
     set(${out_all} "$<TARGET_OBJECTS:${importer}>" PARENT_SCOPE)
 endfunction()
 
