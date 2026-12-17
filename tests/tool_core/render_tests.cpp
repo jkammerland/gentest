@@ -111,9 +111,7 @@ int main() {
             "|SS={should_skip}|FX={fixture}|LT={lifetime}|SU={suite}|IPC={items_per_call}|O={owner}\n");
         t.contains(rendered, "N=suite/plain|W=::kCaseInvoke_0|F=plain.cpp|L=17|B=false|J=false|BASE=false",
                    "render_case_entries renders plain case");
-        t.contains(rendered,
-                   "SK=std::string_view{}|SS=false|FX=std::string_view{}|LT=gentest::FixtureLifetime::None|SU=\"suite\"|IPC=1ULL|O="
-                   "std::string_view{}",
+        t.contains(rendered, "SK={}|SS=false|FX={}|LT=gentest::FixtureLifetime::None|SU=\"suite\"|IPC=1ULL|O={}",
                    "render_case_entries renders empty skip and fixture fields");
         t.contains(rendered, "N=bench/case|W=::kCaseInvoke_1|F=bench.cpp|L=23|B=true|J=true|BASE=true",
                    "render_case_entries renders measured flags");
@@ -142,7 +140,7 @@ int main() {
 
         const std::string rendered = render_case_entries(cases, {"kTags_0", "kTags_1"}, {"kReqs_0", "kReqs_1"},
                                                          "{benchmark_execution}|{benchmark_time_source}|{benchmark_warmup}\n");
-        t.contains(rendered, "gentest::BenchmarkExecution::Calibrated|gentest::BenchmarkTimeSource::Runner|std::nullopt\n",
+        t.contains(rendered, "gentest::BenchmarkExecution::Calibrated|gentest::BenchmarkTimeSource::Runner|{}\n",
                    "default metadata retains unspecified warmup");
         t.contains(rendered, "gentest::BenchmarkExecution::Once|gentest::BenchmarkTimeSource::Supplied|std::size_t{0ULL}\n",
                    "once metadata emits public policy types and explicit zero warmup");
@@ -172,7 +170,7 @@ int main() {
                    "render_fixture_registrations prefixes suite fixture types");
         t.contains(rendered,
                    "::gentest::detail::register_shared_fixture<::demo::GlobalFx>(::gentest::detail::SharedFixtureScope::Global, "
-                   "std::string_view{}, \"::demo::GlobalFx\");",
+                   "{}, \"::demo::GlobalFx\");",
                    "render_fixture_registrations preserves leading global qualifiers");
     }
 
@@ -270,7 +268,7 @@ int main() {
                    "return;",
                    "render_wrappers initializes suite free fixtures");
         t.contains(rendered,
-                   "if (!gentest_init_shared_fixture(fx2_, ::gentest::detail::SharedFixtureScope::Global, std::string_view{}, "
+                   "if (!gentest_init_shared_fixture(fx2_, ::gentest::detail::SharedFixtureScope::Global, {}, "
                    "\"fx::GlobalFx\")) return;",
                    "render_wrappers initializes global free fixtures");
         t.contains(rendered,
