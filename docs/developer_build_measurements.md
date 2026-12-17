@@ -393,7 +393,7 @@ a suite fixture, a coroutine, exceptions, assertions and matchers.
 
 Compare `headers` with `modules-std` for the overall difference. Compare
 `modules` with `modules-std` to isolate the effect of replacing standard headers.
-With this toolchain, both module layouts automatically compile a private
+With Clang 21 or newer, both module layouts automatically compile a private
 registration module at 12 or more groups. The JSON setting
 `private_registration_module` records whether CMake selected it.
 The script checks the compiled module and every generated registration
@@ -449,8 +449,9 @@ rebuilt and runs the tests outside the timer.
 
 All implementations import `std` and include `<cstdio>` to record which
 cases ran. The default two interfaces per executable use registration
-headers. Set `--shards 12` to build a private registration module for each
-executable. The script checks that the second executable builds its own
+headers. With Clang 21 or newer, set `--shards 12` to build a private
+registration module for each executable. The script checks that the second
+executable builds its own
 registration module while reusing the compiled framework and standard library.
 
 ### Compare the repository's tests

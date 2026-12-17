@@ -1593,10 +1593,12 @@ function(gentest_attach_codegen target)
         # private to the executable so it always uses the same compile settings.
         list(LENGTH _gentest_tus _registration_count)
         get_target_property(_registration_target_type ${target} TYPE)
+        # Clang 20 can emit duplicate __gthread_yield definitions when a
+        # wrapper imports both the support module and an async test module.
         if(_registration_count GREATER_EQUAL 12 AND _registration_target_type STREQUAL "EXECUTABLE"
            AND CMAKE_VERSION VERSION_GREATER_EQUAL 4.5 AND CMAKE_GENERATOR STREQUAL "Ninja"
            AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING
-           AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+           AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 21)
             _gentest_supports_codegen_option(shared-registration "${_gentest_codegen_target}" "${_gentest_codegen_executable}" _can_share)
             if(_can_share)
                 target_sources(${target} PRIVATE FILE_SET gentest_registration_support TYPE CXX_MODULES

@@ -5,6 +5,16 @@ if(NOT _pm_skip_reason STREQUAL "")
   gentest_skip_test("shared registration: ${_pm_skip_reason}")
   return()
 endif()
+# Exercise the same lifecycle on older Clang with ordinary registration.
+gentest_clang_major_version(_clang_major "${_clangxx}")
+if(NOT _clang_major)
+  message(FATAL_ERROR "Cannot determine Clang version for ${_clangxx}")
+endif()
+set(_expect_shared TRUE)
+if(_clang_major LESS 21)
+  set(_expect_shared FALSE)
+endif()
+
 gentest_require_public_module_producer()
 gentest_public_module_dependency_cache_args(_deps)
 
@@ -78,8 +88,8 @@ endfunction()
 # Six lifecycle cases, one chrono case and one case per extra interface.
 gentest_check_run_or_fail(COMMAND ${_configure} -DFIRST_COUNT=12)
 gentest_check_run_or_fail(COMMAND ${_command})
-check_suite(first 12 TRUE 17)
-check_suite(second 13 TRUE 18)
+check_suite(first 12 ${_expect_shared} 17)
+check_suite(second 13 ${_expect_shared} 18)
 check_no_work()
 
 # A failed coroutine must still release the local fixture and both shared fixtures.
@@ -94,23 +104,23 @@ endif()
 # Edit the copied interface without reconfiguring. The next configure restores it.
 file(APPEND "${_build}/src/first/extra1.cppm" "\nexport [[gentest::test]] void edited_case() {}\n")
 gentest_check_run_or_fail(COMMAND ${_command})
-check_suite(first 12 TRUE 18)
+check_suite(first 12 ${_expect_shared} 18)
 check_no_work()
 
 # Reuse the output directory across both transitions to catch stale importers.
 gentest_check_run_or_fail(COMMAND ${_configure} -DFIRST_COUNT=11)
 gentest_check_run_or_fail(COMMAND ${_command})
 check_suite(first 11 FALSE 16)
-check_suite(second 13 TRUE 18)
+check_suite(second 13 ${_expect_shared} 18)
 
 gentest_check_run_or_fail(COMMAND ${_configure} -DFIRST_COUNT=12)
 gentest_check_run_or_fail(COMMAND ${_command})
-check_suite(first 12 TRUE 17)
+check_suite(first 12 ${_expect_shared} 17)
 check_no_work()
 
 gentest_check_run_or_fail(COMMAND ${_command} --clean-first)
-check_suite(first 12 TRUE 17)
-check_suite(second 13 TRUE 18)
+check_suite(first 12 ${_expect_shared} 17)
+check_suite(second 13 ${_expect_shared} 18)
 check_no_work()
 
 execute_process(COMMAND "${PROG}" --shared-registration --tu-out-dir "${_build}/invalid/cli"
