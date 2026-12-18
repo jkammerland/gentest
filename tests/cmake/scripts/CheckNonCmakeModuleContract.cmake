@@ -29,7 +29,8 @@ endforeach()
 file(READ "${_meson_file}" _meson_content)
 foreach(_expected IN ITEMS
     "gentest_consumer_header_meson"
-    "Meson named-module support is"
+    "'--header-registration-output'"
+    "gentest_registration_option, join_paths(meson.current_build_dir(), consumer_registration_cpp)"
     "'--textual-registration-output'"
     "'--scan-slot-kind'"
     "'--mock-public-header'"
