@@ -1,5 +1,45 @@
 # Changelog
 
+## 2.4.0 - 2026-12-18
+
+### Added
+
+- Test bodies that only need assertions can [import `gentest.assertions`](docs/modules.md)
+  without importing the full runner API (#423).
+- [`parameter_rows`](docs/parameters.md#rows-instead-of-combinations) pairs
+  inputs with expected results and generates one test per row (#433).
+- [`current_context()` and `use_context()`](docs/logging_and_threads.md)
+  let a worker thread report assertions and logs to the test that started it
+  while the returned guard is in scope (#434).
+- [`gentest_codegen`](docs/codegen_artifact_protocols.md#header-registration)
+  accepts `--output-dir` and `--input-kind` for direct invocations (#435).
+
+### Changed
+
+- CMake reuses discovery results for unchanged files by default when scanning
+  multiple inputs for header registration. Meson and Xmake do the same for
+  header-only suites with multiple headers (#415, #418).
+- Xmake skips header registration and mock generation on unchanged builds
+  and detects generator replacements within the same second (#414, #446).
+- [CMake module builds](docs/modules.md#module-build-performance) can share
+  the compiled `gentest` module between discovery and the tests. Compatible
+  executables can also share registration code in large suites (#441, #443).
+- The [build comparisons](README.md#build-times) cover clean builds and
+  rebuilds across five frameworks, including header and module layouts
+  (#445).
+
+### Fixed
+
+- CMake and Xmake remove obsolete generated registrations when inputs
+  leave a suite, preserving files you edited (#443, #444).
+- Meson tracks the headers a suite actually uses. Meson and Bazel also
+  track the private headers generated for mocks (#443).
+
+### Deprecated
+
+- The [older header registration names](DEPRECATIONS.md) in Bazel, Meson,
+  Xmake and `gentest_codegen` remain available until 3.0 (#428, #429, #431).
+
 ## 2.3.0 - 2026-12-13
 
 ### Changed

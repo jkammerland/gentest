@@ -11,10 +11,10 @@ Other changes in each release are in [CHANGELOG.md](CHANGELOG.md).
 
 | Feature | Deprecated in | Status | Use instead |
 | --- | --- | --- | --- |
-| Bazel `gentest_attach_codegen_textual` and `gentest_add_mocks_textual` | Unreleased | Aliases until 3.0. | [`gentest_attach_codegen` and `gentest_add_mocks`](docs/buildsystems/bazel.md#rules). |
-| Meson `meson/textual` and `gentest_textual_*` variables | Unreleased | Supported until 3.0. | [`meson` and `gentest_*` variables](docs/buildsystems/meson.md#define-suites-and-mocks). |
-| Meson and Xmake `kind = "textual"` | Unreleased | Supported until 3.0. | Omit `kind` for header registration. |
-| `gentest_codegen --textual-registration-output` | Unreleased | Alias until 3.0. | [`--header-registration-output`](docs/codegen_artifact_protocols.md#header-registration). |
+| Bazel `gentest_attach_codegen_textual` and `gentest_add_mocks_textual` | 2.4.0 | Aliases until 3.0. | [`gentest_attach_codegen` and `gentest_add_mocks`](docs/buildsystems/bazel.md#rules). |
+| Meson `meson/textual` and `gentest_textual_*` variables | 2.4.0 | Supported until 3.0. | [`meson` and `gentest_*` variables](docs/buildsystems/meson.md#define-suites-and-mocks). |
+| Meson and Xmake `kind = "textual"` | 2.4.0 | Supported until 3.0. | Omit `kind` for header registration. |
+| `gentest_codegen --textual-registration-output` | 2.4.0 | Alias until 3.0. | [`--header-registration-output`](docs/codegen_artifact_protocols.md#header-registration). |
 | Member tests: annotated member functions of a fixture class | 2.0.0 | Works, without a warning. Removal is not scheduled. | Free-function tests, benchmarks, and jitters that take their fixtures as parameters. See [Fixtures](docs/fixtures.md). |
 | The `GENTEST_STRICT_FIXTURE` environment variable, read by `gentest_codegen` | 1.0.0 | Works, without a warning. Removal is not scheduled. | `gentest_codegen --strict-fixture`, or the `STRICT_FIXTURE` option of `gentest_attach_codegen()`. |
 
