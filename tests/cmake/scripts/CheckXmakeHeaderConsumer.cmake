@@ -561,12 +561,17 @@ endif()
 file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/tools")
 add_custom_target(gentest_codegen
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_SOURCE_DIR}/launcher" "${CMAKE_BINARY_DIR}/tools/gentest_codegen"
+    # Model replacement within one timestamp tick on hosts with coarse mtimes.
+    COMMAND touch -t 202001010000 "${CMAKE_BINARY_DIR}/tools/gentest_codegen"
     COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_SOURCE_DIR}/record.cmake")
 ]=])
   file(WRITE "${_project_dir}/record.cmake" [=[
 file(APPEND "$ENV{BUILD_RECORD}" "built\n")
 ]=])
   file(WRITE "${_project_dir}/launcher" [=[#!/bin/sh
+if [ "$1" = "--help" ]; then
+    echo probe >> "$BUILD_RECORD.help"
+fi
 exec "$TEST_CODEGEN" "$@"
 ]=])
   file(CHMOD "${_project_dir}/launcher" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
@@ -585,6 +590,18 @@ exec "$TEST_CODEGEN" "$@"
     elseif(NOT _rebuild_log MATCHES "--header-registration-output" OR NOT _rebuild_log MATCHES "--discover-mocks")
       message(FATAL_ERROR "Host tool change did not refresh both consumers.\n${_rebuild_log}")
     endif()
+    # Each distinct generator gets one capability probe, even at the same mtime.
+    file(STRINGS "${_record}.help" _probes)
+    list(LENGTH _probes _probe_count)
+    if(_expected EQUAL 1)
+      set(_expected_probes 1)
+    else()
+      set(_expected_probes 2)
+    endif()
+    if(NOT _probe_count EQUAL _expected_probes)
+      message(FATAL_ERROR "Expected ${_expected_probes} generator probes, observed ${_probe_count}.")
+    endif()
+
     file(STRINGS "${_record}" _builds)
     list(LENGTH _builds _count)
     if(NOT _count EQUAL _expected)

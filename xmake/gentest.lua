@@ -1208,10 +1208,23 @@ local function current_codegen_files(depfile, depcache, runtime_os, runtime_io)
     return not escaped and #filename == 0
 end
 
-local function track_header_codegen(target, batchcmds, codegen, compdb_dir, host_clang, config, runtime_os, runtime_io)
+-- Xmake 3.0 can report the same timestamp for two different generators.
+-- Share the content check across mocks and suites in this build.
+local codegen_hashes = {}
+local function codegen_fingerprint(codegen, runtime_hash)
+    if not codegen_hashes[codegen] then
+        codegen_hashes[codegen] = runtime_hash.xxhash128(codegen)
+    end
+    return codegen_hashes[codegen]
+end
+
+local function track_header_codegen(target, batchcmds, codegen, compdb_dir, host_clang, config, runtime_os, runtime_io, runtime_hash)
     -- Module imports have additional inputs outside the header depfile.
     if config.kind ~= "headers" then
         return
+    end
+    if runtime_os.isfile(codegen) then
+        batchcmds:add_depvalues(codegen_fingerprint(codegen, runtime_hash))
     end
     local depcache = target:dependfile(config.depfile)
     batchcmds:set_depcache(depcache)
@@ -1627,7 +1640,7 @@ function gentest_add_mocks(opts)
         if not compdb_dir then
             compdb_dir = config.fallback_compdb_dir
         end
-        track_header_codegen(target, batchcmds, codegen, compdb_dir, host_clang, config, os, io)
+        track_header_codegen(target, batchcmds, codegen, compdb_dir, host_clang, config, os, io, hash)
         run_mock_codegen(batchcmds, codegen, compdb_dir, host_clang, scan_deps, config)
     end)
 
@@ -1872,18 +1885,18 @@ function gentest_attach_codegen(opts)
         if not compdb_dir then
             compdb_dir = config.fallback_compdb_dir
         end
-        track_header_codegen(target, batchcmds, codegen, compdb_dir, host_clang, config, os, io)
+        track_header_codegen(target, batchcmds, codegen, compdb_dir, host_clang, config, os, io, hash)
         -- Recheck capabilities when the host tool changes. A wrapper that
         -- rejects --help can still perform ordinary discovery.
         if os.isfile(codegen) then
             local cache = import("core.cache.detectcache", {anonymous = true})
             local key = "gentest.codegen_options:" .. codegen
             local result = cache:get(key)
-            local modified = os.mtime(codegen)
-            if not result or result.modified ~= modified or result.prune == nil then
+            local fingerprint = codegen_fingerprint(codegen, hash)
+            if not result or result.fingerprint ~= fingerprint then
                 local help = try {function () return os.iorunv(codegen, {"--help"}) end}
                 result = {
-                    modified = modified,
+                    fingerprint = fingerprint,
                     prune = help ~= nil and help:find("--prune-registrations ", 1, true) ~= nil,
                     incremental = help and help:find("--incremental ", 1, true) ~= nil,
                     headers = help and help:find("--header-registration-output=", 1, true) ~= nil,
