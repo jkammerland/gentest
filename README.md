@@ -177,19 +177,22 @@ runs the tests under QEMU. See also [QNX toolchains](docs/buildsystems/host_tool
 
 ## Build times
 
-gentest keeps rebuilds fast, even in large test suites.
+gentest keeps rebuilds fast, even in large test suites. In both framework
+comparisons, gentest with named modules rebuilt fastest after an assertion
+edit. For these two suites, gentest built faster from scratch with headers.
 
-### C++20 with headers
+### 5,000 equality tests
 
-![C++20 with headers, 5,000 tests per framework. Assertion edit and clean build times in seconds. gentest 1.15 and 2.70, doctest 1.72 and 1.90, Catch2 2.61 and 2.77, Boost.UT 3.68 and 4.06, GoogleTest 7.69 and 8.77. gentest ran the generator only for the clean build and could reuse cached declarations.](docs/images/framework-build-times.svg)
+![C++23 · 5,000 equality tests. Median seconds for one assertion edit and a clean build. gentest (modules) 0.48 and 6.97, gentest (headers) 1.33 and 2.85, doctest (headers) 2.17 and 2.40, Boost.UT (modules) 2.41 and 6.51, Catch2 (headers) 2.48 and 2.71, Boost.UT (headers) 3.55 and 5.55, GoogleTest (headers) 6.99 and 7.83.](docs/images/framework-build-times.svg)
 
-[Test implementation](scripts/bench_case_layout_scale.py#L91-L180) · [Reproduce benchmark](docs/developer_build_measurements.md#compare-consumer-builds-with-prebuilt-tools)
+[Test implementations](scripts/bench_case_layout_scale.py#L91-L180) · [Module setup](scripts/bench_frameworks.py) · [Reproduce benchmark](docs/developer_build_measurements.md#compare-frameworks-with-headers-and-modules)
 
-To get the same rebuild behavior, put test bodies in `.cpp` files and
-[scan only the declaration headers](examples/declaration_headers/).
+To keep registration out of everyday rebuilds, put test bodies in
+[separate source files](examples/declaration_headers/) or
+[module implementation units](docs/modules.md).
 
 <details>
-<summary>Clean build times by suite size and benchmark setup</summary>
+<summary>C++20 headers only · Clean builds by suite size</summary>
 
 | Tests | gentest | doctest 2.5.3 | Catch2 3.16.1 | Boost.UT 2.3.1 | GoogleTest 1.17.0 |
 |---|---:|---:|---:|---:|---:|
@@ -197,17 +200,27 @@ To get the same rebuild behavior, put test bodies in `.cpp` files and
 | 1,000 | 1.62 s | 0.45 s | 1.26 s | 2.23 s | 2.21 s |
 | 5,000 | 2.70 s | 1.90 s | 2.77 s | 4.06 s | 8.77 s |
 
-Each suite split simple integer equality tests across eight source files.
+This [separate comparison](docs/developer_build_measurements.md#compare-consumer-builds-with-prebuilt-tools)
+used eight source files and libstdc++.
 gentest used `assertions.h`. Each clean build compiled the eight test files
 and eight freshly generated registration files. The generator could reuse
 its cached list of tests for unchanged headers.
 
 </details>
 
-### C++23 with headers and modules
+### Mixed tests
 
-We also compared headers and named modules with `import std` on a gentest
-suite that includes fixtures, coroutines, matchers, benchmarks and jitter tests.
+This suite combines ordinary assertions, value and type parameters, fixtures,
+string and container comparisons, exception checks and substring matchers.
+
+![C++23 · 288 mixed test executions. Median seconds for one assertion edit and a clean build. gentest (modules) 0.66 and 6.14, doctest (headers) 1.01 and 1.07, Catch2 (headers) 1.30 and 1.37, gentest (headers) 1.50 and 2.26, Boost.UT (modules) 1.72 and 5.56, GoogleTest (headers) 2.65 and 2.78, Boost.UT (headers) 3.12 and 4.90.](docs/images/mixed-build-times.svg)
+
+[Test implementations](scripts/bench_workloads/mixed_suite/) · [Module setup](scripts/bench_frameworks.py) · [Reproduce benchmark](docs/developer_build_measurements.md#compare-frameworks-with-headers-and-modules)
+
+### Editing multiple files in a gentest suite
+
+How much do modules help when you edit more than one file? This gentest
+suite includes fixtures, coroutines, matchers, benchmarks and jitter tests.
 
 ![C++23, 336 gentest cases. Named modules with import std versus headers, in seconds. One edit 1.18 vs 2.38, all files 3.16 vs 6.96, rename 4.35 vs 4.58, clean build 13.88 vs 17.64.](docs/images/module-build-times.svg)
 

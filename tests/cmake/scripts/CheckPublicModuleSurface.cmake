@@ -101,21 +101,37 @@ endfunction()
 gentest_expect_generated_boundary(
   "${_consumer_build_dir}/gentest_codegen/tu_0000_cases.registration.gentest.cpp"
   "#include \"gentest/detail/generated_runtime.h\"")
-set(_sync_registration
-  "${_consumer_build_dir}/gentest_codegen/tu_0001_sync_cases.registration.gentest.cpp")
-gentest_expect_generated_boundary(
-  "${_sync_registration}"
-  "#include \"gentest/detail/registration_runtime.h\"")
-file(READ "${_sync_registration}" _sync_registration_text)
-foreach(_rejected IN ITEMS
-    "#include \"gentest/async.h\""
+foreach(_suffix IN ITEMS registration.gentest.cpp gentest.h)
+  gentest_expect_generated_boundary(
+    "${_consumer_build_dir}/gentest_codegen/tu_0004_standard_fixture.${_suffix}"
     "#include \"gentest/detail/generated_runtime.h\"")
-  string(FIND "${_sync_registration_text}" "${_rejected}" _sync_rejected_pos)
-  if(NOT _sync_rejected_pos EQUAL -1)
-    message(FATAL_ERROR
-      "Simple synchronous module registration should not include '${_rejected}'.\n${_sync_registration_text}")
+  foreach(_unit IN ITEMS tu_0001_sync_cases tu_0003_local_cases)
+    set(_path "${_consumer_build_dir}/gentest_codegen/${_unit}.${_suffix}")
+    gentest_expect_generated_boundary("${_path}" "#include \"gentest/detail/registration_runtime.h\"")
+    if(_unit STREQUAL "tu_0003_local_cases")
+      gentest_expect_generated_boundary("${_path}" "#include \"gentest/detail/fixture_storage.h\"")
+    endif()
+    file(READ "${_path}" _text)
+    foreach(_rejected IN ITEMS "gentest/async.h" "gentest/detail/generated_runtime.h" "gentest_async_local_teardown_guard")
+      string(FIND "${_text}" "${_rejected}" _pos)
+      if(NOT _pos EQUAL -1)
+        message(FATAL_ERROR "Unexpected '${_rejected}' in synchronous registration '${_path}'")
+      endif()
+    endforeach()
+  endforeach()
+endforeach()
+
+gentest_check_run_or_fail(
+  COMMAND "${_exe}" --list-json
+  WORKING_DIRECTORY "${_work_dir}"
+  OUTPUT_VARIABLE _inventory)
+foreach(_case IN ITEMS "sync_cases/typed<int>" "sync_cases/typed<long>" "local_cases/add(1)" "local_cases/add(2)" "standard_fixture/visit")
+  string(FIND "${_inventory}" "public_module_surface/${_case}" _pos)
+  if(_pos EQUAL -1)
+    message(FATAL_ERROR "Missing registered case '${_case}' in ${_inventory}")
   endif()
 endforeach()
+
 set(_generated_header "${_consumer_build_dir}/gentest_codegen/tu_0000_cases.gentest.h")
 gentest_expect_generated_boundary(
   "${_generated_header}"

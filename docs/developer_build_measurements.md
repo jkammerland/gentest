@@ -143,11 +143,62 @@ scenario and phase. The speedup is baseline/candidate and the time reduction is
 `100 * (1 - candidate/baseline)`. Confirm a change with fresh comparable runs
 before you claim an improvement.
 
+## Compare frameworks with headers and modules
+
+The [framework charts](../README.md#build-times) compare five header builds
+with two named-module builds on Linux. Use CMake 4.5 or newer, Ninja, Clang,
+`clang-scan-deps` and libc++ with its C++23 standard library module.
+
+Install [gentest with public modules](modules.md#build-gentest-with-its-module-interfaces),
+fmt, GoogleTest 1.17.0, doctest 2.5.3, Catch2 3.16.1 and Boost.UT 2.3.1.
+Use libc++ for all the libraries. Make the installed CMake packages visible
+through `CMAKE_PREFIX_PATH` and set `GENTEST_PREFIX` to the gentest install.
+
+```bash
+export CXX=clang++
+export CXXFLAGS="-stdlib=libc++"
+
+python3 scripts/bench_frameworks.py \
+  --gentest-prefix "$GENTEST_PREFIX" \
+  --codegen "$GENTEST_PREFIX/bin/gentest_codegen" \
+  --count 5000 \
+  --shards 8 \
+  --groups-per-file 3 \
+  --jobs 8 \
+  --samples 7 \
+  --output build/frameworks.json
+```
+
+If you built the host generator separately, pass its path to `--codegen`.
+
+The [benchmark](../scripts/bench_frameworks.py) rotates the build order for
+the [equality tests](../scripts/bench_case_layout_scale.py#L91-L180) and
+[mixed tests](#compare-mixed-test-suites). Each sample starts with a fresh
+build directory. Ninja times include compilation and linking, plus discovery
+and code generation for gentest. Configuration and test execution happen
+outside the timer.
+
+- **Headers** use the framework and standard library headers. gentest scans
+  declarations in headers and compiles the test bodies separately.
+- **Modules** build the framework and standard library modules during the
+  clean build. gentest exports declarations and imports `gentest` and `std`
+  in implementation units. Its generated registration files import the test
+  modules and include runtime headers. Boost.UT re-exports `std` from
+  `boost.ut`. Both module variants include `<cstdio>` in the mixed suite to
+  report which inputs ran.
+- **Runners** are prebuilt except for Boost.UT, whose entry point compiles
+  with the tests in both modes so it uses the same registry.
+
+The script checks that an unchanged build does no work and that changing
+one assertion recompiles one test file and relinks. It verifies the 5,000
+case names and the 288 mixed inputs at the default sizes. Compare the
+medians in `median_s` and individual timings in `samples`.
+
 ## Compare consumer builds with prebuilt tools
 
-To reproduce the [C++20 framework comparison](../README.md#c20-with-headers),
-install gentest with its generator and set `GENTEST_PREFIX` to the install
-directory. Install GoogleTest 1.17.0 with its pkg-config files. Make fmt,
+For the C++20 header comparison, install gentest with its generator and
+set `GENTEST_PREFIX` to the install directory. Install GoogleTest 1.17.0
+with its pkg-config files. Make fmt,
 Catch2 3.16.1 and Boost.UT 2.3.1 visible to CMake. The script fetches doctest.
 
 Run from the repository root with Ninja on your path. Use a fresh checkout
@@ -237,6 +288,41 @@ separately. Clean wall time includes creating the PCH, recorded as
 `pch_s`. The harness checks that every clean build compiles all bodies
 and one PCH, then each edit reuses the PCH and recompiles one body.
 
+### Compare mixed test suites
+
+To compare mixed tests with C++20 headers, use the
+[same framework installations](#compare-consumer-builds-with-prebuilt-tools).
+
+```bash
+CXX=clang++ python3 scripts/bench_mixed_suite.py \
+  --gentest-prefix "$GENTEST_PREFIX" \
+  --shards 8 \
+  --groups-per-file 3 \
+  --samples 5 \
+  --jobs 8 \
+  --output build/mixed-suite.json
+```
+
+Each [group](../scripts/bench_workloads/mixed_suite/) runs four quantities,
+two template types and six other checks. Frameworks can register several
+inputs under one name, so the script verifies each input and type as it runs.
+Every test body includes the same lightweight reporting call. Execution and
+verification happen outside the timer.
+
+The suite uses each framework's parameter and fixture support where available.
+doctest uses subcases for the quantities. Boost.UT constructs a local fixture.
+GoogleTest and Boost.UT check for a substring with `std::string::find`.
+The other frameworks use substring matchers.
+
+The script builds the runners once and rotates the framework order. Each
+clean build starts with no object files for the tests and an empty gentest
+discovery cache. The timer includes scanning, registration, compilation and
+linking. An unchanged build must do no work. Editing an addition assertion
+must recompile one source file and relink.
+
+The JSON contains elapsed seconds and counts of build commands for each
+sample. Use `median_s` to compare clean builds and assertion edits.
+
 ### Measure named-module registration
 
 Use a Linux gentest install built with public modules and the generator.
@@ -275,7 +361,7 @@ generator precompiles during each command.
 
 ### Compare headers, named modules and `import std`
 
-To reproduce the [C++23 module comparison](../README.md#c23-with-headers-and-modules),
+To reproduce the [C++23 module comparison](../README.md#editing-multiple-files-in-a-gentest-suite),
 use Linux, Ninja, CMake 4.5 or newer, and Clang with a matching
 `clang-scan-deps` and libc++ that provides the C++23 standard library module.
 Install gentest with [public modules](modules.md#build-gentest-with-its-module-interfaces).

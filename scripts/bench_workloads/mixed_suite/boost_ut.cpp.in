@@ -1,0 +1,58 @@
+#include <boost/ut.hpp>
+
+namespace orders_000 {
+
+using namespace boost::ut;
+
+static suite<"orders_000"> orders = [] {
+    "orders_000/addition"_test = [] {
+        expect(eq(17 + 25, 42));
+        record("orders_000", "addition");
+    };
+
+    "orders_000/subtotal"_test = [](int quantity) {
+        const std::array totals{0, 17, 34, 51, 68, 85};
+        expect(eq(quantity * 17, totals.at(quantity)));
+        record("orders_000", "subtotal", quantity);
+    } | std::array{1, 2, 3, 5};
+
+    "orders_000/typed"_test = []<class T>() {
+        std::vector<T> values{T{3}, T{5}};
+        expect(eq(values.front() + values.back(), T{8}));
+        record_type<T>("orders_000");
+    } | std::tuple<int, long>{};
+
+    "orders_000/basket"_test = [] {
+        Basket cart;
+        expect(eq(cart.total(), 34));
+        record("orders_000", "basket");
+    };
+
+    "orders_000/label"_test = [] {
+        const std::string name = "order-" + std::to_string(42);
+        expect(eq(name, std::string("order-42")));
+        record("orders_000", "label");
+    };
+
+    "orders_000/ordering"_test = [] {
+        std::vector<int> prices{5, 9, 3};
+        std::ranges::sort(prices);
+        const std::vector<int> expected{3, 5, 9};
+        expect(prices == expected);
+        record("orders_000", "ordering");
+    };
+
+    "orders_000/bounds"_test = [] {
+        const std::array values{3, 5, 8};
+        expect(throws<std::out_of_range>([&] { (void)values.at(5); }));
+        record("orders_000", "bounds");
+    };
+
+    "orders_000/contains"_test = [] {
+        const std::string name = "shop/order-42";
+        expect(neq(name.find("order"), std::string::npos));
+        record("orders_000", "contains");
+    };
+};
+
+} // namespace orders_000

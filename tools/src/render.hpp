@@ -25,6 +25,7 @@ struct WrapperTemplates {
     const std::string &free_test;
     const std::string &free;
     const std::string &free_fixtures;
+    const std::string &free_fixtures_measured;
     const std::string &ephemeral;
     const std::string &stateful;
 };

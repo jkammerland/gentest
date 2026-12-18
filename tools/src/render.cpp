@@ -586,8 +586,8 @@ static void append_wrapper(std::string &out, const WrapperSpec &spec, const Wrap
         const auto qualified_helper = qualify_global_name(spec.namespace_parts, helper_name);
         out += build_helper_definition(spec, helper_name);
         const auto invoke = make_invoke_for_free(qualified_helper, "()");
-        append_format_runtime(out, spec.is_death && !spec.is_measured ? templates.free_test : templates.free,
-                              fmt::arg("w", spec.wrapper_name), fmt::arg("invoke", invoke));
+        append_format_runtime(out, spec.is_measured ? templates.free : templates.free_test, fmt::arg("w", spec.wrapper_name),
+                              fmt::arg("invoke", invoke));
         // The runner selects the timed entrypoint once per epoch; fixture-free
         // calls need no phase lookup inside each iteration.
         if (spec.is_measured) {
@@ -605,6 +605,13 @@ static void append_wrapper(std::string &out, const WrapperSpec &spec, const Wrap
         const std::string setup_tracked    = build_fixture_setup_tracked(spec.fixtures);
         const std::string teardown_guarded = build_fixture_teardown_guarded(spec.fixtures);
         const auto        invoke = make_invoke_for_free(qualified_helper, format_call_args(build_helper_fixture_call_list(spec.fixtures)));
+        if (!spec.is_measured) {
+            append_format_runtime(out, templates.free_fixtures, fmt::arg("w", spec.wrapper_name), fmt::arg("decls", decls),
+                                  fmt::arg("inits", inits), fmt::arg("setup_flags", setup_flags), fmt::arg("setup", setup_tracked),
+                                  fmt::arg("teardown", teardown_guarded), fmt::arg("invoke", invoke));
+            return;
+        }
+
         const std::string bench_decls       = build_fixture_state_decls(spec.fixtures);
         const std::string bench_setup_flags = build_fixture_state_setup_flags(spec.fixtures);
         const std::string bench_inits       = build_fixture_bench_inits(spec.fixtures);
@@ -612,20 +619,19 @@ static void append_wrapper(std::string &out, const WrapperSpec &spec, const Wrap
         const std::string bench_teardown    = build_fixture_teardown_guarded(spec.fixtures, "bench_state.");
         const auto        bench_invoke =
             make_invoke_for_free(qualified_helper, format_call_args(build_helper_fixture_call_list(spec.fixtures, "bench_state.")));
-        append_format_runtime(out, templates.free_fixtures, fmt::arg("w", spec.wrapper_name), fmt::arg("decls", decls),
+        append_format_runtime(out, templates.free_fixtures_measured, fmt::arg("w", spec.wrapper_name), fmt::arg("decls", decls),
                               fmt::arg("inits", inits), fmt::arg("setup_flags", setup_flags), fmt::arg("setup", setup_tracked),
                               fmt::arg("teardown", teardown_guarded), fmt::arg("invoke", invoke), fmt::arg("bench_decls", bench_decls),
                               fmt::arg("bench_setup_flags", bench_setup_flags), fmt::arg("bench_inits", bench_inits),
                               fmt::arg("bench_setup", bench_setup), fmt::arg("bench_teardown", bench_teardown),
                               fmt::arg("bench_invoke", bench_invoke));
-        if (spec.is_measured) {
-            const auto measured_invoke = "auto& bench_state = " + spec.wrapper_name +
-                                         "_bench_state();\n"
-                                         "    if (!bench_state.ready) return;\n    " +
-                                         bench_invoke;
-            append_format_runtime(out, templates.free_test, fmt::arg("w", spec.wrapper_name + "_measured"),
-                                  fmt::arg("invoke", measured_invoke));
-        }
+
+        const auto measured_invoke = "auto& bench_state = " + spec.wrapper_name +
+                                     "_bench_state();\n"
+                                     "    if (!bench_state.ready) return;\n    " +
+                                     bench_invoke;
+        append_format_runtime(out, templates.free_test, fmt::arg("w", spec.wrapper_name + "_measured"),
+                              fmt::arg("invoke", measured_invoke));
         return;
     }
     case WrapperKind::MemberEphemeral: {

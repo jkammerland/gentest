@@ -177,18 +177,20 @@ int main() {
     }
 
     {
-        const std::string free_test_tpl     = "FREE_TEST {w}\n{invoke}\n";
-        const std::string free_tpl          = "FREE {w}\n{invoke}\n";
+        const std::string free_test_tpl          = "FREE_TEST {w}\n{invoke}\n";
+        const std::string free_tpl               = "FREE {w}\n{invoke}\n";
+        const std::string free_fixtures_test_tpl = "FREE_FIX {w}\n{decls}{inits}{setup_flags}{setup}{teardown}{invoke}\n";
         const std::string free_fixtures_tpl = "FREE_FIX {w}\n{decls}{inits}{setup_flags}{setup}{teardown}{invoke}\nBENCH\n{bench_decls}"
                                               "{bench_setup_flags}{bench_inits}{bench_setup}{bench_teardown}{bench_invoke}\n";
         const std::string ephemeral_tpl     = "EPHEMERAL {w}\n{fixture}\n{invoke}\n{bench_invoke}\n";
         const std::string stateful_tpl      = "STATEFUL {w}\n{fixture}\n{invoke}\n";
         const WrapperTemplates templates{
-            .free_test     = free_test_tpl,
-            .free          = free_tpl,
-            .free_fixtures = free_fixtures_tpl,
-            .ephemeral     = ephemeral_tpl,
-            .stateful      = stateful_tpl,
+            .free_test              = free_test_tpl,
+            .free                   = free_tpl,
+            .free_fixtures          = free_fixtures_test_tpl,
+            .free_fixtures_measured = free_fixtures_tpl,
+            .ephemeral              = ephemeral_tpl,
+            .stateful               = stateful_tpl,
         };
 
         std::vector<TestCaseInfo> cases;

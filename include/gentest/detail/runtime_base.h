@@ -35,6 +35,15 @@ class recorded_assertion : public assertion {
     using assertion::assertion;
 };
 
+class blocked_exception : public std::runtime_error {
+  public:
+    explicit blocked_exception(std::string reason) : std::runtime_error(reason), reason_(std::move(reason)) {}
+    [[nodiscard]] auto reason() const -> const std::string & { return reason_; }
+
+  private:
+    std::string reason_;
+};
+
 enum class CurrentContextRole : unsigned char {
     None,
     Owner,

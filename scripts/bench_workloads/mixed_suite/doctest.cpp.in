@@ -1,0 +1,57 @@
+#include "doctest_compat.hpp"
+
+namespace orders_000 {
+
+TEST_CASE("orders_000/addition") {
+    CHECK_EQ(17 + 25, 42);
+    record("orders_000", "addition");
+}
+
+TEST_CASE("orders_000/subtotal") {
+    for (int quantity : {1, 2, 3, 5}) {
+        SUBCASE(std::to_string(quantity).c_str()) {
+            const std::array totals{0, 17, 34, 51, 68, 85};
+            CHECK_EQ(quantity * 17, totals.at(quantity));
+            record("orders_000", "subtotal", quantity);
+        }
+    }
+}
+
+TEST_CASE_TEMPLATE("orders_000/typed", T, int, long) {
+    std::vector<T> values{T{3}, T{5}};
+    CHECK_EQ(values.front() + values.back(), T{8});
+    record_type<T>("orders_000");
+}
+
+TEST_CASE_FIXTURE(Basket, "orders_000/basket") {
+    CHECK_EQ(total(), 34);
+    record("orders_000", "basket");
+}
+
+TEST_CASE("orders_000/label") {
+    const std::string name = "order-" + std::to_string(42);
+    CHECK_EQ(name, std::string("order-42"));
+    record("orders_000", "label");
+}
+
+TEST_CASE("orders_000/ordering") {
+    std::vector<int> prices{5, 9, 3};
+    std::ranges::sort(prices);
+    const std::vector<int> expected{3, 5, 9};
+    CHECK_EQ(prices, expected);
+    record("orders_000", "ordering");
+}
+
+TEST_CASE("orders_000/bounds") {
+    const std::array values{3, 5, 8};
+    CHECK_THROWS_AS((void)values.at(5), std::out_of_range);
+    record("orders_000", "bounds");
+}
+
+TEST_CASE("orders_000/contains") {
+    const std::string name = "shop/order-42";
+    CHECK(doctest::String(name.c_str()) == doctest::Contains("order"));
+    record("orders_000", "contains");
+}
+
+} // namespace orders_000

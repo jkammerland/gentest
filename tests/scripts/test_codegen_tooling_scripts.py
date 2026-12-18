@@ -19,8 +19,10 @@ sys.path.insert(0, str(SCRIPTS))
 
 import bench_case_layout_scale  # noqa: E402
 import bench_case_scale  # noqa: E402
+import bench_frameworks  # noqa: E402
 import bench_gtest_compare  # noqa: E402
 import bench_inventory  # noqa: E402
+import bench_mixed_suite  # noqa: E402
 import verify_codegen_parallel  # noqa: E402
 
 
@@ -278,6 +280,105 @@ class ScaleProjectTests(unittest.TestCase):
         with patch.object(bench_case_layout_scale, "run_inventory", return_value=stale):
             with self.assertRaisesRegex(ValueError, "000000Edited"):
                 bench_case_layout_scale.verify_scale(ROOT, "gentest", "multi-tu", [range(1)], {}, renamed=True)
+
+
+class FrameworkComparisonTests(unittest.TestCase):
+    def test_module_sources_preserve_mixed_cases_and_import_frameworks(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "src"
+            bench_mixed_suite.write_sources(src, 2, 2)
+            bench_case_layout_scale.write_boost_ut_main(src)
+            for framework in ("gentest", "boost_ut"):
+                body = src / f"{framework}_cases_001.cpp"
+                original = body.read_text()
+                bench_frameworks.use_modules(src, framework, "mixed")
+                for group in ("orders_002", "orders_003"):
+                    start = original.index(f"namespace {group} {{")
+                    end = original.index(f"}} // namespace {group}", start)
+                    self.assertIn(original[start:end], body.read_text())
+                self.assertNotIn("#include <boost/ut.hpp>", body.read_text())
+                self.assertNotIn("#include \"gentest/", body.read_text())
+
+            interface = (src / "gentest_cases_001.cppm").read_text()
+            self.assertIn("export module orders001;", interface)
+            self.assertIn("export namespace orders_003", interface)
+            self.assertEqual(interface.count("struct Basket"), 2)
+            self.assertIn("import gentest;\nimport std;", (src / "gentest_cases_001.cpp").read_text())
+            for name in ("boost_ut_main.cpp", "boost_ut_cases_001.cpp"):
+                self.assertIn("import boost.ut;", (src / name).read_text())
+
+    def test_clean_requires_each_framework_interface_and_registration(self) -> None:
+        std = "CMakeFiles/@cmake_cxx_std@synth_0.dir/std.bmi"
+        for variant, outputs in (
+            ("gentest-modules", ["gentest_scale", "gentest_cases_000.cpp.o", "gentest_cases_000.cppm.o",
+                                 "a.registration.gentest.cpp", "a.registration.gentest.cpp.o",
+                                 "CMakeFiles/gentest__gentest@synth_0.dir/gentest.bmi", std]),
+            ("boost_ut-modules", ["boost_ut_scale", "boost_ut_cases_000.cpp.o", "boost_ut_main.cpp.o", "ut.cppm.o", std]),
+        ):
+            bench_frameworks.account([{"outputs": outputs}], variant, "clean", 1)
+            for missing in outputs:
+                with self.subTest(variant=variant, missing=missing), self.assertRaises(RuntimeError):
+                    bench_frameworks.account([{"outputs": [x for x in outputs if x != missing]}], variant, "clean", 1)
+
+    def test_edit_reuses_all_modules_and_registration(self) -> None:
+        outputs = ["gentest_scale", "gentest_cases_000.cpp.o"]
+        bench_frameworks.account([{"outputs": outputs}], "gentest-modules", "body", 8)
+        for extra in ("gentest.bmi", "orders000.pcm", "a.gentest.cpp", "gentest_cases_001.cpp.o", "main.cpp.o"):
+            with self.subTest(extra=extra), self.assertRaises(RuntimeError):
+                bench_frameworks.account([{"outputs": outputs + [extra]}], "gentest-modules", "body", 8)
+        with self.assertRaises(RuntimeError):
+            bench_frameworks.account([{"outputs": ["suite"]}], "gentest-modules", "noop", 8)
+
+
+class MixedSuiteTests(unittest.TestCase):
+    def test_expanded_inputs_and_types_must_each_run_once(self) -> None:
+        names = ["addition/0", "basket/0", "label/0", "ordering/0", "contains/0", "bounds/0",
+                 "int/0", "long/0", "subtotal/1", "subtotal/2", "subtotal/3", "subtotal/5"]
+        markers = ["mixed/orders_000/" + name for name in names]
+        bench_mixed_suite.check_runs("framework output\n" + "\n".join(reversed(markers)), 1)
+
+        # The total count stays correct if a duplicate masks a missing input.
+        for missing in ("long/0", "subtotal/5"):
+            wrong = "\n".join(markers).replace(missing, "int/0")
+            with self.subTest(missing=missing), self.assertRaisesRegex(RuntimeError, missing):
+                bench_mixed_suite.check_runs(wrong, 1)
+        with self.assertRaises(RuntimeError):
+            bench_mixed_suite.check_runs("", 0)
+
+    def test_sources_have_disjoint_groups_and_one_edit_per_group(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "src"
+            bench_mixed_suite.write_project(src, 2, 2)
+            for framework in ("gentest", "gtest", "doctest", "boost_ut", "catch2"):
+                with self.subTest(framework=framework):
+                    first = (src / f"{framework}_cases_000.cpp").read_text()
+                    second = (src / f"{framework}_cases_001.cpp").read_text()
+                    self.assertEqual(first.count("17 + 25"), 2)
+                    self.assertIn('record("orders_001", "addition")', first)
+                    self.assertNotIn("orders_001", second)
+                    self.assertIn('record("orders_003", "subtotal", quantity)', second)
+
+    def test_mixed_clean_clears_discovery_only_for_gentest(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            build = Path(tmp)
+            cache = build / "gentest_generated" / ".gentest-discovery"
+            cache.mkdir(parents=True)
+            (cache / "0.bin").write_bytes(b"stale")
+            bench_mixed_suite.clean(build, "catch2", 2)
+            self.assertTrue((cache / "0.bin").exists())
+            bench_mixed_suite.clean(build, "gentest", 2)
+            self.assertFalse(cache.exists())
+
+    def test_unexpected_work_or_missing_registration_invalidates_sample(self) -> None:
+        check = bench_mixed_suite.check_actions
+        edit = {"gentest_tu_compile": 1, "gentest_link": 1}
+        check("gentest", "body", 2, edit)
+        with self.assertRaises(RuntimeError):
+            check("gentest", "noop", 2, edit)
+        with self.assertRaises(RuntimeError):
+            check("gentest", "body", 2, dict(edit, gentest_codegen=1))
+        with self.assertRaises(RuntimeError):
+            check("gentest", "clean", 2, {"gentest_tu_compile": 4, "gentest_link": 1})
 
 
 class BenchmarkInventoryTests(unittest.TestCase):

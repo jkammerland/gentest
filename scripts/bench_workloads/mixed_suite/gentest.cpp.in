@@ -1,0 +1,56 @@
+#include "gentest/assertions.h"
+#include "gentest/matchers.h"
+
+namespace orders_000 {
+
+void addition() {
+    gentest::expect_eq(17 + 25, 42);
+    record("orders_000", "addition");
+}
+
+void subtotal(int quantity) {
+    const std::array totals{0, 17, 34, 51, 68, 85};
+    gentest::expect_eq(quantity * 17, totals.at(quantity));
+    record("orders_000", "subtotal", quantity);
+}
+
+template <class T> void typed() {
+    std::vector<T> values{T{3}, T{5}};
+    gentest::expect_eq(values.front() + values.back(), T{8});
+    record_type<T>("orders_000");
+}
+template void typed<int>();
+template void typed<long>();
+
+void basket(Basket &cart) {
+    gentest::expect_eq(cart.total(), 34);
+    record("orders_000", "basket");
+}
+
+void label() {
+    const std::string name = "order-" + std::to_string(42);
+    gentest::expect_eq(name, std::string("order-42"));
+    record("orders_000", "label");
+}
+
+void ordering() {
+    std::vector<int> prices{5, 9, 3};
+    std::ranges::sort(prices);
+    const std::vector<int> expected{3, 5, 9};
+    gentest::expect_eq(prices, expected);
+    record("orders_000", "ordering");
+}
+
+void bounds() {
+    const std::array values{3, 5, 8};
+    gentest::asserts::EXPECT_THROW<std::out_of_range>([&] { (void)values.at(5); });
+    record("orders_000", "bounds");
+}
+
+void contains() {
+    const std::string name = "shop/order-42";
+    gentest::expect_that(name, gentest::match::StrContains("order"));
+    record("orders_000", "contains");
+}
+
+} // namespace orders_000

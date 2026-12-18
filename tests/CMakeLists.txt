@@ -4785,6 +4785,23 @@ _gentest_add_cmake_helper_test(
 set_property(TEST gentest_codegen_emit_narrow_sync_preamble APPEND PROPERTY LABELS "codegen;headers")
 
 _gentest_add_cmake_helper_test(
+    gentest_codegen_emit_narrow_local_preamble
+    ${PROJECT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckCodegenSmokeEmission.cmake
+    cmake
+    -DPROG=${_gentest_codegen_prog}
+    -DCOMPDB_ROOT=${CMAKE_BINARY_DIR}
+    -DCODEGEN_STD=${_gentest_codegen_scan_std_flag}
+    -DTARGET_ARG=${_gentest_codegen_cross_target_arg}
+    -DCXX_COMPILER=${CMAKE_CXX_COMPILER}
+    -DEXPECT_COMPILE=ON
+    -DSMOKE_SOURCE=tests/smoke/codegen_narrow_preamble_local.cpp
+    -DEXPECT_CASE_COUNT=4
+    "-DREQUIRED_SUBSTRINGS=#include \"gentest/detail/fixture_storage.h\";;gentest_run_with_local_teardown(;;return typed<long>();"
+    "-DREJECTED_SUBSTRINGS=#include \"gentest/async.h\";;#include \"gentest/detail/generated_runtime.h\";;gentest_async_local_teardown_guard;;_bench_state();;fmt::")
+set_property(TEST gentest_codegen_emit_narrow_local_preamble APPEND PROPERTY LABELS "codegen;headers")
+
+_gentest_add_cmake_helper_test(
     gentest_codegen_emit_async_full_preamble
     ${PROJECT_SOURCE_DIR}
     ${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckCodegenSmokeEmission.cmake
@@ -4840,7 +4857,8 @@ _gentest_add_cmake_helper_test(
     -DTARGET_ARG=${_gentest_codegen_cross_target_arg}
     -DSMOKE_SOURCE=tests/smoke/codegen_parameters_pack.cpp
     -DEXPECT_CASE_COUNT=6
-    "-DREQUIRED_SUBSTRINGS=#include \"gentest/detail/generated_runtime.h\";;return pack_rows(1, 2);;return pack_rows(3, 4);;return pack_mixed(10, 20, 7);;return pack_mixed(30, 40, 8);;.name = \"smoke/parameters_pack/mixed(10, 20, 7)\"")
+    "-DREJECTED_SUBSTRINGS=#include \"gentest/detail/generated_runtime.h\";;bench_phase()"
+    "-DREQUIRED_SUBSTRINGS=#include \"gentest/detail/registration_runtime.h\";;return pack_rows(1, 2);;return pack_rows(3, 4);;return pack_mixed(10, 20, 7);;return pack_mixed(30, 40, 8);;.name = \"smoke/parameters_pack/mixed(10, 20, 7)\"")
 set_property(TEST gentest_codegen_emit_parameters_pack APPEND PROPERTY LABELS "codegen")
 
 _gentest_add_cmake_helper_test(
@@ -4884,7 +4902,8 @@ _gentest_add_cmake_helper_test(
     -DTARGET_ARG=${_gentest_codegen_cross_target_arg}
     -DSMOKE_SOURCE=tests/smoke/codegen_template_parser_edges.cpp
     -DEXPECT_CASE_COUNT=7
-    "-DREQUIRED_SUBSTRINGS=#include \"gentest/detail/generated_runtime.h\";;return template_parser_template_template<std::list, std::pair<int, std::array<long, 2>>>();;return template_parser_template_template<std::vector, std::pair<int, std::array<long, 2>>>();;return template_parser_type_char<std::pair<int, std::array<long, 2>>, '\\''>();;return template_parser_type_char<std::pair<int, std::array<long, 2>>, '\\n'>();;return template_parser_syntax_sensitive<decltype(\"a,b\"), decltype(\"\\\"edge\\\"\"), std::integral_constant<int, 1> const>();;return template_parser_char_prefixes<u8'c', u'd', U'e', L'f'>();;.name = \"smoke/template_parser_edges/type_char<std::pair<int, std::array<long, 2>>,'\\\\''>\"")
+    "-DREJECTED_SUBSTRINGS=#include \"gentest/detail/generated_runtime.h\";;bench_phase()"
+    "-DREQUIRED_SUBSTRINGS=#include \"gentest/detail/registration_runtime.h\";;return template_parser_template_template<std::list, std::pair<int, std::array<long, 2>>>();;return template_parser_template_template<std::vector, std::pair<int, std::array<long, 2>>>();;return template_parser_type_char<std::pair<int, std::array<long, 2>>, '\\''>();;return template_parser_type_char<std::pair<int, std::array<long, 2>>, '\\n'>();;return template_parser_syntax_sensitive<decltype(\"a,b\"), decltype(\"\\\"edge\\\"\"), std::integral_constant<int, 1> const>();;return template_parser_char_prefixes<u8'c', u'd', U'e', L'f'>();;.name = \"smoke/template_parser_edges/type_char<std::pair<int, std::array<long, 2>>,'\\\\''>\"")
 set_property(TEST gentest_codegen_emit_template_parser_edges APPEND PROPERTY LABELS "codegen")
 
 _gentest_add_cmake_helper_test(
