@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure source adoption and a fixed, verified C++ edit/build/test sequence."""
+"""Measure installed or source builds and a fixed, verified C++ edit/build/test sequence."""
 
 from __future__ import annotations
 
@@ -91,6 +91,8 @@ def action_category(outputs: list[str]) -> str:
         return "dependency_construction"
     if "gentest_codegen.dir/" in names or any(name.endswith("/gentest_codegen") for name in outputs):
         return "host_codegen_construction"
+    if "gentest_supervise.dir/" in names or any(name.endswith("/gentest_supervise") for name in outputs):
+        return "supervisor_construction"
     if "gentest/src/" in names:
         return "runtime_construction"
     if any(name.endswith(".header_registration.gentest.cpp") for name in outputs):
@@ -172,17 +174,19 @@ def run_sample(args: argparse.Namespace, sample: int, results: dict, env: dict[s
         if scenario == "cold":
             run("configure_and_dependencies", [
                 "cmake", "-S", str(source), "-B", str(build), "-G", "Ninja", *args.cmake_arg,
-                f"-DGENTEST_SOURCE_DIR={args.source}", f"-DCMAKE_BUILD_TYPE={args.build_type}",
+                f"-DGENTEST_SOURCE_DIR={args.source or ''}", f"-DGENTEST_PREFIX={args.gentest_prefix or ''}",
+                f"-DCMAKE_BUILD_TYPE={args.build_type}",
                 f"-DCMAKE_C_COMPILER={args.cc}", f"-DCMAKE_CXX_COMPILER={args.cxx}",
                 "-DCMAKE_C_COMPILER_LAUNCHER=", "-DCMAKE_CXX_COMPILER_LAUNCHER=", "-DCMAKE_TOOLCHAIN_FILE=",
                 f"-DGENTEST_CODEGEN_JOBS={args.codegen_jobs}",
             ])
-            build_target("host_codegen_build", "gentest_codegen")
-            build_target("runtime_build", "gentest_main")
             record["cmake_cache"] = (build / "CMakeCache.txt").read_text(encoding="utf-8").splitlines()
             record["dependencies"] = (build / "benchmark_dependencies.txt").read_text(encoding="utf-8").splitlines()
 
-        build_target("consumer_build", "cycle_tests")
+            for phase, target in clean_build_phases(bool(args.source)):
+                build_target(phase, target)
+        else:
+            build_target("consumer_build", "cycle_tests")
         if scenario == "no_op" and record.get("build_actions"):
             raise ValueError("no-op rebuild unexpectedly executed Ninja actions")
         if scenario not in ("cold", "no_op") and not record.get("build_actions"):
@@ -204,9 +208,19 @@ def run_sample(args: argparse.Namespace, sample: int, results: dict, env: dict[s
         print(f"  build + CTest: {record['developer_loop_seconds']:.3f}s; {len(expected)} cases verified", flush=True)
 
 
+def clean_build_phases(source: bool) -> list[tuple[str, str]]:
+    phases = []
+    if source:
+        phases.extend([("host_codegen_build", "gentest_codegen"), ("runtime_build", "gentest_main"),
+                       ("supervisor_build", "gentest_supervise")])
+    return [*phases, ("consumer_build", "cycle_tests")]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--source", type=Path, default=Path(__file__).resolve().parents[1])
+    provider = parser.add_mutually_exclusive_group()
+    provider.add_argument("--source", type=Path, help="Build the generator and runtime from this checkout")
+    provider.add_argument("--gentest-prefix", type=Path, help="Installed gentest prefix (defaults to GENTEST_PREFIX)")
     parser.add_argument("--work-dir", type=Path, required=True, help="new directory; existing directories are rejected")
     parser.add_argument("--samples", type=int, default=3)
     parser.add_argument("--jobs", type=int, default=2)
@@ -220,35 +234,46 @@ def main() -> int:
     args = parser.parse_args()
     if args.samples < 1 or args.jobs < 1 or args.codegen_jobs < 0:
         parser.error("samples/jobs must be positive; codegen-jobs must be nonnegative")
-    args.source, args.work_dir = args.source.resolve(), args.work_dir.resolve()
+    args.work_dir = args.work_dir.resolve()
+    if args.source:
+        args.source = args.source.resolve()
+    else:
+        prefix = args.gentest_prefix or os.environ.get("GENTEST_PREFIX")
+        if not prefix:
+            parser.error("set GENTEST_PREFIX or pass --gentest-prefix for an installed build, or --source for a source build")
+        args.gentest_prefix = Path(prefix).resolve()
+        for tool in ("gentest_codegen", "gentest_supervise"):
+            if not (args.gentest_prefix / "bin" / tool).is_file():
+                parser.error(f"missing bin/{tool} under {args.gentest_prefix}")
     for compiler in ("cc", "cxx"):
         resolved = shutil.which(getattr(args, compiler))
         if resolved is None:
             parser.error(f"compiler not found: {getattr(args, compiler)}")
         setattr(args, compiler, resolved)
-    status = output(["git", "status", "--porcelain"], args.source)
+    status = output(["git", "status", "--porcelain"], args.source or WORKLOAD)
     if status and not args.allow_dirty:
-        parser.error("source checkout is dirty; commit it or pass --allow-dirty to record that limitation")
+        parser.error("checkout is dirty; commit it or pass --allow-dirty to record that limitation")
     if args.work_dir.exists():
         parser.error("work-dir already exists; choose a new directory")
     args.work_dir.mkdir(parents=True)
 
     env = dict(os.environ, CCACHE_DISABLE="1")
-    versions = {name: output([name, "--version"], args.source) for name in ("cmake", "ninja", args.cc, args.cxx)}
+    versions = {name: output([name, "--version"], args.source or WORKLOAD) for name in ("cmake", "ninja", args.cc, args.cxx)}
     cpuinfo = Path("/proc/cpuinfo")
     cpu = next((line for line in cpuinfo.read_text().splitlines() if line.startswith("model name")), "unavailable") if cpuinfo.exists() else platform.processor()
     cpu_limit = Path("/sys/fs/cgroup/cpu.max")
     results = {
-        "schema_version": 1, "started_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-        "revision": output(["git", "rev-parse", "HEAD"], args.source), "source_status": status,
+        "schema_version": 2, "started_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        "revision": output(["git", "rev-parse", "HEAD"], args.source) if args.source else None, "source_status": status if args.source else None,
         "harness_revision": output(["git", "rev-parse", "HEAD"], WORKLOAD),
         "harness_status": output(["git", "status", "--porcelain"], WORKLOAD),
-        "command": sys.argv, "source": str(args.source), "versions": versions,
+        "command": sys.argv, "source": str(args.source) if args.source else None,
+        "gentest_prefix": str(args.gentest_prefix) if args.gentest_prefix else None, "versions": versions,
         "machine": dict(
             platform.uname()._asdict(), cpu=cpu, logical_cpus=os.cpu_count(), note=args.machine_note,
             visible_cgroup_cpu_max=cpu_limit.read_text().strip() if cpu_limit.exists() else None,
         ),
-        "settings": {key: value for key, value in vars(args).items() if key not in ("source", "work_dir")},
+        "settings": {key: value for key, value in vars(args).items() if key not in ("source", "work_dir", "gentest_prefix")},
         "cache_policy": "fresh per-sample consumer/build/_deps; compiler launchers disabled; CCACHE_DISABLE=1; system dependencies and OS page cache retained",
         "build_environment": {key: env.get(key) for key in ("CFLAGS", "CXXFLAGS", "CPPFLAGS", "LDFLAGS", "CMAKE_PREFIX_PATH", "LLVM_DIR", "Clang_DIR")},
         "runs": [],
@@ -268,7 +293,12 @@ def main() -> int:
         samples = [run["developer_loop_seconds"] for run in results["runs"] if run["scenario"] == scenario]
         print(f"{scenario:28s} {statistics.median(samples):9.3f}                {min(samples):.3f}..{max(samples):.3f}")
     cold = [run["adoption_seconds"] for run in results["runs"] if run["scenario"] == "cold"]
-    print(f"Cold source adoption median: {statistics.median(cold):.3f}s (configure/dependencies + framework/consumer builds + CTest)")
+    for phase, target in clean_build_phases(bool(args.source)):
+        times = [next(p["seconds"] for p in run["phases"] if p["phase"] == phase)
+                 for run in results["runs"] if run["scenario"] == "cold"]
+        print(f"{target} clean build median: {statistics.median(times):.3f}s")
+    mode = "source" if args.source else "installed"
+    print(f"First run ({mode}) median: {statistics.median(cold):.3f}s (configure + builds + CTest)")
     print(f"Results and command logs: {args.work_dir}")
     return 0
 

@@ -127,7 +127,8 @@ def measure(root: Path, variant: str, workload: str, args: argparse.Namespace, s
                "-DCMAKE_CXX_COMPILER_LAUNCHER=", f"-DFRAMEWORK={framework}",
                "-DMODULES=" + ("ON" if variant.endswith("-modules") else "OFF")]
     if framework == "gentest":
-        command.extend([f"-DCMAKE_PREFIX_PATH={args.gentest_prefix}", f"-DGENTEST_CODEGEN_JOBS={args.jobs}",
+        command.extend([f"-DCMAKE_PREFIX_PATH={args.gentest_prefix}",
+                        f"-DGENTEST_PREFIX={args.gentest_prefix}", f"-DGENTEST_CODEGEN_JOBS={args.jobs}",
                         f"-DGENTEST_CODEGEN_EXECUTABLE={args.codegen}"])
     run(command)
     config = dict(line.split("=", 1) for line in (build / "settings.txt").read_text().splitlines())

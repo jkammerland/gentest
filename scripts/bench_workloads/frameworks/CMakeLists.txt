@@ -11,7 +11,7 @@ set(target "${FRAMEWORK}_scale")
 add_executable(${target} ${bodies})
 
 if(FRAMEWORK STREQUAL "gentest")
-    find_package(gentest CONFIG REQUIRED)
+    find_package(gentest CONFIG REQUIRED PATHS "${GENTEST_PREFIX}" NO_DEFAULT_PATH)
     target_link_libraries(${target} PRIVATE gentest::gentest_main)
     if(MODULES)
         file(GLOB interfaces "*.cppm")
