@@ -135,6 +135,14 @@ file(COPY
   "${SOURCE_DIR}/tests/downstream/meson_wrap_consumer/tests"
   DESTINATION "${_scratch_root}/workspace")
 
+# An unrelated header shares the include directory with both suites.
+set(_unrelated "${_scratch_root}/workspace/tests/unrelated.hpp")
+file(WRITE "${_unrelated}" "#pragma once\n")
+set(_tracked "${_scratch_root}/workspace/tests/tracked.hpp")
+file(WRITE "${_tracked}" "#define TRACKED_CASE tracked_before\n")
+file(APPEND "${_scratch_root}/workspace/tests/header_only_cases.hpp"
+     "\n#include \"tracked.hpp\"\nnamespace downstream { [[gentest::test]] inline void TRACKED_CASE() {} }\n")
+
 set(_subproject_root "${_scratch_root}/workspace/subprojects/gentest")
 file(COPY "${SOURCE_DIR}/meson.build" DESTINATION "${_subproject_root}")
 file(COPY "${SOURCE_DIR}/meson_options.txt" DESTINATION "${_subproject_root}")
@@ -187,6 +195,7 @@ endif()
 
 set(_meson_header_dir "${_out_dir}/subprojects/gentest/meson/textual")
 foreach(_expected_mock_file IN ITEMS
+    "${_meson_header_dir}/downstream_header_mocks.gentest.h"
     "${_meson_header_dir}/downstream_header_mocks_anchor.cpp"
     "${_meson_header_dir}/downstream_header_mocks_mock_registry.hpp"
     "${_meson_header_dir}/downstream_header_mocks_mock_impl.hpp"
@@ -491,9 +500,21 @@ if(NOT _cold MATCHES "discovery miss for '[^']*header_only_cases[.]hpp'" OR
   message(FATAL_ERROR "Expected a cold scan of both headers with no shared cache.\n${_cold}")
 endif()
 
+file(REMOVE "${_unrelated}")
 gentest_check_run_or_fail(COMMAND ${_compile} gentest_downstream_header_only OUTPUT_VARIABLE _noop)
 if(_noop MATCHES "--tu-out-dir")
   message(FATAL_ERROR "Meson repeated discovery without an edit.\n${_noop}")
+endif()
+
+# An indirect edit must refresh discovery and remove the previous name.
+if(NOT _header_only_list_out MATCHES "downstream/tracked_before")
+  message(FATAL_ERROR "Missing initial case from the included header")
+endif()
+file(WRITE "${_tracked}" "#define TRACKED_CASE tracked_after\n")
+gentest_check_run_or_fail(COMMAND ${_compile} gentest_downstream_header_only)
+gentest_check_run_or_fail(COMMAND "${_header_only_bin}" --list OUTPUT_VARIABLE _renamed)
+if(NOT _renamed MATCHES "downstream/tracked_after" OR _renamed MATCHES "downstream/tracked_before")
+  message(FATAL_ERROR "Stale registration after a transitive header edit: ${_renamed}")
 endif()
 
 file(APPEND "${_scratch_root}/workspace/tests/header_only_cases.hpp"
@@ -506,6 +527,43 @@ endif()
 gentest_check_run_or_fail(COMMAND "${_header_only_bin}" --list OUTPUT_VARIABLE _updated)
 if(NOT _updated MATCHES "downstream/added_case" OR NOT _updated MATCHES "downstream/death/exit")
   message(FATAL_ERROR "Meson lost a new or cached case.\n${_updated}")
+endif()
+
+# Remove the first scan slot, then restore it after the other header.
+file(READ "${_scratch_root}/workspace/meson.build" _original)
+set(_pair "'tests/header_only_cases.hpp', 'tests/death_cases.hpp'")
+string(REPLACE "${_pair}" "'tests/death_cases.hpp'" _reduced "${_original}")
+file(WRITE "${_scratch_root}/workspace/meson.build" "${_reduced}")
+file(RENAME "${_scratch_root}/workspace/tests/header_only_cases.hpp" "${_scratch_root}/saved.hpp")
+gentest_check_run_or_fail(COMMAND ${_compile} gentest_downstream_header_only)
+gentest_check_run_or_fail(COMMAND "${_header_only_bin}" --list OUTPUT_VARIABLE _reduced_list)
+if(_reduced_list MATCHES "downstream/(added_case|header_only/|tracked_after)" OR NOT _reduced_list MATCHES "downstream/death/exit")
+  message(FATAL_ERROR "Unexpected inventory after removing the first header: ${_reduced_list}")
+endif()
+
+file(RENAME "${_scratch_root}/saved.hpp" "${_scratch_root}/workspace/tests/header_only_cases.hpp")
+string(REPLACE "${_pair}" "'tests/death_cases.hpp', 'tests/header_only_cases.hpp'" _restored "${_original}")
+file(WRITE "${_scratch_root}/workspace/meson.build" "${_restored}")
+gentest_check_run_or_fail(COMMAND ${_compile} gentest_downstream_header_only)
+gentest_check_run_or_fail(COMMAND "${_header_only_bin}" --list OUTPUT_VARIABLE _restored_list)
+if(NOT _restored_list STREQUAL _updated)
+  message(FATAL_ERROR "Restoring the header changed the test inventory: ${_restored_list}")
+endif()
+
+# Rename the definitions and public header to the same stem in a live build.
+set(_workspace "${_scratch_root}/workspace")
+file(RENAME "${_workspace}/tests/header_mock_defs.hpp" "${_workspace}/tests/ledger.hpp")
+foreach(_file IN ITEMS meson.build tests/cases.cpp)
+  file(READ "${_workspace}/${_file}" _contents)
+  string(REPLACE "header_mock_defs.hpp" "ledger.hpp" _contents "${_contents}")
+  string(REPLACE "gentest_downstream_mocks.hpp" "ledger.h" _contents "${_contents}")
+  file(WRITE "${_workspace}/${_file}" "${_contents}")
+endforeach()
+gentest_check_run_or_fail(COMMAND ${_compile} gentest_downstream_header)
+execute_process(COMMAND "${_consumer_bin}" --list OUTPUT_VARIABLE _after_rename COMMAND_ERROR_IS_FATAL ANY)
+if(NOT EXISTS "${_meson_header_dir}/ledger.h" OR EXISTS "${_meson_header_dir}/header_mock_defs.h"
+   OR NOT _after_rename STREQUAL _list_out)
+  message(FATAL_ERROR "Renaming mock definitions left stale headers or changed test registration: ${_after_rename}")
 endif()
 
 # Reconfigure through the original entry point and verify its output path.
@@ -523,6 +581,9 @@ if(NOT _disabled MATCHES "--tu-out-dir" OR _disabled MATCHES "--incremental")
   message(FATAL_ERROR "Expected normal discovery after disabling reuse.\n${_disabled}")
 endif()
 gentest_check_run_or_fail(COMMAND ${_compile} --clean)
+if(EXISTS "${_meson_header_dir}/downstream_header_mocks.gentest.h")
+  message(FATAL_ERROR "Meson clean left the private mock header behind.")
+endif()
 if(EXISTS "${_cache_root}")
   message(FATAL_ERROR "Meson clean left the suite discovery directory behind.")
 endif()

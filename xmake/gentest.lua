@@ -1,4 +1,5 @@
 local gentest_state = {}
+local host_codegen_target
 
 -- Description scope exposes neither error() nor raise(). Register an
 -- interpreter API so configuration failures retain their diagnostic.
@@ -8,13 +9,6 @@ interp_add_scopeapis({values = {
     end},
 }})
 local fail = _gentest_fail
-
--- Configure the shared Xmake helper context. External consumers can override
--- codegen_project_root to point at a gentest checkout, or provide
--- codegen = { exe = ..., clang = ..., scan_deps = ... }.
-function gentest_configure(opts)
-    gentest_state = opts or {}
-end
 
 local function state_value(key)
     local value = gentest_state[key]
@@ -1105,6 +1099,9 @@ local function resolve_codegen()
     local build_dir = path.join(codegen_project_root(), "build", "xmake-codegen", os.host(), os.arch())
     local bin = is_host("windows") and path.join(build_dir, "tools", "Release", "gentest_codegen.exe") or
                     path.join(build_dir, "tools", "gentest_codegen")
+    if is_host("windows") and not os.isfile(bin) and os.isfile(path.join(build_dir, "tools", "gentest_codegen.exe")) then
+        bin = path.join(build_dir, "tools", "gentest_codegen.exe")
+    end
     local compdb_dir = nil
     if os.isfile(path.join(build_dir, "compile_commands.json")) then
         compdb_dir = build_dir
@@ -1125,37 +1122,45 @@ local function fallback_compdb_paths(output_dir)
     return compdb_dir, path.join(compdb_dir, "compile_commands.json")
 end
 
-local function ensure_codegen(batchcmds, target, require_scan_deps)
-    local cached = gentest_state["_resolved_codegen"]
-    if cached and cached.path and os.isfile(cached.path) then
-        local host_clang = resolve_codegen_host_clang(target)
-        local scan_deps = require_scan_deps and resolve_codegen_scan_deps(host_clang) or nil
-        return cached.path, cached.compdb_dir, host_clang, scan_deps
+-- Configure the shared Xmake helper context. External consumers can override
+-- codegen_project_root to point at a gentest checkout, or provide
+-- codegen = { exe = ..., clang = ..., scan_deps = ... }.
+function gentest_configure(opts)
+    gentest_state = opts or {}
+    host_codegen_target = nil
+    local configured = configured_codegen_settings().exe
+    local env = os.getenv("GENTEST_CODEGEN")
+    if (configured and configured ~= "") or (env and os.isfile(env)) then
+        return
     end
 
-    local codegen, compdb_dir, cmake_build_dir = resolve_codegen()
-    if cmake_build_dir and not os.isfile(codegen) then
-        run_command(batchcmds, "cmake", {"-S", codegen_project_root(), "-B", cmake_build_dir, "-DCMAKE_BUILD_TYPE=Release",
-                                         "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"})
-        run_command(batchcmds, "cmake", {"--build", cmake_build_dir, "--target", "gentest_codegen", "-j", "1"})
-        if is_host("windows") then
-            if os.isfile(path.join(cmake_build_dir, "tools", "Release", "gentest_codegen.exe")) then
-                codegen = path.join(cmake_build_dir, "tools", "Release", "gentest_codegen.exe")
-            else
-                codegen = path.join(cmake_build_dir, "tools", "gentest_codegen.exe")
+    -- One preparation step owns the checkout build, even for parallel suites.
+    host_codegen_target = "gentest_host_codegen"
+    target(host_codegen_target)
+        set_kind("phony")
+        set_default(false)
+        set_policy("build.fence", true)
+        before_preparecmd(function (_, batchcmds)
+            local codegen, _, build_dir = resolve_codegen()
+            if not build_dir then
+                return
             end
-        else
-            codegen = path.join(cmake_build_dir, "tools", "gentest_codegen")
-        end
-        compdb_dir = cmake_build_dir
-    end
+            if not os.isfile(codegen) then
+                batchcmds:vrunv("cmake", {"-S", codegen_project_root(), "-B", build_dir,
+                    "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON", "-DGENTEST_BUILD_CODEGEN=ON"})
+            end
+            batchcmds:vrunv("cmake", {"--build", build_dir, "--config", "Release", "--target", "gentest_codegen", "-j", "1"})
+        end)
+    target_end()
+end
 
+local function ensure_codegen(target, require_scan_deps)
+    local codegen, compdb_dir = resolve_codegen()
     local project_compdb_dir = existing_project_compdb_dir()
     if project_compdb_dir then
         compdb_dir = project_compdb_dir
     end
 
-    gentest_state["_resolved_codegen"] = {path = codegen, compdb_dir = compdb_dir}
     local host_clang = resolve_codegen_host_clang(target)
     local scan_deps = require_scan_deps and resolve_codegen_scan_deps(host_clang) or nil
     return codegen, compdb_dir, host_clang, scan_deps
@@ -1301,6 +1306,9 @@ local function run_suite_codegen(batchcmds, codegen, compdb_dir, host_clang, sca
         "--source-root", project_root(),
         "--tu-out-dir", config.out_dir_abs,
     }
+    if config.prune then
+        table.insert(args, "--prune-registrations")
+    end
     if config.depfile and config.depfile ~= "" then
         table.insert(args, "--depfile")
         table.insert(args, config.depfile)
@@ -1583,11 +1591,14 @@ function gentest_add_mocks(opts)
             append_unique(include_dirs, seen_registered_includes, include_dir)
         end
     end)
+    if host_codegen_target then
+        add_deps(host_codegen_target, {inherit = false})
+    end
     before_preparecmd(function (target, batchcmds)
         if kind == "modules" then
             require_clang_module_toolchain(target, "gentest_add_mocks")
         end
-        local codegen, compdb_dir, host_clang, scan_deps = ensure_codegen(batchcmds, target, config.kind == "modules")
+        local codegen, compdb_dir, host_clang, scan_deps = ensure_codegen(target, config.kind == "modules")
         config.extra_includes = collect_target_package_include_dirs(target)
         local dep_include_dirs = resolve_dep_inputs(config.deps)
         local dep_metadata_include_dirs, dep_module_sources = collect_mock_metadata_inputs(config.deps)
@@ -1776,6 +1787,12 @@ function gentest_attach_codegen(opts)
     if config.header_output then
         add_headerfiles(config.header_output, {always_added = true})
     end
+    add_cleanfiles(config.artifact_manifest, config.depfile)
+    if config.header_output then
+        add_cleanfiles(config.registration_output, config.header_output)
+    else
+        add_cleanfiles(table.unpack(config.registration_outputs))
+    end
     add_extrafiles(config.artifact_manifest, config.depfile, {always_added = true})
     if #dep_targets > 0 then
         add_deps(table.unpack(dep_targets))
@@ -1826,11 +1843,14 @@ function gentest_attach_codegen(opts)
             target:add("includedirs", include_dir)
         end
     end)
+    if host_codegen_target then
+        add_deps(host_codegen_target, {inherit = false})
+    end
     before_preparecmd(function (target, batchcmds)
         if kind == "modules" then
             require_clang_module_toolchain(target, "gentest_attach_codegen")
         end
-        local codegen, compdb_dir, host_clang, scan_deps = ensure_codegen(batchcmds, target, config.kind == "modules")
+        local codegen, compdb_dir, host_clang, scan_deps = ensure_codegen(target, config.kind == "modules")
         local dep_include_dirs = resolve_dep_inputs(config.deps)
         local dep_metadata_include_dirs, dep_module_sources = collect_mock_metadata_inputs(config.deps)
         for _, include_dir in ipairs(dep_include_dirs) do
@@ -1850,21 +1870,23 @@ function gentest_attach_codegen(opts)
         track_header_codegen(target, batchcmds, codegen, compdb_dir, host_clang, config, os, io)
         -- Recheck capabilities when the host tool changes. A wrapper that
         -- rejects --help can still perform ordinary discovery.
-        if config.kind == "headers" and os.isfile(codegen) then
+        if os.isfile(codegen) then
             local cache = import("core.cache.detectcache", {anonymous = true})
             local key = "gentest.codegen_options:" .. codegen
             local result = cache:get(key)
             local modified = os.mtime(codegen)
-            if not result or result.modified ~= modified then
+            if not result or result.modified ~= modified or result.prune == nil then
                 local help = try {function () return os.iorunv(codegen, {"--help"}) end}
                 result = {
                     modified = modified,
+                    prune = help ~= nil and help:find("--prune-registrations ", 1, true) ~= nil,
                     incremental = help and help:find("--incremental ", 1, true) ~= nil,
                     headers = help and help:find("--header-registration-output=", 1, true) ~= nil,
                 }
                 cache:set(key, result)
                 cache:save()
             end
+            config.prune = result.prune
             config.incremental = #scan_sources > 1 and opts.incremental ~= false and result.incremental
             config.registration_option = result.headers and "--header-registration-output" or nil
         end

@@ -56,9 +56,16 @@ class NativeSuiteTests(unittest.TestCase):
             build = Path(work)
             plan = build / "build.ninja"
             plan.write_text("build orders000.cppm.o: compile orders000.cppm\n")
-            self.assertFalse(suite.plans_registration_module(build))
+            self.assertEqual(suite.registration_plan(build, {}), "headers")
             plan.write_text("build CMakeFiles/suite.dir/registration.cppm.o: compile registration.cppm\n")
-            self.assertTrue(suite.plans_registration_module(build))
+            self.assertEqual(suite.registration_plan(build, {}), "private")
+            settings = {}
+            plan.write_text("build CMakeFiles/gentest__registration@synth_0.dir/reg.bmi: compile registration.cppm\n")
+            self.assertEqual(suite.registration_plan(build, settings), "installed")
+            self.assertEqual(settings, {"registration_module": "installed", "private_registration_module": False})
+            plan.write_text("build orders000.cppm.o: compile orders000.cppm\n")
+            with self.assertRaisesRegex(RuntimeError, "strategy changed"):
+                suite.registration_plan(build, settings)
 
         module = edge("CMakeFiles/registration.cppm.o", "CMakeFiles/gentest_registration.pcm")
         for layout in ("modules", "modules-std"):
@@ -67,13 +74,23 @@ class NativeSuiteTests(unittest.TestCase):
             if layout == "modules-std":
                 actions.append(edge("CMakeFiles/@cmake_cxx_std@synth_0.dir/123.bmi"))
 
-            stats = suite.account([*actions, module], layout, "clean", 1, private_module=True)
+            stats = suite.account([*actions, module], layout, "clean", 1, mode="private")
             self.assertEqual(stats["interfaces"], 2)
             for invalid in (actions, [*actions, module, module], [*actions, edge("registration.cppm.o")]):
-                with self.assertRaisesRegex(RuntimeError, "unexpected registration module"):
-                    suite.account(invalid, layout, "clean", 1, private_module=True)
-            with self.assertRaisesRegex(RuntimeError, "unexpected registration module"):
-                suite.account([*actions, module], layout, "declaration", 1, private_module=True)
+                with self.assertRaisesRegex(RuntimeError, "Unexpected registration module"):
+                    suite.account(invalid, layout, "clean", 1, mode="private")
+            with self.assertRaisesRegex(RuntimeError, "Unexpected registration module"):
+                suite.account([*actions, module], layout, "declaration", 1, mode="private")
+
+            installed = edge("CMakeFiles/gentest__registration@synth_0.dir/reg.bmi")
+            stats = suite.account([*actions, installed], layout, "clean", 1, mode="installed")
+            self.assertEqual(stats["interfaces"], 1)
+            self.assertEqual(stats["imported_bmis"], 1 + int(layout == "modules-std"))
+            for extra in ([], [installed, installed], [installed, module]):
+                with self.assertRaisesRegex(RuntimeError, "Unexpected registration module"):
+                    suite.account(actions + extra, layout, "clean", 1, mode="installed")
+            with self.assertRaisesRegex(RuntimeError, "Unexpected registration module"):
+                suite.account([*actions, installed], layout, "declaration", 1, mode="installed")
 
     def test_every_generated_source_imports_the_planned_module(self):
         with tempfile.TemporaryDirectory() as work:
@@ -81,13 +98,14 @@ class NativeSuiteTests(unittest.TestCase):
             generated = build / "gentest/suite"
             generated.mkdir(parents=True)
             with self.assertRaises(RuntimeError):
-                suite.verify_registration_imports(build, 1, True)
+                suite.verify_registration_imports(build, 1, "private")
             (generated / "tu_0000.registration.gentest.cpp").write_text("import gentest_registration;\n")
-            suite.verify_registration_imports(build, 1, True)
+            suite.verify_registration_imports(build, 1, "private")
+            suite.verify_registration_imports(build, 1, "installed")
             (generated / "tu_0001.registration.gentest.cpp").write_text("import orders001;\n")
-            for private_module in (False, True):
+            for mode in ("headers", "private", "installed"):
                 with self.assertRaises(RuntimeError):
-                    suite.verify_registration_imports(build, 2, private_module)
+                    suite.verify_registration_imports(build, 2, mode)
 
     def test_reuse_requires_the_provider_and_every_unchanged_interface(self):
         provider = "reused precompiled module 'gentest'\n"

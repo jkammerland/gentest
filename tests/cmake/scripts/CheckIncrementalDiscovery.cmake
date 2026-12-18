@@ -251,3 +251,33 @@ exec "$TEST_CODEGEN" "$@"
   endif()
   _generate(0 3 fixed stable case_extra)
 endif()
+
+# A different spelling of the same output must never retire a live registration.
+set(_dir "${_work_dir}/ownership")
+file(MAKE_DIRECTORY "${_dir}")
+file(WRITE "${_dir}/a.hpp" "[[gentest::test]] inline void example() {}\n")
+set(_manifest "${_dir}/suite.artifact_manifest.json")
+set(_slot "tu_0000_a.header_registration.gentest.cpp")
+set(_start "${PROG}" --prune-registrations --artifact-manifest "${_manifest}" --tu-out-dir "${_dir}")
+set(_end --input-kind header "${_dir}/a.hpp" -- -std=c++20)
+foreach(_parent IN ITEMS "${_dir}" "${_dir}/.")
+  gentest_check_run_or_fail(COMMAND ${_start} --header-registration-output "${_parent}/${_slot}" ${_end})
+  if(NOT EXISTS "${_dir}/${_slot}")
+    message(FATAL_ERROR "Lost live registration under ${_parent}")
+  endif()
+endforeach()
+
+# Fail after rendering the new slot. The next successful build must still know
+# which output the old manifest owned.
+set(_replace ${_start} --header-registration-output "${_dir}/tu_0000_b.header_registration.gentest.cpp")
+file(SHA256 "${_manifest}" _before)
+execute_process(COMMAND ${_replace} --depfile "${_dir}/a.hpp/invalid" ${_end}
+  RESULT_VARIABLE _rc ERROR_VARIABLE _err)
+file(SHA256 "${_manifest}" _after)
+if(_rc EQUAL 0 OR NOT _err MATCHES "failed to write depfile" OR NOT _before STREQUAL _after OR NOT EXISTS "${_dir}/${_slot}")
+  message(FATAL_ERROR "Expected a depfile failure with the previous inventory intact. ${_err}")
+endif()
+gentest_check_run_or_fail(COMMAND ${_replace} ${_end})
+if(EXISTS "${_dir}/${_slot}" OR NOT EXISTS "${_dir}/tu_0000_b.header_registration.gentest.cpp")
+  message(FATAL_ERROR "Expected the successful build to retire the previous slot")
+endif()

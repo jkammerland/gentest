@@ -26,18 +26,41 @@ def run(command: list[str], *, env: dict[str, str] | None = None) -> str:
     return result.stdout
 
 
-def plans_registration_module(build: Path) -> bool:
+REGISTRATION_PROVIDER = "gentest__registration@synth_"
+
+
+def registration_plan(build: Path, settings: dict) -> str:
     # Each benchmark tree has one layout and the same interface count per executable.
-    return "registration.cppm.o" in (build / "build.ninja").read_text()
+    plan = (build / "build.ninja").read_text()
+    private = "registration.cppm.o" in plan
+    installed = REGISTRATION_PROVIDER in plan
+    if private and installed:
+        raise RuntimeError(f"Mixed registration providers in {build}")
+
+    mode = "installed" if installed else "private" if private else "headers"
+    if settings.setdefault("registration_module", mode) != mode:
+        raise RuntimeError("Registration strategy changed across builds")
+    settings["private_registration_module"] = private
+    return mode
 
 
-def verify_registration_imports(build: Path, count: int, private_module: bool) -> None:
+def verify_registration_outputs(outputs: list[str], mode: str) -> None:
+    # One executable either builds its own interface or consumes the installed BMI.
+    names = [Path(name).name for name in outputs]
+    bmis = sum(REGISTRATION_PROVIDER in name and name.endswith(".bmi") for name in outputs)
+    if (names.count("registration.cppm.o") != int(mode == "private")
+            or names.count("gentest_registration.pcm") != int(mode == "private")
+            or bmis != int(mode == "installed")):
+        raise RuntimeError(f"Unexpected registration module build for {mode}: {outputs}")
+
+
+def verify_registration_imports(build: Path, count: int, mode: str) -> None:
     # Ninja can compile the module even if no wrapper imports it.
     sources = list(build.glob("gentest/*/tu_*.registration.gentest.cpp"))
     if len(sources) != count:
         raise RuntimeError(f"Expected {count} registration sources under {build}, got {len(sources)}")
     for source in sources:
-        if ("import gentest_registration;" in source.read_text().splitlines()) != private_module:
+        if ("import gentest_registration;" in source.read_text().splitlines()) != (mode != "headers"):
             raise RuntimeError(f"Unexpected registration imports in {source}")
 
 

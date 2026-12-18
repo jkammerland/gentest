@@ -28,8 +28,10 @@ endif
 codegen_host_clang = codegen_host_clang_opt
 
 codegen_tool_args = []
+gentest_codegen_dependencies = []
 if codegen_host_clang != ''
   codegen_tool_args += ['--host-clang', codegen_host_clang]
+  gentest_codegen_dependencies += [codegen_host_clang]
 endif
 gentest_codegen = codegen
 gentest_codegen_tool_args = codegen_tool_args
@@ -300,29 +302,7 @@ if get_option('build_self_tests')
   endif
 
   tests_suites = ['unit', 'integration', 'fixtures', 'skiponly']
-# The repo-local Meson integration keeps the explicit 2-step model:
-# generate mocks first, then attach codegen to the consuming test surface.
-# Meson named-module support is outside this helper. It scans declaration headers.
-support_inputs_cmd = run_command(
-  py,
-  '-c',
-  '''import glob
-patterns = [
-  "include/**/*.h", "include/**/*.hh", "include/**/*.hpp", "include/**/*.hxx", "include/**/*.inc",
-  "third_party/include/**/*.h", "third_party/include/**/*.hh", "third_party/include/**/*.hpp",
-  "third_party/include/**/*.hxx", "tests/**/*.h", "tests/**/*.hh", "tests/**/*.hpp",
-  "tests/**/*.hxx", "tests/**/*.inc"
-]
-matches = sorted({path for pattern in patterns for path in glob.glob(pattern, recursive=True)})
-print("\n".join(matches))
-''',
-  check: true
-)
-support_inputs = []
-if support_inputs_cmd.stdout().strip() != ''
-  support_inputs = support_inputs_cmd.stdout().strip().split('\n')
-endif
-
+# Track the headers each scan actually reads through its depfile.
 foreach s : tests_suites
   out_dir = meson.current_build_dir()
   registration_cpp = 'tu_0000_@0@_cases.header_registration.gentest.cpp'.format(s)
@@ -332,7 +312,7 @@ foreach s : tests_suites
   gen = custom_target(
     'gen_@0@'.format(s),
     output: [registration_cpp, registration_manifest],
-    input: [owner_source] + support_inputs,
+    input: [owner_source],
     command: [
       codegen,
       '--source-root', meson.project_source_root(),
@@ -347,6 +327,7 @@ foreach s : tests_suites
       '--',
       clang_args,
     ],
+    depend_files: gentest_codegen_dependencies,
     depfile: registration_depfile,
     build_by_default: true
   )
@@ -367,6 +348,7 @@ consumer_mock_out_dir = meson.current_build_dir()
 consumer_mock_defs = join_paths(meson.project_source_root(), 'tests', 'consumer', 'header_mock_defs.hpp')
 consumer_mock_anchor_cpp = 'consumer_header_mocks_anchor.cpp'
 consumer_mock_depfile = 'consumer_header_mocks_mock_codegen.d'
+consumer_mock_tu_h = 'consumer_header_mocks.gentest.h'
 consumer_mock_registry_h = 'consumer_header_mocks_mock_registry.hpp'
 consumer_mock_impl_h = 'consumer_header_mocks_mock_impl.hpp'
 consumer_mock_domain_registry_h = 'consumer_header_mocks_mock_registry__domain_0000_header.hpp'
@@ -388,14 +370,16 @@ consumer_mocks = custom_target(
     consumer_mock_domain_registry_h,
     consumer_mock_domain_impl_h,
     consumer_mock_public_h,
+    consumer_mock_tu_h,
   ],
   input: [
     consumer_mock_defs,
-  ] + support_inputs,
+  ],
   command: [
     codegen,
     '--source-root', meson.project_source_root(),
     '--tu-out-dir', consumer_mock_out_dir,
+    '--tu-header-output', join_paths(consumer_mock_out_dir, consumer_mock_tu_h),
     '--mock-registry', join_paths(consumer_mock_out_dir, consumer_mock_registry_h),
     '--mock-impl', join_paths(consumer_mock_out_dir, consumer_mock_impl_h),
     '--mock-domain-registry-output', join_paths(consumer_mock_out_dir, consumer_mock_domain_registry_h),
@@ -409,6 +393,7 @@ consumer_mocks = custom_target(
     clang_args,
     '-include', 'gentest/mock.h',
   ],
+  depend_files: gentest_codegen_dependencies,
   depfile: consumer_mock_depfile,
   build_by_default: true
 )
@@ -430,7 +415,7 @@ consumer_owner_source = join_paths(meson.project_source_root(), 'tests', 'consum
 consumer_codegen = custom_target(
   'gen_consumer_header_cases',
   output: [consumer_registration_cpp, consumer_registration_manifest],
-  input: [consumer_owner_source, consumer_mocks] + support_inputs,
+  input: [consumer_owner_source, consumer_mocks],
   command: [
     codegen,
     '--source-root', meson.project_source_root(),
@@ -446,6 +431,7 @@ consumer_codegen = custom_target(
     '-I@0@'.format(meson.current_build_dir()),
     clang_args,
   ],
+  depend_files: gentest_codegen_dependencies,
   depfile: consumer_registration_depfile,
   build_by_default: true
 )

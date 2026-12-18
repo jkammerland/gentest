@@ -37,7 +37,7 @@ function(_gentest_resolve_xmake_test_tool out_var raw_value label)
   set(${out_var} "${_resolved_tool}" PARENT_SCOPE)
 endfunction()
 
-function(_gentest_prepare_windows_xmake_workspace out_var source_dir workspace_root)
+function(_gentest_prepare_xmake_workspace out_var source_dir workspace_root)
   set(_project_dir "${workspace_root}/xw")
   file(REMOVE_RECURSE "${_project_dir}")
   file(MAKE_DIRECTORY "${_project_dir}")
@@ -62,10 +62,8 @@ if(DEFINED BUILD_ROOT AND NOT "${BUILD_ROOT}" STREQUAL "")
   set(_gentest_xmake_root "${BUILD_ROOT}")
 endif()
 
-set(_project_dir "${SOURCE_DIR}")
-if(WIN32)
-  _gentest_prepare_windows_xmake_workspace(_project_dir "${SOURCE_DIR}" "${_gentest_xmake_root}")
-endif()
+# Keep xmake's project configuration independent of concurrent builds.
+_gentest_prepare_xmake_workspace(_project_dir "${SOURCE_DIR}" "${_gentest_xmake_root}")
 
 set(_configured_target_cc "$ENV{GENTEST_XMAKE_TEST_TARGET_CC}")
 set(_configured_target_cxx "$ENV{GENTEST_XMAKE_TEST_TARGET_CXX}")
@@ -114,13 +112,13 @@ if(NOT WIN32)
         "TMPDIR=${_nonclang_out_dir}/tmp"
         "XMAKE_GLOBALDIR=${_nonclang_xmake_global_dir}")
       set(_nonclang_config_args
-        f -P "${SOURCE_DIR}" -F "${SOURCE_DIR}/xmake.lua" -o "${_nonclang_out_dir}" -m debug -c -y
+        f -P "${_project_dir}" -F "${_project_dir}/xmake.lua" -o "${_nonclang_out_dir}" -m debug -c -y
         "--cc=${_nonclang_target_cc}"
         "--cxx=${_nonclang_target_cxx}")
       execute_process(
         COMMAND "${CMAKE_COMMAND}" -E env ${_nonclang_xmake_env}
                 "${_xmake}" ${_nonclang_config_args}
-        WORKING_DIRECTORY "${SOURCE_DIR}"
+        WORKING_DIRECTORY "${_project_dir}"
         RESULT_VARIABLE _nonclang_cfg_rc
         OUTPUT_VARIABLE _nonclang_cfg_out
         ERROR_VARIABLE _nonclang_cfg_err)
@@ -204,7 +202,7 @@ list(REMOVE_DUPLICATES _gentest_clang_search_paths)
 
 find_program(_clang_cxx NAMES clang++-23 clang++-22 clang++-21 clang++-20 clang++-19 clang++
   PATHS ${_gentest_clang_search_paths}
-  NO_DEFAULT_PATH)
+  NAMES_PER_DIR NO_DEFAULT_PATH)
 if(NOT _clang_cxx)
   find_program(_clang_cxx NAMES clang++-23 clang++-22 clang++-21 clang++-20 clang++-19 clang++)
 endif()
@@ -215,7 +213,7 @@ endif()
 
 find_program(_clang_cc NAMES clang-23 clang-22 clang-21 clang-20 clang-19 clang
   PATHS ${_gentest_clang_search_paths}
-  NO_DEFAULT_PATH)
+  NAMES_PER_DIR NO_DEFAULT_PATH)
 if(NOT _clang_cc)
   find_program(_clang_cc NAMES clang-23 clang-22 clang-21 clang-20 clang-19 clang)
 endif()
@@ -226,7 +224,7 @@ endif()
 
 find_program(_clang_scan_deps NAMES clang-scan-deps-23 clang-scan-deps-22 clang-scan-deps-21 clang-scan-deps-20 clang-scan-deps-19 clang-scan-deps
   PATHS ${_gentest_clang_search_paths}
-  NO_DEFAULT_PATH)
+  NAMES_PER_DIR NO_DEFAULT_PATH)
 if(NOT _clang_scan_deps)
   find_program(_clang_scan_deps NAMES clang-scan-deps-23 clang-scan-deps-22 clang-scan-deps-21 clang-scan-deps-20 clang-scan-deps-19 clang-scan-deps)
 endif()

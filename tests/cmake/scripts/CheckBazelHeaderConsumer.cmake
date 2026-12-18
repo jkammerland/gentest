@@ -507,6 +507,7 @@ foreach(_forbidden_action_token IN ITEMS
 endforeach()
 
 foreach(_expected_file IN ITEMS
+    "${_bazel_bin_dir}/gen/gentest_consumer_header_mocks/gentest_consumer_header_mocks.gentest.h"
     "${_bazel_bin_dir}/gen/gentest_consumer_header_mocks/gentest_consumer_mocks.hpp"
     "${_bazel_bin_dir}/gen/gentest_consumer_header_mocks/gentest_consumer_header_mocks_anchor.cpp"
     "${_bazel_bin_dir}/gen/gentest_consumer_header_mocks/gentest_consumer_header_mocks_mock_registry.hpp"

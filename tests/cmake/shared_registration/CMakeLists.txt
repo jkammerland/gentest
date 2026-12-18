@@ -4,7 +4,9 @@ project(shared_registration LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_CXX_MODULE_STD OFF)
-find_package(gentest CONFIG REQUIRED)
+if(NOT SIBLING_IMPORTS)
+    find_package(gentest CONFIG REQUIRED)
+endif()
 
 # Keep the interface names identical across consumers to exercise target isolation.
 foreach(suite IN ITEMS first second)

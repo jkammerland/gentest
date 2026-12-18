@@ -1,25 +1,34 @@
 # Measure first builds and rebuilds
 
-`scripts/bench_developer_cycle.py` times the first configure, build and test
-run for a small project that builds gentest from source. It then measures
-how long it takes to rebuild and run the tests after typical edits.
-Compare revisions to see which part of the build changed.
+## Measure a project using installed gentest
 
-## Run a measurement
+Set `GENTEST_PREFIX` to the install directory containing `bin/gentest_codegen`,
+`bin/gentest_supervise` and the libraries. The first build includes generating the mock and
+test registrations, compiling the project and linking it. The benchmark
+then edits the project and measures each rebuild and test run.
 
-You need a clean gentest checkout, Python 3.9 or newer, and the build
-requirements from the [Linux install guide](install/linux.md). Choose a work
-directory that doesn't exist yet, on a filesystem like the one you develop on:
+Run from a clean checkout with Python 3.9 or newer, CMake and Ninja.
+Choose a new work directory for each run.
+
+```bash
+export GENTEST_PREFIX="$HOME/.local"
+python3 scripts/bench_developer_cycle.py \
+  --work-dir /tmp/gentest-installed \
+  --machine-note "Idle machine, default power policy, warm cache"
+```
+
+## Measure the cost of building gentest too
+
+Follow the [Linux build requirements](install/linux.md), then point
+`--source` at a gentest checkout. The benchmark builds the generator,
+runtime libraries and death-test supervisor in separate steps before
+building the same project. These timings show what each step costs when
+run in sequence. A single parallel build can overlap them.
 
 ```bash
 python3 scripts/bench_developer_cycle.py \
   --source "$PWD" \
-  --work-dir /tmp/gentest-cycle-current \
-  --samples 3 \
-  --jobs 2 \
-  --codegen-jobs 1 \
-  --cc "$(llvm-config --prefix)/bin/clang" \
-  --cxx "$(llvm-config --prefix)/bin/clang++" \
+  --work-dir /tmp/gentest-source \
   --cmake-arg="-DLLVM_DIR=$(llvm-config --cmakedir)" \
   --cmake-arg="-DClang_DIR=$(llvm-config --cmakedir)/../clang" \
   --machine-note "Idle machine, default power policy, warm cache"
@@ -35,7 +44,8 @@ CTest time for each scenario, and the median time for the first build and test r
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `--source DIR` | the checkout that contains the script | gentest source to measure |
+| `--gentest-prefix DIR` | `GENTEST_PREFIX` | Installed gentest package and generator |
+| `--source DIR` | off | Build gentest from this checkout instead |
 | `--work-dir DIR` | required | Directory for the samples and `results.json`; it must not exist yet |
 | `--samples N` | 3 | Number of samples. One sample checks that the harness works; it doesn't establish a performance difference. |
 | `--jobs N` | 2 | Parallel build processes |
@@ -45,12 +55,6 @@ CTest time for each scenario, and the median time for the first build and test r
 | `--cmake-arg=ARG` | none | Extra configure argument; repeat it for more |
 | `--allow-dirty` | off | Measure a checkout with uncommitted changes, and record that as a reproducibility limitation. Commit your changes before collecting comparison data. |
 | `--machine-note TEXT` | required | Machine conditions recorded with the results |
-
-The build always uses Ninja.
-
-The workload adds gentest with `add_subdirectory`, so the first scenario builds
-`gentest_codegen` and the runtime from source. Downloading gentest, installing
-packages or an installed gentest, and gentest's own tests aren't measured.
 
 ## The workload
 
@@ -69,16 +73,15 @@ Each sample runs these scenarios in order. The edits accumulate.
 
 | Scenario | Change | Expected cases |
 | --- | --- | --- |
-| `cold` | Configure a fresh build tree, build `gentest_codegen`, build `gentest_main` and its runtime dependencies, build the workload with its mock, and run CTest. | 9 |
+| `cold` | Configure a fresh tree, build gentest if requested, build the workload with its mock, and run CTest. | 9 |
 | `no_op` | Build and run the unchanged workload. Any Ninja build action is an error. | 9 |
 | `body_edit` | Change an out-of-line case body from `6 + 8` to `5 + 9`; the expected value `14` stays. | 9 |
 | `added_case` | Add an annotated declaration to the header and its out-of-line definition. | 10 |
 | `added_row` | Add the row `(50, 50)` to the row table. | 11 |
 | `production_header_edit` | Rewrite the shared production header from `std::clamp` to the equivalent `std::min`/`std::max`. All three source files and the mock definitions header include it. | 11 |
 
-The `cold` scenario records separate wall times for configure (including
-dependency discovery and downloads), the `gentest_codegen` build, the runtime
-build, the workload build and CTest. Their sum is `adoption_seconds`. The later
+The `cold` scenario records separate wall times for configuration, each
+build step and CTest. Their sum is `adoption_seconds`. The later
 scenarios use the normal single build command for the workload, so their
 rebuild time includes any CMake regeneration and codegen that Ninja needs.
 `developer_loop_seconds` is the workload build plus CTest wall time, for every
@@ -98,7 +101,7 @@ keeps the partial results.
 
 From `.ninja_log`, the script also sums the build actions in each category
 (CMake regeneration, dependency builds, the `gentest_codegen` build, the
-runtime build, mock generation, registration generation and compilation, other
+runtime and supervisor builds, mock generation, registration generation and compilation, other
 compilation, and linking). Parallel actions overlap, so these sums don't add up
 to wall time; the wall times of the timed commands are the end-to-end
 measurement.
@@ -109,15 +112,14 @@ Every sample starts without workload objects, generated files or a local
 FetchContent dependency directory. Compiler launchers are disabled and
 `CCACHE_DISABLE=1` is set. System packages and the OS page cache stay as they
 are. The measurement starts from a **cold build tree**, not a cold filesystem
-or a machine without LLVM or fmt. Configure downloads fmt only when CMake
-can't find an installed fmt package.
+or a machine without LLVM or fmt. Source builds can download fmt if CMake
+can't find it locally.
 
 `<work-dir>/results.json` records:
 
-- the gentest and harness revisions and whether each checkout was dirty;
+- the harness revision and either the installed package path or the source revision;
 - the exact commands and their return codes;
-- tool and compiler versions, the selected CMake cache, and the LLVM and fmt
-  versions;
+- tool and compiler versions, the selected CMake cache, and dependency versions;
 - machine and CPU information, the visible cgroup CPU limit, and load averages
   before and after each scenario;
 - the cache policy, the phase wall times, the Ninja actions, the verified case
@@ -200,6 +202,10 @@ For the C++20 header comparison, install gentest with its generator and
 set `GENTEST_PREFIX` to the install directory. Install GoogleTest 1.17.0
 with its pkg-config files. Make fmt,
 Catch2 3.16.1 and Boost.UT 2.3.1 visible to CMake. The script fetches doctest.
+
+For a source checkout, replace `--gentest-prefix "$GENTEST_PREFIX"` with
+`--from-source`. This builds gentest before timing. To measure that build
+too, use the [developer cycle benchmark](#measure-the-cost-of-building-gentest-too).
 
 Run from the repository root with Ninja on your path. Use a fresh checkout
 when switching compilers so CMake picks up the new compiler.
@@ -393,11 +399,15 @@ a suite fixture, a coroutine, exceptions, assertions and matchers.
 
 Compare `headers` with `modules-std` for the overall difference. Compare
 `modules` with `modules-std` to isolate the effect of replacing standard headers.
-With Clang 21 or newer, both module layouts automatically compile a private
-registration module at 12 or more groups. The JSON setting
-`private_registration_module` records whether CMake selected it.
-The script checks the compiled module and every generated registration
-source against the Ninja build plan.
+
+The JSON field `registration_module` shows how each build compiled the
+support code that connects test cases to the runner.
+
+| Value | Registration support |
+|---|---|
+| `headers` | Each generated file includes the runtime headers. |
+| `private` | Each executable compiles its own module. |
+| `installed` | CMake compiles the installed module source once for compatible executables in the same build tree. |
 
 Add `--reuse-modules` to measure [module reuse](modules.md#module-build-performance).
 On the rename, the benchmark checks that the generator reused the compiled
@@ -448,11 +458,13 @@ rebuilt and runs the tests outside the timer.
 | `assertions` | Declarations only | Imports `gentest.assertions` |
 
 All implementations import `std` and include `<cstdio>` to record which
-cases ran. The default two interfaces per executable use registration
-headers. With Clang 21 or newer, set `--shards 12` to build a private
-registration module for each executable. The script checks that the second
-executable builds its own
-registration module while reusing the compiled framework and standard library.
+cases ran. The default two interfaces per executable use registration headers.
+
+To measure registration reuse, build and install gentest with Clang 21 or
+newer and add `--shards 12` to the command above. The script checks that
+the first executable compiles the registration module and the second
+reuses it. Changing the C++ standard or exception mode requires a separate
+compilation.
 
 ### Compare the repository's tests
 

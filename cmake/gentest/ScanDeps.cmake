@@ -23,6 +23,7 @@ endfunction()
 function(_gentest_prepare_module_importer target target_id tool executable out out_all)
     set(${out} "" PARENT_SCOPE)
     set(${out_all} "" PARENT_SCOPE)
+    get_property(_gentest_default_warnings GLOBAL PROPERTY gentest_default_warnings)
     if(NOT GENTEST_CODEGEN_SHARE_MODULES OR GENTEST_CODEGEN_REUSE_MODULES OR
        CMAKE_CROSSCOMPILING OR NOT CMAKE_HOST_SYSTEM_NAME MATCHES "^(Linux|Windows)$" OR
        NOT CMAKE_GENERATOR STREQUAL "Ninja" OR CMAKE_VERSION VERSION_LESS 4.5 OR

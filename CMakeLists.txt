@@ -276,6 +276,7 @@ if(${PROJECT_NAME}_INSTALL)
         ${_gentest_package_metadata_args})
     target_install_package(${PROJECT_NAME}
         EXPORT_NAME ${PROJECT_NAME}
+        CONFIG_TEMPLATE "${PROJECT_SOURCE_DIR}/cmake/gentestConfig.cmake.in"
         INCLUDE_ON_FIND_PACKAGE
             "${PROJECT_SOURCE_DIR}/cmake/GentestFmtDependency.cmake"
             "${PROJECT_SOURCE_DIR}/cmake/GentestCodegen.cmake"
@@ -307,10 +308,28 @@ if(${PROJECT_NAME}_INSTALL)
             HOMEPAGE_URL "${PROJECT_HOMEPAGE_URL}")
     endif()
 
+    set(_gentest_codegen_dir "${CMAKE_INSTALL_DATADIR}/cmake/gentest/gentest")
     install(DIRECTORY "${PROJECT_SOURCE_DIR}/cmake/gentest/"
-        DESTINATION "${CMAKE_INSTALL_DATADIR}/cmake/gentest/gentest"
-        COMPONENT Development
-        FILES_MATCHING PATTERN "*.cmake" PATTERN "registration.cppm")
+        DESTINATION "${_gentest_codegen_dir}" COMPONENT Development
+        FILES_MATCHING PATTERN "*.cmake")
+
+    # Export the module separately so only generated importers pull it in.
+    # CMake shares its BMI and the archive supplies the module initializer.
+    if(GENTEST_PUBLIC_MODULES_ENABLED AND CMAKE_SYSTEM_NAME STREQUAL "Linux"
+       AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 21)
+        add_library(gentest_registration STATIC)
+        set_target_properties(gentest_registration PROPERTIES EXPORT_NAME registration
+            SPDX_LICENSE "${gentest_SPDX_LICENSE}")
+        target_link_libraries(gentest_registration PRIVATE gentest_runtime)
+        target_sources(gentest_registration PUBLIC FILE_SET registration TYPE CXX_MODULES
+            BASE_DIRS "${PROJECT_SOURCE_DIR}/cmake/gentest"
+            FILES "${PROJECT_SOURCE_DIR}/cmake/gentest/registration.cppm")
+        install(TARGETS gentest_registration EXPORT gentest
+            ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}" COMPONENT Development
+            FILE_SET registration DESTINATION "${_gentest_codegen_dir}" COMPONENT Development)
+    else()
+        install(FILES cmake/gentest/registration.cppm DESTINATION "${_gentest_codegen_dir}" COMPONENT Development)
+    endif()
     # The installed helpers find their host tools relative to their own location.
     set(_gentest_layout_bindir "")
     if(IS_ABSOLUTE "${CMAKE_INSTALL_BINDIR}")

@@ -15,7 +15,7 @@ import time
 import bench_case_layout_scale as scale
 import bench_mixed_suite as mixed
 from bench_developer_cycle import new_ninja_lines, ninja_actions, read_ninja_log
-from bench_module_registration import plans_registration_module, run, verify_registration_imports
+from bench_module_registration import registration_plan, run, verify_registration_imports, verify_registration_outputs
 
 PROJECT = Path(__file__).parent / "bench_workloads/frameworks"
 VARIANTS = (*mixed.FRAMEWORKS, "gentest-modules", "boost_ut-modules")
@@ -71,7 +71,7 @@ def generate(src: Path, variant: str, workload: str, args: argparse.Namespace) -
     shutil.copyfile(PROJECT / "CMakeLists.txt", src / "CMakeLists.txt")
 
 
-def account(actions: list[dict], variant: str, step: str, shards: int, private_module: bool = False) -> None:
+def account(actions: list[dict], variant: str, step: str, shards: int, mode: str = "headers") -> None:
     framework = variant.removesuffix("-modules")
     outputs = [name for edge in actions for name in edge["outputs"]]
     objects = [Path(name).name for name in outputs if name.endswith(".o")]
@@ -103,9 +103,8 @@ def account(actions: list[dict], variant: str, step: str, shards: int, private_m
         if framework == "gentest":
             if sum("gentest__gentest@" in name for name in modules) != 1:
                 raise RuntimeError(f"Expected one gentest module: {modules}")
-            if sum(Path(name).name == "gentest_registration.pcm" for name in modules) != int(private_module):
-                raise RuntimeError(f"Unexpected registration module: {modules}")
-            if private_module:
+            verify_registration_outputs(outputs, mode)
+            if mode == "private":
                 expected.add("registration.cppm.o")
 
             if "gentest_import.cpp.o" in objects:
@@ -128,13 +127,12 @@ def measure(root: Path, variant: str, workload: str, args: argparse.Namespace, s
                "-DCMAKE_CXX_COMPILER_LAUNCHER=", f"-DFRAMEWORK={framework}",
                "-DMODULES=" + ("ON" if variant.endswith("-modules") else "OFF")]
     if framework == "gentest":
-        command.extend([f"-DCMAKE_PREFIX_PATH={args.gentest_prefix}", f"-DGENTEST_CODEGEN_JOBS={args.jobs}",
+        command.extend([f"-DCMAKE_PREFIX_PATH={args.gentest_prefix}",
+                        f"-DGENTEST_PREFIX={args.gentest_prefix}", f"-DGENTEST_CODEGEN_JOBS={args.jobs}",
                         f"-DGENTEST_CODEGEN_EXECUTABLE={args.codegen}"])
     run(command)
     config = dict(line.split("=", 1) for line in (build / "settings.txt").read_text().splitlines())
-    private_module = variant == "gentest-modules" and plans_registration_module(build)
-    if variant == "gentest-modules":
-        config["private_registration_module"] = private_module
+    mode = registration_plan(build, config) if variant == "gentest-modules" else "headers"
 
     if settings.setdefault(variant, config) != config or not config["version"]:
         raise RuntimeError(f"Missing version or changed build settings for {variant}")
@@ -162,10 +160,10 @@ def measure(root: Path, variant: str, workload: str, args: argparse.Namespace, s
         start = time.perf_counter()
         run([*ninja, f"{framework}_scale"])
         result[step] = time.perf_counter() - start
-        account(ninja_actions(new_ninja_lines(before, read_ninja_log(build))), variant, step, args.shards, private_module)
+        account(ninja_actions(new_ninja_lines(before, read_ninja_log(build))), variant, step, args.shards, mode)
         if step != "noop":
             if variant == "gentest-modules":
-                verify_registration_imports(build, args.shards, private_module)
+                verify_registration_imports(build, args.shards, mode)
             if workload == "mixed":
                 mixed.verify(build, framework, args.shards * args.groups_per_file)
             else:

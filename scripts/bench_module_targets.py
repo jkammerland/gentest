@@ -16,7 +16,7 @@ import time
 import bench_frameworks as frameworks
 import bench_mixed_suite as mixed
 from bench_developer_cycle import new_ninja_lines, ninja_actions, read_ninja_log, replace_once
-from bench_module_registration import plans_registration_module, run, verify_registration_imports
+from bench_module_registration import REGISTRATION_PROVIDER, registration_plan, run, verify_registration_imports
 
 PROJECT = Path(__file__).parent / "bench_workloads/module_targets"
 
@@ -47,7 +47,7 @@ def generate(src: Path, args: argparse.Namespace, layout: str) -> None:
 
 
 def account(outputs: list[str], log: str, step: str, layout: str, targets: list[str], shards: int,
-            private_module: bool = False) -> None:
+            mode: str = "headers") -> None:
     if step == "noop" and outputs:
         raise RuntimeError(f"Unchanged build did work: {outputs}")
     if "module precompile command for 'gentest'" in log or "module precompile command for 'gentest.assertions'" in log:
@@ -56,6 +56,8 @@ def account(outputs: list[str], log: str, step: str, layout: str, targets: list[
     cold = step in ("first", "all")
     providers = [n for n in outputs if n.endswith(".bmi")]
     expected_providers = ["gentest__gentest@", "@cmake_cxx_std@"] if cold else []
+    if cold and mode == "installed":
+        expected_providers.append(REGISTRATION_PROVIDER)
     if len(providers) != len(expected_providers) or any(
         sum(key in n for n in providers) != 1 for key in expected_providers
     ):
@@ -73,7 +75,7 @@ def account(outputs: list[str], log: str, step: str, layout: str, targets: list[
     if scans:
         for target in targets:
             expected.append(f"{target}/gentest_scale")
-            if private_module and step != "fixture":
+            if mode == "private" and step != "fixture":
                 expected.extend((f"{target}/registration.cppm.o", f"{target}/gentest_registration.pcm"))
             if layout == "full" and step != "fixture":
                 expected.extend((f"{target}/gentest_import.cpp.o", f"{target}/gentest_import_std.cpp.o"))
@@ -101,9 +103,7 @@ def measure(root: Path, args: argparse.Namespace, layout: str, jobs: int, toolch
         run(["cmake", "-S", str(src), "-B", str(build), "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release",
              "-DCMAKE_CXX_COMPILER_LAUNCHER=", f"-DCMAKE_PREFIX_PATH={args.gentest_prefix}",
              f"-DGENTEST_CODEGEN_EXECUTABLE={args.codegen}", f"-DSUITES={args.targets}", f"-DGENTEST_CODEGEN_JOBS={args.codegen_jobs}"])
-        private_module = plans_registration_module(build)
-        if toolchain.setdefault("private_registration_module", private_module) != private_module:
-            raise RuntimeError("Registration strategy changed across builds")
+        mode = registration_plan(build, toolchain)
         for line in (build / "settings.txt").read_text().splitlines():
             key, value = line.split("=", 1)
             if toolchain.setdefault(key, value) != value:
@@ -127,10 +127,10 @@ def measure(root: Path, args: argparse.Namespace, layout: str, jobs: int, toolch
             timings[step] = time.perf_counter() - start
             actions = ninja_actions(new_ninja_lines(before, read_ninja_log(build)))
             outputs = [name for edge in actions for name in edge["outputs"]]
-            account(outputs, log, step, layout, targets, args.shards, private_module)
+            account(outputs, log, step, layout, targets, args.shards, mode)
             if step != "noop":
                 for suite in targets:
-                    verify_registration_imports(build / suite, args.shards, private_module)
+                    verify_registration_imports(build / suite, args.shards, mode)
                     mixed.verify(build / suite, "gentest", args.shards * args.groups_per_file)
     return timings
 

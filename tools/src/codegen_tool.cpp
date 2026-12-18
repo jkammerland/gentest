@@ -4439,6 +4439,9 @@ ParsedArguments parse_arguments(int argc, const char **argv) {
     static llvm::cl::list<std::string> module_registration_output_option{
         "module-registration-output", llvm::cl::desc("Module registration source path (repeat once per input, in order)"),
         llvm::cl::ZeroOrMore, llvm::cl::cat(category)};
+    static llvm::cl::opt<bool> prune_registrations{"prune-registrations",
+                                                   llvm::cl::desc("Remove obsolete registrations in a dedicated target output directory"),
+                                                   llvm::cl::cat(category)};
     static llvm::cl::opt<std::string>  artifact_manifest_option{"artifact-manifest",
                                                                 llvm::cl::desc("Path to a generated artifact manifest JSON file"),
                                                                 llvm::cl::init(""), llvm::cl::cat(category)};
@@ -4594,6 +4597,7 @@ ParsedArguments parse_arguments(int argc, const char **argv) {
     opts.header_declaration_registration = !opts.header_registration_outputs.empty();
     opts.module_importer_registration    = !opts.module_registration_outputs.empty();
     if (!artifact_manifest_option.getValue().empty()) {
+        opts.prune_registrations    = prune_registrations.getValue();
         opts.artifact_manifest_path = std::filesystem::path{artifact_manifest_option.getValue()};
     }
     opts.clang_args = std::move(clang_args);
@@ -6949,12 +6953,13 @@ int run_codegen_tool(int argc, const char **argv) {
     if (!write_mock_aggregate_module(final_options, mock_output_domain_modules)) {
         return 1;
     }
-    const int emit_status = gentest::codegen::emit(final_options, cases, fixtures, mocks);
+    gentest::codegen::RegistrationInventory inventory;
+    const int                               emit_status = gentest::codegen::emit(final_options, cases, fixtures, mocks, &inventory);
     if (emit_status != 0) {
         return emit_status;
     }
     if (!write_depfile(final_options, depfile_dependencies)) {
         return 1;
     }
-    return 0;
+    return gentest::codegen::write_artifact_manifest(final_options, inventory) ? 0 : 1;
 }

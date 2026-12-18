@@ -107,7 +107,7 @@ list(REMOVE_DUPLICATES _gentest_clang_search_paths)
 
 find_program(_clang_cxx NAMES clang++-23 clang++-22 clang++-21 clang++-20 clang++-19 clang++
   PATHS ${_gentest_clang_search_paths}
-  NO_DEFAULT_PATH)
+  NAMES_PER_DIR NO_DEFAULT_PATH)
 if(NOT _clang_cxx)
   find_program(_clang_cxx NAMES clang++-23 clang++-22 clang++-21 clang++-20 clang++-19 clang++)
 endif()
@@ -118,7 +118,7 @@ endif()
 
 find_program(_clang_cc NAMES clang-23 clang-22 clang-21 clang-20 clang-19 clang
   PATHS ${_gentest_clang_search_paths}
-  NO_DEFAULT_PATH)
+  NAMES_PER_DIR NO_DEFAULT_PATH)
 if(NOT _clang_cc)
   find_program(_clang_cc NAMES clang-23 clang-22 clang-21 clang-20 clang-19 clang)
 endif()
@@ -165,6 +165,7 @@ file(MAKE_DIRECTORY "${_out_dir}/tmp")
 
 # Exercise the helper with two independent scan inputs in the isolated checkout.
 file(WRITE "${_project_dir}/tests/consumer/extra.hpp" "#pragma once\n")
+file(WRITE "${_project_dir}/tests/consumer/keep.hpp" "#pragma once\n")
 file(APPEND "${_project_dir}/xmake.lua" [=[
 
 local function discovery_suite(name, incremental)
@@ -175,7 +176,7 @@ local function discovery_suite(name, incremental)
         name = name,
         incremental = incremental,
         kind = incremental == false and "textual" or "headers",
-        headerfiles = {"tests/consumer/header_only_cases.hpp", "tests/consumer/extra.hpp"},
+        headerfiles = {"tests/consumer/header_only_cases.hpp", "tests/consumer/extra.hpp", "tests/consumer/keep.hpp"},
         output_dir = path.join(current_gen_root(), name),
         deps = {"gentest_main"},
     })
@@ -479,7 +480,7 @@ endif()
 
 _rebuild_header_consumer(discovery)
 if(NOT _rebuild_log MATCHES "--incremental" OR NOT _rebuild_log MATCHES "discovery miss for")
-  message(FATAL_ERROR "Expected incremental discovery for two headers by default.\n${_rebuild_log}")
+  message(FATAL_ERROR "Expected incremental discovery for multiple headers by default.\n${_rebuild_log}")
 endif()
 
 file(APPEND "${_project_dir}/tests/consumer/extra.hpp"
@@ -495,14 +496,78 @@ list(LENGTH _cache_dirs _count)
 if(NOT _count EQUAL 1)
   message(FATAL_ERROR "Expected one discovery cache. Found ${_cache_dirs}")
 endif()
+# Remove two inputs after editing one of their generated registrations.
+get_filename_component(_discovery_dir "${_cache_dirs}" DIRECTORY)
+set(_removed "${_discovery_dir}/tu_0001_extra.header_registration.gentest.cpp")
+set(_edited "${_discovery_dir}/tu_0002_keep.header_registration.gentest.cpp")
+if(NOT EXISTS "${_removed}" OR NOT EXISTS "${_edited}")
+  message(FATAL_ERROR "Missing registrations before shrinking the suite")
+endif()
+file(APPEND "${_edited}" "// user edit\n")
+file(SHA256 "${_edited}" _before)
+file(READ "${_project_dir}/xmake.lua" _project)
+string(REPLACE [=[, "tests/consumer/extra.hpp", "tests/consumer/keep.hpp"]=] "" _smaller "${_project}")
+file(WRITE "${_project_dir}/xmake.lua" "${_smaller}")
+_rebuild_header_consumer(discovery)
+file(SHA256 "${_edited}" _after)
+if(EXISTS "${_removed}" OR NOT _before STREQUAL _after)
+  message(FATAL_ERROR "Expected only the unmodified obsolete registration to be removed.")
+endif()
+
 execute_process(
   COMMAND "${CMAKE_COMMAND}" -E env ${_xmake_env} "${_xmake}" clean -P . -F xmake.lua discovery
   WORKING_DIRECTORY "${_project_dir}" COMMAND_ERROR_IS_FATAL ANY)
-if(EXISTS "${_cache_dirs}")
-  message(FATAL_ERROR "Xmake clean left discovery results behind.")
+if(EXISTS "${_cache_dirs}" OR EXISTS "${_discovery_dir}/tu_0000_header_only_cases.header_registration.gentest.cpp"
+    OR EXISTS "${_discovery_dir}/discovery.artifact_manifest.json" OR NOT EXISTS "${_edited}")
+  message(FATAL_ERROR "Xmake clean should remove only the active outputs and discovery cache.")
 endif()
+file(WRITE "${_project_dir}/xmake.lua" "${_project}")
 
 _rebuild_header_consumer(uncached)
 if(NOT _rebuild_log MATCHES "--header-registration-output" OR _rebuild_log MATCHES "--incremental")
   message(FATAL_ERROR "Xmake ignored the discovery opt-out.\n${_rebuild_log}")
+endif()
+
+# Exercise checkout selection without rebuilding LLVM tooling in this fixture.
+# A mock and its consuming suite must request exactly one host build per run.
+if(UNIX)
+  file(WRITE "${_project_dir}/CMakeLists.txt" [=[
+cmake_minimum_required(VERSION 3.31)
+project(host_tool NONE)
+if(NOT GENTEST_BUILD_CODEGEN)
+  message(FATAL_ERROR "Checkout builds must enable gentest_codegen")
+endif()
+file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/tools")
+add_custom_target(gentest_codegen
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_SOURCE_DIR}/launcher" "${CMAKE_BINARY_DIR}/tools/gentest_codegen"
+    COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_SOURCE_DIR}/record.cmake")
+]=])
+  file(WRITE "${_project_dir}/record.cmake" [=[
+file(APPEND "$ENV{BUILD_RECORD}" "built\n")
+]=])
+  file(WRITE "${_project_dir}/launcher" [=[#!/bin/sh
+exec "$TEST_CODEGEN" "$@"
+]=])
+  file(CHMOD "${_project_dir}/launcher" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
+  set(_record "${_out_dir}/host-builds")
+  list(REMOVE_ITEM _xmake_env "GENTEST_CODEGEN=${_codegen}")
+  list(APPEND _xmake_env "--unset=GENTEST_CODEGEN" "TEST_CODEGEN=${_codegen}" "BUILD_RECORD=${_record}")
+  foreach(_expected IN ITEMS 1 2 3)
+    if(_expected EQUAL 2)
+      file(APPEND "${_project_dir}/launcher" "# updated host tool\n")
+    endif()
+    _rebuild_header_consumer(gentest_consumer_header_xmake)
+    if(_expected EQUAL 3)
+      if(_rebuild_log MATCHES "--tu-out-dir")
+        message(FATAL_ERROR "Unchanged checkout build repeated discovery.\n${_rebuild_log}")
+      endif()
+    elseif(NOT _rebuild_log MATCHES "--header-registration-output" OR NOT _rebuild_log MATCHES "--discover-mocks")
+      message(FATAL_ERROR "Host tool change did not refresh both consumers.\n${_rebuild_log}")
+    endif()
+    file(STRINGS "${_record}" _builds)
+    list(LENGTH _builds _count)
+    if(NOT _count EQUAL _expected)
+      message(FATAL_ERROR "Expected ${_expected} host builds, observed ${_count}.\n${_rebuild_log}")
+    endif()
+  endforeach()
 endif()

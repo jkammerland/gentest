@@ -13,8 +13,8 @@ and the gentest_codegen tool build are excluded. gentest timing includes
 codegen execution, generated TU compilation, and final binary links.
 
 Usage:
-  python3 scripts/bench_case_layout_scale.py --layout multi-tu --shards 8
-  python3 scripts/bench_case_layout_scale.py --layout multi-binary --shards 8
+  python3 scripts/bench_case_layout_scale.py --gentest-prefix "$GENTEST_PREFIX" --layout multi-tu --shards 8
+  python3 scripts/bench_case_layout_scale.py --gentest-prefix "$GENTEST_PREFIX" --layout multi-binary --shards 8
 """
 from __future__ import annotations
 
@@ -780,7 +780,9 @@ def argument_parser() -> argparse.ArgumentParser:
     ap.add_argument("--extra-frameworks", choices=tuple(EXTRA_LIBRARIES), nargs="+", default=[],
                     help="Include additional installed CMake packages in the comparison")
     ap.add_argument("--edits", action="store_true", help="Also time unchanged builds, a body edit and a case rename")
-    ap.add_argument("--gentest-prefix", type=Path, help="Use an installed gentest package and generator")
+    provider = ap.add_mutually_exclusive_group()
+    provider.add_argument("--from-source", action="store_true", help="Build gentest from the current checkout before timing")
+    provider.add_argument("--gentest-prefix", type=Path, help="Use an installed gentest package and generator")
     ap.add_argument("--gentest-layout", choices=["inline", "declarations", "header-only"], default="inline")
     ap.add_argument("--gentest-pch", action="store_true", help="Precompile the gentest header for multi-tu declaration bodies")
     ap.add_argument("--gentest-header", choices=["assertions.h", "test.h", "runner.h"], default="test.h")
@@ -802,6 +804,10 @@ def argument_parser() -> argparse.ArgumentParser:
 def main() -> int:
     ap = argument_parser()
     args = ap.parse_args()
+    if not args.from_source and not args.gentest_prefix:
+        if not os.environ.get("GENTEST_PREFIX"):
+            ap.error("set GENTEST_PREFIX, pass --gentest-prefix, or select --from-source")
+        args.gentest_prefix = Path(os.environ["GENTEST_PREFIX"])
 
     if args.samples < 1:
         print("error: --samples must be at least 1", file=sys.stderr)

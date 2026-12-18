@@ -13,6 +13,22 @@ import bench_module_registration as modules
 
 
 class DeveloperCycleBenchmarkTests(unittest.TestCase):
+    def test_installed_build_only_targets_the_consumer(self):
+        self.assertEqual(benchmark.clean_build_phases(False), [("consumer_build", "cycle_tests")])
+
+    def test_source_build_isolates_framework_work_before_consumer(self):
+        self.assertEqual(benchmark.clean_build_phases(True), [
+            ("host_codegen_build", "gentest_codegen"),
+            ("runtime_build", "gentest_main"),
+            ("supervisor_build", "gentest_supervise"),
+            ("consumer_build", "cycle_tests"),
+        ])
+
+    def test_supervisor_is_separate_from_consumer_objects_and_links(self):
+        for output in ("gentest/tools/supervise/CMakeFiles/gentest_supervise.dir/main.cpp.o",
+                       "gentest/tools/gentest_supervise"):
+            self.assertEqual(benchmark.action_category([output]), "supervisor_construction")
+
     def test_ninja_multi_output_edges_are_counted_once(self):
         actions = benchmark.ninja_actions([
             "# ninja log v5",

@@ -156,6 +156,7 @@ struct CollectorOptions {
     // same commands to their authored scan inputs.
     std::vector<std::string> compile_context_fingerprints;
     std::filesystem::path    artifact_manifest_path;
+    bool                     prune_registrations = false;
     // Build-owned per-domain mock outputs. When mock outputs are requested,
     // these must stay aligned with the ordered mock domain plan: header first,
     // then the first-seen unique named modules in source order.

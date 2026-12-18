@@ -73,6 +73,7 @@ add_executable(gentest_codegen
     src/tooling_support.cpp)
 
 set_property(TARGET gentest_codegen PROPERTY GENTEST_SUPPORTS_INCREMENTAL TRUE)
+set_property(TARGET gentest_codegen PROPERTY GENTEST_SUPPORTS_PRUNE_REGISTRATIONS TRUE)
 set_property(TARGET gentest_codegen PROPERTY GENTEST_SUPPORTS_CMAKE_MODULE_MAP TRUE)
 set_property(TARGET gentest_codegen PROPERTY GENTEST_SUPPORTS_SHARED_REGISTRATION TRUE)
 set_property(TARGET gentest_codegen PROPERTY GENTEST_SUPPORTS_HEADER_REGISTRATION_OUTPUT TRUE)

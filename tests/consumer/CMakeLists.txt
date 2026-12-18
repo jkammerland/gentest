@@ -4,6 +4,11 @@ project(gentest_consumer LANGUAGES CXX)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+# A failed lookup in a child must leave the parent free to find gentest.
+add_subdirectory(rejected_lookup)
+if(COMMAND gentest_attach_codegen OR TARGET gentest::gentest OR TARGET gentest::gentest_runtime OR TARGET gentest::fmt_dependency)
+    message(FATAL_ERROR "Rejected gentest lookup exposed imported targets to its parent")
+endif()
 find_package(gentest CONFIG REQUIRED)
 
 add_executable(gentest_consumer)

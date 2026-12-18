@@ -1,0 +1,7 @@
+find_package(gentest CONFIG QUIET COMPONENTS unsupported)
+if(gentest_FOUND)
+    message(FATAL_ERROR "gentest accepted an unsupported required component")
+endif()
+if(TARGET gentest::gentest OR TARGET gentest::gentest_runtime)
+    message(FATAL_ERROR "Rejected gentest lookup left local targets behind")
+endif()
