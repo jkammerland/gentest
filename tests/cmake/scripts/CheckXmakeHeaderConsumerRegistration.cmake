@@ -56,7 +56,7 @@ list(REMOVE_DUPLICATES _gentest_clang_search_paths)
 
 find_program(_clang_cxx NAMES clang++-23 clang++-22 clang++-21 clang++-20 clang++-19 clang++
   PATHS ${_gentest_clang_search_paths}
-  NO_DEFAULT_PATH)
+  NAMES_PER_DIR NO_DEFAULT_PATH)
 if(NOT _clang_cxx)
   find_program(_clang_cxx NAMES clang++-23 clang++-22 clang++-21 clang++-20 clang++-19 clang++)
 endif()
@@ -67,7 +67,7 @@ endif()
 
 find_program(_clang_cc NAMES clang-23 clang-22 clang-21 clang-20 clang-19 clang
   PATHS ${_gentest_clang_search_paths}
-  NO_DEFAULT_PATH)
+  NAMES_PER_DIR NO_DEFAULT_PATH)
 if(NOT _clang_cc)
   find_program(_clang_cc NAMES clang-23 clang-22 clang-21 clang-20 clang-19 clang)
 endif()

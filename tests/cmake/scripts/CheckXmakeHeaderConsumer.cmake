@@ -107,7 +107,7 @@ list(REMOVE_DUPLICATES _gentest_clang_search_paths)
 
 find_program(_clang_cxx NAMES clang++-23 clang++-22 clang++-21 clang++-20 clang++-19 clang++
   PATHS ${_gentest_clang_search_paths}
-  NO_DEFAULT_PATH)
+  NAMES_PER_DIR NO_DEFAULT_PATH)
 if(NOT _clang_cxx)
   find_program(_clang_cxx NAMES clang++-23 clang++-22 clang++-21 clang++-20 clang++-19 clang++)
 endif()
@@ -118,7 +118,7 @@ endif()
 
 find_program(_clang_cc NAMES clang-23 clang-22 clang-21 clang-20 clang-19 clang
   PATHS ${_gentest_clang_search_paths}
-  NO_DEFAULT_PATH)
+  NAMES_PER_DIR NO_DEFAULT_PATH)
 if(NOT _clang_cc)
   find_program(_clang_cc NAMES clang-23 clang-22 clang-21 clang-20 clang-19 clang)
 endif()
@@ -505,4 +505,48 @@ endif()
 _rebuild_header_consumer(uncached)
 if(NOT _rebuild_log MATCHES "--header-registration-output" OR _rebuild_log MATCHES "--incremental")
   message(FATAL_ERROR "Xmake ignored the discovery opt-out.\n${_rebuild_log}")
+endif()
+
+# Exercise checkout selection without rebuilding LLVM tooling in this fixture.
+# A mock and its consuming suite must request exactly one host build per run.
+if(UNIX)
+  file(WRITE "${_project_dir}/CMakeLists.txt" [=[
+cmake_minimum_required(VERSION 3.31)
+project(host_tool NONE)
+if(NOT GENTEST_BUILD_CODEGEN)
+  message(FATAL_ERROR "Checkout builds must enable gentest_codegen")
+endif()
+file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/tools")
+add_custom_target(gentest_codegen
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_SOURCE_DIR}/launcher" "${CMAKE_BINARY_DIR}/tools/gentest_codegen"
+    COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_SOURCE_DIR}/record.cmake")
+]=])
+  file(WRITE "${_project_dir}/record.cmake" [=[
+file(APPEND "$ENV{BUILD_RECORD}" "built\n")
+]=])
+  file(WRITE "${_project_dir}/launcher" [=[#!/bin/sh
+exec "$TEST_CODEGEN" "$@"
+]=])
+  file(CHMOD "${_project_dir}/launcher" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
+  set(_record "${_out_dir}/host-builds")
+  list(REMOVE_ITEM _xmake_env "GENTEST_CODEGEN=${_codegen}")
+  list(APPEND _xmake_env "--unset=GENTEST_CODEGEN" "TEST_CODEGEN=${_codegen}" "BUILD_RECORD=${_record}")
+  foreach(_expected IN ITEMS 1 2 3)
+    if(_expected EQUAL 2)
+      file(APPEND "${_project_dir}/launcher" "# updated host tool\n")
+    endif()
+    _rebuild_header_consumer(gentest_consumer_header_xmake)
+    if(_expected EQUAL 3)
+      if(_rebuild_log MATCHES "--tu-out-dir")
+        message(FATAL_ERROR "Unchanged checkout build repeated discovery.\n${_rebuild_log}")
+      endif()
+    elseif(NOT _rebuild_log MATCHES "--header-registration-output" OR NOT _rebuild_log MATCHES "--discover-mocks")
+      message(FATAL_ERROR "Host tool change did not refresh both consumers.\n${_rebuild_log}")
+    endif()
+    file(STRINGS "${_record}" _builds)
+    list(LENGTH _builds _count)
+    if(NOT _count EQUAL _expected)
+      message(FATAL_ERROR "Expected ${_expected} host builds, observed ${_count}.\n${_rebuild_log}")
+    endif()
+  endforeach()
 endif()
