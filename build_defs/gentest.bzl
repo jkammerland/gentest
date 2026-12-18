@@ -376,6 +376,8 @@ def _gentest_header_codegen_impl(ctx):
     codegen_support = _gentest_codegen_support_info(ctx.attr._codegen_support_deps + ctx.attr.source_deps)
     public_include_roots = _gentest_public_include_roots(ctx.files._public_headers)
     anchor_cpp = ctx.actions.declare_file("{}/{}_anchor.cpp".format(out_dir, target_id))
+    # Keep the private TU header independent of the definitions filename.
+    tu_header = ctx.actions.declare_file("{}/{}.gentest.h".format(out_dir, target_id))
     registry_h = ctx.actions.declare_file("{}/{}_mock_registry.hpp".format(out_dir, target_id))
     impl_h = ctx.actions.declare_file("{}/{}_mock_impl.hpp".format(out_dir, target_id))
     domain_registry_h = ctx.actions.declare_file("{}/{}_mock_registry__domain_0000_header.hpp".format(out_dir, target_id))
@@ -389,6 +391,7 @@ def _gentest_header_codegen_impl(ctx):
     # paths instead of absolute host paths.
     args.add("--source-root", ".")
     args.add("--tu-out-dir", anchor_cpp.dirname)
+    args.add("--tu-header-output", tu_header.path)
     args.add("--mock-registry", registry_h.path)
     args.add("--mock-impl", impl_h.path)
     args.add("--mock-domain-registry-output", domain_registry_h.path)
@@ -408,7 +411,7 @@ def _gentest_header_codegen_impl(ctx):
     ))
 
     generated_headers = [registry_h, impl_h, domain_registry_h, domain_impl_h]
-    codegen_outputs = [public_header] + generated_headers
+    codegen_outputs = [public_header, tu_header] + generated_headers
     _gentest_run_codegen(
         ctx,
         exec_tools,

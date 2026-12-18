@@ -85,6 +85,8 @@ foreach mock_decl : gentest_mocks
 
   mock_anchor_cpp = '@0@_anchor.cpp'.format(mock_id)
   mock_depfile = '@0@_mock_codegen.d'.format(mock_id)
+  # A definitions filename can also be the stem of a public mock header.
+  mock_tu_h = '@0@.gentest.h'.format(mock_id)
   mock_registry_h = '@0@_mock_registry.hpp'.format(mock_id)
   mock_impl_h = '@0@_mock_impl.hpp'.format(mock_id)
   mock_domain_registry_h = '@0@_mock_registry__domain_0000_header.hpp'.format(mock_id)
@@ -106,12 +108,14 @@ foreach mock_decl : gentest_mocks
       mock_domain_registry_h,
       mock_domain_impl_h,
       mock_public_h,
+      mock_tu_h,
     ],
     input: [mock_defs_abs],
     command: [
       gentest_codegen,
       '--source-root', meson.project_source_root(),
       '--tu-out-dir', meson.current_build_dir(),
+      '--tu-header-output', join_paths(meson.current_build_dir(), mock_tu_h),
       '--mock-registry', join_paths(meson.current_build_dir(), mock_registry_h),
       '--mock-impl', join_paths(meson.current_build_dir(), mock_impl_h),
       '--mock-domain-registry-output', join_paths(meson.current_build_dir(), mock_domain_registry_h),

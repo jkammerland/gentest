@@ -348,6 +348,7 @@ consumer_mock_out_dir = meson.current_build_dir()
 consumer_mock_defs = join_paths(meson.project_source_root(), 'tests', 'consumer', 'header_mock_defs.hpp')
 consumer_mock_anchor_cpp = 'consumer_header_mocks_anchor.cpp'
 consumer_mock_depfile = 'consumer_header_mocks_mock_codegen.d'
+consumer_mock_tu_h = 'consumer_header_mocks.gentest.h'
 consumer_mock_registry_h = 'consumer_header_mocks_mock_registry.hpp'
 consumer_mock_impl_h = 'consumer_header_mocks_mock_impl.hpp'
 consumer_mock_domain_registry_h = 'consumer_header_mocks_mock_registry__domain_0000_header.hpp'
@@ -369,6 +370,7 @@ consumer_mocks = custom_target(
     consumer_mock_domain_registry_h,
     consumer_mock_domain_impl_h,
     consumer_mock_public_h,
+    consumer_mock_tu_h,
   ],
   input: [
     consumer_mock_defs,
@@ -377,6 +379,7 @@ consumer_mocks = custom_target(
     codegen,
     '--source-root', meson.project_source_root(),
     '--tu-out-dir', consumer_mock_out_dir,
+    '--tu-header-output', join_paths(consumer_mock_out_dir, consumer_mock_tu_h),
     '--mock-registry', join_paths(consumer_mock_out_dir, consumer_mock_registry_h),
     '--mock-impl', join_paths(consumer_mock_out_dir, consumer_mock_impl_h),
     '--mock-domain-registry-output', join_paths(consumer_mock_out_dir, consumer_mock_domain_registry_h),
