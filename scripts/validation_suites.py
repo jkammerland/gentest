@@ -38,11 +38,11 @@ def suite_commands(suite: str, source: Path, work: Path, *, jobs: int = 2,
     def add(*args: object, env: dict[str, str] | None = None):
         commands.append(Command([str(a) for a in args], source, common | (env or {})))
 
-    def downstream(script: str):
+    def downstream(script: str, *options: str):
         args = ["cmake", f"-DSOURCE_DIR={source}", f"-DBUILD_ROOT={work / 'downstream'}"]
         if codegen:
             args.append(f"-DPROG={codegen}")
-        add(*args, "-P", source / "tests/cmake/scripts" / script)
+        add(*args, *options, "-P", source / "tests/cmake/scripts" / script)
 
     def consumer(prefix: list[str]):
         add(*prefix, "--list")
@@ -115,6 +115,8 @@ def suite_commands(suite: str, source: Path, work: Path, *, jobs: int = 2,
         add("xmake", "r", "-y", "gentest_notifications_native_smoke")
         for style in ["header", "module"]:
             consumer(["xmake", "r", "-y", f"gentest_consumer_{style}_xmake"])
+        downstream("CheckXmakeHeaderConsumer.cmake", "-DREQUIRE_XMAKE=ON", f"-DC_COMPILER={cc}",
+                   f"-DGENTEST_CODEGEN_HOST_CLANG={host_clang}", f"-DPython3_EXECUTABLE={sys.executable}")
         downstream("CheckXmakeXrepoConsumer.cmake")
     else:
         raise ValueError(f"Unknown acceptance suite: {suite}")
