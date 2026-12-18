@@ -276,10 +276,10 @@ if(${PROJECT_NAME}_INSTALL)
         ${_gentest_package_metadata_args})
     target_install_package(${PROJECT_NAME}
         EXPORT_NAME ${PROJECT_NAME}
+        CONFIG_TEMPLATE "${PROJECT_SOURCE_DIR}/cmake/gentestConfig.cmake.in"
         INCLUDE_ON_FIND_PACKAGE
             "${PROJECT_SOURCE_DIR}/cmake/GentestFmtDependency.cmake"
             "${PROJECT_SOURCE_DIR}/cmake/GentestCodegen.cmake"
-            "${PROJECT_SOURCE_DIR}/cmake/GentestImportedModules.cmake"
             ${_gentest_module_runtime_hook}
         PUBLIC_DEPENDENCIES "${_gentest_fmt_public_dependency}"
         ${_gentest_package_metadata_args})

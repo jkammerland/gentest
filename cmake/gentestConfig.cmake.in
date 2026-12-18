@@ -1,0 +1,42 @@
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+@PACKAGE_COMPONENT_DEPENDENCIES_CONTENT@
+
+# A rejected lookup must not claim global helpers or leave imported targets
+# that could be mistaken for a later successful lookup in another prefix.
+check_required_components(@ARG_EXPORT_NAME@)
+if(DEFINED gentest_FOUND AND NOT gentest_FOUND)
+    return()
+endif()
+
+@PACKAGE_PUBLIC_DEPENDENCIES_CONTENT@
+@PACKAGE_INCLUDE_ON_FIND_PACKAGE@
+
+# Prefer exact configurations and keep fallback mappings local to the imports.
+block()
+    if(NOT DEFINED CMAKE_MAP_IMPORTED_CONFIG_RELWITHDEBINFO)
+        set(CMAKE_MAP_IMPORTED_CONFIG_RELWITHDEBINFO "RelWithDebInfo;Release")
+    endif()
+    if(NOT DEFINED CMAKE_MAP_IMPORTED_CONFIG_MINSIZEREL)
+        set(CMAKE_MAP_IMPORTED_CONFIG_MINSIZEREL "MinSizeRel;Release")
+    endif()
+
+    get_property(_before DIRECTORY PROPERTY IMPORTED_TARGETS)
+    include("${CMAKE_CURRENT_LIST_DIR}/@ARG_EXPORT_NAME@Targets.cmake")
+
+    # Separate imports of the same modules produce duplicate Ninja rules.
+    # Share the entire export set so subsequent finds see a complete package.
+    get_target_property(_modules gentest::gentest INTERFACE_CXX_MODULE_SETS)
+    if(_modules AND CMAKE_GENERATOR MATCHES "^Ninja")
+        get_property(_imports DIRECTORY PROPERTY IMPORTED_TARGETS)
+        foreach(_target IN LISTS _imports)
+            if(NOT _target IN_LIST _before)
+                set_property(TARGET "${_target}" PROPERTY IMPORTED_GLOBAL TRUE)
+            endif()
+        endforeach()
+    endif()
+endblock()
+
+@PACKAGE_SOURCE_FILE_SET_PROPERTIES_CONTENT@
+@PACKAGE_CONSUMER_LOCAL_SOURCE_TARGETS_CONTENT@
