@@ -31,7 +31,6 @@ function(check_suite suite count shared expected_cases)
   file(GLOB manifests "${directory}/generated/*.artifact_manifest.json")
   file(READ "${manifests}" manifest)
 
-  # A removed slot may remain on disk, but must leave the active registrations.
   string(JSON sources LENGTH "${manifest}" sources)
   string(JSON artifacts LENGTH "${manifest}" artifacts)
   if(NOT sources EQUAL count OR NOT artifacts EQUAL count)
@@ -145,9 +144,18 @@ gentest_check_run_or_fail(COMMAND ${_command})
 check_suite(first 12 ${_expect_shared} 18)
 check_no_work()
 
-# Reuse the output directory across both transitions to catch stale importers.
+# Shrinking a suite retires both generated files, but leaves untracked files alone.
+set(retired "${_build}/first/generated/tu_0011_extra10")
+set(untracked "${_build}/first/generated/tu_0012_other.registration.gentest.cpp")
+file(COPY_FILE "${retired}.registration.gentest.cpp" "${untracked}")
+if(NOT EXISTS "${retired}.gentest.h")
+  message(FATAL_ERROR "Missing generated header before removing extra10")
+endif()
 gentest_check_run_or_fail(COMMAND ${_configure} -DFIRST_COUNT=11)
 gentest_check_run_or_fail(COMMAND ${_command})
+if(EXISTS "${retired}.registration.gentest.cpp" OR EXISTS "${retired}.gentest.h" OR NOT EXISTS "${untracked}")
+  message(FATAL_ERROR "Removing extra10 should retire only its importer and generated header")
+endif()
 check_suite(first 11 FALSE 16)
 check_suite(second 13 ${_expect_shared} 18)
 

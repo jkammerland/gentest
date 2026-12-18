@@ -1585,6 +1585,13 @@ function(gentest_attach_codegen target)
             --mock-impl ${_gentest_mock_impl})
     endif()
 
+    if(_gentest_artifact_manifest)
+        _gentest_supports_codegen_option(prune-registrations "${_gentest_codegen_target}" "${_gentest_codegen_executable}" _can_prune)
+        if(_can_prune)
+            list(APPEND _command --prune-registrations)
+        endif()
+    endif()
+
     if(_gentest_mode STREQUAL "module_registration")
         list(APPEND _command --tu-out-dir ${_gentest_output_dir})
         list(APPEND _command --artifact-manifest ${_gentest_artifact_manifest})

@@ -1306,6 +1306,9 @@ local function run_suite_codegen(batchcmds, codegen, compdb_dir, host_clang, sca
         "--source-root", project_root(),
         "--tu-out-dir", config.out_dir_abs,
     }
+    if config.prune then
+        table.insert(args, "--prune-registrations")
+    end
     if config.depfile and config.depfile ~= "" then
         table.insert(args, "--depfile")
         table.insert(args, config.depfile)
@@ -1784,6 +1787,12 @@ function gentest_attach_codegen(opts)
     if config.header_output then
         add_headerfiles(config.header_output, {always_added = true})
     end
+    add_cleanfiles(config.artifact_manifest, config.depfile)
+    if config.header_output then
+        add_cleanfiles(config.registration_output, config.header_output)
+    else
+        add_cleanfiles(table.unpack(config.registration_outputs))
+    end
     add_extrafiles(config.artifact_manifest, config.depfile, {always_added = true})
     if #dep_targets > 0 then
         add_deps(table.unpack(dep_targets))
@@ -1861,21 +1870,23 @@ function gentest_attach_codegen(opts)
         track_header_codegen(target, batchcmds, codegen, compdb_dir, host_clang, config, os, io)
         -- Recheck capabilities when the host tool changes. A wrapper that
         -- rejects --help can still perform ordinary discovery.
-        if config.kind == "headers" and os.isfile(codegen) then
+        if os.isfile(codegen) then
             local cache = import("core.cache.detectcache", {anonymous = true})
             local key = "gentest.codegen_options:" .. codegen
             local result = cache:get(key)
             local modified = os.mtime(codegen)
-            if not result or result.modified ~= modified then
+            if not result or result.modified ~= modified or result.prune == nil then
                 local help = try {function () return os.iorunv(codegen, {"--help"}) end}
                 result = {
                     modified = modified,
+                    prune = help ~= nil and help:find("--prune-registrations ", 1, true) ~= nil,
                     incremental = help and help:find("--incremental ", 1, true) ~= nil,
                     headers = help and help:find("--header-registration-output=", 1, true) ~= nil,
                 }
                 cache:set(key, result)
                 cache:save()
             end
+            config.prune = result.prune
             config.incremental = #scan_sources > 1 and opts.incremental ~= false and result.incremental
             config.registration_option = result.headers and "--header-registration-output" or nil
         end
