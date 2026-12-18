@@ -5281,6 +5281,17 @@ if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_VERSION VERSION_GREATER_EQU
         modules
         -DPUBLIC_MODULE_PRODUCER_ROOT=${_gentest_public_module_producer_root})
     set_tests_properties(gentest_shared_registration PROPERTIES FIXTURES_REQUIRED "${_gentest_public_module_fixture}")
+
+    foreach(_mode IN ITEMS headers sources modules)
+        _gentest_add_cmake_helper_test(
+            gentest_registration_lifecycle_${_mode}
+            ${PROJECT_SOURCE_DIR}
+            ${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckRegistrationLifecycle.cmake
+            codegen
+            -DMODE=${_mode}
+            -DPUBLIC_MODULE_PRODUCER_ROOT=${_gentest_public_module_producer_root})
+        set_tests_properties(gentest_registration_lifecycle_${_mode} PROPERTIES FIXTURES_REQUIRED "${_gentest_public_module_fixture}")
+    endforeach()
 endif()
 unset(_gentest_public_module_package_args)
 unset(_gentest_public_module_fixture)

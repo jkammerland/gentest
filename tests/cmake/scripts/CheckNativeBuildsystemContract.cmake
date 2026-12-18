@@ -41,7 +41,8 @@ if(NOT _meson_helper_pos EQUAL -1)
   message(FATAL_ERROR "meson.build must not route header codegen through scripts/gentest_buildsystem_codegen.py anymore.")
 endif()
 foreach(_expected IN ITEMS
-    "Meson named-module support is"
+    "'--header-registration-output'"
+    "gentest_registration_option, join_paths(meson.current_build_dir(), consumer_registration_cpp)"
     "'gentest_consumer_header_meson'"
     "'gen_consumer_header_mocks'"
     "'--tu-out-dir'"

@@ -28,7 +28,7 @@ function(_gentest_resolve_xmake_test_tool out_var raw_value label)
     return()
   endif()
 
-  find_program(_resolved_tool NAMES "${raw_value}")
+  find_program(_resolved_tool NAMES "${raw_value}" NO_CACHE)
   if(NOT _resolved_tool)
     message(FATAL_ERROR
       "CheckXmakeHeaderConsumer.cmake: failed to resolve ${label} from '${raw_value}'.")
@@ -50,7 +50,16 @@ function(_gentest_prepare_xmake_workspace out_var source_dir workspace_root)
   set(${out_var} "${_project_dir}" PARENT_SCOPE)
 endfunction()
 
-find_program(_xmake NAMES xmake)
+if(REQUIRE_XMAKE)
+  find_program(_xmake NAMES xmake REQUIRED)
+  _gentest_resolve_xmake_test_tool(_clang_cxx "${GENTEST_CODEGEN_HOST_CLANG}" "host Clang")
+  _gentest_resolve_xmake_test_tool(_clang_cc "${C_COMPILER}" "C compiler")
+  if(NOT _clang_cc OR NOT _clang_cxx)
+    message(FATAL_ERROR "The required Xmake check needs both the C compiler and host Clang.")
+  endif()
+else()
+  find_program(_xmake NAMES xmake)
+endif()
 if(NOT _xmake)
   message(STATUS "GENTEST_SKIP_TEST: xmake not found; skipping Xmake header consumer smoke check.")
   return()
@@ -526,6 +535,18 @@ file(WRITE "${_project_dir}/xmake.lua" "${_project}")
 _rebuild_header_consumer(uncached)
 if(NOT _rebuild_log MATCHES "--header-registration-output" OR _rebuild_log MATCHES "--incremental")
   message(FATAL_ERROR "Xmake ignored the discovery opt-out.\n${_rebuild_log}")
+endif()
+
+# Reuse the configured workspace and runtime across all seven rebuilds.
+if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
+  file(TOUCH "${_project_dir}/.gentest-lifecycle-workspace")
+  get_filename_component(_bin_dir "${_consumer_bin}" DIRECTORY)
+  get_filename_component(_gen_dir "${_discovery_dir}" DIRECTORY)
+  execute_process(
+    COMMAND "${CMAKE_COMMAND}" -E env ${_xmake_env}
+            "${Python3_EXECUTABLE}" "${SOURCE_DIR}/tests/scripts/check_registration_lifecycle.py"
+            --xmake "${_xmake}" --binary "${_bin_dir}/probe" --generated "${_gen_dir}" xmake
+    WORKING_DIRECTORY "${_project_dir}" COMMAND_ERROR_IS_FATAL ANY)
 endif()
 
 # Exercise checkout selection without rebuilding LLVM tooling in this fixture.

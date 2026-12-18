@@ -415,6 +415,7 @@ foreach ($Arg in $RemainingArgs) {
     foreach ($File in @(
         'gen/gentest_consumer_header_mocks/gentest_consumer_mocks.hpp',
         'gen/gentest_consumer_header_mocks/gentest_consumer_header_mocks_anchor.cpp',
+        'gen/gentest_consumer_header_mocks/gentest_consumer_header_mocks.gentest.h',
         'gen/gentest_consumer_header_mocks/gentest_consumer_header_mocks_mock_registry.hpp',
         'gen/gentest_consumer_header_mocks/gentest_consumer_header_mocks_mock_impl.hpp',
         'gen/gentest_consumer_header_mocks/gentest_consumer_header_mocks_mock_registry__domain_0000_header.hpp',
@@ -773,6 +774,7 @@ for arg in "$@"; do
       touch \
         "$bazel_bin/gen/gentest_consumer_header_mocks/gentest_consumer_mocks.hpp" \
         "$bazel_bin/gen/gentest_consumer_header_mocks/gentest_consumer_header_mocks_anchor.cpp" \
+        "$bazel_bin/gen/gentest_consumer_header_mocks/gentest_consumer_header_mocks.gentest.h" \
         "$bazel_bin/gen/gentest_consumer_header_mocks/gentest_consumer_header_mocks_mock_registry.hpp" \
         "$bazel_bin/gen/gentest_consumer_header_mocks/gentest_consumer_header_mocks_mock_impl.hpp" \
         "$bazel_bin/gen/gentest_consumer_header_mocks/gentest_consumer_header_mocks_mock_registry__domain_0000_header.hpp" \

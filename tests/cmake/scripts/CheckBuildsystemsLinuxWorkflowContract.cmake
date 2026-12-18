@@ -79,7 +79,8 @@ if(NOT _meson_helper_pos EQUAL -1)
 endif()
 foreach(_expected IN ITEMS
     "meson_consumer_header"
-    "Meson named-module support is"
+    "'--header-registration-output'"
+    "gentest_registration_option, join_paths(meson.current_build_dir(), consumer_registration_cpp)"
     "'--tu-out-dir'"
     "'--textual-registration-output'"
     "'--scan-slot-kind'"
