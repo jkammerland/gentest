@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import os
 import shutil
 import subprocess
@@ -23,6 +24,7 @@ import bench_frameworks  # noqa: E402
 import bench_gtest_compare  # noqa: E402
 import bench_inventory  # noqa: E402
 import bench_mixed_suite  # noqa: E402
+import bench_module_targets  # noqa: E402
 import verify_codegen_parallel  # noqa: E402
 
 
@@ -282,6 +284,57 @@ class ScaleProjectTests(unittest.TestCase):
                 bench_case_layout_scale.verify_scale(ROOT, "gentest", "multi-tu", [range(1)], {}, renamed=True)
 
 
+class ModuleTargetTests(unittest.TestCase):
+    def test_import_changes_preserve_test_bodies_and_shared_fixture(self) -> None:
+        args = argparse.Namespace(targets=2, shards=1, groups_per_file=2)
+        with tempfile.TemporaryDirectory() as tmp:
+            bodies = set()
+            for layout in ("full", "body", "assertions"):
+                src = Path(tmp) / layout
+                bench_module_targets.generate(src, args, layout)
+                self.assertIn("struct Basket", (src / "basket.inc").read_text())
+                for target in ("suite_1", "suite_2"):
+                    base = src / target / "gentest_cases_000"
+                    interface = base.with_suffix(".cppm").read_text()
+                    self.assertEqual(interface.count('#include "../basket.inc"'), 2)
+                    self.assertEqual("import gentest;" in interface, layout == "full")
+                    body = base.with_suffix(".cpp").read_text()
+                    module = "gentest" if layout in ("full", "body") else "gentest.assertions"
+                    self.assertIn(f"import {module};\nimport std;", body)
+                    bodies.add(body.replace(f"import {module};", ""))
+            self.assertEqual(len(bodies), 1)
+
+    def test_second_target_reuses_providers_but_builds_its_own_registration_module(self) -> None:
+        outputs = ["suite_2/gentest_scale", "suite_2/gentest_cases_000.cpp.o",
+                   "suite_2/gentest_cases_000.cppm.o", "suite_2/orders000.pcm",
+                   "suite_2/tu_0000_gentest_cases_000.registration.gentest.cpp", "suite_2/tu_0000_gentest_cases_000.registration.gentest.cpp.o"]
+        bench_module_targets.account(outputs, "", "second", "assertions", ["suite_2"], 1)
+        module = ["suite_2/CMakeFiles/registration.cppm.o", "suite_2/CMakeFiles/gentest_registration.pcm"]
+        bench_module_targets.account([*outputs, *module], "", "second", "assertions", ["suite_2"], 1, private_module=True)
+        for invalid in (outputs, [*outputs, module[0]], [*outputs, *module, *module]):
+            with self.assertRaises(RuntimeError):
+                bench_module_targets.account(invalid, "", "second", "assertions", ["suite_2"], 1, private_module=True)
+
+        for extra in ("gentest.bmi", "CMakeFiles/gentest_registration.pcm", "suite_1/tu_0000_gentest_cases_000.registration.gentest.cpp.o"):
+            with self.subTest(extra=extra), self.assertRaises(RuntimeError):
+                bench_module_targets.account([*outputs, extra], "", "second", "assertions", ["suite_2"], 1)
+        with self.assertRaises(RuntimeError):
+            bench_module_targets.account(outputs, "", "fixture", "assertions", ["suite_1", "suite_2"], 1)
+        with self.assertRaises(RuntimeError):
+            bench_module_targets.account(outputs, "module precompile command for 'gentest.assertions'", "second",
+                                         "assertions", ["suite_2"], 1)
+
+    def test_body_edit_rebuilds_only_edited_implementation_and_link(self) -> None:
+        targets = ["suite_1", "suite_2"]
+        outputs = ["suite_1/gentest_cases_000.cpp.o", "suite_1/gentest_scale"]
+        bench_module_targets.account(outputs, "", "body", "full", targets, 2)
+        for extra in ("suite_1/orders000.pcm", "suite_2/gentest_scale", "suite_1/a.registration.gentest.cpp"):
+            with self.subTest(extra=extra), self.assertRaises(RuntimeError):
+                bench_module_targets.account(outputs + [extra], "", "body", "full", targets, 2)
+        with self.assertRaises(RuntimeError):
+            bench_module_targets.account(["a.ddi"], "", "noop", "full", targets, 2)
+
+
 class FrameworkComparisonTests(unittest.TestCase):
     def test_module_sources_preserve_mixed_cases_and_import_frameworks(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -316,9 +369,35 @@ class FrameworkComparisonTests(unittest.TestCase):
             ("boost_ut-modules", ["boost_ut_scale", "boost_ut_cases_000.cpp.o", "boost_ut_main.cpp.o", "ut.cppm.o", std]),
         ):
             bench_frameworks.account([{"outputs": outputs}], variant, "clean", 1)
+            if variant == "gentest-modules":
+                shared = outputs + ["gentest_import.cpp.o", "gentest_import_std.cpp.o"]
+                bench_frameworks.account([{"outputs": shared}], variant, "clean", 1)
+                for invalid in (shared[:-1], shared + [std], shared + [outputs[-2]]):
+                    with self.assertRaises(RuntimeError):
+                        bench_frameworks.account([{"outputs": invalid}], variant, "clean", 1)
             for missing in outputs:
                 with self.subTest(variant=variant, missing=missing), self.assertRaises(RuntimeError):
                     bench_frameworks.account([{"outputs": [x for x in outputs if x != missing]}], variant, "clean", 1)
+
+    def test_clean_requires_one_private_registration_module_when_planned(self) -> None:
+        outputs = ["gentest_scale", "CMakeFiles/gentest__gentest@synth_0.dir/gentest.bmi",
+                   "CMakeFiles/@cmake_cxx_std@synth_0.dir/std.bmi"]
+        for shard in range(12):
+            outputs.extend([f"gentest_cases_{shard:03}.cpp.o", f"gentest_cases_{shard:03}.cppm.o",
+                            f"tu_{shard}.registration.gentest.cpp", f"tu_{shard}.registration.gentest.cpp.o"])
+
+        obj = "CMakeFiles/gentest_scale.dir/registration.cppm.o"
+        pcm = "CMakeFiles/gentest_scale.dir/gentest_registration.pcm"
+        bench_frameworks.account([{"outputs": outputs + [obj, pcm]}], "gentest-modules", "clean", 12, private_module=True)
+        for extra in ([], [obj], [pcm], [obj, obj, pcm], [obj, pcm, pcm]):
+            with self.subTest(extra=extra), self.assertRaises(RuntimeError):
+                bench_frameworks.account([{"outputs": outputs + extra}], "gentest-modules", "clean", 12, private_module=True)
+
+        # A package using ordinary registration must not build either artifact.
+        bench_frameworks.account([{"outputs": outputs}], "gentest-modules", "clean", 12)
+        for extra in ([obj], [pcm], [obj, pcm]):
+            with self.subTest(extra=extra), self.assertRaises(RuntimeError):
+                bench_frameworks.account([{"outputs": outputs + extra}], "gentest-modules", "clean", 12)
 
     def test_edit_reuses_all_modules_and_registration(self) -> None:
         outputs = ["gentest_scale", "gentest_cases_000.cpp.o"]

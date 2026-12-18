@@ -310,7 +310,7 @@ if(${PROJECT_NAME}_INSTALL)
     install(DIRECTORY "${PROJECT_SOURCE_DIR}/cmake/gentest/"
         DESTINATION "${CMAKE_INSTALL_DATADIR}/cmake/gentest/gentest"
         COMPONENT Development
-        FILES_MATCHING PATTERN "*.cmake")
+        FILES_MATCHING PATTERN "*.cmake" PATTERN "registration.cppm")
     # The installed helpers find their host tools relative to their own location.
     set(_gentest_layout_bindir "")
     if(IS_ABSOLUTE "${CMAKE_INSTALL_BINDIR}")

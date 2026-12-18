@@ -1588,6 +1588,32 @@ function(gentest_attach_codegen target)
     if(_gentest_mode STREQUAL "module_registration")
         list(APPEND _command --tu-out-dir ${_gentest_output_dir})
         list(APPEND _command --artifact-manifest ${_gentest_artifact_manifest})
+
+        # The extra module costs more than it saves on small suites. Keep it
+        # private to the executable so it always uses the same compile settings.
+        list(LENGTH _gentest_tus _registration_count)
+        get_target_property(_registration_target_type ${target} TYPE)
+        # Clang 20 can emit duplicate __gthread_yield definitions when a
+        # wrapper imports both the support module and an async test module.
+        if(_registration_count GREATER_EQUAL 12 AND _registration_target_type STREQUAL "EXECUTABLE"
+           AND CMAKE_VERSION VERSION_GREATER_EQUAL 4.5 AND CMAKE_GENERATOR STREQUAL "Ninja"
+           AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING
+           AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 21)
+            _gentest_supports_codegen_option(shared-registration "${_gentest_codegen_target}" "${_gentest_codegen_executable}" _can_share)
+            if(_can_share)
+                target_sources(${target} PRIVATE FILE_SET gentest_registration_support TYPE CXX_MODULES
+                    BASE_DIRS "${CMAKE_CURRENT_FUNCTION_LIST_DIR}"
+                    FILES "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/registration.cppm")
+                list(APPEND _command --shared-registration)
+            endif()
+        endif()
+
+        _gentest_prepare_module_importer("${target}" "${_gentest_target_id}"
+            "${_gentest_codegen_target}" "${_gentest_codegen_executable}" _gentest_import_object _gentest_import_objects ${_gentest_tus})
+        if(_gentest_import_object)
+            list(APPEND _gentest_codegen_deps "${_gentest_import_object}")
+            list(APPEND _command "--cmake-module-map=${CMAKE_CXX_COMPILER_VERSION}:${_gentest_import_object}.modmap")
+        endif()
         if(GENTEST_CODEGEN_REUSE_MODULES AND CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
             list(APPEND _command --reuse-modules)
         endif()
@@ -1828,7 +1854,7 @@ function(gentest_attach_codegen target)
             TARGET ${target}
             TARGET_ID ${_gentest_target_id}
             REGISTRATION_CPP ${_gentest_generated_sources}
-            CODEGEN_OUTPUTS ${_gentest_codegen_target_depends})
+            CODEGEN_OUTPUTS ${_gentest_codegen_target_depends} ${_gentest_import_objects})
     elseif(_gentest_mode STREQUAL "header_declaration")
         _gentest_attach_header_declaration_registration_sources(
             TARGET ${target}

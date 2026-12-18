@@ -183,7 +183,7 @@ edit. For these two suites, gentest built faster from scratch with headers.
 
 ### 5,000 equality tests
 
-![C++23 · 5,000 equality tests. Median seconds for one assertion edit and a clean build. gentest (modules) 0.48 and 6.97, gentest (headers) 1.33 and 2.85, doctest (headers) 2.17 and 2.40, Boost.UT (modules) 2.41 and 6.51, Catch2 (headers) 2.48 and 2.71, Boost.UT (headers) 3.55 and 5.55, GoogleTest (headers) 6.99 and 7.83.](docs/images/framework-build-times.svg)
+![C++23 · 5,000 equality tests. Median seconds for one assertion edit and a clean build. gentest (modules) 0.48 and 4.56, gentest (headers) 1.37 and 2.67, doctest (headers) 2.22 and 2.48, Boost.UT (modules) 2.51 and 6.64, Catch2 (headers) 2.57 and 2.76, Boost.UT (headers) 3.71 and 5.68, GoogleTest (headers) 7.31 and 8.19.](docs/images/framework-build-times.svg)
 
 [Test implementations](scripts/bench_case_layout_scale.py#L91-L180) · [Module setup](scripts/bench_frameworks.py) · [Reproduce benchmark](docs/developer_build_measurements.md#compare-frameworks-with-headers-and-modules)
 
@@ -196,12 +196,12 @@ To keep registration out of everyday rebuilds, put test bodies in
 
 | Tests | gentest | doctest 2.5.3 | Catch2 3.16.1 | Boost.UT 2.3.1 | GoogleTest 1.17.0 |
 |---|---:|---:|---:|---:|---:|
-| 100 | 1.41 s | 0.17 s | 0.96 s | 1.90 s | 1.05 s |
-| 1,000 | 1.62 s | 0.45 s | 1.26 s | 2.23 s | 2.21 s |
-| 5,000 | 2.70 s | 1.90 s | 2.77 s | 4.06 s | 8.77 s |
+| 100 | 1.42 s | 0.15 s | 0.98 s | 1.90 s | 1.08 s |
+| 1,000 | 1.62 s | 0.43 s | 1.28 s | 2.25 s | 2.25 s |
+| 5,000 | 2.61 s | 1.94 s | 2.81 s | 4.06 s | 8.71 s |
 
 This [separate comparison](docs/developer_build_measurements.md#compare-consumer-builds-with-prebuilt-tools)
-used eight source files and libstdc++.
+shows median times over five runs with eight source files and libstdc++.
 gentest used `assertions.h`. Each clean build compiled the eight test files
 and eight freshly generated registration files. The generator could reuse
 its cached list of tests for unchanged headers.
@@ -213,16 +213,16 @@ its cached list of tests for unchanged headers.
 This suite combines ordinary assertions, value and type parameters, fixtures,
 string and container comparisons, exception checks and substring matchers.
 
-![C++23 · 288 mixed test executions. Median seconds for one assertion edit and a clean build. gentest (modules) 0.66 and 6.14, doctest (headers) 1.01 and 1.07, Catch2 (headers) 1.30 and 1.37, gentest (headers) 1.50 and 2.26, Boost.UT (modules) 1.72 and 5.56, GoogleTest (headers) 2.65 and 2.78, Boost.UT (headers) 3.12 and 4.90.](docs/images/mixed-build-times.svg)
+![C++23 · 288 mixed test executions. Median seconds for one assertion edit and a clean build. gentest (modules) 0.69 and 4.32, doctest (headers) 1.04 and 1.13, Catch2 (headers) 1.34 and 1.40, gentest (headers) 1.54 and 2.34, Boost.UT (modules) 1.75 and 5.70, GoogleTest (headers) 2.69 and 3.10, Boost.UT (headers) 3.21 and 4.99.](docs/images/mixed-build-times.svg)
 
 [Test implementations](scripts/bench_workloads/mixed_suite/) · [Module setup](scripts/bench_frameworks.py) · [Reproduce benchmark](docs/developer_build_measurements.md#compare-frameworks-with-headers-and-modules)
 
 ### Editing multiple files in a gentest suite
 
-How much do modules help when you edit more than one file? This gentest
-suite includes fixtures, coroutines, matchers, benchmarks and jitter tests.
+Across 24 test files, modules cut clean build time by more than half.
+This suite includes fixtures, coroutines, matchers, benchmarks and jitter tests.
 
-![C++23, 336 gentest cases. Named modules with import std versus headers, in seconds. One edit 1.18 vs 2.38, all files 3.16 vs 6.96, rename 4.35 vs 4.58, clean build 13.88 vs 17.64.](docs/images/module-build-times.svg)
+![C++23 · 336 gentest cases. Named modules with import std versus headers. Median seconds for one edit 1.17 vs 2.36, all files 3.27 vs 6.98, one rename 1.87 vs 4.59, a clean build 8.32 vs 17.55.](docs/images/module-build-times.svg)
 
 [Test implementation](scripts/bench_workloads/native_suite/definitions.in) · [Reproduce benchmark](docs/developer_build_measurements.md#compare-headers-named-modules-and-import-std)
 

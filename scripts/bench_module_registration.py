@@ -26,6 +26,21 @@ def run(command: list[str], *, env: dict[str, str] | None = None) -> str:
     return result.stdout
 
 
+def plans_registration_module(build: Path) -> bool:
+    # Each benchmark tree has one layout and the same interface count per executable.
+    return "registration.cppm.o" in (build / "build.ninja").read_text()
+
+
+def verify_registration_imports(build: Path, count: int, private_module: bool) -> None:
+    # Ninja can compile the module even if no wrapper imports it.
+    sources = list(build.glob("gentest/*/tu_*.registration.gentest.cpp"))
+    if len(sources) != count:
+        raise RuntimeError(f"Expected {count} registration sources under {build}, got {len(sources)}")
+    for source in sources:
+        if ("import gentest_registration;" in source.read_text().splitlines()) != private_module:
+            raise RuntimeError(f"Unexpected registration imports in {source}")
+
+
 def phase_seconds(step: str, actions: list[dict]) -> tuple[float, float, float]:
     if step == "unchanged" and actions:
         raise RuntimeError(f"Unexpected work in unchanged build: {actions}")
@@ -89,6 +104,8 @@ def sample(root: Path, prefix: Path, *, reuse_modules: bool = False) -> dict[str
         "cmake", "-G", "Ninja", "-S", str(src), "-B", str(build), "-DCMAKE_BUILD_TYPE=Release",
         "-DCMAKE_CXX_COMPILER_LAUNCHER=", "-DGENTEST_CODEGEN_JOBS=1", f"-DGENTEST_SOURCE_DIR={ROOT}",
         f"-DGENTEST_FIXTURE_PREFIX={prefix}",
+        # Compare cold and cached private precompiles on the same build graph.
+        "-DGENTEST_CODEGEN_SHARE_MODULES=OFF",
         f"-DGENTEST_CODEGEN_REUSE_MODULES={'ON' if reuse_modules else 'OFF'}",
     ])
 

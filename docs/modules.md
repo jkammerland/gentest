@@ -138,8 +138,10 @@ following names from the primary interface, for example in an
 For a short case, keep the body with its declaration. For faster rebuilds,
 export the declaration and put the body in an implementation unit.
 Editing the body then leaves test registration and importing modules alone.
-See [the declarations](../examples/hello_modules/cases.cppm) and
-[their definitions](../examples/hello_modules/cases_impl.cpp).
+
+If the [declarations](../examples/hello_modules/cases.cppm) only use gentest
+attributes, they need no import. You can import `gentest.assertions` in
+[the implementation](../examples/hello_modules/cases_impl.cpp) alone.
 
 If you move a template body there, explicitly instantiate every type you test.
 
@@ -439,9 +441,20 @@ gentest_attach_codegen(<target>
 For mock targets see the
 [`gentest_add_mocks()` reference](mock_generation.md#gentest_add_mocks-reference).
 
-### Reuse the gentest module between edits
+### Module build performance
 
-On Linux with Clang, try this option if you often rebuild module tests.
+With an installed package, discovery can use the same compiled `gentest`
+module as your tests. This requires a native build with matching Clang
+versions, CMake 4.5 or later and single-config Ninja. Linux enables sharing
+by default. On Windows with Clang, you can opt in when configuring your
+project.
+
+```bash
+cmake -S . -B build -G Ninja -DGENTEST_CODEGEN_SHARE_MODULES=ON
+```
+
+For frequent edits to test declarations, you can instead enable a separate
+discovery cache on Linux with Clang.
 It adds work to the first build so the generator can reuse the compiled
 `gentest` module. For interfaces that import only `gentest` and declare no
 mocks, it can also reuse test and fixture discovery across edits.

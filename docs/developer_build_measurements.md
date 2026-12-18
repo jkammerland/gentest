@@ -182,8 +182,8 @@ outside the timer.
   declarations in headers and compiles the test bodies separately.
 - **Modules** build the framework and standard library modules during the
   clean build. gentest exports declarations and imports `gentest` and `std`
-  in implementation units. Its generated registration files import the test
-  modules and include runtime headers. Boost.UT re-exports `std` from
+  in implementation units. With eight test files, generated registration
+  files import the test modules and include runtime headers. Boost.UT re-exports `std` from
   `boost.ut`. Both module variants include `<cstdio>` in the mixed suite to
   report which inputs ran.
 - **Runners** are prebuilt except for Boost.UT, whose entry point compiles
@@ -392,8 +392,14 @@ a suite fixture, a coroutine, exceptions, assertions and matchers.
 | `modules-std` | Same interface | Implementation unit importing `std` |
 
 Compare `headers` with `modules-std` for the overall difference. Compare
-the two module layouts to isolate the effect of replacing standard headers.
-Add `--reuse-modules` to measure [module reuse](modules.md#reuse-the-gentest-module-between-edits).
+`modules` with `modules-std` to isolate the effect of replacing standard headers.
+With Clang 21 or newer, both module layouts automatically compile a private
+registration module at 12 or more groups. The JSON setting
+`private_registration_module` records whether CMake selected it.
+The script checks the compiled module and every generated registration
+source against the Ninja build plan.
+
+Add `--reuse-modules` to measure [module reuse](modules.md#module-build-performance).
 On the rename, the benchmark checks that the generator reused the compiled
 `gentest` module and discovered only the changed interface again.
 
@@ -406,6 +412,47 @@ Use `wall_s` in the JSON file for elapsed build time. It includes registration,
 compilation and linking. Configuration, inventory checks and running the
 cases are outside the timer. The file also records compiler settings,
 object counts and summed action times. Parallel actions overlap.
+
+### Build several test executables
+
+Use the Linux toolchain and installed package from the C++23 comparison
+above. The [project](../scripts/bench_workloads/module_targets) builds ten
+executables from the mixed test workload. Each has two implementation
+files and shares a fixture definition with the other executables.
+
+```bash
+export CXX=clang++
+export CXXFLAGS="-stdlib=libc++"
+
+# Use the same compiler for discovery and compilation.
+unset GENTEST_CODEGEN_HOST_CLANG
+python3 scripts/bench_module_targets.py \
+    --gentest-prefix "$GENTEST_PREFIX" \
+    --codegen "$GENTEST_PREFIX/bin/gentest_codegen" \
+    --jobs 8 16 \
+    --codegen-jobs 2 \
+    --samples 3 \
+    --output module-targets.json
+```
+
+Compare the first executable with the second to see how much work the
+compiler reuses. A fresh build directory measures all ten together, then
+a rebuild without edits, a single assertion edit and a shared fixture edit.
+The timer covers Ninja through linking. The script checks which files
+rebuilt and runs the tests outside the timer.
+
+| Layout | Test interface | Implementation |
+|---|---|---|
+| `full` | Imports `gentest` | Imports `gentest` |
+| `body` | Declarations only | Imports `gentest` |
+| `assertions` | Declarations only | Imports `gentest.assertions` |
+
+All implementations import `std` and include `<cstdio>` to record which
+cases ran. The default two interfaces per executable use registration
+headers. With Clang 21 or newer, set `--shards 12` to build a private
+registration module for each executable. The script checks that the second
+executable builds its own
+registration module while reusing the compiled framework and standard library.
 
 ### Compare the repository's tests
 

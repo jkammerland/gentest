@@ -1,42 +1,52 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="780" height="570" viewBox="0 0 780 570"
+<svg xmlns="http://www.w3.org/2000/svg" width="780" height="596" viewBox="0 0 780 596"
      font-family="DejaVu Sans, sans-serif" font-size="16" fill="#192b3a" role="img" aria-labelledby="title" aria-describedby="setup">
   <title id="title">C++23 · 336 gentest cases · Headers vs. modules — build times in seconds, lower is better</title>
-  <rect width="780" height="570" rx="12" fill="#f6f8fa"/>
+  <desc>C++23 · 336 gentest cases. Named modules with import std versus headers. Median seconds for one edit 1.17 vs 2.36, all files 3.27 vs 6.98, one rename 1.87 vs 4.59, a clean build 8.32 vs 17.55.</desc>
+  <rect width="780" height="596" rx="12" fill="#f6f8fa"/>
   <text x="22" y="33" font-size="20" font-weight="bold">C++23 · 336 gentest cases · Headers vs. modules</text>
   <text x="758" y="32" text-anchor="end" fill="#45576b">Lower is better</text>
   <path d="M22 48H758" stroke="#cdd7e1"/>
   <text x="22" y="75" font-weight="bold">Rebuild after editing one test body</text>
   <text x="153" y="104" text-anchor="end">Modules</text>
-  <rect x="168" y="89" width="34.22" height="18" rx="3" fill="#00806a"/>
-  <text x="212.22" y="104">1.18 s</text>
+  <rect x="168" y="89" width="32.68" height="18" rx="3" fill="#00806a"/>
+  <path d="M200.17 98H201.16 M200.17 94v8 M201.16 94v8" stroke="#132535" stroke-width="1.5"/>
+  <text x="210.16" y="104" font-size="16" fill="#192b3a">1.17 s</text>
   <text x="153" y="134" text-anchor="end">Headers</text>
-  <rect x="168" y="119" width="69.02" height="18" rx="3" fill="#35679d"/>
-  <text x="247.01999999999998" y="134">2.38 s</text>
+  <rect x="168" y="119" width="65.82" height="18" rx="3" fill="#35679d"/>
+  <path d="M233.53 128H239.11 M233.53 124v8 M239.11 124v8" stroke="#132535" stroke-width="1.5"/>
+  <text x="248.11" y="134" font-size="16" fill="#192b3a">2.36 s</text>
   <text x="22" y="183" font-weight="bold">Rebuild after editing all 24 implementation files</text>
   <text x="153" y="212" text-anchor="end">Modules</text>
-  <rect x="168" y="197" width="91.64" height="18" rx="3" fill="#00806a"/>
-  <text x="269.64" y="212">3.16 s</text>
+  <rect x="168" y="197" width="91.35" height="18" rx="3" fill="#00806a"/>
+  <path d="M254.43 206H259.35 M254.43 202v8 M259.35 202v8" stroke="#132535" stroke-width="1.5"/>
+  <text x="268.35" y="212" font-size="16" fill="#192b3a">3.27 s</text>
   <text x="153" y="242" text-anchor="end">Headers</text>
-  <rect x="168" y="227" width="201.84" height="18" rx="3" fill="#35679d"/>
-  <text x="379.84000000000003" y="242">6.96 s</text>
+  <rect x="168" y="227" width="194.71" height="18" rx="3" fill="#35679d"/>
+  <path d="M362.57 236H366.03 M362.57 232v8 M366.03 232v8" stroke="#132535" stroke-width="1.5"/>
+  <text x="375.03" y="242" font-size="16" fill="#192b3a">6.98 s</text>
   <text x="22" y="291" font-weight="bold">Rebuild after renaming one test</text>
   <text x="153" y="320" text-anchor="end">Modules</text>
-  <rect x="168" y="305" width="126.15" height="18" rx="3" fill="#00806a"/>
-  <text x="304.15" y="320">4.35 s</text>
+  <rect x="168" y="305" width="52.26" height="18" rx="3" fill="#00806a"/>
+  <path d="M219.47 314H221.33 M219.47 310v8 M221.33 310v8" stroke="#132535" stroke-width="1.5"/>
+  <text x="230.33" y="320" font-size="16" fill="#192b3a">1.87 s</text>
   <text x="153" y="350" text-anchor="end">Headers</text>
-  <rect x="168" y="335" width="132.82" height="18" rx="3" fill="#35679d"/>
-  <text x="310.82" y="350">4.58 s</text>
+  <rect x="168" y="335" width="128.06" height="18" rx="3" fill="#35679d"/>
+  <path d="M294.99 344H298.97 M294.99 340v8 M298.97 340v8" stroke="#132535" stroke-width="1.5"/>
+  <text x="307.97" y="350" font-size="16" fill="#192b3a">4.59 s</text>
   <text x="22" y="399" font-weight="bold">Clean build</text>
   <text x="153" y="428" text-anchor="end">Modules</text>
-  <rect x="168" y="413" width="402.52" height="18" rx="3" fill="#00806a"/>
-  <text x="580.52" y="428">13.88 s</text>
+  <rect x="168" y="413" width="232.31" height="18" rx="3" fill="#00806a"/>
+  <path d="M400.2 422H404.62 M400.2 418v8 M404.62 418v8" stroke="#132535" stroke-width="1.5"/>
+  <text x="413.62" y="428" font-size="16" fill="#192b3a">8.32 s</text>
   <text x="153" y="458" text-anchor="end">Headers</text>
-  <rect x="168" y="443" width="511.56" height="18" rx="3" fill="#35679d"/>
-  <text x="689.56" y="458">17.64 s</text>
+  <rect x="168" y="443" width="489.71" height="18" rx="3" fill="#35679d"/>
+  <path d="M656.59 452H674.0 M656.59 448v8 M674.0 448v8" stroke="#132535" stroke-width="1.5"/>
+  <text x="683.0" y="458" font-size="16" fill="#192b3a">17.55 s</text>
   <path d="M22 488H758" stroke="#cdd7e1"/>
   <g id="setup" font-size="15" fill="#45576b">
-    <text x="22" y="511">Both layouts ran the generator on clean builds and test renames. Body edits skipped it.</text>
-    <text x="22" y="533">The module build used named modules with import std.</text>
-    <text x="22" y="555">Linux · Clang 23 · Release · 8 Ninja jobs · Median of 3 runs · No precompiled headers</text>
+    <text x="22" y="511">Clean builds and renames include discovery, code generation, compilation and linking.</text>
+    <text x="22" y="533">Module test bodies import gentest and std. Generated files share a registration module.</text>
+    <text x="22" y="555">Bars show median seconds over 3 builds. Whiskers show the fastest and slowest runs.</text>
+    <text x="22" y="577">Linux · Clang 23 · libc++ · Release · 8 Ninja jobs · No precompiled headers</text>
   </g>
 </svg>
