@@ -183,7 +183,7 @@ edit. For these two suites, gentest built faster from scratch with headers.
 
 ### 5,000 equality tests
 
-![C++23 · 5,000 equality tests. Median seconds for one assertion edit and a clean build. gentest (modules) 0.48 and 4.56, gentest (headers) 1.37 and 2.67, doctest (headers) 2.22 and 2.48, Boost.UT (modules) 2.51 and 6.64, Catch2 (headers) 2.57 and 2.76, Boost.UT (headers) 3.71 and 5.68, GoogleTest (headers) 7.31 and 8.19.](docs/images/framework-build-times.svg)
+![C++23 · 5,000 equality tests. Median seconds for one assertion edit and a clean build. gentest (modules) 0.48 and 4.51, gentest (headers) 1.36 and 2.68, doctest (headers) 2.20 and 2.42, Catch2 (headers) 2.56 and 2.74, Boost.UT (modules) 2.56 and 6.80, Boost.UT (headers) 3.73 and 5.74, GoogleTest (headers) 7.30 and 7.94.](docs/images/framework-build-times.svg)
 
 [Test implementations](scripts/bench_case_layout_scale.py#L91-L180) · [Module setup](scripts/bench_frameworks.py) · [Reproduce benchmark](docs/developer_build_measurements.md#compare-frameworks-with-headers-and-modules)
 
@@ -196,15 +196,15 @@ To keep registration out of everyday rebuilds, put test bodies in
 
 | Tests | gentest | doctest 2.5.3 | Catch2 3.16.1 | Boost.UT 2.3.1 | GoogleTest 1.17.0 |
 |---|---:|---:|---:|---:|---:|
-| 100 | 1.42 s | 0.15 s | 0.98 s | 1.90 s | 1.08 s |
-| 1,000 | 1.62 s | 0.43 s | 1.28 s | 2.25 s | 2.25 s |
-| 5,000 | 2.61 s | 1.94 s | 2.81 s | 4.06 s | 8.71 s |
+| 100 | 1.37 s | 0.15 s | 0.94 s | 1.84 s | 1.04 s |
+| 1,000 | 1.57 s | 0.43 s | 1.26 s | 2.19 s | 2.19 s |
+| 5,000 | 2.55 s | 1.88 s | 2.74 s | 4.00 s | 8.50 s |
 
 This [separate comparison](docs/developer_build_measurements.md#compare-consumer-builds-with-prebuilt-tools)
-shows median times over five runs with eight source files and libstdc++.
-gentest used `assertions.h`. Each clean build compiled the eight test files
-and eight freshly generated registration files. The generator could reuse
-its cached list of tests for unchanged headers.
+shows median times over five runs with Clang 23, libstdc++ and eight Ninja jobs.
+We used the installed gentest package with `assertions.h`. Each clean build
+compiled eight test files and eight freshly generated registration files. The
+generator could reuse its cached list of tests for unchanged headers.
 
 </details>
 
@@ -213,7 +213,7 @@ its cached list of tests for unchanged headers.
 This suite combines ordinary assertions, value and type parameters, fixtures,
 string and container comparisons, exception checks and substring matchers.
 
-![C++23 · 288 mixed test executions. Median seconds for one assertion edit and a clean build. gentest (modules) 0.69 and 4.32, doctest (headers) 1.04 and 1.13, Catch2 (headers) 1.34 and 1.40, gentest (headers) 1.54 and 2.34, Boost.UT (modules) 1.75 and 5.70, GoogleTest (headers) 2.69 and 3.10, Boost.UT (headers) 3.21 and 4.99.](docs/images/mixed-build-times.svg)
+![C++23 · 288 mixed test executions. Median seconds for one assertion edit and a clean build. gentest (modules) 0.69 and 4.47, doctest (headers) 1.05 and 1.10, Catch2 (headers) 1.34 and 1.44, gentest (headers) 1.57 and 2.29, Boost.UT (modules) 1.80 and 5.90, GoogleTest (headers) 2.78 and 2.89, Boost.UT (headers) 3.57 and 5.02.](docs/images/mixed-build-times.svg)
 
 [Test implementations](scripts/bench_workloads/mixed_suite/) · [Module setup](scripts/bench_frameworks.py) · [Reproduce benchmark](docs/developer_build_measurements.md#compare-frameworks-with-headers-and-modules)
 
@@ -222,7 +222,7 @@ string and container comparisons, exception checks and substring matchers.
 Across 24 test files, modules cut clean build time by more than half.
 This suite includes fixtures, coroutines, matchers, benchmarks and jitter tests.
 
-![C++23 · 336 gentest cases. Named modules with import std versus headers. Median seconds for one edit 1.17 vs 2.36, all files 3.27 vs 6.98, one rename 1.87 vs 4.59, a clean build 8.32 vs 17.55.](docs/images/module-build-times.svg)
+![C++23 · 336 gentest cases. Named modules with import std versus headers. Median seconds for one edit 1.16 vs 2.35, all files 3.10 vs 6.98, one rename 1.88 vs 4.51, a clean build 8.26 vs 17.34.](docs/images/module-build-times.svg)
 
 [Test implementation](scripts/bench_workloads/native_suite/definitions.in) · [Reproduce benchmark](docs/developer_build_measurements.md#compare-headers-named-modules-and-import-std)
 
