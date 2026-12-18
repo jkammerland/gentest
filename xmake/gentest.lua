@@ -1168,7 +1168,7 @@ end
 
 -- gentest writes one Make rule relative to the build command's working directory.
 -- Check both sides so deleting any generated output also invalidates the batch.
-local function current_codegen_files(depfile, runtime_os, runtime_io)
+local function current_codegen_files(depfile, depcache, runtime_os, runtime_io)
     if not runtime_os.isfile(depfile) then
         return false
     end
@@ -1177,7 +1177,9 @@ local function current_codegen_files(depfile, runtime_os, runtime_io)
         return false
     end
 
-    local generated = runtime_os.mtime(depfile)
+    -- The manifest is published after the depfile. Xmake saves the cache
+    -- once all outputs are complete, but inputs must predate the depfile.
+    local cutoff = runtime_os.mtime(depcache)
     local filename = {}
     local escaped = false
     for ch in rule:gmatch(".") do
@@ -1189,9 +1191,11 @@ local function current_codegen_files(depfile, runtime_os, runtime_io)
         elseif ch:match("%s") then
             if #filename > 0 then
                 local file = table.concat(filename)
-                if file ~= ":" then
+                if file == ":" then
+                    cutoff = runtime_os.mtime(depfile)
+                else
                     local modified = runtime_os.mtime(file)
-                    if modified == 0 or modified > generated then
+                    if modified == 0 or modified > cutoff then
                         return false
                     end
                 end
@@ -1209,7 +1213,8 @@ local function track_header_codegen(target, batchcmds, codegen, compdb_dir, host
     if config.kind ~= "headers" then
         return
     end
-    batchcmds:set_depcache(target:dependfile(config.depfile))
+    local depcache = target:dependfile(config.depfile)
+    batchcmds:set_depcache(depcache)
     batchcmds:add_depfiles(codegen, config.depfile, path.join(compdb_dir, "compile_commands.json"))
     if host_clang then
         batchcmds:add_depfiles(host_clang)
@@ -1222,7 +1227,7 @@ local function track_header_codegen(target, batchcmds, codegen, compdb_dir, host
     end
 
     -- The complete include list only becomes available after the first build.
-    if not current_codegen_files(config.depfile, runtime_os, runtime_io) then
+    if not current_codegen_files(config.depfile, depcache, runtime_os, runtime_io) then
         batchcmds:set_depmtime(0)
     end
 end
