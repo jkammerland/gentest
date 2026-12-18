@@ -135,6 +135,14 @@ file(COPY
   "${SOURCE_DIR}/tests/downstream/meson_wrap_consumer/tests"
   DESTINATION "${_scratch_root}/workspace")
 
+# An unrelated header shares the include directory with both suites.
+set(_unrelated "${_scratch_root}/workspace/tests/unrelated.hpp")
+file(WRITE "${_unrelated}" "#pragma once\n")
+set(_tracked "${_scratch_root}/workspace/tests/tracked.hpp")
+file(WRITE "${_tracked}" "#define TRACKED_CASE tracked_before\n")
+file(APPEND "${_scratch_root}/workspace/tests/header_only_cases.hpp"
+     "\n#include \"tracked.hpp\"\nnamespace downstream { [[gentest::test]] inline void TRACKED_CASE() {} }\n")
+
 set(_subproject_root "${_scratch_root}/workspace/subprojects/gentest")
 file(COPY "${SOURCE_DIR}/meson.build" DESTINATION "${_subproject_root}")
 file(COPY "${SOURCE_DIR}/meson_options.txt" DESTINATION "${_subproject_root}")
@@ -491,9 +499,21 @@ if(NOT _cold MATCHES "discovery miss for '[^']*header_only_cases[.]hpp'" OR
   message(FATAL_ERROR "Expected a cold scan of both headers with no shared cache.\n${_cold}")
 endif()
 
+file(REMOVE "${_unrelated}")
 gentest_check_run_or_fail(COMMAND ${_compile} gentest_downstream_header_only OUTPUT_VARIABLE _noop)
 if(_noop MATCHES "--tu-out-dir")
   message(FATAL_ERROR "Meson repeated discovery without an edit.\n${_noop}")
+endif()
+
+# An indirect edit must refresh discovery and remove the previous name.
+if(NOT _header_only_list_out MATCHES "downstream/tracked_before")
+  message(FATAL_ERROR "Missing initial case from the included header")
+endif()
+file(WRITE "${_tracked}" "#define TRACKED_CASE tracked_after\n")
+gentest_check_run_or_fail(COMMAND ${_compile} gentest_downstream_header_only)
+gentest_check_run_or_fail(COMMAND "${_header_only_bin}" --list OUTPUT_VARIABLE _renamed)
+if(NOT _renamed MATCHES "downstream/tracked_after" OR _renamed MATCHES "downstream/tracked_before")
+  message(FATAL_ERROR "Stale registration after a transitive header edit: ${_renamed}")
 endif()
 
 file(APPEND "${_scratch_root}/workspace/tests/header_only_cases.hpp"

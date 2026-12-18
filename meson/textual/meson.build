@@ -4,9 +4,9 @@ endif
 
 cpp = meson.get_compiler('cpp')
 fs = import('fs')
-py = import('python').find_installation('python3')
 
 gentest_codegen = gentest_sp.get_variable('gentest_codegen')
+gentest_codegen_dependencies = gentest_sp.get_variable('gentest_codegen_dependencies')
 gentest_codegen_tool_args = gentest_sp.get_variable('gentest_codegen_tool_args')
 gentest_main_dep = gentest_sp.get_variable('gentest_main_dep')
 gentest_supervise = gentest_sp.get_variable('gentest_supervise')
@@ -53,68 +53,15 @@ gentest_base_cpp_args = [
   '-I@0@'.format(meson.current_build_dir()),
 ] + cpp.get_supported_arguments(['-Wno-attributes'])
 
-gentest_support_seed_paths = []
-foreach mock_decl : gentest_mocks
-  if mock_decl.get('kind', 'headers') not in ['headers', 'textual']
-    error('gentest Meson helper supports header registration only')
-  endif
-  gentest_support_seed_paths += [mock_decl['defs']]
-  gentest_support_seed_paths += mock_decl.get('source_includes', [])
-endforeach
-foreach suite_decl : gentest_suites
-  if suite_decl.get('kind', 'headers') not in ['headers', 'textual']
-    error('gentest Meson helper supports header registration only')
-  endif
-  if suite_decl.get('source', '') != ''
-    gentest_support_seed_paths += [suite_decl['source']]
-  endif
-  gentest_support_seed_paths += suite_decl.get('declaration_headers', [])
-  gentest_support_seed_paths += suite_decl.get('source_includes', [])
-endforeach
-
-gentest_support_inputs_cmd = run_command(
-  py,
-  '-c',
-  '''import glob
-import os
-import sys
-
-root = os.path.abspath(sys.argv[1])
-seeds = sys.argv[2].split("\\n") if len(sys.argv) > 2 and sys.argv[2] else []
-roots = set()
-headers = set()
-suffixes = ('.h', '.hh', '.hpp', '.hxx', '.inc')
-for seed in seeds:
-    path = seed if os.path.isabs(seed) else os.path.join(root, seed)
-    path = os.path.normpath(path)
-    if os.path.isfile(path):
-        if path.endswith(suffixes):
-            headers.add(path)
-        roots.add(os.path.dirname(path))
-    else:
-        roots.add(path)
-for directory in sorted(roots):
-    if not os.path.isdir(directory):
-        continue
-    for suffix in suffixes:
-        headers.update(glob.glob(os.path.join(directory, '**', '*' + suffix), recursive=True))
-print("\\n".join(sorted(os.path.normpath(path) for path in headers)))
-''',
-  meson.project_source_root(),
-  '\n'.join(gentest_support_seed_paths),
-  check: true
-)
-gentest_support_inputs = []
-if gentest_support_inputs_cmd.stdout().strip() != ''
-  gentest_support_inputs = gentest_support_inputs_cmd.stdout().strip().split('\n')
-endif
-
 gentest_mock_targets = {}
 gentest_mock_codegen_targets = {}
 gentest_mock_codegen_dependencies = {}
 gentest_mock_public_headers = {}
 
 foreach mock_decl : gentest_mocks
+  if mock_decl.get('kind', 'headers') not in ['headers', 'textual']
+    error('gentest Meson helper supports header registration only')
+  endif
   mock_name = mock_decl['name']
   mock_id = mock_decl.get('id', mock_name)
   mock_defs = mock_decl['defs']
@@ -160,7 +107,7 @@ foreach mock_decl : gentest_mocks
       mock_domain_impl_h,
       mock_public_h,
     ],
-    input: [mock_defs_abs] + gentest_support_inputs,
+    input: [mock_defs_abs],
     command: [
       gentest_codegen,
       '--source-root', meson.project_source_root(),
@@ -177,6 +124,7 @@ foreach mock_decl : gentest_mocks
       '--',
       mock_clang_args,
     ],
+    depend_files: gentest_codegen_dependencies,
     depfile: mock_depfile,
     build_by_default: mock_decl.get('build_by_default', true)
   )
@@ -200,6 +148,9 @@ gentest_suite_targets = {}
 gentest_suite_codegen_targets = {}
 
 foreach suite_decl : gentest_suites
+  if suite_decl.get('kind', 'headers') not in ['headers', 'textual']
+    error('gentest Meson helper supports header registration only')
+  endif
   suite_name = suite_decl['name']
   suite_id = suite_decl.get('id', suite_name)
   suite_source = suite_decl.get('source', '')
@@ -316,8 +267,9 @@ foreach suite_decl : gentest_suites
   suite_codegen = custom_target(
     'gen_@0@'.format(suite_id),
     output: suite_registration_cpps + [suite_manifest, suite_output_dir],
-    input: suite_scan_inputs + suite_extra_header_inputs + suite_mock_codegen_inputs + gentest_support_inputs,
+    input: suite_scan_inputs + suite_extra_header_inputs + suite_mock_codegen_inputs,
     command: suite_codegen_command,
+    depend_files: gentest_codegen_dependencies,
     depfile: suite_depfile,
     build_by_default: suite_decl.get('build_by_default', true)
   )
