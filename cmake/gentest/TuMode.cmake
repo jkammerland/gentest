@@ -1589,8 +1589,7 @@ function(gentest_attach_codegen target)
         list(APPEND _command --tu-out-dir ${_gentest_output_dir})
         list(APPEND _command --artifact-manifest ${_gentest_artifact_manifest})
 
-        # The extra module costs more than it saves on small suites. Keep it
-        # private to the executable so it always uses the same compile settings.
+        # The extra module costs more than it saves on small suites.
         list(LENGTH _gentest_tus _registration_count)
         get_target_property(_registration_target_type ${target} TYPE)
         # Clang 20 can emit duplicate __gthread_yield definitions when a
@@ -1601,9 +1600,16 @@ function(gentest_attach_codegen target)
            AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 21)
             _gentest_supports_codegen_option(shared-registration "${_gentest_codegen_target}" "${_gentest_codegen_executable}" _can_share)
             if(_can_share)
-                target_sources(${target} PRIVATE FILE_SET gentest_registration_support TYPE CXX_MODULES
-                    BASE_DIRS "${CMAKE_CURRENT_FUNCTION_LIST_DIR}"
-                    FILES "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/registration.cppm")
+                get_target_property(_registration_dir ${target} BINARY_DIR)
+                if(TARGET gentest::registration AND _registration_dir STREQUAL CMAKE_CURRENT_BINARY_DIR)
+                    # Preserve the caller's choice of plain or keyword target_link_libraries.
+                    set_property(TARGET ${target} APPEND PROPERTY LINK_LIBRARIES gentest::registration)
+                else()
+                    # A directory-scoped import may not be visible where the executable was created.
+                    target_sources(${target} PRIVATE FILE_SET gentest_registration_support TYPE CXX_MODULES
+                        BASE_DIRS "${CMAKE_CURRENT_FUNCTION_LIST_DIR}"
+                        FILES "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/registration.cppm")
+                endif()
                 list(APPEND _command --shared-registration)
             endif()
         endif()

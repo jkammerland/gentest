@@ -393,11 +393,15 @@ a suite fixture, a coroutine, exceptions, assertions and matchers.
 
 Compare `headers` with `modules-std` for the overall difference. Compare
 `modules` with `modules-std` to isolate the effect of replacing standard headers.
-With Clang 21 or newer, both module layouts automatically compile a private
-registration module at 12 or more groups. The JSON setting
-`private_registration_module` records whether CMake selected it.
-The script checks the compiled module and every generated registration
-source against the Ninja build plan.
+
+The JSON field `registration_module` shows how each build compiled the
+support code that connects test cases to the runner.
+
+| Value | Registration support |
+|---|---|
+| `headers` | Each generated file includes the runtime headers. |
+| `private` | Each executable compiles its own module. |
+| `installed` | CMake compiles the installed module source once for compatible executables in the same build tree. |
 
 Add `--reuse-modules` to measure [module reuse](modules.md#module-build-performance).
 On the rename, the benchmark checks that the generator reused the compiled
@@ -448,11 +452,13 @@ rebuilt and runs the tests outside the timer.
 | `assertions` | Declarations only | Imports `gentest.assertions` |
 
 All implementations import `std` and include `<cstdio>` to record which
-cases ran. The default two interfaces per executable use registration
-headers. With Clang 21 or newer, set `--shards 12` to build a private
-registration module for each executable. The script checks that the second
-executable builds its own
-registration module while reusing the compiled framework and standard library.
+cases ran. The default two interfaces per executable use registration headers.
+
+To measure registration reuse, build and install gentest with Clang 21 or
+newer and add `--shards 12` to the command above. The script checks that
+the first executable compiles the registration module and the second
+reuses it. Changing the C++ standard or exception mode requires a separate
+compilation.
 
 ### Compare the repository's tests
 

@@ -15,7 +15,7 @@ import tempfile
 import time
 
 from bench_developer_cycle import new_ninja_lines, ninja_actions, read_ninja_log, replace_once
-from bench_module_registration import plans_registration_module, run, verify_registration_imports
+from bench_module_registration import registration_plan, run, verify_registration_imports, verify_registration_outputs
 
 WORKLOAD = Path(__file__).parent / "bench_workloads/native_suite"
 LAYOUTS = ("headers", "modules", "modules-std")
@@ -73,7 +73,7 @@ def verify_run(exe: Path, groups: int, renamed: bool) -> None:
         raise RuntimeError(f"Incomplete suite execution: {output[-500:]}")
 
 
-def account(actions: list[dict], layout: str, step: str, groups: int, private_module: bool = False) -> dict:
+def account(actions: list[dict], layout: str, step: str, groups: int, mode: str = "headers") -> dict:
     outputs = [name for edge in actions for name in edge["outputs"]]
     objects = [Path(name).name for name in outputs if name.endswith(".o")]
     bodies = [name for name in objects if name.startswith("orders") and name.endswith(".cpp.o")]
@@ -93,15 +93,9 @@ def account(actions: list[dict], layout: str, step: str, groups: int, private_mo
     if step != "unchanged" and "suite" not in outputs:
         raise RuntimeError(f"{step}: missing link")
 
-    # The private module belongs to the executable and survives declaration edits.
-    expected_module = int(private_module and step == "clean")
-    if interfaces.count("registration.cppm.o") != expected_module or sum(
-        n.endswith("/gentest_registration.pcm") for n in outputs
-    ) != expected_module:
-        raise RuntimeError(f"{step}: unexpected registration module build: {outputs}")
-
+    verify_registration_outputs(outputs, mode if step == "clean" else "headers")
     if step == "clean":
-        expected_interfaces = 0 if layout == "headers" else groups + expected_module
+        expected_interfaces = 0 if layout == "headers" else groups + int(mode == "private")
         if len(interfaces) != expected_interfaces or len(registrations) != groups:
             raise RuntimeError(f"Unexpected compilation: {objects}")
         if len(std) != int(layout == "modules-std") or (layout == "headers" and bmis):
@@ -143,8 +137,8 @@ def sample(root: Path, layout: str, args: argparse.Namespace, settings: dict) ->
     run(command)
 
     # Record the effective compiler and flags before the temporary build is removed.
-    private_module = plans_registration_module(build)
-    cache = {"private_registration_module": private_module}
+    cache = {}
+    mode = registration_plan(build, cache)
     for line in (build / "CMakeCache.txt").read_text().splitlines():
         if line.startswith(("CMAKE_CXX_COMPILER:", "CMAKE_CXX_FLAGS:", "CMAKE_CXX_FLAGS_RELEASE:",
                             "GENTEST_CODEGEN_", "gentest_DIR:", "fmt_DIR:")) and "=" in line:
@@ -173,11 +167,11 @@ def sample(root: Path, layout: str, args: argparse.Namespace, settings: dict) ->
         wall = time.perf_counter() - start
 
         actions = ninja_actions(new_ninja_lines(before, read_ninja_log(build)))
-        stats = account(actions, layout, step, args.groups, private_module)
+        stats = account(actions, layout, step, args.groups, mode)
         if reuse:
             stats["discovery_hits"] = verify_reuse(log, step, args.groups)
         if layout != "headers":
-            verify_registration_imports(build, args.groups, private_module)
+            verify_registration_imports(build, args.groups, mode)
         verify_run(build / "suite", args.groups, step == "declaration")
         results[step] = dict(wall_s=wall, **stats)
         print(f"{layout:13} {step:12} {wall:8.3f}s  codegen {stats['codegen_s']:7.3f}s", flush=True)

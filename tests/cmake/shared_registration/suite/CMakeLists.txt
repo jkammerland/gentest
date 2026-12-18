@@ -1,12 +1,17 @@
 add_executable(${suite} main.cpp)
-target_link_libraries(${suite} PRIVATE gentest::gentest)
 
-# Only the first consumer changes size when reconfiguring the same tree.
+# Both target_link_libraries signatures must work with automatic registration.
 if(suite STREQUAL "first")
+    target_link_libraries(${suite} gentest::gentest)
     set(count ${FIRST_COUNT})
 else()
+    target_link_libraries(${suite} PRIVATE gentest::gentest)
     set(count 13)
-    set_property(TARGET ${suite} PROPERTY CXX_STANDARD 23)
+    if(SECOND_MODE STREQUAL "no-exceptions")
+        target_compile_options(${suite} PRIVATE -fno-exceptions)
+    elseif(NOT SECOND_MODE STREQUAL "matching")
+        set_property(TARGET ${suite} PROPERTY CXX_STANDARD 23)
+    endif()
 endif()
 
 set(interfaces cases.cppm fallback.cppm)
