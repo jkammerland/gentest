@@ -54,6 +54,7 @@ if(NOT DEFINED GENTEST_SUPERVISE_EXECUTABLE)
 endif()
 
 set(_gentest_default_warnings "-Wno-unknown-attributes;-Wno-attributes;-Wno-unknown-warning-option")
+set_property(GLOBAL PROPERTY gentest_default_warnings "${_gentest_default_warnings}")
 if(NOT DEFINED GENTEST_CODEGEN_DEFAULT_CLANG_ARGS)
     set(GENTEST_CODEGEN_DEFAULT_CLANG_ARGS "${_gentest_default_warnings}" CACHE STRING
         "Default extra clang arguments for gentest_codegen. Set empty to disable.")

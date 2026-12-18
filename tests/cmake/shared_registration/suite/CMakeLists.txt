@@ -1,3 +1,7 @@
+if(SIBLING_IMPORTS)
+    find_package(gentest CONFIG REQUIRED)
+endif()
+
 add_executable(${suite} main.cpp)
 
 # Both target_link_libraries signatures must work with automatic registration.
