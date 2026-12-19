@@ -124,6 +124,79 @@ void check(int);
 inline void check(short value = 1) {}
 ]=])
   _gentest_cdr_expect_failure("overload with omitted default" "an overloaded case requires explicit values for all default arguments")
+elseif(SCENARIO STREQUAL "active_header_imports")
+  # Changes in nested includes affect later directives, including macros
+  # inherited from the compile command. Each inactive case must still register.
+  set(_content [=[
+#pragma once
+#include "config.hpp"
+#ifndef ENABLE_CASES
+import hidden.by.define;
+#endif
+#ifdef USE_MODULE
+import hidden.by.undef;
+#endif
+[[gentest::test]] inline void configured_case() {}
+]=])
+  function(_scan_config case_name expect_import config)
+    file(MAKE_DIRECTORY "${_root}/${case_name}")
+    file(WRITE "${_root}/${case_name}/config.hpp" "#include \"nested.hpp\"\n")
+    file(WRITE "${_root}/${case_name}/nested.hpp" "${config}\n")
+    _gentest_cdr_scan("${case_name}" CONTENT "${_content}" FLAGS ${ARGN} CODEGEN_ARGS --quiet-clang)
+    if(expect_import)
+      _gentest_cdr_expect_failure("${case_name}" "does not support sources with active named-module imports")
+    else()
+      _gentest_cdr_expect_success("${case_name}")
+      _gentest_cdr_expect_registered("${case_name}" "\"configured_case\"")
+    endif()
+
+    # Standalone checks should require a dependency scanner only when
+    # the same preprocessor conditions actually enable a named import.
+    set(_work "${_root}/${case_name}")
+    execute_process(
+      COMMAND "${CMAKE_COMMAND}" -E env --unset=GENTEST_CODEGEN_CLANG_SCAN_DEPS
+        "${PROG}" --check --quiet-clang --compdb "${_work}" --host-clang "${_clangxx}" "${_work}/cases.hpp"
+      RESULT_VARIABLE _rc OUTPUT_VARIABLE _out ERROR_VARIABLE _err)
+    set(_log "${_out}\n${_err}")
+    if(expect_import)
+      _gentest_cdr_expect_failure("${case_name} standalone check" "named-module codegen requires clang-scan-deps")
+    else()
+      _gentest_cdr_expect_success("${case_name} standalone check")
+    endif()
+  endfunction()
+
+  _scan_config(defined FALSE "#define ENABLE_CASES 1")
+  _scan_config(undefined FALSE "#undef USE_MODULE" -DENABLE_CASES -DUSE_MODULE)
+  _scan_config(overridden FALSE "#undef USE_MODULE\n#define ENABLE_CASES 1" -UENABLE_CASES -DUSE_MODULE)
+  _scan_config(active TRUE "#define ENABLE_CASES 1\n#define USE_MODULE 1" -UUSE_MODULE)
+  _scan_config(builtin FALSE [=[
+#if __cplusplus < 202002L
+#define USE_MODULE 1
+#endif
+]=] -DENABLE_CASES)
+
+  # A second inclusion toggles the macro back off unless guarded. Exercise
+  # both an ordinary repeated include and a guarded recursive include.
+  set(_toggle [=[
+#ifdef USE_MODULE
+#undef USE_MODULE
+#else
+#define USE_MODULE
+#endif
+]=])
+  foreach(_case IN ITEMS repeated guarded)
+    file(MAKE_DIRECTORY "${_root}/${_case}")
+    file(WRITE "${_root}/${_case}/toggle.inc" "${_toggle}")
+  endforeach()
+  _scan_config(repeated FALSE [=[
+#include "toggle.inc"
+#include "toggle.inc"
+]=] -DENABLE_CASES)
+  _scan_config(guarded TRUE [=[
+#pragma once
+#include "nested.hpp"
+#include "toggle.inc"
+]=] -DENABLE_CASES)
 elseif(SCENARIO STREQUAL "quiet_clang_parse_error")
   # --quiet-clang hides warnings, never a translation unit that failed to parse.
   set(_content [=[

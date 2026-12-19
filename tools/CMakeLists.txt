@@ -62,6 +62,7 @@ add_executable(gentest_codegen
     src/declaration_merge.cpp
     src/discovery.cpp
     src/discovery_cache.cpp
+    src/import_scan.cpp
     src/module_cache.cpp
     src/mock_discovery.cpp
     src/mock_manifest.cpp

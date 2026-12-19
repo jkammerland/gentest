@@ -3,6 +3,7 @@
 #include "discovery.hpp"
 #include "discovery_cache.hpp"
 #include "emit.hpp"
+#include "import_scan.hpp"
 #include "log.hpp"
 #include "mock_discovery.hpp"
 #include "mock_domain_plan.hpp"
@@ -88,6 +89,7 @@ using gentest::codegen::FixtureDeclCollector;
 using gentest::codegen::FixtureDeclInfo;
 using gentest::codegen::MockBackend;
 using gentest::codegen::MockUsageCollector;
+using gentest::codegen::parse_imported_named_modules_from_source;
 using gentest::codegen::register_mock_matchers;
 using gentest::codegen::resolve_free_fixtures;
 using gentest::codegen::SourceDeclMatcher;
@@ -106,13 +108,10 @@ namespace driver_options = clang::driver;
 using gentest::codegen::scan::is_global_module_fragment_scan_line;
 using gentest::codegen::scan::is_preprocessor_directive_scan_line;
 using gentest::codegen::scan::is_private_module_fragment_scan_line;
-using gentest::codegen::scan::looks_like_import_scan_prefix;
 using gentest::codegen::scan::looks_like_named_module_scan_prefix;
 using gentest::codegen::scan::named_module_name_from_source_file;
 using gentest::codegen::scan::normalize_scan_directive_line;
 using gentest::codegen::scan::normalize_scan_module_preamble_source;
-using gentest::codegen::scan::parse_imported_module_name_from_scan_line;
-using gentest::codegen::scan::parse_include_directive_from_scan_line;
 using gentest::codegen::scan::parse_include_header_from_scan_line;
 using gentest::codegen::scan::parse_named_module_name_from_scan_line;
 using gentest::codegen::scan::populate_scan_macros_from_command_line;
@@ -1595,10 +1594,10 @@ void register_codegen_matchers(MatchFinder &finder, TestCaseCollector &test_coll
 class MatchFinderAction final : public clang::ASTFrontendAction {
   public:
     MatchFinderAction(clang::ast_matchers::MatchFinder &finder, std::vector<std::string> &dependencies, bool allow_includes,
-                      bool allow_mock_includes, bool fallback_header, MockUsageCollector *mock_collector,
+                      bool allow_mock_includes, bool fallback_header, std::string_view import_error, MockUsageCollector *mock_collector,
                       gentest::codegen::DiscoveryCache *cache = nullptr)
         : finder_(finder), dependencies_(dependencies), allow_includes_(allow_includes), allow_mock_includes_(allow_mock_includes),
-          fallback_header_(fallback_header), mock_collector_(mock_collector), cache_(cache) {}
+          fallback_header_(fallback_header), import_error_(import_error), mock_collector_(mock_collector), cache_(cache) {}
 
     bool PrepareToExecuteAction(clang::CompilerInstance &compiler) override {
         if (fallback_header_) {
@@ -1613,6 +1612,8 @@ class MatchFinderAction final : public clang::ASTFrontendAction {
         // by ScopedTraversalASTConsumer, independently of semantic analysis.
         if (cache_)
             cache_->observe(compiler);
+        if (!import_error_.empty())
+            gentest::codegen::reject_named_imports(compiler.getPreprocessor(), import_error_);
         compiler.getPreprocessor().addPPCallbacks(std::make_unique<DependencyRecorder>(compiler.getSourceManager(), dependencies_));
         const std::string normalized = normalize_dependency_path(input_file.str());
         if (!normalized.empty()) {
@@ -1629,21 +1630,22 @@ class MatchFinderAction final : public clang::ASTFrontendAction {
     bool                              allow_includes_      = false;
     bool                              allow_mock_includes_ = false;
     bool                              fallback_header_     = false;
-    MockUsageCollector               *mock_collector_      = nullptr;
+    std::string_view                  import_error_;
+    MockUsageCollector               *mock_collector_ = nullptr;
     gentest::codegen::DiscoveryCache *cache_;
 };
 
 class MatchFinderActionFactory final : public clang::tooling::FrontendActionFactory {
   public:
     MatchFinderActionFactory(clang::ast_matchers::MatchFinder &finder, std::vector<std::string> &dependencies, bool allow_includes,
-                             bool allow_mock_includes, bool fallback_header, MockUsageCollector *mock_collector,
-                             gentest::codegen::DiscoveryCache *cache = nullptr)
+                             bool allow_mock_includes, bool fallback_header, std::string_view import_error,
+                             MockUsageCollector *mock_collector, gentest::codegen::DiscoveryCache *cache = nullptr)
         : finder_(finder), dependencies_(dependencies), allow_includes_(allow_includes), allow_mock_includes_(allow_mock_includes),
-          fallback_header_(fallback_header), mock_collector_(mock_collector), cache_(cache) {}
+          fallback_header_(fallback_header), import_error_(import_error), mock_collector_(mock_collector), cache_(cache) {}
 
     std::unique_ptr<clang::FrontendAction> create() override {
         return std::make_unique<MatchFinderAction>(finder_, dependencies_, allow_includes_, allow_mock_includes_, fallback_header_,
-                                                   mock_collector_, cache_);
+                                                   import_error_, mock_collector_, cache_);
     }
 
   private:
@@ -1652,7 +1654,8 @@ class MatchFinderActionFactory final : public clang::tooling::FrontendActionFact
     bool                              allow_includes_      = false;
     bool                              allow_mock_includes_ = false;
     bool                              fallback_header_     = false;
-    MockUsageCollector               *mock_collector_      = nullptr;
+    std::string_view                  import_error_;
+    MockUsageCollector               *mock_collector_ = nullptr;
     gentest::codegen::DiscoveryCache *cache_;
 };
 
@@ -1963,124 +1966,6 @@ scan_include_search_paths_from_compile_commands(const std::vector<clang::tooling
         }
     }
     return include_dirs;
-}
-
-std::vector<std::string> parse_imported_named_modules_from_source(const std::filesystem::path              &path,
-                                                                  const std::unordered_set<std::string>    &known_modules,
-                                                                  std::string_view                          current_module_name  = {},
-                                                                  const std::vector<std::filesystem::path> &include_search_paths = {},
-                                                                  std::span<const std::string>              command_line         = {}) {
-    const auto        partition_sep = current_module_name.find(':');
-    const std::string current_primary_module =
-        current_module_name.empty() ? std::string{} : std::string(current_module_name.substr(0, partition_sep));
-
-    std::vector<std::string>        imports;
-    std::unordered_set<std::string> seen;
-    const bool                      allow_all_named_imports = known_modules.empty();
-
-    auto resolve_scan_include = [&](const std::filesystem::path                        &including_file,
-                                    const gentest::codegen::scan::ScanIncludeDirective &include) -> std::optional<std::filesystem::path> {
-        if (include.header.empty() || include.angled) {
-            return std::nullopt;
-        }
-        const std::filesystem::path include_path{include.header};
-        std::error_code             ec;
-        auto                        local_candidate = (including_file.parent_path() / include_path).lexically_normal();
-        if (std::filesystem::exists(local_candidate, ec)) {
-            return local_candidate;
-        }
-        ec.clear();
-        for (const auto &dir : include_search_paths) {
-            if (dir.empty()) {
-                continue;
-            }
-            auto candidate = (dir / include_path).lexically_normal();
-            if (std::filesystem::exists(candidate, ec)) {
-                return candidate;
-            }
-            ec.clear();
-        }
-        return std::nullopt;
-    };
-
-    std::unordered_set<std::string> visited_paths;
-    auto                            scan_file = [&](const auto &self, const std::filesystem::path &scan_path,
-                                                    const std::unordered_map<std::string, std::string> &inherited_macros) -> void {
-        std::error_code   ec;
-        const auto        canonical_scan_path = std::filesystem::weakly_canonical(scan_path, ec);
-        const std::string visit_key           = ec ? scan_path.lexically_normal().generic_string() : canonical_scan_path.generic_string();
-        if (!visited_paths.insert(visit_key).second) {
-            return;
-        }
-
-        std::ifstream in(scan_path);
-        if (!in) {
-            return;
-        }
-
-        gentest::codegen::scan::ScanStreamState scan_state;
-        scan_state.source_path      = scan_path;
-        scan_state.source_directory = scan_path.parent_path();
-        scan_state.include_search_paths =
-            gentest::codegen::scan::default_scan_include_search_paths(scan_state.source_directory, include_search_paths);
-        populate_scan_macros_from_command_line(scan_state, command_line);
-        scan_state.object_like_macros.insert(inherited_macros.begin(), inherited_macros.end());
-
-        std::string line;
-        std::string pending;
-        bool        pending_active = false;
-        while (std::getline(in, line)) {
-            const bool branch_active_before = scan_state.current_branch_active;
-            const auto processed            = process_scan_physical_line(line, scan_state);
-            if (processed.is_preprocessor && branch_active_before) {
-                const auto include_directive = parse_include_directive_from_scan_line(line);
-                if (include_directive.has_value()) {
-                    if (const auto resolved = resolve_scan_include(scan_path, *include_directive); resolved.has_value()) {
-                        self(self, *resolved, scan_state.object_like_macros);
-                    }
-                }
-            }
-            if (!processed.is_active_code) {
-                continue;
-            }
-
-            for (const auto &statement : split_scan_statements(processed.stripped)) {
-                if (!pending_active) {
-                    if (!looks_like_import_scan_prefix(statement)) {
-                        continue;
-                    }
-                    pending        = statement;
-                    pending_active = true;
-                } else {
-                    pending.push_back(' ');
-                    pending.append(statement);
-                }
-
-                if (statement.find(';') == std::string::npos) {
-                    continue;
-                }
-
-                auto import_name = parse_imported_module_name_from_scan_line(pending);
-                pending.clear();
-                pending_active = false;
-                if (!import_name.has_value()) {
-                    continue;
-                }
-                if (import_name->front() == ':') {
-                    if (current_primary_module.empty()) {
-                        continue;
-                    }
-                    *import_name = current_primary_module + *import_name;
-                }
-                if ((allow_all_named_imports || known_modules.contains(*import_name)) && seen.insert(*import_name).second) {
-                    imports.push_back(*import_name);
-                }
-            }
-        }
-    };
-
-    scan_file(scan_file, path, {});
-    return imports;
 }
 
 std::optional<std::string> build_normalized_module_source_overlay(const std::filesystem::path              &path,
@@ -5241,12 +5126,12 @@ int run_codegen_tool(int argc, const char **argv) {
 
                         auto imports             = info_it->second.named_module_deps;
                         auto source_scan_imports = parse_imported_named_modules_from_source(
-                            options.sources[idx], {}, scan_deps_module_names[idx], scan_include_search_paths[idx],
+                            options.sources[idx], scan_deps_module_names[idx], scan_include_search_paths[idx],
                             std::span<const std::string>(scan_command_lines[idx].data(), scan_command_lines[idx].size()));
                         if (const auto wrapped_source = resolve_wrapped_source_from_codegen_shim(options.sources[idx]);
                             wrapped_source.has_value()) {
                             auto wrapped_imports = parse_imported_named_modules_from_source(
-                                *wrapped_source, {}, scan_deps_module_names[idx], scan_include_search_paths[idx],
+                                *wrapped_source, scan_deps_module_names[idx], scan_include_search_paths[idx],
                                 std::span<const std::string>(scan_command_lines[idx].data(), scan_command_lines[idx].size()));
                             source_scan_imports.insert(source_scan_imports.end(), wrapped_imports.begin(), wrapped_imports.end());
                         }
@@ -5305,54 +5190,31 @@ int run_codegen_tool(int argc, const char **argv) {
                 return 1;
             }
         }
-
-        for (std::size_t idx = 0; idx < options.sources.size(); ++idx) {
-            std::string current_module_name;
-            if (const auto module_it =
-                    std::ranges::find_if(named_module_sources, [&](const NamedModuleSourceInfo &info) { return info.source_index == idx; });
-                module_it != named_module_sources.end()) {
-                current_module_name = module_it->module_name;
-            }
-            auto imports = parse_imported_named_modules_from_source(
-                options.sources[idx], {}, current_module_name, scan_include_search_paths[idx],
-                std::span<const std::string>(scan_command_lines[idx].data(), scan_command_lines[idx].size()));
-            if (const auto wrapped_source = resolve_wrapped_source_from_codegen_shim(options.sources[idx]); wrapped_source.has_value()) {
-                auto wrapped_imports = parse_imported_named_modules_from_source(
-                    *wrapped_source, {}, current_module_name, scan_include_search_paths[idx],
-                    std::span<const std::string>(scan_command_lines[idx].data(), scan_command_lines[idx].size()));
-                imports.insert(imports.end(), wrapped_imports.begin(), wrapped_imports.end());
-            }
-            std::ranges::sort(imports);
-            const auto import_tail = std::ranges::unique(imports);
-            imports.erase(import_tail.begin(), import_tail.end());
-            imported_named_modules_by_source[idx] = std::move(imports);
-            if (should_log_module_import_resolution()) {
-                gentest::codegen::log_err("gentest_codegen: source-scanned module imports for '{}':\n", options.sources[idx]);
-                for (const auto &import_name : imported_named_modules_by_source[idx]) {
-                    gentest::codegen::log_err("  {}\n", import_name);
-                }
-            }
-        }
     }
 
-    const bool source_scan_found_named_imports =
-        std::ranges::any_of(imported_named_modules_by_source, [](const auto &imports) { return !imports.empty(); });
-    if (!used_scan_deps &&
-        (!named_module_sources.empty() || (source_scan_found_named_imports && !options.header_declaration_registration))) {
+    // Without a dependency graph, named module inputs cannot be built. For
+    // ordinary inputs, report the error only if Clang sees an active import.
+    std::string import_error;
+    if (!used_scan_deps) {
         if (!scan_deps_error.empty()) {
-            gentest::codegen::log_err("gentest_codegen: failed to resolve named-module dependencies via clang-scan-deps: {}\n",
-                                      scan_deps_error);
+            import_error =
+                fmt::format("gentest_codegen: failed to resolve named-module dependencies via clang-scan-deps: {}", scan_deps_error);
         } else {
-            gentest::codegen::log_err_raw(
-                "gentest_codegen: named-module codegen requires clang-scan-deps; pass --clang-scan-deps <path> or configure the "
-                "build integration with the host LLVM scanner\n");
+            import_error = "gentest_codegen: named-module codegen requires clang-scan-deps; pass --clang-scan-deps <path> or configure the "
+                           "build integration with the host LLVM scanner";
         }
-        return 1;
-    }
-    if (!used_scan_deps && options.clang_scan_deps_executable.has_value() && !scan_deps_error.empty() && should_log_scan_deps_decisions()) {
-        gentest::codegen::log_err("gentest_codegen: info: skipping clang-scan-deps for named-module dependency discovery ({}); "
-                                  "no named modules in this run\n",
-                                  scan_deps_error);
+        if (!named_module_sources.empty()) {
+            gentest::codegen::log_err("{}\n", import_error);
+            return 1;
+        }
+        if (options.header_declaration_registration) {
+            import_error = "gentest_codegen: header registration does not support sources with active named-module imports. "
+                           "Use MODULE_REGISTRATION for tests declared in a named module.";
+        } else if (!scan_deps_error.empty() && should_log_scan_deps_decisions()) {
+            gentest::codegen::log_err("gentest_codegen: info: skipping clang-scan-deps for named-module dependency discovery ({}); "
+                                      "checking for imports during discovery\n",
+                                      scan_deps_error);
+        }
     }
 
     for (auto &module_source : named_module_sources) {
@@ -5503,12 +5365,6 @@ int run_codegen_tool(int argc, const char **argv) {
 
     const bool has_any_named_module_imports =
         std::ranges::any_of(imported_named_modules_by_source, [](const auto &imports) { return !imports.empty(); });
-
-    if (options.header_declaration_registration && has_any_named_module_imports) {
-        gentest::codegen::log_err_raw("gentest_codegen: header registration does not support sources with active named-module imports. "
-                                      "Use MODULE_REGISTRATION for tests declared in a named module.\n");
-        return 1;
-    }
 
     std::string                        module_generator;
     std::map<std::string, std::string> module_snapshots;
@@ -5721,11 +5577,11 @@ int run_codegen_tool(int argc, const char **argv) {
                 }
 
                 auto source_scanned_imports = parse_imported_named_modules_from_source(
-                    candidate, {}, std::string_view(*discovered_name), candidate_include_search_paths,
+                    candidate, std::string_view(*discovered_name), candidate_include_search_paths,
                     build_augmented_scan_command_line(source_commands, candidate_driver_commands, candidate.string(), candidate.string()));
                 if (const auto wrapped_source = resolve_wrapped_source_from_codegen_shim(candidate.string()); wrapped_source.has_value()) {
                     auto wrapped_imports = parse_imported_named_modules_from_source(
-                        *wrapped_source, {}, std::string_view(*discovered_name), candidate_include_search_paths,
+                        *wrapped_source, std::string_view(*discovered_name), candidate_include_search_paths,
                         build_augmented_scan_command_line(source_commands, candidate_driver_commands, candidate.string(),
                                                           candidate.string()));
                     source_scanned_imports.insert(source_scanned_imports.end(), wrapped_imports.begin(), wrapped_imports.end());
@@ -6349,6 +6205,7 @@ int run_codegen_tool(int argc, const char **argv) {
                                                     options.discover_mocks,
                                                     idx < options.scan_slot_kinds.size() &&
                                                         options.scan_slot_kinds[idx] == "fallback-header",
+                                                    import_error,
                                                     mock_collector.has_value() ? &*mock_collector : nullptr,
                                                     cache ? &*cache : nullptr};
 
@@ -6500,6 +6357,7 @@ int run_codegen_tool(int argc, const char **argv) {
                                                 allow_includes,
                                                 options.discover_mocks,
                                                 !options.scan_slot_kinds.empty() && options.scan_slot_kinds.front() == "fallback-header",
+                                                import_error,
                                                 mock_collector.has_value() ? &*mock_collector : nullptr};
 
         const int status = tool.run(&action_factory);
