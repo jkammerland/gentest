@@ -182,7 +182,7 @@ cc_library(
 cc_library(
     name = 'gentest_notifications',
     srcs = ['src/notification.cpp'],
-    hdrs = ['include/gentest/notification.h'],
+    hdrs = ['include/gentest/notification.h', 'include/gentest/notifier.h'],
     copts = _gentest_public_copts,
     includes = ['include'],
     visibility = ['//visibility:public'],
