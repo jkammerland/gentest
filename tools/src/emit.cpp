@@ -115,7 +115,7 @@ class RenderPaths {
   public:
     explicit RenderPaths(const CollectorOptions &opts) {
         if (opts.source_root && !opts.source_root->empty())
-            root = key(*opts.source_root);
+            root = normalize_path_key(*opts.source_root);
     }
 
     const std::string &key(const std::string &filename) {
