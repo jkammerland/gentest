@@ -9,7 +9,9 @@ target_compile_features(gentest_notifications PUBLIC cxx_std_20)
 target_include_directories(gentest_notifications PUBLIC
     $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:include>)
 target_sources(gentest_notifications PUBLIC FILE_SET public_headers TYPE HEADERS
-    BASE_DIRS ${PROJECT_SOURCE_DIR}/include FILES ${PROJECT_SOURCE_DIR}/include/gentest/notification.h)
+    BASE_DIRS ${PROJECT_SOURCE_DIR}/include FILES
+        ${PROJECT_SOURCE_DIR}/include/gentest/notification.h
+        ${PROJECT_SOURCE_DIR}/include/gentest/notifier.h)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     find_package(Threads REQUIRED)

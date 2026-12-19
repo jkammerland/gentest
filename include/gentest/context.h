@@ -2,7 +2,7 @@
 
 #include "gentest/detail/runtime_base.h"
 #include "gentest/log_sink.h"
-#include "gentest/notification.h"
+#include "gentest/notifier.h"
 
 #include <memory>
 #include <source_location>
