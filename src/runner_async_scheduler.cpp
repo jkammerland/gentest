@@ -49,7 +49,9 @@ auto suspend_location_text(std::string_view file, unsigned line) -> std::string 
 
 BatchAsyncScheduler::BatchAsyncScheduler(std::vector<AsyncCaseRun> &runs, AsyncStatusRenderer *renderer)
     : runs_(runs), renderer_(renderer), adopted_release_wake_(std::make_shared<gentest::detail::TestContextInfo::AdoptedReleaseWake>()),
-      core_([this] { adopted_release_wake_->notify_one(); }) {}
+      core_([this] { adopted_release_wake_->notify_one(); }) {
+    adopted_release_wake_->track_contexts = true;
+}
 
 BatchAsyncScheduler::~BatchAsyncScheduler() {
     deactivate();
@@ -102,6 +104,7 @@ void BatchAsyncScheduler::schedule_timer(std::chrono::steady_clock::time_point d
 void BatchAsyncScheduler::cancel_waiters(std::coroutine_handle<> handle) noexcept { core_.cancel_waiters(handle); }
 
 void BatchAsyncScheduler::add_top_level(std::size_t run_index, gentest::detail::AsyncTask &task) {
+    active_.insert(run_index);
     register_adopted_release_wake_for(run_index);
     task.set_scheduler(this);
     task.frame()->framework_context = runs_[run_index].ctxinfo;
@@ -140,6 +143,7 @@ void BatchAsyncScheduler::cancel_owner(std::size_t owner) {
         // The task will never resume. Frame destruction and cancellation callbacks are teardown.
         finish_manual_body(runs_[owner]);
         core_.cancel_owner(owner);
+        active_.erase(owner);
     }
 }
 
@@ -147,7 +151,10 @@ auto BatchAsyncScheduler::finish_unresumable(const StopCallback &should_stop, co
     if (drain_ready_and_adopted_work(should_stop, after_progress)) {
         return true;
     }
-    for (std::size_t i = 0; i < runs_.size(); ++i) {
+
+    // Completing a suspended run can mutate the active set during this pass.
+    const std::vector<std::size_t> remaining(active_.begin(), active_.end());
+    for (const auto i : remaining) {
         if (after_progress && after_progress()) {
             return true;
         }
@@ -191,7 +198,7 @@ void BatchAsyncScheduler::register_adopted_release_wake_for(std::size_t run_inde
         return;
     }
     auto *ctx = runs_[run_index].ctxinfo.get();
-    if (!context_listener_contexts_.insert(ctx).second) {
+    if (!context_owners_.emplace(ctx, run_index).second) {
         return;
     }
     gentest::detail::register_adopted_release_wake(runs_[run_index].ctxinfo, adopted_release_wake_);
@@ -226,7 +233,44 @@ void BatchAsyncScheduler::complete(std::size_t owner) {
         gentest::runner::detail::request_active_test_context_stop(runs_[owner].ctxinfo);
     }
     runs_[owner].ready_to_finalize = true;
+    completed_.push_back(owner);
+    if (runs_[owner].ctxinfo && runs_[owner].ctxinfo->adopted_contexts.load(std::memory_order_acquire) != 0) {
+        active_.insert(owner);
+    }
     adopted_release_wake_->notify_one();
+}
+
+void BatchAsyncScheduler::collect_worker_progress() {
+    // Worker notifications share the wait mutex. A lease can be released at any point
+    // between completion and the executor deciding to defer the result.
+    std::lock_guard lock(adopted_release_wake_->mtx);
+    for (const auto *ctx : adopted_release_wake_->changed_contexts) {
+        const auto  owner = context_owners_.at(ctx);
+        const auto &run   = runs_[owner];
+        if (!run.ready_to_finalize || !active_.contains(owner)) {
+            continue;
+        }
+        if (!run.finalized) {
+            completed_.push_back(owner);
+        }
+        if (ctx->adopted_contexts.load(std::memory_order_acquire) == 0) {
+            active_.erase(owner);
+        }
+    }
+    adopted_release_wake_->changed_contexts.clear();
+}
+
+void BatchAsyncScheduler::take_completed(std::vector<std::size_t> &owners) {
+    collect_worker_progress();
+    owners.clear();
+    owners.swap(completed_);
+
+    // Finalize a ready pass in registration order, including owners woken by workers.
+    if (owners.size() > 1) {
+        std::ranges::sort(owners);
+        const auto duplicates = std::ranges::unique(owners);
+        owners.erase(duplicates.begin(), duplicates.end());
+    }
 }
 
 auto BatchAsyncScheduler::resume_one_ready() -> bool {
@@ -283,7 +327,8 @@ auto BatchAsyncScheduler::resume_one_ready() -> bool {
 }
 
 auto BatchAsyncScheduler::has_unfinished_adopted_work() const -> bool {
-    return std::ranges::any_of(runs_, [](const AsyncCaseRun &run) {
+    return std::ranges::any_of(active_, [&](std::size_t owner) {
+        const auto &run = runs_[owner];
         if (run.finalized || !run.ctxinfo || run.ctxinfo->adopted_contexts.load(std::memory_order_acquire) == 0) {
             return false;
         }
@@ -296,7 +341,9 @@ auto BatchAsyncScheduler::has_unfinished_adopted_work() const -> bool {
 
 void BatchAsyncScheduler::wait_for_ready_or_adopted_release(const StopCallback &should_stop) {
     const auto stop_or_progress_locked = [&] {
-        return core_.has_ready() || (!has_unfinished_adopted_work() && !core_.has_work()) || (should_stop && should_stop());
+        // A release between the last progress callback and taking the wait lock must not be lost.
+        return !adopted_release_wake_->changed_contexts.empty() || core_.has_ready() ||
+               (!has_unfinished_adopted_work() && !core_.has_work()) || (should_stop && should_stop());
     };
 
     while (true) {
@@ -344,6 +391,7 @@ auto BatchAsyncScheduler::drain_ready_and_adopted_work(const StopCallback &shoul
                 return true;
             }
         }
+        collect_worker_progress();
         if (after_progress && after_progress()) {
             return true;
         }

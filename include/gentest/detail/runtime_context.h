@@ -65,10 +65,15 @@ struct TestContextInfo {
             cv.notify_one();
         }
 
-        void notify_all() noexcept {
+        void notify_all(const TestContextInfo &ctx) noexcept {
             {
                 std::lock_guard<std::mutex> lk(mtx);
                 ++generation;
+                // The runner can observe the last lease decrement and close the case
+                // before this notification arrives. The scheduler still needs to retire it.
+                if (track_contexts && ctx.state.load(std::memory_order_acquire) != ContextState::Running) {
+                    changed_contexts.push_back(&ctx);
+                }
             }
             cv.notify_all();
         }
@@ -76,6 +81,10 @@ struct TestContextInfo {
         std::mutex              mtx;
         std::condition_variable cv;
         std::uint64_t           generation = 0;
+
+        // Only batch schedulers need to identify the owner of a worker notification.
+        bool                                 track_contexts = false;
+        std::vector<const TestContextInfo *> changed_contexts;
     };
     std::vector<std::weak_ptr<AdoptedReleaseWake>> adopted_release_wakes;
     NoExceptionsFatalHookState                     noexceptions_fatal_hook;
@@ -322,7 +331,7 @@ inline auto collect_adopted_release_wakes(TestContextInfo &ctx) -> std::vector<s
 inline void notify_context_progress(TestContextInfo &ctx) noexcept {
     auto wakes = collect_adopted_release_wakes(ctx);
     for (auto &wake : wakes) {
-        wake->notify_all();
+        wake->notify_all(ctx);
     }
 }
 
