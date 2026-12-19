@@ -17,7 +17,7 @@ the case's context before it calls gentest:
 
 using namespace gentest::asserts;
 
-[[gentest::test("concurrency/worker_log")]]
+[[gentest::test]]
 inline void worker_log() {
     auto context = gentest::current_context();
 

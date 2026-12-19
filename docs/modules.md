@@ -32,8 +32,7 @@ for builds that can fall back to headers on unsupported toolchains.
 
 ## Quick start
 
-Create these three files in an empty directory. CTest will discover
-`demo/addition` and `demo/fixture`.
+Create these two files in an empty directory.
 
 `CMakeLists.txt`:
 
@@ -48,14 +47,14 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 find_package(gentest CONFIG REQUIRED)
 
-add_executable(my_tests main.cpp)
+add_executable(my_tests)
 target_compile_features(my_tests PRIVATE cxx_std_20)
 target_sources(my_tests PRIVATE
   FILE_SET module_cases TYPE CXX_MODULES FILES
     cases.cppm)
 target_link_libraries(my_tests PRIVATE
     gentest::gentest
-    gentest::gentest_runtime)
+    gentest::gentest_main)
 
 gentest_attach_codegen(my_tests
     MODULE_REGISTRATION
@@ -63,7 +62,8 @@ gentest_attach_codegen(my_tests
 gentest_discover_tests(my_tests)
 ```
 
-`cases.cppm`:
+In `cases.cppm`, the second test takes a `Counter&` parameter. gentest
+creates the [fixture](fixtures.md) and calls `setUp()` before running the test.
 
 ```cpp
 export module my.tests;
@@ -74,32 +74,22 @@ using namespace gentest::asserts;
 
 export namespace demo {
 
+[[gentest::test]]
+void addition() {
+    EXPECT_EQ(2 + 2, 4);
+}
+
 struct Counter : gentest::FixtureSetup {
     void setUp() override { value = 7; }
     int value = 0;
 };
 
 [[gentest::test]]
-void addition() {
-    EXPECT_EQ(2 + 2, 4);
-}
-
-[[gentest::test("fixture")]]
-void uses_fixture(Counter& counter) {
+void counter_starts_at_seven(Counter &counter) {
     EXPECT_EQ(counter.value, 7);
 }
 
 } // namespace demo
-```
-
-`main.cpp`:
-
-```cpp
-import gentest;
-
-auto main(int argc, char** argv) -> int {
-    return gentest::run_all_tests(argc, argv);
-}
 ```
 
 Configure, build and run it against your gentest install:
@@ -114,11 +104,7 @@ ctest --test-dir build \
     --output-on-failure
 ```
 
-To let gentest provide `main()`, use `add_executable(my_tests)` without
-`main.cpp` and replace
-`gentest::gentest_runtime` with `gentest::gentest_main`. Keep
-`gentest::gentest` for the module interfaces. See the complete
-[hello_modules project](../examples/hello_modules/).
+See the [complete module example](../examples/hello_modules/).
 
 ## Write cases in a module
 
@@ -132,84 +118,6 @@ following names from the primary interface, for example in an
 - Fixture types, including shared fixtures. You can export an alias for a
   type from the global module fragment.
 - Names used in `template(...)` arguments and `parameters(...)` values.
-
-### Where definitions can live
-
-For a short case, keep the body with its declaration. For faster rebuilds,
-export the declaration and put the body in an implementation unit.
-Editing the body then leaves test registration and importing modules alone.
-
-If the [declarations](../examples/hello_modules/cases.cppm) only use gentest
-attributes, they need no import. You can import `gentest.assertions` in
-[the implementation](../examples/hello_modules/cases_impl.cpp) alone.
-
-If you move a template body there, explicitly instantiate every type you test.
-
-`cases.cppm`:
-
-```cpp
-export module my.tests;
-
-import gentest;
-
-export namespace demo {
-
-struct Counter : gentest::FixtureSetup {
-    void setUp() override { value = 7; }
-    int value = 0;
-};
-
-[[using gentest: test("declared_here")]]
-void declared_here(Counter& counter);
-
-template <typename T>
-[[using gentest: test("sizes"), template(T, int, long)]]
-void sizes();
-
-[[using gentest: test("async")]]
-gentest::awaitable<void> async_case();
-
-} // namespace demo
-```
-
-`cases_impl.cpp`:
-
-```cpp
-module;
-
-#include <coroutine>
-#include <memory>
-
-module my.tests;
-
-import gentest;
-
-namespace demo {
-
-void declared_here(Counter& counter) {
-    gentest::asserts::EXPECT_EQ(counter.value, 7);
-}
-
-template <typename T>
-void sizes() {
-    gentest::asserts::EXPECT_TRUE(sizeof(T) >= sizeof(int));
-}
-
-template void sizes<int>();
-template void sizes<long>();
-
-gentest::awaitable<void> async_case() {
-    co_return;
-}
-
-} // namespace demo
-```
-
-Add the implementation unit as an ordinary source:
-
-```cmake
-add_executable(my_tests main.cpp cases_impl.cpp)
-```
 
 ### What the file set can contain
 
@@ -238,8 +146,7 @@ gentest_attach_codegen(my_tests
   GCC, include `<memory>` there as well.
 - GCC 16.1 and 16.2 fail to load a coroutine definition from a module interface
   in the generated registration source. Declare coroutine cases in the interface
-  and define them in an implementation unit, as `async_case` above does. Clang
-  accepts both forms.
+  and define them in an implementation unit when using those GCC versions.
 
 ## Use the gentest modules
 
@@ -282,8 +189,8 @@ form.
 
 ## Mock types from modules
 
-Keep `main.cpp` from the [quick start](#quick-start). Add two files in a
-`mocks/` directory, then replace the build file and test module below.
+Add two files in a `mocks/` directory, then use the build file and test
+module below.
 
 `mocks/service.cppm` defines the type to mock:
 
@@ -334,7 +241,7 @@ gentest_add_mocks(my_service_mocks
   BASE_DIRS ${CMAKE_CURRENT_SOURCE_DIR}/mocks
   MODULE_NAME my.service_mocks)
 
-add_executable(my_tests main.cpp)
+add_executable(my_tests)
 target_compile_features(my_tests PRIVATE cxx_std_20)
 target_sources(my_tests PRIVATE
   FILE_SET module_cases TYPE CXX_MODULES FILES
@@ -343,7 +250,7 @@ target_sources(my_tests PRIVATE
 # Link mock targets before gentest_attach_codegen().
 target_link_libraries(my_tests PRIVATE
     gentest::gentest
-    gentest::gentest_runtime
+    gentest::gentest_main
     my_service_mocks)
 
 gentest_attach_codegen(my_tests
@@ -368,8 +275,8 @@ using namespace gentest::asserts;
 
 export namespace demo {
 
-[[using gentest: test("mock")]]
-void uses_mock() {
+[[gentest::test]]
+void compute_returns_nine() {
     demo::mocks::ServiceMock service;
     gentest::expect(service, &demo::Service::compute).times(1).with(3).returns(9);
 
@@ -442,6 +349,10 @@ For mock targets see the
 [`gentest_add_mocks()` reference](mock_generation.md#gentest_add_mocks-reference).
 
 ### Module build performance
+
+If you want edits to test bodies to skip registration, export the declarations
+in the module interface and define the tests in a separate implementation
+unit. For templates, explicitly instantiate each type you test there.
 
 With an installed package, discovery can use the same compiled `gentest`
 module as your tests. This requires a native build with matching Clang

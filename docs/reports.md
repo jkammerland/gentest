@@ -27,20 +27,20 @@ using namespace gentest::asserts;
 
 namespace math {
 
-[[using gentest: test("add"), req("SSR-001")]]
+[[using gentest: test, req("SSR-001")]]
 inline void add() {
     EXPECT_EQ(1 + 1, 2);
 }
 
-[[using gentest: test("divide"), req("SSR-002")]]
+[[using gentest: test, req("SSR-002")]]
 inline void divide() {
     EXPECT_EQ(7 / 2, 4);
 }
 
-[[using gentest: test("legacy_api"), skip("replaced by add")]]
+[[using gentest: test, skip("replaced by add")]]
 inline void legacy_api() {}
 
-[[using gentest: test("rounding")]]
+[[gentest::test]]
 inline void rounding() {
     gentest::xfail("tracked in BUG-42");
     EXPECT_EQ(static_cast<int>(2.5), 3);

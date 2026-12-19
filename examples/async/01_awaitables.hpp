@@ -14,8 +14,8 @@ inline auto answer() -> awaitable<int> {
     co_return 42;
 }
 
-[[gentest::test("yield_and_return")]]
-inline auto yieldAndReturn() -> awaitable<> {
+[[gentest::test]]
+inline auto yield_and_return() -> awaitable<> {
     const int value = co_await answer();
     EXPECT_EQ(value, 42);
 }

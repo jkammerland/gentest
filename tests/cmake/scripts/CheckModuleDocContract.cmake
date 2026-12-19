@@ -46,9 +46,9 @@ _assert_regex(
 file(READ "${_modules_file}" _modules_content)
 _assert_regex(
   "${_modules_content}"
-  "target_link_libraries\\(my_tests PRIVATE[ \t\r\n]+gentest::gentest[ \t\r\n]+gentest::gentest_runtime[ \t\r\n]*\\)"
-  "docs/modules.md must keep the quick-start `import gentest;` example linking `gentest::gentest` with `gentest::gentest_runtime` when the snippet provides its own `main()`.")
+  "target_link_libraries\\(my_tests PRIVATE[ \t\r\n]+gentest::gentest[ \t\r\n]+gentest::gentest_main[ \t\r\n]*\\)"
+  "docs/modules.md must keep the quick-start `import gentest;` example linking `gentest::gentest` with `gentest::gentest_main`.")
 _assert_regex(
   "${_modules_content}"
-  "target_link_libraries\\(my_tests PRIVATE[ \t\r\n]+gentest::gentest[ \t\r\n]+gentest::gentest_runtime[ \t\r\n]+my_service_mocks[ \t\r\n]*\\)"
+  "target_link_libraries\\(my_tests PRIVATE[ \t\r\n]+gentest::gentest[ \t\r\n]+gentest::gentest_main[ \t\r\n]+my_service_mocks[ \t\r\n]*\\)"
   "docs/modules.md must show `import gentest;` consumers linking `gentest::gentest` in the mock example.")

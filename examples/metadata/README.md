@@ -1,13 +1,12 @@
 # Declared test metadata
 
 This example attaches a requirement, an owner and a tag to a case, then reads
-them back from the JSON inventory and the JUnit report. A case declares its
-metadata in the same attribute as its name:
+them back from the JSON inventory and the JUnit report.
 
 ```cpp
-[[using gentest: test("bounded_value"), parameters(value, -1, 11),
+[[using gentest: test, parameters(value, -1, 11),
   req("LIMIT-001"), owner("examples"), tag("fast")]]
-inline void boundedValue(int value);
+inline void bounded_value(int value);
 ```
 
 Both cases that `parameters(value, -1, 11)` generates inherit the requirement,

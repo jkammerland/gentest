@@ -38,8 +38,8 @@ struct [[gentest::fixture(suite)]] Infrastructure {
     Loop loop;
 };
 
-[[gentest::test("drive_user_loop")]]
-inline auto driveUserLoop(Infrastructure &infrastructure) -> awaitable<> {
+[[gentest::test]]
+inline auto drive_user_loop(Infrastructure &infrastructure) -> awaitable<> {
     event<int> replies;
     infrastructure.loop.post([&replies] { replies.set("read", 42); });
 

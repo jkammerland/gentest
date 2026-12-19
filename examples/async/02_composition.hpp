@@ -25,8 +25,8 @@ inline auto markComplete(bool &completed) -> awaitable<> {
     completed = true;
 }
 
-[[gentest::test("collect_all_results")]]
-inline auto collectAllResults() -> awaitable<> {
+[[gentest::test]]
+inline auto collect_all_results() -> awaitable<> {
     bool completed             = false;
     auto [first, second, done] = co_await when_all(answer(19), answer(23), markComplete(completed));
 
@@ -48,8 +48,8 @@ inline auto longOperation(bool &stopped) -> awaitable<std::string> {
     co_return "late reply";
 }
 
-[[gentest::test("first_result_joins_loser")]]
-inline auto firstResultJoinsLoser() -> awaitable<> {
+[[gentest::test]]
+inline auto first_result_joins_loser() -> awaitable<> {
     bool stopped = false;
     auto result  = co_await when_any(longOperation(stopped), answer(42));
 

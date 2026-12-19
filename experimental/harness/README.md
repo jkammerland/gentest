@@ -82,8 +82,8 @@ using namespace gentest::async;
 using namespace gentest::harness;
 using namespace std::chrono_literals;
 
-[[gentest::test("two_peers")]]
-inline auto twoPeers() -> awaitable<> {
+[[gentest::test]]
+inline auto two_peers() -> awaitable<> {
     SessionSpec spec;
     spec.supervisor     = HARNESS_SUPERVISOR;
     spec.topology.nodes = {{.name = "peer_a"}, {.name = "peer_b"}};

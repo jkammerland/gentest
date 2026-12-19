@@ -20,9 +20,9 @@ build/examples/parameterized/gentest_parameterized --repeat=2 --shuffle --seed 1
 
 | Function | Attributes | Cases |
 | --- | --- | --- |
-| `filledVector` | `parameters(count, 0, 1, 4)` and `parameters(value, -1, 0, 1)` | 9, one per combination |
-| `clampRows` | `parameter_rows((input, expected), ...)` with five rows, including both boundaries and out-of-range inputs | 5, one per row |
-| `pushPop` | `template(T, int, long)` and `template(Container, std::vector, std::deque)` | 4, one per type and container |
+| `filled_vector` | `parameters(count, 0, 1, 4)` and `parameters(value, -1, 0, 1)` | 9, one per combination |
+| `clamp_rows` | `parameter_rows((input, expected), ...)` with five rows, including both boundaries and out-of-range inputs | 5, one per row |
+| `push_pop` | `template(T, int, long)` and `template(Container, std::vector, std::deque)` | 4, one per type and container |
 
 Use separate lists to test every combination. Use rows to pair each input
 with its expected result.

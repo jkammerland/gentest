@@ -12,8 +12,8 @@ using namespace gentest;
 using namespace gentest::asserts;
 using namespace gentest::async;
 
-[[gentest::test("bounded_event")]]
-inline auto boundedEvent() -> awaitable<> {
+[[gentest::test]]
+inline auto bounded_event() -> awaitable<> {
     using namespace std::chrono_literals;
     event<int> replies;
     replies.set("request-1", 42);
@@ -26,8 +26,8 @@ inline auto boundedEvent() -> awaitable<> {
     EXPECT_EQ(result.value(), 42);
 }
 
-[[gentest::test("timeout_retires_only_this_wait")]]
-inline auto timeoutRetiresOnlyThisWait() -> awaitable<> {
+[[gentest::test]]
+inline auto timeout_retires_only_this_wait() -> awaitable<> {
     using namespace std::chrono_literals;
     event<int> replies;
 
@@ -40,8 +40,8 @@ inline auto timeoutRetiresOnlyThisWait() -> awaitable<> {
     EXPECT_EQ(value, 7);
 }
 
-[[gentest::test("explicit_stop_token")]]
-inline auto explicitStopToken() -> awaitable<> {
+[[gentest::test]]
+inline auto explicit_stop_token() -> awaitable<> {
     event<int>       pending;
     std::stop_source stop;
     stop.request_stop();

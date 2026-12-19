@@ -1,44 +1,33 @@
-# Fixtures without ordering dependencies
+# Share a catalog and give each test a fresh cart
 
-This example shows the two fixture lifetimes you use most: a local fixture
-that each case gets fresh, and a suite fixture that several cases share. Every
-case passes on its own, in any order, and when repeated.
+In [cases.hpp](cases.hpp), `add_item` and `empty_cart` read prices from the
+same catalog. Each test gets its own cart, so adding an item in one test
+leaves the other test's cart empty.
 
-Build it against an installed gentest (see the [examples index](../README.md)
-for requirements):
+## Run the checkout tests together
+
+From the repository root, build against [an installed gentest](../README.md).
 
 ```bash
-cmake -S examples/fixtures -B build/examples/fixtures -G Ninja -DCMAKE_PREFIX_PATH=/path/to/gentest/install
+cmake -S examples/fixtures -B build/examples/fixtures -G Ninja \
+  -DCMAKE_PREFIX_PATH=/path/to/gentest/install
 cmake --build build/examples/fixtures
-ctest --test-dir build/examples/fixtures --output-on-failure
-build/examples/fixtures/gentest_fixtures --list-tests
-build/examples/fixtures/gentest_fixtures --repeat=2 --shuffle --seed 123
+
+runner=build/examples/fixtures/gentest_fixtures
+"$runner" --filter='fixtures/checkout/*' --repeat=3 --shuffle
 ```
 
-## What the cases show
+The two tests share one catalog across all three iterations.
 
-[cases.hpp](cases.hpp) defines two fixtures:
+## Run each test in its own process
 
-- `Cart` has no fixture attribute, so it is a local fixture: every case that
-  takes a `Cart &` parameter gets a fresh one.
-- `Catalog` is a suite fixture (`[[gentest::fixture(suite)]]`) declared in the
-  `fixtures` namespace, the common ancestor of the `checkout` cases. Those
-  cases share one instance. It is set up when the first selected case that
-  needs it runs, and torn down at the end of the run. The cases read the
-  catalog without changing it.
+CTest runs [all three tests](expected_tests.txt) separately. Each checkout
+test gets its own catalog.
 
-There are three cases. `fresh_cart` and `add_item` change their local cart;
-`empty_cart` receives an empty one anyway. No assertion relies on another case
-running first or on a fixed number of runs. CTest runs each case in its own
-process, so those processes don't share a catalog.
+```bash
+ctest --test-dir build/examples/fixtures --output-on-failure
+```
 
-[expected_tests.txt](expected_tests.txt) lists the exact case names, which the
-repository's installed-package test checks. All cases pass.
-
-## Learn more
-
-- [Fixtures](../../docs/fixtures.md): lifetimes, scoping to a namespace, setup
-  and teardown, and global fixtures.
-- [Fixture allocation hooks](../../docs/fixtures_allocation.md): custom
-  allocation and allocation failures.
-- [Examples](../README.md): installation links and the other examples.
+See [Fixtures](../../docs/fixtures.md) for lifetimes and setup, or
+[Fixture allocation hooks](../../docs/fixtures_allocation.md) for fixtures
+that need constructor arguments.
