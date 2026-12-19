@@ -7,6 +7,7 @@ endif()
 
 # Only build the codegen targets. The two directories share a database, and
 # the configuration name in the build path must not affect command selection.
+set(ENV{CMAKE_CONFIGURATION_TYPES} "Debug;Release")
 set(_src "${BUILD_ROOT}/src")
 set(_build "${BUILD_ROOT}/Debug/build")
 gentest_remove_fixture_path("${_src}")
@@ -53,6 +54,7 @@ file(WRITE "${_src}/first/extra.cpp" "void extra() {}\n")
 function(_configure release_mode with_extra)
   gentest_check_run_or_fail(
     COMMAND "${CMAKE_COMMAND}" -G "Ninja Multi-Config" -S "${_src}" -B "${_build}"
+      ${_strategy}
       "-DCMAKE_MAKE_PROGRAM=${_ninja}" "-DCMAKE_CXX_COMPILER=${CXX_COMPILER}"
       "-DCMAKE_TOOLCHAIN_FILE=${TOOLCHAIN_FILE}" "-DGENTEST_SOURCE_DIR=${GENTEST_SOURCE_DIR}"
       "-DGENTEST_CODEGEN_EXECUTABLE=${PROG}" "-DGENTEST_CODEGEN_HOST_CLANG=${GENTEST_CODEGEN_HOST_CLANG}"
@@ -111,6 +113,15 @@ _configure(3 OFF)
 _check(Debug 1 1 2 4)
 _check(Release 3 1 2 4)
 _check(Release 3 0 0 4)
+
+if(CMAKE_VERSION VERSION_GREATER_EQUAL 4.2)
+  set(_build "${BUILD_ROOT}/Debug/short")
+  gentest_remove_fixture_path("${_build}")
+  set(_strategy "-DCMAKE_INTERMEDIATE_DIR_STRATEGY=SHORT")
+  _configure(2 ON)
+  _check(Debug 1 1 2 6)
+  _check(Release 2 1 2 6)
+endif()
 
 # Preserve complete records, including Windows paths and argument arrays.
 set(_input "${_src}/compile_commands.json")

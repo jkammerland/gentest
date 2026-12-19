@@ -1270,12 +1270,19 @@ bool write_filtered_compdb(const fs::path &input_dir, const fs::path &output_dir
         auto normalized = path->str();
         std::ranges::replace(normalized, '\\', '/');
 
-        // In CMakeFiles/<target>.dir/<config>/..., only the directory after
-        // the target selects the configuration. Other paths may contain Debug too.
-        constexpr std::string_view suffix = ".dir";
-        const auto                 target = normalized.find(".dir/", normalized.find("CMakeFiles/"));
-        const bool matches = target == std::string::npos ? normalized.find(segment) != std::string::npos
-                                                         : std::string_view(normalized).substr(target + suffix.size()).starts_with(segment);
+        // Locate the configuration in either CMake object layout. A parent
+        // directory can itself be named Debug or Release.
+        const std::string_view output    = normalized;
+        auto                   separator = output.find(".dir/", output.find("CMakeFiles/"));
+        if (separator != std::string_view::npos) {
+            separator += std::string_view(".dir").size();
+        } else if (const auto short_dir = output.rfind("/.o/"); short_dir != std::string_view::npos) {
+            separator = output.find('/', short_dir + 4);
+        } else if (output.starts_with(".o/")) {
+            separator = output.find('/', 3);
+        }
+        const bool matches = separator == std::string_view::npos ? output.find(segment) != std::string_view::npos
+                                                                 : output.substr(separator).starts_with(segment);
         if (matches)
             selected.push_back(std::move(entry));
     }
