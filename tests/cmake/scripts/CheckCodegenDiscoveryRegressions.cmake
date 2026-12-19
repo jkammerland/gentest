@@ -124,6 +124,51 @@ void check(int);
 inline void check(short value = 1) {}
 ]=])
   _gentest_cdr_expect_failure("overload with omitted default" "an overloaded case requires explicit values for all default arguments")
+elseif(SCENARIO STREQUAL "active_header_imports")
+  # Changes in nested includes affect later directives, including macros
+  # inherited from the compile command. Each inactive case must still register.
+  set(_content [=[
+#pragma once
+#include "config.hpp"
+#ifndef ENABLE_CASES
+import hidden.by.define;
+#endif
+#ifdef USE_MODULE
+import hidden.by.undef;
+#endif
+[[gentest::test]] inline void configured_case() {}
+]=])
+  function(_scan_config case_name config)
+    file(MAKE_DIRECTORY "${_root}/${case_name}")
+    file(WRITE "${_root}/${case_name}/config.hpp" "#include \"nested.hpp\"\n")
+    file(WRITE "${_root}/${case_name}/nested.hpp" "${config}\n")
+    _gentest_cdr_scan("${case_name}" CONTENT "${_content}" FLAGS ${ARGN} CODEGEN_ARGS --quiet-clang)
+    if(case_name STREQUAL "active")
+      _gentest_cdr_expect_failure("${case_name}" "does not support sources with active named-module imports")
+    else()
+      _gentest_cdr_expect_success("${case_name}")
+      _gentest_cdr_expect_registered("${case_name}" "\"configured_case\"")
+    endif()
+
+    # Standalone checks need the provider pre-scan before parsing. Only
+    # a real import can require clang-scan-deps in these ordinary headers.
+    set(_work "${_root}/${case_name}")
+    execute_process(
+      COMMAND "${CMAKE_COMMAND}" -E env --unset=GENTEST_CODEGEN_CLANG_SCAN_DEPS
+        "${PROG}" --check --quiet-clang --compdb "${_work}" --host-clang "${_clangxx}" "${_work}/cases.hpp"
+      RESULT_VARIABLE _rc OUTPUT_VARIABLE _out ERROR_VARIABLE _err)
+    set(_log "${_out}\n${_err}")
+    if(case_name STREQUAL "active")
+      _gentest_cdr_expect_failure("${case_name} provider scan" "named-module codegen requires clang-scan-deps")
+    else()
+      _gentest_cdr_expect_success("${case_name} provider scan")
+    endif()
+  endfunction()
+
+  _scan_config(defined "#define ENABLE_CASES 1")
+  _scan_config(undefined "#undef USE_MODULE" -DENABLE_CASES -DUSE_MODULE)
+  _scan_config(overridden "#undef USE_MODULE\n#define ENABLE_CASES 1" -UENABLE_CASES -DUSE_MODULE)
+  _scan_config(active "#define ENABLE_CASES 1\n#define USE_MODULE 1" -UUSE_MODULE)
 elseif(SCENARIO STREQUAL "quiet_clang_parse_error")
   # --quiet-clang hides warnings, never a translation unit that failed to parse.
   set(_content [=[

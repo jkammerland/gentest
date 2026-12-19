@@ -5361,6 +5361,7 @@ unset(_gentest_driver_mode)
 foreach(_gentest_cdr_scenario IN ITEMS
         omitted_default_argument
         quiet_clang_parse_error
+        active_header_imports
         shell_operator_arguments
         attribute_text_scan
         global_fixture_type
