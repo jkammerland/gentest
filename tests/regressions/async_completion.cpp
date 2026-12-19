@@ -352,6 +352,65 @@ auto caught_registration_failure_can_await_again(bool timed) -> bool {
     return scheduler.pump() == 1 && task.handle().done() && !task.exception() && phase == 3 && source.published == 0;
 }
 
+auto batch_only_revisits_changed_owners() -> bool {
+    constexpr std::size_t        last = 256;
+    gentest::async::manual_event signal;
+    std::latch                   started(1);
+    std::jthread                 worker;
+    std::size_t                  calls = 0;
+    auto                         body  = [&](std::size_t owner) -> gentest::awaitable<void> {
+        ++calls;
+        if (owner == 0) {
+            co_await signal.wait("last case");
+        } else if (owner == 1) {
+            worker = std::jthread([&, context = gentest::get_current_context()](const std::stop_token &stop) {
+                auto               lease = gentest::set_current_context(context);
+                std::latch         release(1);
+                std::stop_callback callback(stop, [&] { release.count_down(); });
+                started.count_down();
+                release.wait();
+            });
+            started.wait();
+        } else if (owner == last) {
+            signal.set("last case");
+        }
+    };
+
+    std::vector<gentest::runner::AsyncCaseRun> runs(last + 1);
+    gentest::runner::BatchAsyncScheduler       scheduler(runs, nullptr);
+    std::vector<std::size_t>                   completed;
+    for (std::size_t owner = 0; owner <= last; ++owner) {
+        auto &run   = runs[owner];
+        run.ctxinfo = std::make_shared<gentest::detail::TestContextInfo>();
+        gentest::detail::start_context(*run.ctxinfo);
+        run.task = gentest::detail::make_async_task(body(owner));
+        scheduler.add_top_level(owner, *run.task);
+        scheduler.run_ready();
+        if (owner == last) {
+            break;
+        }
+
+        // Neither the suspended head nor the completed owner awaiting a worker
+        // should be visited for every unrelated completion.
+        scheduler.take_completed(completed);
+        if (owner == 0 ? !completed.empty() : completed != std::vector<std::size_t>{owner}) {
+            return false;
+        }
+        run.finalized = owner > 1;
+    }
+
+    // The last case completed first. A single pass must report the three owners in run order.
+    worker.request_stop();
+    worker.join();
+    scheduler.run_ready();
+    scheduler.take_completed(completed);
+    if (completed != std::vector<std::size_t>{0, 1, last} || calls != runs.size()) {
+        return false;
+    }
+    scheduler.take_completed(completed);
+    return completed.empty();
+}
+
 auto admitted_completion_is_still_work() -> bool {
     Source                                     source;
     std::optional<Reply>                       output;
@@ -1030,7 +1089,8 @@ int main(int argc, char **argv) try {
         return 1;
     }
 
-    if (!check(empty_and_void_callbacks(), "empty and void callbacks") ||
+    if (!check(batch_only_revisits_changed_owners(), "batch completions must track only changed owners in run order") ||
+        !check(empty_and_void_callbacks(), "empty and void callbacks") ||
         !check(standard_awaiter_forms(), "standard awaiter lookup, lifetimes, and suspension return forms") ||
         !check(registration_cleanup_before_ordinary_await(), "awaiter cleanup precedes an ordinary C++ suspension") ||
         !check(named_timeout_registration_failure(), "failed named timeout registration retires timer before rethrow") ||

@@ -328,8 +328,10 @@ bool run_tests_async_batch(TestRunContext &state, std::span<const gentest::Case>
         }
     };
 
-    const auto finalize_completed_runs = [&] {
-        for (std::size_t run_index = first_unfinalized_scan; run_index < async_runs.size(); ++run_index) {
+    std::vector<std::size_t> completed;
+    const auto               finalize_completed_runs = [&] {
+        scheduler.take_completed(completed);
+        for (const auto run_index : completed) {
             auto &run = async_runs[run_index];
             if (run.finalized || !run.ready_to_finalize) {
                 continue;
