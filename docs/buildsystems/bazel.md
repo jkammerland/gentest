@@ -222,9 +222,10 @@ Write the mock definitions header and the test as in
 | `defines`, `clang_args` | Used for the mock codegen and the mock library only; tests that use the mocks don't get them. |
 | `linkopts`, `visibility` | Passed to the `cc_library`. |
 
-Omitting `support_hdrs` includes all headers under the mock definitions
-subdirectory. List the headers explicitly to avoid regenerating mocks
-when an unrelated header changes.
+If you omit `support_hdrs`, Bazel includes `.h`, `.hh`, `.hpp`, `.hxx` and
+`.inc` files under the mock definitions subdirectory. At the package root
+it adds no headers automatically. List the headers explicitly to avoid
+regenerating mocks when an unrelated header changes.
 
 ## Named modules
 

@@ -457,7 +457,6 @@ cc_library(
 gentest_add_mocks(
     name = 'gentest_consumer_header_mocks',
     defs = ['tests/consumer/header_mock_defs.hpp'],
-    support_hdrs = ['tests/consumer/service.hpp'],
     defines = ['GENTEST_BAZEL_MOCK_PRIVATE_DEFINE=1'],
     public_header = 'gentest_consumer_mocks.hpp',
     deps = ['//tests/consumer/bazel_mock_dep:mock_codegen_headers'],
