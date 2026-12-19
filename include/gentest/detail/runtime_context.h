@@ -69,7 +69,9 @@ struct TestContextInfo {
             {
                 std::lock_guard<std::mutex> lk(mtx);
                 ++generation;
-                if (track_contexts && ctx.state.load(std::memory_order_acquire) == ContextState::Draining) {
+                // The runner can observe the last lease decrement and close the case
+                // before this notification arrives. The scheduler still needs to retire it.
+                if (track_contexts && ctx.state.load(std::memory_order_acquire) != ContextState::Running) {
                     changed_contexts.push_back(&ctx);
                 }
             }

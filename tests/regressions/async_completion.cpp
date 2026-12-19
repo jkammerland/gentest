@@ -14,6 +14,7 @@
 #include <future>
 #include <latch>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <stdexcept>
 #include <stop_token>
@@ -352,7 +353,7 @@ auto caught_registration_failure_can_await_again(bool timed) -> bool {
     return scheduler.pump() == 1 && task.handle().done() && !task.exception() && phase == 3 && source.published == 0;
 }
 
-auto batch_only_revisits_changed_owners() -> bool {
+auto batch_only_revisits_changed_owners(bool close_before_notification) -> bool {
     constexpr std::size_t        last = 256;
     gentest::async::manual_event signal;
     std::latch                   started(1);
@@ -376,6 +377,10 @@ auto batch_only_revisits_changed_owners() -> bool {
         }
     };
 
+    using Wake    = gentest::detail::TestContextInfo::AdoptedReleaseWake;
+    auto released = std::make_shared<Wake>();
+    auto gate     = std::make_shared<Wake>();
+
     std::vector<gentest::runner::AsyncCaseRun> runs(last + 1);
     gentest::runner::BatchAsyncScheduler       scheduler(runs, nullptr);
     std::vector<std::size_t>                   completed;
@@ -383,6 +388,10 @@ auto batch_only_revisits_changed_owners() -> bool {
         auto &run   = runs[owner];
         run.ctxinfo = std::make_shared<gentest::detail::TestContextInfo>();
         gentest::detail::start_context(*run.ctxinfo);
+        if (owner == 1 && close_before_notification) {
+            gentest::detail::register_adopted_release_wake(run.ctxinfo, released);
+            gentest::detail::register_adopted_release_wake(run.ctxinfo, gate);
+        }
         run.task = gentest::detail::make_async_task(body(owner));
         scheduler.add_top_level(owner, *run.task);
         scheduler.run_ready();
@@ -399,16 +408,41 @@ auto batch_only_revisits_changed_owners() -> bool {
         run.finalized = owner > 1;
     }
 
-    // The last case completed first. A single pass must report the three owners in run order.
-    worker.request_stop();
+    std::vector<std::size_t> expected{0, 1, last};
+    if (close_before_notification) {
+        // Listeners run in registration order. Pause between the last lease decrement
+        // and the scheduler wake, while the executor observes zero and closes the case.
+        std::unique_lock gate_lock(gate->mtx);
+        std::unique_lock lock(released->mtx);
+        const auto       before = released->generation;
+        worker.request_stop();
+        released->cv.wait(lock, [&] { return released->generation != before; });
+        if (runs[1].ctxinfo->adopted_contexts.load() != 0) {
+            return false;
+        }
+        runs[1].finalized = true;
+        gentest::detail::close_context_to_late_operations(*runs[1].ctxinfo);
+        expected = {0, last};
+    } else {
+        worker.request_stop();
+    }
+
+    // The last case completed first. A single pass must report the remaining owners in run order.
     worker.join();
     scheduler.run_ready();
     scheduler.take_completed(completed);
-    if (completed != std::vector<std::size_t>{0, 1, last} || calls != runs.size()) {
+    if (completed != expected || calls != runs.size()) {
         return false;
     }
     scheduler.take_completed(completed);
-    return completed.empty();
+
+    // Empty drains have one end-of-queue callback. A stale active owner adds a visit.
+    unsigned   progress = 0;
+    const auto stopped  = scheduler.finish_unresumable({}, [&] {
+        ++progress;
+        return false;
+    });
+    return completed.empty() && !stopped && progress == 1;
 }
 
 auto admitted_completion_is_still_work() -> bool {
@@ -1089,7 +1123,8 @@ int main(int argc, char **argv) try {
         return 1;
     }
 
-    if (!check(batch_only_revisits_changed_owners(), "batch completions must track only changed owners in run order") ||
+    if (!check(batch_only_revisits_changed_owners(false), "batch completions must track only changed owners in run order") ||
+        !check(batch_only_revisits_changed_owners(true), "late release notifications must retire closed batch owners") ||
         !check(empty_and_void_callbacks(), "empty and void callbacks") ||
         !check(standard_awaiter_forms(), "standard awaiter lookup, lifetimes, and suspension return forms") ||
         !check(registration_cleanup_before_ordinary_await(), "awaiter cleanup precedes an ordinary C++ suspension") ||
