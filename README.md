@@ -40,18 +40,17 @@ struct [[gentest::fixture(suite)]] SharedValues {
     std::vector<int> values;
 };
 
-// Tests that share a fixture, like the two tests below, should pass in either order.
-// Use --shuffle to catch order dependencies.
+// This test passes by default but wrongly assumes it runs first. Try --shuffle.
 [[gentest::test]]
-inline void emplace_into_shared_vector(SharedValues &shared) {
+inline void emplace_assumes_empty_vector(SharedValues &shared) {
     shared.values.emplace_back(1);
-    EXPECT_GE(shared.values.size(), std::size_t{1});
+    EXPECT_EQ(shared.values.size(), std::size_t{1});
 }
 
 [[gentest::test]]
-inline void emplace_sets_last_value(SharedValues &shared) {
+inline void emplace_leaves_vector_nonempty(SharedValues &shared) {
     shared.values.emplace_back(2);
-    EXPECT_EQ(shared.values.back(), 2);
+    EXPECT_GE(shared.values.size(), std::size_t{1});
 }
 
 } // namespace containers
