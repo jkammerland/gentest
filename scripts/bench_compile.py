@@ -14,7 +14,7 @@ Options:
   --build-dir   Path to an existing CMake build tree (any preset/config)
   --config      Multi-config setting (e.g., Debug, Release) when using MSVC/Xcode
   --jobs        Parallel jobs to pass to cmake --build (default: 1 for stability)
-  --codegen-jobs  Set GENTEST_CODEGEN_JOBS for gentest_codegen execution (0=auto)
+  --codegen-jobs  Require the configured GENTEST_CODEGEN_JOBS value (0=auto)
   --no-clean    Do not pass --clean-first for each timed build
   --codegen-only  Only time codegen commands (skip building test targets)
   --targets     Explicit targets to time (comma-separated). If omitted, targets
@@ -27,7 +27,6 @@ import argparse
 import json
 import os
 import re
-import shlex
 import subprocess
 import sys
 import time
@@ -78,13 +77,22 @@ def discover_test_targets(build_dir, config=None, preset=None):
     return sorted(candidates)
 
 
+def check_codegen_jobs(build_dir: Path, jobs: int) -> None:
+    cache = (build_dir / "CMakeCache.txt").read_text(encoding="utf-8")
+    configured = re.search(r"^GENTEST_CODEGEN_JOBS:\w+=(\d+)$", cache, re.MULTILINE)
+    if jobs < 0 or not configured or int(configured[1]) != jobs:
+        raise ValueError(f"configure {build_dir} with -DGENTEST_CODEGEN_JOBS={jobs} before benchmarking")
+    if jobs != 1 and os.getenv("GENTEST_CODEGEN_FORCE_SERIAL_PARSE", "0") != "0":
+        raise ValueError("forced serial parsing conflicts with the requested codegen job count")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--build-dir", default=None)
     ap.add_argument("--preset", default=None, help="CMake preset name to build/time")
     ap.add_argument("--config", default=None)
     ap.add_argument("--jobs", type=int, default=1)
-    ap.add_argument("--codegen-jobs", type=int, default=None, help="Override gentest_codegen --jobs via GENTEST_CODEGEN_JOBS")
+    ap.add_argument("--codegen-jobs", type=int, default=None, help="Require this GENTEST_CODEGEN_JOBS configuration")
     ap.add_argument("--no-clean", action="store_true")
     ap.add_argument("--codegen-only", action="store_true")
     ap.add_argument("--targets", default=None, help="Comma-separated target names to build and time")
@@ -100,6 +108,13 @@ def main():
             return 2
     else:
         build_dir = None
+
+    # Check before --clean-first can invalidate an existing build.
+    if args.codegen_jobs is not None:
+        try:
+            check_codegen_jobs(build_dir or Path("build") / args.preset, args.codegen_jobs)
+        except (OSError, ValueError) as exc:
+            ap.error(str(exc))
 
     # Time generator tool build separately
     print("[bench] Building generator tool: gentest_codegen ...")
@@ -177,9 +192,6 @@ def main():
 
     gen_cmds = parse_generation_commands(Path(args.build_dir) if args.build_dir else None)
     gen_total = 0.0
-    gen_env = os.environ.copy()
-    if args.codegen_jobs is not None:
-        gen_env["GENTEST_CODEGEN_JOBS"] = str(args.codegen_jobs)
     for t in targets:
         info = gen_cmds.get(t)
         if not info:
@@ -187,7 +199,7 @@ def main():
         print(f"[bench] Generating sources for {t} ...")
         start = time.perf_counter()
         # Run the command in a shell to honor && and quoting
-        subprocess.run(info["command"], shell=True, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=gen_env)
+        subprocess.run(info["command"], shell=True, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         elapsed = time.perf_counter() - start
         print(f"[bench] gen[{t}]: {elapsed:.3f}s")
         results["generation"]["targets"].append({"target": t, "elapsed_s": elapsed})

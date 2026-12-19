@@ -363,11 +363,16 @@ GENTEST_CODEGEN_LOG_PARSE_POLICY=1 cmake --build --preset=debug-system \
     --target gentest_codegen_parallel_bench
 ```
 
-To compare serial and parallel output, reconfigure the same build with
-`GENTEST_CODEGEN_JOBS=1` and then `AUTO`. Rebuild the target after each
-change and compare the generated files. CMake passes the cached value
-as `--jobs`, which takes precedence over the environment settings in
-`scripts/verify_codegen_parallel.py` and `scripts/bench_compile.py`.
+Compare serial and parallel output after building the target above.
+
+```bash
+python3 scripts/verify_codegen_parallel.py --build-dir build/debug-system --parallel-jobs 4
+```
+
+The verifier disables incremental discovery and checks that a group of
+inputs ran with multiple workers. For build timings, configure the worker
+count in CMake. The benchmark script checks the requested count against
+the build directory before starting.
 
 To isolate a parsing failure, set `GENTEST_CODEGEN_FORCE_SERIAL_PARSE=1`
 when running codegen. This leaves parallel output generation enabled.

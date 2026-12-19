@@ -6689,8 +6689,13 @@ int run_codegen_tool(int argc, const char **argv) {
                 llvm_warmed    = true;
                 parallel_start = 1;
             }
+            // The serial warm-up and fallback selection can leave a single input.
+            const auto remaining = indices.size() - parallel_start;
+            if (should_log_parse_policy()) {
+                gentest::codegen::log_err("gentest_codegen: parse wave workers={}\n", std::min(remaining, parse_jobs));
+            }
             if (parse_jobs > 1) {
-                gentest::codegen::parallel_for(indices.size() - parallel_start, parse_jobs,
+                gentest::codegen::parallel_for(remaining, parse_jobs,
                                                [&](std::size_t local_idx) { parse_one(indices[parallel_start + local_idx]); });
             } else {
                 for (const std::size_t idx : indices) {
