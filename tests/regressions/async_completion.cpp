@@ -1,7 +1,9 @@
 #include "../../src/async_scheduler_core.h"
+#include "../../src/runner_async_executor.h"
 #include "../../src/runner_async_scheduler.h"
 #include "gentest/detail/registration_runtime.h"
 #include "gentest/detail/runtime_context.h"
+#include "gentest/output_capture.h"
 #include "gentest/runner.h"
 
 #include <algorithm>
@@ -353,33 +355,112 @@ auto caught_registration_failure_can_await_again(bool timed) -> bool {
     return scheduler.pump() == 1 && task.handle().done() && !task.exception() && phase == 3 && source.published == 0;
 }
 
+struct WorkerReleaseGate {
+    using Wake = gentest::detail::TestContextInfo::AdoptedReleaseWake;
+
+    std::shared_ptr<Wake>        released = std::make_shared<Wake>();
+    std::shared_ptr<Wake>        gate     = std::make_shared<Wake>();
+    std::latch                   started{1};
+    std::jthread                 worker;
+    std::unique_lock<std::mutex> gate_lock;
+
+    void register_before_scheduler(const std::shared_ptr<gentest::detail::TestContextInfo> &ctx) const {
+        gentest::detail::register_adopted_release_wake(ctx, released);
+        gentest::detail::register_adopted_release_wake(ctx, gate);
+    }
+
+    void start() {
+        worker = std::jthread([this, context = gentest::get_current_context()](const std::stop_token &stop) {
+            auto               lease = gentest::set_current_context(context);
+            std::latch         release(1);
+            std::stop_callback callback(stop, [&] { release.count_down(); });
+            started.count_down();
+            release.wait();
+        });
+        started.wait();
+    }
+
+    void pause_notification() {
+        // Listeners run in registration order. Pause between the last lease decrement
+        // and the scheduler wake while the executor observes the zero count.
+        gate_lock = std::unique_lock(gate->mtx);
+        std::unique_lock lock(released->mtx);
+        const auto       before = released->generation;
+        worker.request_stop();
+        released->cv.wait(lock, [&] { return released->generation != before; });
+    }
+};
+
+// Keep the gate held until the runner returns. These factories are called through
+// function pointers, so both cases share the probe for the duration of one batch.
+std::unique_ptr<WorkerReleaseGate> batch_worker;
+
+auto passing_owner() -> gentest::awaitable<void> {
+    batch_worker->start();
+    co_return;
+}
+
+auto passing_owner_task(void *) -> gentest::detail::AsyncTaskPtr {
+    batch_worker->register_before_scheduler(gentest::detail::current_test());
+    return gentest::detail::make_async_task(passing_owner());
+}
+
+struct ReleaseAtFrameDestruction {
+    ~ReleaseAtFrameDestruction() { batch_worker->pause_notification(); }
+};
+
+auto failing_owner(std::unique_ptr<ReleaseAtFrameDestruction> delayed_release) -> gentest::awaitable<void> {
+    if (!delayed_release) {
+        batch_worker->pause_notification();
+    }
+    gentest::fail("stop the batch");
+    co_return;
+}
+
+template <bool DuringCleanup> auto failing_owner_task(void *) -> gentest::detail::AsyncTaskPtr {
+    return gentest::detail::make_async_task(failing_owner(DuringCleanup ? std::make_unique<ReleaseAtFrameDestruction>() : nullptr));
+}
+
+auto fail_fast_records_released_owner(bool during_cleanup) -> bool {
+    using namespace gentest::runner;
+
+    const gentest::Case cases[]{
+        {.name = "released", .async_fn = &passing_owner_task, .is_async = true},
+        {.name = "failure", .async_fn = during_cleanup ? &failing_owner_task<true> : &failing_owner_task<false>, .is_async = true},
+    };
+    const SuiteExecutionPlan plans[]{{.free_like = {0, 1}}};
+    TestCounters             counters;
+    RunAccumulator           acc;
+    TestRunContext           state{.record_results = true, .output_mode = OutputMode::Compact, .acc = &acc};
+
+    batch_worker       = std::make_unique<WorkerReleaseGate>();
+    bool       stopped = false;
+    const auto output  = gentest::capture_output([&] { stopped = run_tests_async_batch(state, cases, plans, true, counters); });
+    batch_worker.reset();
+
+    const auto       &items = acc.report_items;
+    const std::size_t pass  = during_cleanup ? 1 : 0;
+    const std::size_t fail  = during_cleanup ? 0 : 1;
+    return stopped && counters.total == 2 && counters.passed == 1 && counters.failed == 1 && items.size() == 2 &&
+           items[pass].name == "released" && items[pass].outcome == Outcome::Pass && items[fail].name == "failure" &&
+           items[fail].outcome == Outcome::Fail && output.stdout_text == (during_cleanup ? "F." : ".F");
+}
+
 auto batch_only_revisits_changed_owners(bool close_before_notification) -> bool {
     constexpr std::size_t        last = 256;
     gentest::async::manual_event signal;
-    std::latch                   started(1);
-    std::jthread                 worker;
+    WorkerReleaseGate            probe;
     std::size_t                  calls = 0;
     auto                         body  = [&](std::size_t owner) -> gentest::awaitable<void> {
         ++calls;
         if (owner == 0) {
             co_await signal.wait("last case");
         } else if (owner == 1) {
-            worker = std::jthread([&, context = gentest::get_current_context()](const std::stop_token &stop) {
-                auto               lease = gentest::set_current_context(context);
-                std::latch         release(1);
-                std::stop_callback callback(stop, [&] { release.count_down(); });
-                started.count_down();
-                release.wait();
-            });
-            started.wait();
+            probe.start();
         } else if (owner == last) {
             signal.set("last case");
         }
     };
-
-    using Wake    = gentest::detail::TestContextInfo::AdoptedReleaseWake;
-    auto released = std::make_shared<Wake>();
-    auto gate     = std::make_shared<Wake>();
 
     std::vector<gentest::runner::AsyncCaseRun> runs(last + 1);
     gentest::runner::BatchAsyncScheduler       scheduler(runs, nullptr);
@@ -389,8 +470,7 @@ auto batch_only_revisits_changed_owners(bool close_before_notification) -> bool 
         run.ctxinfo = std::make_shared<gentest::detail::TestContextInfo>();
         gentest::detail::start_context(*run.ctxinfo);
         if (owner == 1 && close_before_notification) {
-            gentest::detail::register_adopted_release_wake(run.ctxinfo, released);
-            gentest::detail::register_adopted_release_wake(run.ctxinfo, gate);
+            probe.register_before_scheduler(run.ctxinfo);
         }
         run.task = gentest::detail::make_async_task(body(owner));
         scheduler.add_top_level(owner, *run.task);
@@ -410,25 +490,20 @@ auto batch_only_revisits_changed_owners(bool close_before_notification) -> bool 
 
     std::vector<std::size_t> expected{0, 1, last};
     if (close_before_notification) {
-        // Listeners run in registration order. Pause between the last lease decrement
-        // and the scheduler wake, while the executor observes zero and closes the case.
-        std::unique_lock gate_lock(gate->mtx);
-        std::unique_lock lock(released->mtx);
-        const auto       before = released->generation;
-        worker.request_stop();
-        released->cv.wait(lock, [&] { return released->generation != before; });
+        probe.pause_notification();
         if (runs[1].ctxinfo->adopted_contexts.load() != 0) {
             return false;
         }
         runs[1].finalized = true;
         gentest::detail::close_context_to_late_operations(*runs[1].ctxinfo);
         expected = {0, last};
+        probe.gate_lock.unlock();
     } else {
-        worker.request_stop();
+        probe.worker.request_stop();
     }
 
     // The last case completed first. A single pass must report the remaining owners in run order.
-    worker.join();
+    probe.worker.join();
     scheduler.run_ready();
     scheduler.take_completed(completed);
     if (completed != expected || calls != runs.size()) {
@@ -1123,7 +1198,9 @@ int main(int argc, char **argv) try {
         return 1;
     }
 
-    if (!check(batch_only_revisits_changed_owners(false), "batch completions must track only changed owners in run order") ||
+    if (!check(fail_fast_records_released_owner(false), "fail-fast must record the released owner before the failing case") ||
+        !check(fail_fast_records_released_owner(true), "fail-fast must retain a result released during frame cleanup") ||
+        !check(batch_only_revisits_changed_owners(false), "batch completions must track only changed owners in run order") ||
         !check(batch_only_revisits_changed_owners(true), "late release notifications must retire closed batch owners") ||
         !check(empty_and_void_callbacks(), "empty and void callbacks") ||
         !check(standard_awaiter_forms(), "standard awaiter lookup, lifetimes, and suspension return forms") ||

@@ -53,6 +53,20 @@ auto acquire_adopted_context(const CurrentContext &context) -> bool {
     }
     const auto                 &ctx = context_info(context);
     std::lock_guard<std::mutex> lk(ctx->adopted_mtx);
+
+    // Publish the last worker and the zero count together to the owning batch.
+    // Other wake listeners can delay notification past the next fail-fast decision.
+    if (ctx->state.load(std::memory_order_acquire) == detail::ContextState::Draining &&
+        ctx->adopted_contexts.load(std::memory_order_relaxed) == 1) {
+        for (const auto &listener : ctx->adopted_release_wakes) {
+            if (const auto batch = listener.lock(); batch && batch->track_contexts) {
+                std::lock_guard batch_lock(batch->mtx);
+                batch->changed_contexts.push_back(ctx.get());
+                return ctx->adopted_contexts.fetch_sub(1, std::memory_order_acq_rel) == 1;
+            }
+        }
+    }
+
     return ctx->adopted_contexts.fetch_sub(1, std::memory_order_acq_rel) == 1;
 }
 

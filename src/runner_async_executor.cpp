@@ -439,8 +439,16 @@ bool run_tests_async_batch(TestRunContext &state, std::span<const gentest::Case>
             if (run.finalized) {
                 continue;
             }
+
+            // The final lease may have been released while retiring the failing frame,
+            // after the ready pass was collected. Its completed result still counts.
             const bool adopted_work = has_adopted_work(run);
-            if (adopted_work && run.ready_to_finalize) {
+            if (run.ready_to_finalize && !adopted_work) {
+                finalize_run(run_index);
+                continue;
+            }
+
+            if (run.ready_to_finalize) {
                 classify_async_exception(run);
             }
             scheduler.cancel_owner(run_index);
