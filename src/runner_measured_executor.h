@@ -59,7 +59,8 @@ struct JitterResult {
     std::size_t                calibration_iters  = 0;
     int                        histogram_bins     = 0;
     gentest::detail::Histogram histogram;
-    std::vector<double>        samples_ns;
+    std::size_t                sample_count = 0;
+    std::vector<double>        samples_ns; // Only available through the per-case success callback.
     MeasurementSnapshot        measurement;
 };
 

@@ -765,7 +765,7 @@ std::vector<ReportAttachment> make_jitter_allure_attachments(const gentest::Case
         append_tsv_metric(metrics, "sampling_warning", std::string_view(warning));
     }
     append_tsv_metric(metrics, "epochs", result.epochs);
-    append_tsv_metric(metrics, "samples", result.samples_ns.size());
+    append_tsv_metric(metrics, "samples", result.sample_count);
     append_tsv_metric(metrics, "iters_per_epoch", result.iters_per_epoch);
     append_tsv_metric(metrics, "total_iters", result.total_iters);
     append_tsv_metric(metrics, "total_items", total_items(result, c));
@@ -1010,7 +1010,6 @@ static std::vector<ReportTable> build_bench_report_tables(std::span<const BenchR
 }
 
 static std::vector<ReportTable> build_jitter_report_tables(std::span<const JitterReportRow> rows, const CliOptions &opt) {
-    const int                     bins                 = opt.jitter_bins;
     bool                          has_batch_averages   = false;
     bool                          has_per_call_samples = false;
     std::map<BaselineKey, double> baseline_median_ns;
@@ -1085,7 +1084,7 @@ static std::vector<ReportTable> build_jitter_report_tables(std::span<const Jitte
             std::string(row.c->name),
             std::string(jitter_sample_kind(row.result)),
             fmt::format("{}", row.result.calls_per_sample),
-            fmt::format("{}", row.result.samples_ns.size()),
+            fmt::format("{}", row.result.sample_count),
             fmt::format("{}", result_items_per_call(*row.c, row.result)),
             format_report_time_ns(median_item_ns, opt.time_unit_mode),
             format_report_time_ns(per_item_ns(row.result.mean_ns, *row.c, row.result), opt.time_unit_mode),
@@ -1111,7 +1110,7 @@ static std::vector<ReportTable> build_jitter_report_tables(std::span<const Jitte
             machine_string("sample_kind", jitter_sample_kind(row.result)),
             machine_count("calls_per_sample", row.result.calls_per_sample),
             warning.empty() ? machine_null("sampling_warning") : machine_string("sampling_warning", warning),
-            machine_count("samples", row.result.samples_ns.size()),
+            machine_count("samples", row.result.sample_count),
             machine_count("items_per_call", result_items_per_call(*row.c, row.result)),
             machine_number("median_ns_per_item", median_item_ns),
             machine_number("mean_ns_per_item", per_item_ns(row.result.mean_ns, *row.c, row.result)),
@@ -1166,7 +1165,7 @@ static std::vector<ReportTable> build_jitter_report_tables(std::span<const Jitte
             std::string(row.c->name),
             mode,
             fmt::format("{}", row.result.calls_per_sample),
-            fmt::format("{}", row.result.samples_ns.size()),
+            fmt::format("{}", row.result.sample_count),
             fmt::format("{}", row.result.iters_per_epoch),
             fmt::format("{}", result_items_per_call(*row.c, row.result)),
             overhead_cell,
@@ -1184,7 +1183,7 @@ static std::vector<ReportTable> build_jitter_report_tables(std::span<const Jitte
             machine_bool("batch_mode", row.result.batch_mode),
             machine_string("sample_kind", jitter_sample_kind(row.result)),
             machine_count("calls_per_sample", row.result.calls_per_sample),
-            machine_count("samples", row.result.samples_ns.size()),
+            machine_count("samples", row.result.sample_count),
             machine_count("iters_per_epoch", row.result.iters_per_epoch),
             machine_count("items_per_call", result_items_per_call(*row.c, row.result)),
             machine_number("overhead_mean_ns_per_call", row.result.overhead_mean_ns),
@@ -1213,6 +1212,9 @@ static std::vector<ReportTable> build_jitter_report_tables(std::span<const Jitte
     for (const auto &row : rows) {
         if (!row.c)
             continue;
+
+        // Only a complete set of observations can be rebinned.
+        const int bins = row.result.samples_ns.size() == row.result.sample_count ? opt.jitter_bins : row.result.histogram_bins;
         gentest::detail::Histogram fallback_histogram;
         const auto                &hist_data   = select_jitter_histogram(row.result, bins, fallback_histogram);
         const auto                 scaled_bins = per_item_histogram_bins(hist_data.bins, result_items_per_call(*row.c, row.result));
@@ -1251,7 +1253,7 @@ static std::vector<ReportTable> build_jitter_report_tables(std::span<const Jitte
             .right_align = {true, false, true, true, true},
         };
 
-        const auto  total_samples    = static_cast<double>(row.result.samples_ns.size());
+        const auto  total_samples    = static_cast<double>(row.result.sample_count);
         std::size_t cumulative_count = 0;
         for (std::size_t i = 0; i < scaled_bins.size(); ++i) {
             const auto &bin = scaled_bins[i];
