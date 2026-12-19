@@ -728,15 +728,7 @@ endif()
 
 # Punctuation inside a single label cannot impersonate another metadata field.
 # Matching labels remain valid, including text that looks like a field separator.
-foreach(_tag_variant IN ITEMS split_tag split_requirement matching)
-  set(_tag_a [=[tag("x|tag:y")]=])
-  set(_tag_b [=[tag("x", "y")]=])
-  if(_tag_variant STREQUAL "split_requirement")
-    set(_tag_a [=[tag("x|requirement:y")]=])
-    set(_tag_b [=[tag("x"), req("y")]=])
-  elseif(_tag_variant STREQUAL "matching")
-    set(_tag_b "${_tag_a}")
-  endif()
+function(_check_redeclarations _tag_variant _tag_a _tag_b)
   file(WRITE "${_conflict_a}"
     "#pragma once\n[[using gentest: test(\"same\"), ${_tag_a}]] void conflicting_redeclaration();\n")
   file(WRITE "${_conflict_b}"
@@ -749,17 +741,30 @@ foreach(_tag_variant IN ITEMS split_tag split_requirement matching)
     RESULT_VARIABLE _tag_rc
     OUTPUT_VARIABLE _tag_stdout
     ERROR_VARIABLE _tag_stderr)
-  if(_tag_variant STREQUAL "matching")
+  if(_tag_variant MATCHES "^matching")
     if(NOT _tag_rc EQUAL 0)
       message(FATAL_ERROR "Matching punctuation labels were rejected.\n${_tag_stdout}\n${_tag_stderr}")
     endif()
   else()
     string(FIND "${_tag_stdout}${_tag_stderr}" "annotated redeclarations of one entity differ" _tag_diag_pos)
-    if(_tag_rc EQUAL 0 OR _tag_diag_pos EQUAL -1)
+    string(FIND "${_tag_stdout}${_tag_stderr}" "conflict_a.hpp:2" _first_site)
+    string(FIND "${_tag_stdout}${_tag_stderr}" "conflict_b.hpp:3" _second_site)
+    if(_tag_rc EQUAL 0 OR _tag_diag_pos EQUAL -1 OR _first_site EQUAL -1 OR _second_site EQUAL -1)
       message(FATAL_ERROR "Different metadata (${_tag_variant}) must not merge.\n${_tag_stdout}\n${_tag_stderr}")
     endif()
   endif()
-endforeach()
+endfunction()
+
+_check_redeclarations(split_tag [=[tag("x|tag:y")]=] [=[tag("x", "y")]=])
+_check_redeclarations(split_requirement [=[tag("x|requirement:y")]=] [=[tag("x"), req("y")]=])
+_check_redeclarations(matching_tags [=[tag("x|tag:y")]=] [=[tag("x|tag:y")]=])
+
+set(_one_requirement [=[req("a|requirement:b")]=])
+set(_two_requirements [=[req("a", "b")]=])
+_check_redeclarations(requirements_forward "${_one_requirement}" "${_two_requirements}")
+_check_redeclarations(requirements_reverse "${_two_requirements}" "${_one_requirement}")
+_check_redeclarations(matching_literal "${_one_requirement}" "${_one_requirement}")
+_check_redeclarations(matching_list "${_two_requirements}" "${_two_requirements}")
 
 set(_duplicate_header "${_work_dir}/duplicate_names.hpp")
 set(_duplicate_source "${_work_dir}/duplicate_names.cpp")
