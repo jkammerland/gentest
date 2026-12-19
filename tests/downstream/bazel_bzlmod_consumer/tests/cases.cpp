@@ -2,7 +2,7 @@
 
 #include "dep_case_value.hpp"
 #include "gentest/bench_util.h"
-#include "gentest_downstream_mocks.hpp"
+#include "api/gentest_downstream_mocks.hpp"
 #include "include_semantics.hpp"
 #include "private_case_value.hpp"
 

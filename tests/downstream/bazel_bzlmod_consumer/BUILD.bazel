@@ -32,7 +32,8 @@ categorized_headers(
 gentest_add_mocks(
     name = "gentest_downstream_header_mocks",
     defs = ["tests/header_mock_defs.hpp"],
-    public_header = "gentest_downstream_mocks.hpp",
+    support_hdrs = ["tests/service.hpp"],
+    public_header = "api/gentest_downstream_mocks.hpp",
     deps = [":mock_codegen_headers"],
 )
 

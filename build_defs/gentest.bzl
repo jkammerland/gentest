@@ -422,7 +422,7 @@ def _gentest_header_codegen_impl(ctx):
     )
     ctx.actions.write(
         output = anchor_cpp,
-        content = "#include \"{}\"\n".format(public_header.basename),
+        content = "#include \"{}\"\n".format(ctx.attr.public_header),
     )
 
     return [
@@ -959,11 +959,17 @@ def gentest_add_mocks(
         codegen_host_clang = None,
         deps = [],
         linkopts = [],
-        visibility = None):
+        visibility = None,
+        support_hdrs = None):
     if len(defs) != 1:
         fail("gentest_add_mocks currently requires exactly one defs file")
     defs_file = defs[0]
-    support_hdrs = _gentest_header_support_headers(defs_file)
+    if defs_file.startswith("//") or defs_file.startswith("@") or ":" in defs_file:
+        fail("gentest_add_mocks currently expects defs to be same-package file paths")
+    if support_hdrs == None:
+        support_hdrs = _gentest_header_support_headers(defs_file)
+    else:
+        _gentest_validate_source_hdrs(name, support_hdrs, "support_hdrs")
     gen_name = "{}__codegen".format(name)
     out_dir = "gen/{}".format(name)
 
@@ -992,13 +998,13 @@ def gentest_add_mocks(
         visibility = visibility,
     )
 
-def _gentest_validate_source_hdrs(name, source_hdrs):
+def _gentest_validate_source_hdrs(name, source_hdrs, attribute = "source_hdrs"):
     for header in source_hdrs:
         if type(header) != "string" or header.startswith("//") or header.startswith("@") or ":" in header:
             fail((
-                "{}: source_hdrs accepts same-package file paths only; move '{}' to deps so its CcInfo " +
+                "{}: {} accepts same-package file paths only; move '{}' to deps so its CcInfo " +
                 "preserves cross-package include semantics"
-            ).format(name, header))
+            ).format(name, attribute, header))
 
 def gentest_attach_codegen(
         name,
@@ -1149,8 +1155,6 @@ def gentest_attach_codegen_modules(
     )
 
 def _gentest_header_support_headers(defs_file):
-    if defs_file.startswith("//") or defs_file.startswith("@") or ":" in defs_file:
-        fail("gentest_add_mocks currently expects defs to be same-package file paths")
     parent_dir = _gentest_parent_dir(defs_file)
     if not parent_dir:
         return []

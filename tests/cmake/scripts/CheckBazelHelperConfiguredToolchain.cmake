@@ -471,7 +471,7 @@ foreach ($Arg in $RemainingArgs) {
       '//:gentest_downstream_module',
       '//:gentest_downstream_module_mocks') -contains $Arg) {
     foreach ($File in @(
-        'gen/gentest_downstream_header_mocks/gentest_downstream_mocks.hpp',
+        'gen/gentest_downstream_header_mocks/api/gentest_downstream_mocks.hpp',
         'gen/gentest_downstream_header_mocks/gentest_downstream_header_mocks_mock_registry.hpp',
         'gen/gentest_downstream_header_mocks/gentest_downstream_header_mocks_mock_impl.hpp',
         'gen/gentest_downstream_module_mocks/downstream/bazel/consumer_mocks.cppm',
@@ -830,11 +830,11 @@ for arg in "$@"; do
       touch "${MARKER_DIR}/module.ok"
       ;;
     //:gentest_downstream_header|//:gentest_downstream_header_mocks|//:gentest_downstream_module|//:gentest_downstream_module_mocks)
-      mkdir -p "$bazel_bin/gen/gentest_downstream_header_mocks"
+      mkdir -p "$bazel_bin/gen/gentest_downstream_header_mocks/api"
       mkdir -p "$bazel_bin/gen/gentest_downstream_module_mocks/downstream/bazel"
       mkdir -p "$bazel_bin/gen/gentest_downstream_module"
       touch \
-        "$bazel_bin/gen/gentest_downstream_header_mocks/gentest_downstream_mocks.hpp" \
+        "$bazel_bin/gen/gentest_downstream_header_mocks/api/gentest_downstream_mocks.hpp" \
         "$bazel_bin/gen/gentest_downstream_header_mocks/gentest_downstream_header_mocks_mock_registry.hpp" \
         "$bazel_bin/gen/gentest_downstream_header_mocks/gentest_downstream_header_mocks_mock_impl.hpp" \
         "$bazel_bin/gen/gentest_downstream_module_mocks/downstream/bazel/consumer_mocks.cppm" \
