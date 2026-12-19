@@ -37,13 +37,13 @@ void emplace_matrix() {
 
 // Fixtures can be per-test, suite (this C++ namespace and its nested namespaces),
 // or global (all namespaces when declared at global scope).
-// Each call to run_all_tests() gets fresh suite and global fixtures.
-// --repeat reuses them within that call.
+// Each call to gentest::run_all_tests() gets fresh suite and global fixtures.
+// Pass --repeat=3 to the test binary to reuse them across three iterations.
 struct [[gentest::fixture(suite)]] SharedValues {
     std::vector<int> values;
 };
 
-// This test passes by default but wrongly assumes it runs first. Try --shuffle.
+// This passes by default but wrongly assumes an empty vector. Try --shuffle or --repeat=3.
 [[gentest::test]]
 inline void emplace_assumes_empty_vector(SharedValues &shared) {
     shared.values.emplace_back(1);

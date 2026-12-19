@@ -76,9 +76,9 @@ example, to replay the second pass above, run the following.
 ```
 
 Keep the same inventory and selection. Shuffling preserves
-[fixture groups](fixtures.md). If replaying one iteration passes, try
-the original seed and repeat count. Earlier iterations may have changed
-state in suite or global fixtures shared by the process.
+[fixture groups](fixtures.md#case-order-with-shared-fixtures). If replaying
+one iteration passes, try the original seed and repeat count. Earlier
+iterations may have changed a [shared fixture](fixtures.md#repeat-the-checkout-tests).
 
 ## CTest workflows
 
