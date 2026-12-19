@@ -9,7 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = ROOT / ".github" / "workflows" / "cmake.yml"
-TESTS_CMAKE = ROOT / "tests" / "CMakeLists.txt"
+TESTS_CMAKE = ROOT / "tests" / "cmake" / "registration" / "Packages.cmake"
 
 
 class CiPackageLaneTests(unittest.TestCase):
@@ -60,15 +60,14 @@ class CiPackageLaneTests(unittest.TestCase):
         self.assertIn('test "$("${COMPILER_BIN}/clang" --version', self.workflow)
 
     def test_package_pr_selects_workflow_and_manifest_contracts(self) -> None:
-        for test_name in (
-            "gentest_package_workflow_preset",
-            "gentest_vcpkg_manifest_metadata",
+        for name, script in (
+            ("package_workflow_preset", "CheckPackageWorkflowPreset"),
+            ("vcpkg_manifest_metadata", "CheckVcpkgManifestMetadata"),
         ):
-            registration = self.tests_cmake.index(f"    {test_name}\n")
-            next_registration = self.tests_cmake.index("\n_gentest_add_cmake_helper_test(", registration)
             self.assertIn(
-                f'set_property(TEST {test_name} APPEND PROPERTY LABELS "package")',
-                self.tests_cmake[registration:next_registration],
+                f"_gentest_project_check({name} {script} cmake)\n"
+                f'set_property(TEST gentest_{name} APPEND PROPERTY LABELS "package")',
+                self.tests_cmake,
             )
 
 
