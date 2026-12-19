@@ -110,56 +110,38 @@ bool path_is_under(const fs::path &path, const fs::path &root) {
     return true;
 }
 
-std::string normalize_case_file(const CollectorOptions &opts, std::string_view filename) {
-    if (!opts.source_root || opts.source_root->empty()) {
-        return std::string(filename);
+// Keep original include spellings. Only diagnostic locations are relative to the source root.
+class RenderPaths {
+  public:
+    explicit RenderPaths(const CollectorOptions &opts) {
+        if (opts.source_root && !opts.source_root->empty())
+            root = normalize_path_key(*opts.source_root);
     }
-    fs::path file_path{std::string(filename)};
-    fs::path root_path{*opts.source_root};
 
-    std::error_code ec;
-    fs::path        abs_file = file_path.is_absolute() ? file_path : fs::absolute(file_path, ec);
-    ec.clear();
-    fs::path abs_root = root_path.is_absolute() ? root_path : fs::absolute(root_path, ec);
+    const std::string &key(const std::string &filename) {
+        auto [it, inserted] = keys.try_emplace(filename);
+        if (inserted)
+            it->second = normalize_path_key(fs::path(filename));
+        return it->second;
+    }
 
-    ec.clear();
-    if (auto canon = fs::weakly_canonical(abs_file, ec); !ec)
-        abs_file = std::move(canon);
-    ec.clear();
-    if (auto canon = fs::weakly_canonical(abs_root, ec); !ec)
-        abs_root = std::move(canon);
-
-    abs_file = abs_file.lexically_normal();
-    abs_root = abs_root.lexically_normal();
-
-    auto to_lower = [](std::string value) {
-#if defined(_WIN32)
-        for (auto &ch : value)
-            ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-#endif
-        return value;
-    };
-
-#if defined(_WIN32)
-    const fs::path abs_file_ci = fs::path(to_lower(abs_file.generic_string())).lexically_normal();
-    const fs::path abs_root_ci = fs::path(to_lower(abs_root.generic_string())).lexically_normal();
-    if (path_is_under(abs_file_ci, abs_root_ci)) {
-        fs::path rel = abs_file_ci.lexically_relative(abs_root_ci);
-        if (!rel.empty()) {
-            return rel.generic_string();
+    void relativize(std::string &filename) {
+        if (root.empty())
+            return;
+        auto [it, inserted] = locations.try_emplace(filename);
+        if (inserted) {
+            const fs::path file(key(filename));
+            const auto     relative = path_is_under(file, root) ? file.lexically_relative(root) : fs::path{};
+            it->second              = relative.empty() ? fs::path(filename).generic_string() : relative.generic_string();
         }
+        filename = it->second;
     }
-#else
-    (void)to_lower;
-    if (path_is_under(abs_file, abs_root)) {
-        fs::path rel = abs_file.lexically_relative(abs_root);
-        if (!rel.empty()) {
-            return rel.generic_string();
-        }
-    }
-#endif
-    return file_path.generic_string();
-}
+
+  private:
+    fs::path                                     root;
+    std::unordered_map<std::string, std::string> keys;
+    std::unordered_map<std::string, std::string> locations;
+};
 
 std::optional<std::uint32_t> parse_tu_index(std::string_view filename) {
     // Only accept generated TU wrapper names that start with "tu_".
@@ -234,6 +216,7 @@ struct SourceMockCodegenIncludes {
 };
 
 struct PerSourceEmitData {
+    std::set<fs::path>                 headers;
     std::vector<TestCaseInfo>          cases;
     std::vector<FixtureDeclInfo>       fixtures;
     std::vector<const MockClassInfo *> direct_module_mocks;
@@ -1713,57 +1696,36 @@ int emit(const CollectorOptions &opts, const std::vector<TestCaseInfo> &cases, c
         return 1;
     }
 
-    std::unordered_map<std::string, std::set<fs::path>> declared_headers_by_source;
-    if (!opts.header_registration_outputs.empty()) {
-        for (const auto &test : cases) {
-            auto &headers = declared_headers_by_source[normalize_path_key(fs::path(test.tu_filename))];
-            if (!test.registration_headers.empty()) {
-                for (const auto &header : test.registration_headers) {
-                    if (!header.empty()) {
-                        headers.insert(fs::path(header));
-                    }
-                }
-            } else if (!test.filename.empty()) {
-                headers.insert(fs::path(test.filename));
-            }
-        }
-        for (const auto &fixture : fixtures) {
-            const auto &header = fixture.registration_header.empty() ? fixture.filename : fixture.registration_header;
-            if (!header.empty()) {
-                declared_headers_by_source[normalize_path_key(fs::path(fixture.tu_filename))].insert(fs::path(header));
-            }
-        }
-    }
-
-    std::vector<TestCaseInfo> cases_for_render = cases;
-    if (opts.source_root && !opts.source_root->empty()) {
-        for (auto &c : cases_for_render) {
-            c.filename = normalize_case_file(opts, c.filename);
-        }
-    }
-    std::vector<FixtureDeclInfo> fixtures_for_render = fixtures;
-    if (opts.source_root && !opts.source_root->empty()) {
-        for (auto &f : fixtures_for_render) {
-            f.filename = normalize_case_file(opts, f.filename);
-        }
-    }
-
     if (!opts.tu_output_dir.empty()) {
         if (!ensure_dir(opts.tu_output_dir)) {
             return 1;
         }
 
-        // Group discovered cases by their originating translation unit so we
-        // can emit one wrapper TU per input source.
+        // Copy each record directly into its final group before rendering in parallel.
+        RenderPaths                                        paths(opts);
         std::unordered_map<std::string, PerSourceEmitData> per_source;
-        per_source.reserve(cases_for_render.size() + fixtures_for_render.size() + mocks.size());
+        per_source.reserve(opts.sources.size());
+        for (const auto &test : cases) {
+            auto &data = per_source[paths.key(test.tu_filename)];
+            if (!opts.header_registration_outputs.empty()) {
+                if (test.registration_headers.empty() && !test.filename.empty())
+                    data.headers.emplace(test.filename);
+                for (const auto &header : test.registration_headers) {
+                    if (!header.empty())
+                        data.headers.emplace(header);
+                }
+            }
+            paths.relativize(data.cases.emplace_back(test).filename);
+        }
+        for (const auto &fixture : fixtures) {
+            auto       &data   = per_source[paths.key(fixture.tu_filename)];
+            const auto &header = fixture.registration_header.empty() ? fixture.filename : fixture.registration_header;
+            if (!opts.header_registration_outputs.empty() && !header.empty())
+                data.headers.emplace(header);
+            paths.relativize(data.fixtures.emplace_back(fixture).filename);
+        }
+
         std::unordered_map<std::string, std::vector<const MockClassInfo *>> registration_mocks_by_module;
-        for (const auto &c : cases_for_render) {
-            per_source[normalize_path_key(fs::path(c.tu_filename))].cases.push_back(c);
-        }
-        for (const auto &f : fixtures_for_render) {
-            per_source[normalize_path_key(fs::path(f.tu_filename))].fixtures.push_back(f);
-        }
         for (const auto &mock : mocks) {
             if (mock.definition_kind == MockClassInfo::DefinitionKind::NamedModule) {
                 if (!opts.module_registration_outputs.empty()) {
@@ -1773,7 +1735,7 @@ int emit(const CollectorOptions &opts, const std::vector<TestCaseInfo> &cases, c
                     }
                     registration_mocks_by_module[mock.definition_module_name].push_back(&mock);
                 } else if (!mock.definition_file.empty()) {
-                    per_source[normalize_path_key(fs::path(mock.definition_file))].direct_module_mocks.push_back(&mock);
+                    per_source[paths.key(mock.definition_file)].direct_module_mocks.push_back(&mock);
                 }
             }
             if (mock.definition_kind != MockClassInfo::DefinitionKind::HeaderLike) {
@@ -1781,7 +1743,7 @@ int emit(const CollectorOptions &opts, const std::vector<TestCaseInfo> &cases, c
             }
             for (const auto &use_file : mock.use_files) {
                 if (!use_file.empty()) {
-                    per_source[normalize_path_key(fs::path(use_file))].needs_mock_codegen_include = true;
+                    per_source[paths.key(use_file)].needs_mock_codegen_include = true;
                 }
             }
         }
@@ -1808,7 +1770,7 @@ int emit(const CollectorOptions &opts, const std::vector<TestCaseInfo> &cases, c
                         module_name);
                     return 1;
                 }
-                auto &source_mocks = per_source[normalize_path_key(fs::path(opts.sources[source_it->second]))].direct_module_mocks;
+                auto &source_mocks = per_source[paths.key(opts.sources[source_it->second])].direct_module_mocks;
                 source_mocks.insert(source_mocks.end(), module_mocks.begin(), module_mocks.end());
             }
         }
@@ -1828,21 +1790,21 @@ int emit(const CollectorOptions &opts, const std::vector<TestCaseInfo> &cases, c
         if (opts.prune_registrations && inventory) {
             inventory->resize(opts.sources.size());
         }
-        std::vector<int>                         statuses(opts.sources.size(), 0);
-        const std::vector<TestCaseInfo>          empty_cases;
-        const std::vector<FixtureDeclInfo>       empty_fixtures;
-        const std::vector<const MockClassInfo *> empty_mocks;
+        std::vector<int>                       statuses(opts.sources.size(), 0);
+        std::vector<const PerSourceEmitData *> slots;
+        slots.reserve(opts.sources.size());
+        for (const auto &source : opts.sources)
+            slots.push_back(&per_source[paths.key(source)]);
+
         parallel_for(opts.sources.size(), jobs, [&](std::size_t idx) {
-            const fs::path           source_path                = fs::path(opts.sources[idx]);
-            const std::string        key                        = normalize_path_key(source_path);
-            const auto               source_it                  = per_source.find(key);
-            const PerSourceEmitData *source_data                = source_it != per_source.end() ? &source_it->second : nullptr;
-            const auto              &tu_cases                   = source_data ? source_data->cases : empty_cases;
-            const auto              &tu_fixtures                = source_data ? source_data->fixtures : empty_fixtures;
-            const auto              &source_mocks               = source_data ? source_data->direct_module_mocks : empty_mocks;
-            const bool               needs_mock_codegen_include = source_data && source_data->needs_mock_codegen_include;
-            const bool               has_mocks                  = !source_mocks.empty() || needs_mock_codegen_include;
-            const bool               module_registration        = is_module_interface_source(opts, source_path);
+            const fs::path source_path(opts.sources[idx]);
+            const auto    &data                       = *slots[idx];
+            const auto    &tu_cases                   = data.cases;
+            const auto    &tu_fixtures                = data.fixtures;
+            const auto    &source_mocks               = data.direct_module_mocks;
+            const bool     needs_mock_codegen_include = data.needs_mock_codegen_include;
+            const bool     has_mocks                  = !source_mocks.empty() || needs_mock_codegen_include;
+            const bool     module_registration        = is_module_interface_source(opts, source_path);
 
             if (!opts.header_registration_outputs.empty()) {
                 if (module_registration) {
@@ -1858,16 +1820,15 @@ int emit(const CollectorOptions &opts, const std::vector<TestCaseInfo> &cases, c
                 }
 
                 std::string registration_source = "// This file is auto-generated by gentest_codegen.\n// Do not edit manually.\n\n";
-                const auto  headers_it          = declared_headers_by_source.find(key);
                 if (tu_cases.empty() && tu_fixtures.empty()) {
                     registration_source += "// No gentest registrations were assigned to this translation unit.\n";
                 } else {
-                    if (headers_it == declared_headers_by_source.end() || headers_it->second.empty()) {
+                    if (data.headers.empty()) {
                         log_err("gentest_codegen: missing declaring header for registration source '{}'\n", registration_out.string());
                         statuses[idx] = 1;
                         return;
                     }
-                    for (const auto &header : headers_it->second) {
+                    for (const auto &header : data.headers) {
                         fmt::format_to(std::back_inserter(registration_source), "#include \"{}\"\n",
                                        additive_header_include(opts, idx, registration_out, source_path, header));
                     }

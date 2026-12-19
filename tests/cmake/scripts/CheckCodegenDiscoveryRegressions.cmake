@@ -604,6 +604,20 @@ namespace inc {
     CODEGEN_ARGS --quiet-clang --compile-context-id "demo_target:src/cases.hpp")
   _gentest_cdr_expect_success("whole path component")
   _gentest_cdr_expect_registered("whole path component" "#include \"src/cases.hpp\"")
+  # Both locations should be relative, while the include retains its original spelling.
+  set(_locations [=[
+#pragma once
+namespace loc {
+[[gentest::test]] inline void first() {}
+[[gentest::test]] inline void second() {}
+}
+]=])
+  _gentest_cdr_scan(locations HEADER "pkg/src/cases.hpp" CONTENT "${_locations}"
+    CODEGEN_ARGS --quiet-clang --source-root "${_root}/locations/pkg" --compile-context-id "demo_target:pkg/src/cases.hpp")
+  _gentest_cdr_expect_success("repeated locations")
+  _gentest_cdr_expect_count("repeated locations" [=[.file = "src/cases.hpp"]=] 2)
+  _gentest_cdr_expect_count("declaring include" [=[#include "pkg/src/cases.hpp"]=] 1)
+
 elseif(SCENARIO STREQUAL "placeholder_like_text")
   # User text that looks like a template placeholder is emitted as written.
   _gentest_cdr_scan(placeholders CODEGEN_ARGS --quiet-clang CONTENT [=[
