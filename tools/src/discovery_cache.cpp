@@ -53,14 +53,14 @@ template <class Archive> bool visit(Archive &archive, FixtureDeclInfo &value) {
 }
 
 template <class Archive> bool visit(Archive &archive, TestCaseInfo &value) {
-    auto &[qualified_name, display_name, base_name, tu_filename, filename, suite_name, line, declaration_site_key, entity_key,
-           canonical_signature, linkage, scan_context, scan_slot, registration_headers, is_benchmark, is_jitter, is_baseline,
-           items_per_call, benchmark, is_function_template, returns_value, returns_async, is_death, tags, requirements, should_skip,
-           skip_reason, fixture_qualified_name, fixture_lifetime, template_args, call_arguments, overload_pointer_type,
-           overload_needs_object, death_parameters, free_fixture_types, free_fixture_entity_keys, free_fixture_emit_types,
-           free_fixture_required_scopes, free_fixtures, free_call_args, namespace_parts, inline_namespace_indices, owner] = value;
-    return archive(qualified_name, display_name, base_name, tu_filename, filename, suite_name, line, declaration_site_key, entity_key,
-                   canonical_signature, linkage, scan_context, scan_slot, registration_headers, is_benchmark, is_jitter, is_baseline,
+    auto &[qualified_name, display_name, base_name, tu_filename, filename, suite_name, line, linkage, declaration_site_key, entity_key,
+           canonical_signature, scan_context, scan_slot, registration_headers, is_benchmark, is_jitter, is_baseline, items_per_call,
+           benchmark, is_function_template, returns_value, returns_async, is_death, tags, requirements, should_skip, skip_reason,
+           fixture_qualified_name, fixture_lifetime, template_args, call_arguments, overload_pointer_type, overload_needs_object,
+           death_parameters, free_fixture_types, free_fixture_entity_keys, free_fixture_emit_types, free_fixture_required_scopes,
+           free_fixtures, free_call_args, namespace_parts, inline_namespace_indices, owner] = value;
+    return archive(qualified_name, display_name, base_name, tu_filename, filename, suite_name, line, linkage, declaration_site_key,
+                   entity_key, canonical_signature, scan_context, scan_slot, registration_headers, is_benchmark, is_jitter, is_baseline,
                    items_per_call, benchmark, is_function_template, returns_value, returns_async, is_death, tags, requirements, should_skip,
                    skip_reason, fixture_qualified_name, fixture_lifetime, template_args, call_arguments, overload_pointer_type,
                    overload_needs_object, death_parameters, free_fixture_types, free_fixture_entity_keys, free_fixture_emit_types,

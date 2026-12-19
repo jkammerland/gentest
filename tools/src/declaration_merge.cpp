@@ -120,7 +120,7 @@ bool merge_cases(const std::vector<TestCaseInfo> &cases, std::vector<TestCaseInf
     std::map<std::pair<std::string_view, std::string_view>, BySlot> contexts;
     std::map<std::string_view, BySlot>                              sites;
     for (const auto &item : cases) {
-        const auto &entry = occurrences.emplace_back(Occurrence{item});
+        const auto &entry = occurrences.emplace_back(Occurrence{.item = item});
         contexts[{item.qualified_name, item.base_name}][item.scan_slot].push_back(&entry);
         sites[item.declaration_site_key][item.scan_slot].push_back(&entry);
     }

@@ -231,12 +231,12 @@ struct TestCaseInfo {
     std::string tu_filename;
     std::string filename;
     std::string suite_name;
-    unsigned    line = 0;
+    unsigned    line    = 0;
+    unsigned    linkage = 0;
     // Internal identities for deterministic header-declaration merging.
     std::string declaration_site_key;
     std::string entity_key;
     std::string canonical_signature;
-    unsigned    linkage = 0;
     std::string scan_context;
     std::size_t scan_slot = 0;
     // Authored headers that must be included under the selected occurrence's
