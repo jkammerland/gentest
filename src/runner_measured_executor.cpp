@@ -394,6 +394,7 @@ JitterResult run_jitter(const gentest::Case &c, void *ctx, const BenchConfig &cf
     jr.iters_per_epoch = use_batch ? (batch_iters * batch_samples) : iters;
     if (!jr.samples_ns.empty()) {
         const auto stats = gentest::detail::compute_sample_stats(jr.samples_ns);
+        jr.sample_count  = stats.count;
         jr.min_ns        = stats.min;
         jr.max_ns        = stats.max;
         jr.median_ns     = stats.median;
@@ -437,8 +438,8 @@ PrimaryMeasurement primary_measurement(const JitterResult &result) {
     PrimaryMeasurement primary;
     primary.kind     = MeasurementKind::Jitter;
     primary.sampling = result.batch_mode && result.calls_per_sample > 1 ? MeasurementSampling::BatchAverage : MeasurementSampling::PerCall;
-    if (!result.samples_ns.empty()) {
-        primary.statistics = {.count    = result.samples_ns.size(),
+    if (result.sample_count != 0) {
+        primary.statistics = {.count    = result.sample_count,
                               .duration = DurationSummary{.min_ns    = result.min_ns,
                                                           .max_ns    = result.max_ns,
                                                           .mean_ns   = result.mean_ns,
@@ -880,6 +881,9 @@ TimedRunStatus run_selected_jitters(std::span<const gentest::Case> kCases, std::
             jr.histogram_bins = opt.jitter_bins;
             jr.histogram      = gentest::detail::compute_histogram(jr.samples_ns, opt.jitter_bins);
             on_success(measured, jr);
+
+            // Allure has consumed the raw observations. Keep only the distribution for later reports.
+            std::vector<double>().swap(jr.samples_ns);
             rows.push_back(JitterReportRow{
                 .c      = &measured,
                 .result = std::move(jr),

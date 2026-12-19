@@ -83,6 +83,7 @@ JitterResult make_jitter_result(std::vector<double> samples, int stored_bins) {
     result.calibration_time_s = 0.0001;
     result.calibration_iters  = 4;
     result.histogram_bins     = stored_bins;
+    result.sample_count       = samples.size();
     result.samples_ns         = std::move(samples);
     const auto stats          = compute_sample_stats(result.samples_ns);
     result.min_ns             = stats.min;
@@ -230,6 +231,7 @@ void check_jitter_histogram_recompute_and_truncation() {
     expect(contains(samplesJson, "\"stored_count\":2048"), "samples JSON should cap stored samples at 2048");
     expect(contains(samplesJson, "\"truncated\":true"), "samples JSON should mark truncation");
     expect(contains(samplesJson, "\"samples_ns\":[0,"), "samples JSON should keep the first sample");
+    expect(contains(samplesJson, ",1022,1023,1025,1026,"), "truncation must spread stored samples across the input");
     expect(contains(samplesJson, ",2049]"), "samples JSON should keep the last sample");
 }
 
@@ -505,19 +507,33 @@ void check_jitter_executor_sample_accounting() {
     opt.bench_cfg.warmup_epochs    = 0;
     opt.bench_cfg.measure_epochs   = 1;
     std::vector<JitterReportRow> rows;
+    std::vector<double>          ordered;
     const auto                   status = gentest::runner::run_selected_jitters(
         std::span<const Case>(&jitter_case, 1), std::span<const std::size_t>(&index, 1), opt, false,
-        [](const Case &, const JitterResult &) {}, [](const Case &, const gentest::runner::MeasurementCaseFailure &, std::string_view) {},
-        &rows);
+        [&](const Case &, const JitterResult &result) { ordered = result.samples_ns; },
+        [](const Case &, const gentest::runner::MeasurementCaseFailure &, std::string_view) {}, &rows);
     expect(status.ok && status.passed == 1 && rows.size() == 1, "the accounting jitter must produce one successful result");
     const auto &result = rows.front().result;
-    expect(!result.samples_ns.empty() && result.calls_per_sample > 0, "successful jitter results must identify nonempty samples");
-    expect(result.total_iters == result.samples_ns.size() * result.calls_per_sample,
+    expect(result.samples_ns.capacity() == 0, "stored report rows must release raw sample storage");
+    expect(!ordered.empty() && result.calls_per_sample > 0, "successful jitter results must identify nonempty samples");
+    expect(result.sample_count == ordered.size() && result.measurement.primary.statistics.count == ordered.size(),
+           "jitter reports and snapshots must preserve the sample count");
+    expect(result.total_iters == ordered.size() * result.calls_per_sample,
            "reported calls per sample must account for the actual measured call count");
     expect(result.batch_mode || result.calls_per_sample == 1, "per-call execution must report exactly one call per sample");
 
+    std::size_t binned = 0;
+    for (const auto &bin : result.histogram.bins) {
+        binned += bin.count;
+    }
+    expect(binned == ordered.size(), "the retained histogram must account for all observations");
+
+    ++opt.jitter_bins; // A late change cannot regenerate the histogram once observations are released.
+    const auto json = capture_stdout([&] { gentest::runner::print_jitter_report(rows, opt); });
+    expect(contains(json, R"("samples":)" + std::to_string(ordered.size()) + ","), "machine reports must keep the original count");
+    expect(contains(json, R"("cumulative_percent":100})"), "histogram percentages must use the original sample count");
+
     // Independently interpolate the recorded observations, then verify snapshot propagation.
-    auto ordered = result.samples_ns;
     std::ranges::sort(ordered);
     const auto position = 0.99 * static_cast<double>(ordered.size() - 1);
     const auto lower    = static_cast<std::size_t>(position);
