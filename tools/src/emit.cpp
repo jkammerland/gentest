@@ -23,7 +23,9 @@
 #include <llvm/ADT/StringExtras.h>
 #include <llvm/ADT/StringRef.h>
 #include <llvm/Support/JSON.h>
+#include <llvm/Support/MemoryBuffer.h>
 #include <llvm/Support/SHA256.h>
+#include <llvm/Support/raw_ostream.h>
 #include <map>
 #include <ranges>
 #include <set>
@@ -1227,6 +1229,65 @@ bool write_header_registration_manifest(const CollectorOptions &opts, const Regi
 }
 
 } // namespace
+
+bool write_filtered_compdb(const fs::path &input_dir, const fs::path &output_dir, std::string_view config) {
+    const auto      input  = input_dir / "compile_commands.json";
+    const auto      output = output_dir / "compile_commands.json";
+    std::error_code ec;
+    if (fs::equivalent(input, output, ec)) {
+        log_err("gentest_codegen: refusing to overwrite the input compilation database '{}'\n", input.string());
+        return false;
+    }
+
+    auto contents = llvm::MemoryBuffer::getFile(input.string());
+    if (!contents) {
+        log_err("gentest_codegen: failed to read compilation database '{}': {}\n", input.string(), contents.getError().message());
+        return false;
+    }
+
+    auto parsed = llvm::json::parse((*contents)->getBuffer());
+    if (!parsed) {
+        log_err("gentest_codegen: failed to parse '{}': {}\n", input.string(), llvm::toString(parsed.takeError()));
+        return false;
+    }
+    auto *entries = parsed->getAsArray();
+    if (!entries) {
+        log_err("gentest_codegen: expected an array of compile commands in '{}'\n", input.string());
+        return false;
+    }
+
+    // Keep complete entries in input order, including argument arrays and escaped paths.
+    const std::string segment = fmt::format("/{}/", config);
+    llvm::json::Array selected;
+    for (auto &entry : *entries) {
+        const auto *object = entry.getAsObject();
+        if (!object)
+            continue;
+        const auto path = object->getString("output");
+        if (!path)
+            continue;
+
+        auto normalized = path->str();
+        std::ranges::replace(normalized, '\\', '/');
+
+        // In CMakeFiles/<target>.dir/<config>/..., only the directory after
+        // the target selects the configuration. Other paths may contain Debug too.
+        constexpr std::string_view suffix = ".dir";
+        const auto                 target = normalized.find(".dir/", normalized.find("CMakeFiles/"));
+        const bool matches = target == std::string::npos ? normalized.find(segment) != std::string::npos
+                                                         : std::string_view(normalized).substr(target + suffix.size()).starts_with(segment);
+        if (matches)
+            selected.push_back(std::move(entry));
+    }
+    if (selected.empty()) {
+        log_err("gentest_codegen: '{}' has no compile commands for configuration '{}'\n", input.string(), config);
+        return false;
+    }
+
+    std::string filtered;
+    llvm::raw_string_ostream(filtered) << llvm::json::Value(std::move(selected)) << '\n';
+    return ensure_parent_dir(output) && write_file_atomic_if_changed(output, filtered);
+}
 
 bool write_artifact_manifest(const CollectorOptions &opts, const RegistrationInventory &inventory) {
     return write_module_registration_manifest(opts, inventory) && write_header_registration_manifest(opts, inventory);
