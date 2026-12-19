@@ -35,12 +35,13 @@ void emplace_matrix() {
     EXPECT_EQ(values.size(), std::size_t{1});
 }
 
-// Both tests share this suite fixture. Fixtures can also be per-test or global.
+// Fixtures can be per-test, suite or global.
 struct [[gentest::fixture(suite)]] SharedValues {
     std::vector<int> values;
 };
 
-// Either test can run first. Use --shuffle to catch order dependencies.
+// Tests that share a fixture, like the two tests below, should pass in either order.
+// Use --shuffle to catch order dependencies.
 [[gentest::test]]
 inline void emplace_into_shared_vector(SharedValues &shared) {
     shared.values.emplace_back(1);
