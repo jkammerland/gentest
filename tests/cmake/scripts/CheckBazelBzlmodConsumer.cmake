@@ -311,6 +311,7 @@ endif()
 file(REMOVE_RECURSE "${_fixture_dir}")
 file(MAKE_DIRECTORY "${_workspace_dir}")
 file(COPY "${SOURCE_DIR}/tests/downstream/bazel_bzlmod_consumer/" DESTINATION "${_workspace_dir}")
+file(WRITE "${_workspace_dir}/tests/unrelated.hpp" "#pragma once\n")
 set(GENTEST_SOURCE_DIR "${SOURCE_DIR}")
 configure_file(
   "${SOURCE_DIR}/tests/downstream/bazel_bzlmod_consumer/MODULE.bazel.in"
@@ -457,9 +458,6 @@ endif()
 
 function(_gentest_assert_codegen_header_invalidation header label)
   set(_expected_mnemonics ${ARGN})
-  if(NOT _expected_mnemonics)
-    set(_expected_mnemonics GentestTextualSuiteCodegen GentestModuleSuiteCodegen)
-  endif()
   file(APPEND "${header}" "\n// ${label} invalidation\n")
   execute_process(
     COMMAND "${CMAKE_COMMAND}" -E env ${_bazel_env}
@@ -476,9 +474,14 @@ function(_gentest_assert_codegen_header_invalidation header label)
       "stdout:\n${_incremental_out}\nstderr:\n${_incremental_err}")
   endif()
   set(_incremental_log "${_incremental_out}\n${_incremental_err}")
-  foreach(_mnemonic IN LISTS _expected_mnemonics)
+  foreach(_mnemonic IN ITEMS GentestTextualMocksCodegen GentestTextualSuiteCodegen GentestModuleMocksCodegen GentestModuleSuiteCodegen)
     string(FIND "${_incremental_log}" "${_mnemonic}" _mnemonic_pos)
-    if(_mnemonic_pos EQUAL -1)
+    list(FIND _expected_mnemonics "${_mnemonic}" _expected_index)
+    if(_expected_index EQUAL -1)
+      if(NOT _mnemonic_pos EQUAL -1)
+        message(FATAL_ERROR "Changing ${label} unexpectedly reran ${_mnemonic}.\n${_incremental_log}")
+      endif()
+    elseif(_mnemonic_pos EQUAL -1)
       message(FATAL_ERROR
         "Changing ${label} did not rerun ${_mnemonic}; the header is missing from the action key.\n"
         "${_incremental_log}")
@@ -489,10 +492,15 @@ endfunction()
 if(NOT GENTEST_BAZEL_HELPER_CONTRACT)
   _gentest_assert_codegen_header_invalidation(
     "${_workspace_dir}/tests/private_case_value.hpp"
-    "an explicit source_hdrs header")
+    "an explicit source_hdrs header" GentestTextualSuiteCodegen GentestModuleSuiteCodegen)
   _gentest_assert_codegen_header_invalidation(
     "${_workspace_dir}/tests/dep_case_value.hpp"
-    "a transitive CcInfo dependency header")
+    "a transitive CcInfo dependency header" GentestTextualSuiteCodegen GentestModuleSuiteCodegen)
+  _gentest_assert_codegen_header_invalidation(
+    "${_workspace_dir}/tests/service.hpp"
+    "a mock support header" GentestTextualMocksCodegen GentestTextualSuiteCodegen)
+  _gentest_assert_codegen_header_invalidation(
+    "${_workspace_dir}/tests/unrelated.hpp" "an unrelated header")
   _gentest_assert_codegen_header_invalidation(
     "${_workspace_dir}/tests/mock_codegen_dep/mock_dep.hpp"
     "a cross-package mock-only CcInfo dependency header"
@@ -522,7 +530,7 @@ endif()
 file(TO_CMAKE_PATH "${_bazel_bin_out}" _bazel_bin_dir)
 
 foreach(_expected_file IN ITEMS
-    "${_bazel_bin_dir}/gen/gentest_downstream_header_mocks/gentest_downstream_mocks.hpp"
+    "${_bazel_bin_dir}/gen/gentest_downstream_header_mocks/api/gentest_downstream_mocks.hpp"
     "${_bazel_bin_dir}/gen/gentest_downstream_header_mocks/gentest_downstream_header_mocks_mock_registry.hpp"
     "${_bazel_bin_dir}/gen/gentest_downstream_header_mocks/gentest_downstream_header_mocks_mock_impl.hpp"
     "${_bazel_bin_dir}/gen/gentest_downstream_module_mocks/downstream/bazel/consumer_mocks.cppm"

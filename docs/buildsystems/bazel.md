@@ -197,6 +197,7 @@ load("@gentest//bazel:defs.bzl", "gentest_add_mocks", "gentest_attach_codegen")
 gentest_add_mocks(
     name = "app_mocks",
     defs = ["tests/mock_defs.hpp"],
+    support_hdrs = ["tests/service.hpp"],
     public_header = "app_mocks.hpp",
 )
 
@@ -215,14 +216,16 @@ Write the mock definitions header and the test as in
 | --- | --- |
 | `name` | The `cc_library` name; list it in `mock_targets`. |
 | `defs` | Exactly one mock definitions header, as a file path in the same package. |
-| `public_header` | File name of the generated header that tests include. |
+| `support_hdrs` | Headers in the same package that the mock definitions include. Use `[]` if there are none. |
+| `public_header` | Include path of the generated header, such as `api/app_mocks.hpp`. |
 | `deps` | Libraries whose headers the mock definitions header includes. Their `CcInfo` also reaches the codegen of tests that use the mocks. |
 | `defines`, `clang_args` | Used for the mock codegen and the mock library only; tests that use the mocks don't get them. |
 | `linkopts`, `visibility` | Passed to the `cc_library`. |
 
-When `defs` is in a subdirectory of the package, every header below that
-subdirectory (`.h`, `.hh`, `.hpp`, `.hxx`, `.inc`) is declared as a codegen
-input automatically. Other headers must come through `deps`.
+If you omit `support_hdrs`, Bazel includes `.h`, `.hh`, `.hpp`, `.hxx` and
+`.inc` files under the mock definitions subdirectory. At the package root
+it adds no headers automatically. List the headers explicitly to avoid
+regenerating mocks when an unrelated header changes.
 
 ## Named modules
 
