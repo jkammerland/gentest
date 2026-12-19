@@ -1,5 +1,9 @@
 #include "gentest/test.h"
 
+template <class T>
+concept Complete = requires { sizeof(T); };
+static_assert(!Complete<gentest::NotificationSink>);
+
 // Ordinary tests can report progress without including the transport API.
 int main() {
     const auto events = gentest::currentNotifier();
