@@ -35,7 +35,9 @@ void emplace_matrix() {
     EXPECT_EQ(values.size(), std::size_t{1});
 }
 
-// Fixtures can be per-test, suite or global.
+// Fixtures can be per-test, suite (this C++ namespace and its nested namespaces),
+// or global (all namespaces when declared at global scope).
+// Suite and global fixtures last for one run, including --repeat.
 struct [[gentest::fixture(suite)]] SharedValues {
     std::vector<int> values;
 };
