@@ -33,8 +33,9 @@ class BackendPrerequisiteSkipTests(unittest.TestCase):
         configuration = "RelWithDebInfo" if os.name == "nt" else "Debug"
 
         # Discover registered execution checks that search for a backend executable.
-        registration = (ROOT / "tests/CMakeLists.txt").read_text()
-        paths = set(re.findall(r"\$\{PROJECT_SOURCE_DIR\}/tests/cmake/scripts/(Check(?:Bazel|Meson|Xmake)\w+\.cmake)", registration))
+        files = [ROOT / "tests/CMakeLists.txt", *sorted((ROOT / "tests/cmake/registration").glob("*.cmake"))]
+        registration = "\n".join(path.read_text() for path in files)
+        paths = {f"{name}.cmake" for name in re.findall(r"\b(Check(?:Bazel|Meson|Xmake)\w+)\b", registration)}
         checks = {}
         tools = set()
         for name in sorted(paths):

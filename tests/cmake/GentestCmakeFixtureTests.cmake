@@ -63,3 +63,9 @@ function(_gentest_add_cmake_helper_test name source_dir script_path label)
     set_property(TEST ${name} APPEND PROPERTY SKIP_REGULAR_EXPRESSION "GENTEST_SKIP_TEST:")
 endfunction()
 
+
+# Checks run against the project root unless a fixture needs its own source tree.
+function(_gentest_project_check name script label)
+    _gentest_add_cmake_helper_test(gentest_${name} "${PROJECT_SOURCE_DIR}"
+        "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/${script}.cmake" "${label}")
+endfunction()

@@ -187,7 +187,7 @@ class ManualCiTests(unittest.TestCase):
         self.assertNotIn("github.event.pull_request", text)
 
     def test_xmake_resource_locks_remain(self):
-        text = (ROOT / "tests/CMakeLists.txt").read_text()
+        text = (ROOT / "tests/cmake/registration/Downstream.cmake").read_text()
         self.assertEqual(text.count('PROPERTY RESOURCE_LOCK "xmake"'), 4)
 
     def test_windows_validation_uses_relwithdebinfo(self):

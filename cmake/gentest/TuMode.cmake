@@ -1080,69 +1080,8 @@ function(gentest_link_mocks target)
     endif()
 endfunction()
 
-function(gentest_attach_codegen target)
-    foreach(_gentest_removed_arg IN LISTS ARGN)
-        if(_gentest_removed_arg STREQUAL "OUTPUT")
-            message(FATAL_ERROR
-                "gentest_attach_codegen(${target}): OUTPUT manifest/single-TU mode was removed in gentest 2.0.0. "
-                "Omit OUTPUT to use header registration. Use OUTPUT_DIR to choose where to write generated files.")
-        endif()
-        if(_gentest_removed_arg STREQUAL "NO_INCLUDE_SOURCES")
-            message(FATAL_ERROR
-                "gentest_attach_codegen(${target}): NO_INCLUDE_SOURCES was removed with legacy manifest mode in gentest 2.0.0. "
-                "gentest compiles your source files separately from the generated registration files.")
-        endif()
-    endforeach()
-
-    set(options STRICT_FIXTURE QUIET_CLANG MODULE_REGISTRATION)
-    set(one_value_args OUTPUT_DIR ENTRY FILE_SET MOCK_BACKEND MOCK_AGGREGATE_MODULE_NAME MOCK_AGGREGATE_MODULE_OUTPUT)
-    set(multi_value_args SOURCES CLANG_ARGS DEPENDS MOCK_INCLUDE_ROOTS)
-    cmake_parse_arguments(GENTEST "${options}" "${one_value_args}" "${multi_value_args}" ${ARGN})
-
-    if(NOT GENTEST_ENTRY)
-        set(GENTEST_ENTRY gentest::run_all_tests)
-    endif()
-
-    _gentest_make_codegen_target_id("${target}" _gentest_target_id)
-    set_property(TARGET ${target} PROPERTY GENTEST_CODEGEN_TARGET_ID "${_gentest_target_id}")
-    get_target_property(_gentest_attach_discovers_mocks ${target} GENTEST_EXPLICIT_MOCK_TARGET)
-    if(NOT _gentest_attach_discovers_mocks OR _gentest_attach_discovers_mocks MATCHES "-NOTFOUND$")
-        set(_gentest_attach_discovers_mocks FALSE)
-    endif()
-
-    if(GENTEST_MODULE_REGISTRATION)
-        if(NOT GENTEST_FILE_SET)
-            message(FATAL_ERROR
-                "gentest_attach_codegen(${target}): MODULE_REGISTRATION requires FILE_SET <name>.")
-        endif()
-        if(GENTEST_SOURCES)
-            message(FATAL_ERROR
-                "gentest_attach_codegen(${target}): MODULE_REGISTRATION selects sources from FILE_SET; SOURCES is not supported.")
-        endif()
-    elseif(GENTEST_FILE_SET)
-        message(FATAL_ERROR
-            "gentest_attach_codegen(${target}): FILE_SET is only valid with MODULE_REGISTRATION.")
-    endif()
-    if(NOT "${GENTEST_MOCK_AGGREGATE_MODULE_NAME}" STREQUAL "" OR NOT "${GENTEST_MOCK_AGGREGATE_MODULE_OUTPUT}" STREQUAL "")
-        if("${GENTEST_MOCK_AGGREGATE_MODULE_NAME}" STREQUAL "" OR "${GENTEST_MOCK_AGGREGATE_MODULE_OUTPUT}" STREQUAL "")
-            message(FATAL_ERROR
-                "gentest_attach_codegen(${target}): MOCK_AGGREGATE_MODULE_NAME and MOCK_AGGREGATE_MODULE_OUTPUT must be provided together.")
-        endif()
-        if(GENTEST_MODULE_REGISTRATION)
-            message(FATAL_ERROR
-                "gentest_attach_codegen(${target}): MOCK_AGGREGATE_MODULE_* is only valid with TU-wrapper mock generation.")
-        endif()
-        if("${GENTEST_MOCK_AGGREGATE_MODULE_OUTPUT}" MATCHES "\\$<")
-            message(FATAL_ERROR
-                "gentest_attach_codegen(${target}): MOCK_AGGREGATE_MODULE_OUTPUT contains generator expressions, which is not supported. "
-                "Pass a concrete path.")
-        endif()
-    endif()
-    _gentest_normalize_mock_backend(
-        "${GENTEST_MOCK_BACKEND}"
-        "gentest_attach_codegen(${target}): MOCK_BACKEND"
-        _gentest_mock_backend)
-
+# Resolve the target's scan inputs once. Keep intermediate source metadata local.
+function(_gentest_select_codegen_inputs target)
     # Scan sources: explicit SOURCES preferred, otherwise pull from target and
     # any named module file sets attached to it. CMake only uses buildsystem
     # metadata for configure-time source shape; gentest_codegen owns source
@@ -1200,14 +1139,6 @@ function(gentest_attach_codegen target)
     if(NOT _gentest_scan_sources)
         message(FATAL_ERROR "gentest_attach_codegen(${target}): SOURCES not provided and target has no SOURCES property")
     endif()
-
-    _gentest_resolve_codegen_backend(
-        TARGET ${target}
-        OUT_CODEGEN_TARGET _gentest_codegen_target
-        OUT_CODEGEN_EXECUTABLE _gentest_codegen_executable
-        OUT_CODEGEN_BACKEND_KIND _gentest_codegen_backend_kind)
-    _gentest_collect_common_codegen_clang_args(_gentest_source_inspection_clang_args)
-    _gentest_collect_common_codegen_system_include_args(_gentest_source_inspection_system_include_args)
 
     # Select translation units and named module interface units (no generator expressions).
     set(_gentest_tus "")
@@ -1303,8 +1234,10 @@ function(gentest_attach_codegen target)
     if(NOT _gentest_target_module_context)
         _gentest_link_graph_has_explicit_mock_module_context(${target} _gentest_target_module_context)
     endif()
+    set(_gentest_has_module_sources FALSE)
     foreach(_gentest_module_name IN LISTS _gentest_module_names)
         if(NOT _gentest_module_name STREQUAL "__gentest_no_module__")
+            set(_gentest_has_module_sources TRUE)
             set(_gentest_target_module_context TRUE)
             break()
         endif()
@@ -1326,13 +1259,6 @@ function(gentest_attach_codegen target)
     if(GENTEST_MODULE_REGISTRATION)
         set(_gentest_mode "module_registration")
     endif()
-    set(_gentest_has_module_sources FALSE)
-    foreach(_gentest_module_name IN LISTS _gentest_module_names)
-        if(NOT _gentest_module_name STREQUAL "__gentest_no_module__")
-            set(_gentest_has_module_sources TRUE)
-            break()
-        endif()
-    endforeach()
 
     get_target_property(_gentest_is_explicit_mock_target ${target} GENTEST_EXPLICIT_MOCK_TARGET)
     if(_gentest_mode STREQUAL "header_declaration" AND _gentest_has_module_sources)
@@ -1371,161 +1297,15 @@ function(gentest_attach_codegen target)
         endforeach()
     endif()
 
-    set(_gentest_generated_sources "")
-    set(_gentest_wrapper_headers "")
-    set(_gentest_extra_cpp "")
-    set(_gentest_artifact_manifest "")
-    set(_gentest_compile_context_ids "")
-    if(_gentest_mode STREQUAL "module_registration")
-        _gentest_prepare_module_registration_mode(
-            TARGET ${target}
-            TARGET_ID ${_gentest_target_id}
-            OUTPUT_DIR "${GENTEST_OUTPUT_DIR}"
-            TUS ${_gentest_tus}
-            TU_SOURCE_ENTRIES ${_gentest_tu_source_entries}
-            NEEDS_MODULE_SCAN ${_gentest_needs_module_scan}
-            OUT_OUTPUT_ROOT _gentest_output_root
-            OUT_OUTPUT_DIR _gentest_output_dir
-            OUT_REGISTRATION_CPP _gentest_generated_sources
-            OUT_WRAPPER_HEADERS _gentest_wrapper_headers
-            OUT_MANIFEST _gentest_artifact_manifest
-            OUT_COMPILE_CONTEXT_IDS _gentest_compile_context_ids)
-    elseif(_gentest_mode STREQUAL "header_declaration")
-        _gentest_prepare_header_declaration_mode(
-            TARGET ${target}
-            TARGET_ID ${_gentest_target_id}
-            OUTPUT_DIR "${GENTEST_OUTPUT_DIR}"
-            TUS ${_gentest_registration_scan_sources}
-            TU_SOURCE_ENTRIES ${_gentest_registration_scan_source_entries}
-            OUT_OUTPUT_ROOT _gentest_output_root
-            OUT_OUTPUT_DIR _gentest_output_dir
-            OUT_REGISTRATION_CPP _gentest_generated_sources
-            OUT_MANIFEST _gentest_artifact_manifest
-            OUT_COMPILE_CONTEXT_IDS _gentest_compile_context_ids)
-    else()
-        _gentest_prepare_tu_mode(
-            TARGET ${target}
-            TARGET_ID ${_gentest_target_id}
-            OUTPUT_DIR "${GENTEST_OUTPUT_DIR}"
-            TUS ${_gentest_tus}
-            TU_SOURCE_ENTRIES ${_gentest_tu_source_entries}
-            MODULE_NAMES ${_gentest_module_names}
-            NEEDS_MODULE_SCAN ${_gentest_needs_module_scan}
-            OUT_OUTPUT_ROOT _gentest_output_root
-            OUT_OUTPUT_DIR _gentest_output_dir
-            OUT_WRAPPER_CPP _gentest_generated_sources
-            OUT_WRAPPER_HEADERS _gentest_wrapper_headers
-            OUT_EXTRA_CPP _gentest_extra_cpp
-            OUT_ARTIFACT_MANIFEST _gentest_artifact_manifest
-            OUT_COMPILE_CONTEXT_IDS _gentest_compile_context_ids)
-    endif()
+    foreach(_field IN ITEMS mode tus tu_source_entries module_names needs_module_scan
+            registration_scan_sources registration_scan_source_entries registration_scan_slot_kinds)
+        set(_gentest_${_field} "${_gentest_${_field}}" PARENT_SCOPE)
+    endforeach()
+endfunction()
 
-    if(CMAKE_CONFIGURATION_TYPES AND NOT "${GENTEST_MOCK_AGGREGATE_MODULE_OUTPUT}" STREQUAL "")
-        _gentest_normalize_path_and_key(
-            "${GENTEST_MOCK_AGGREGATE_MODULE_OUTPUT}"
-            "${CMAKE_CURRENT_BINARY_DIR}"
-            _gentest_mock_aggregate_output_abs
-            _gentest_mock_aggregate_output_key)
-        file(RELATIVE_PATH
-            _gentest_mock_aggregate_output_rel
-            "${_gentest_output_root}"
-            "${_gentest_mock_aggregate_output_abs}")
-        if(_gentest_mock_aggregate_output_rel MATCHES "^\\.\\.([/\\\\]|$)" OR IS_ABSOLUTE "${_gentest_mock_aggregate_output_rel}")
-            message(FATAL_ERROR
-                "gentest_attach_codegen(${target}): MOCK_AGGREGATE_MODULE_OUTPUT must stay within OUTPUT_DIR for multi-config generators. "
-                "Got '${_gentest_mock_aggregate_output_abs}' outside '${_gentest_output_root}'.")
-        endif()
-        set(GENTEST_MOCK_AGGREGATE_MODULE_OUTPUT
-            "${_gentest_output_dir}/${_gentest_mock_aggregate_output_rel}")
-    endif()
-
-    set(_gentest_module_wrapper_outputs "")
-    if(_gentest_mode STREQUAL "module_mock_provider")
-        list(LENGTH _gentest_generated_sources _gentest_wrapper_count)
-        if(_gentest_wrapper_count GREATER 0)
-            math(EXPR _gentest_last_wrapper "${_gentest_wrapper_count} - 1")
-            foreach(_idx RANGE 0 ${_gentest_last_wrapper})
-                list(GET _gentest_module_names ${_idx} _gentest_module_name)
-                if(NOT _gentest_module_name STREQUAL "__gentest_no_module__")
-                    list(GET _gentest_generated_sources ${_idx} _gentest_module_wrapper_output)
-                    list(APPEND _gentest_module_wrapper_outputs "${_gentest_module_wrapper_output}")
-                endif()
-            endforeach()
-        endif()
-    endif()
-
-    set(_gentest_mock_registry "")
-    set(_gentest_mock_impl "")
-    set(_gentest_mock_registry_domain_outputs "")
-    set(_gentest_mock_impl_domain_outputs "")
-    if(NOT _gentest_mode STREQUAL "module_registration")
-        set(_gentest_mock_registry "${_gentest_output_dir}/${_gentest_target_id}_mock_registry.hpp")
-        # Generated mock provider sources include this implementation header.
-        set(_gentest_mock_impl "${_gentest_output_dir}/${_gentest_target_id}_mock_impl.hpp")
-        _gentest_make_mock_domain_output_path("${_gentest_mock_registry}" 0 "header" _gentest_mock_registry_header_domain)
-        _gentest_make_mock_domain_output_path("${_gentest_mock_impl}" 0 "header" _gentest_mock_impl_header_domain)
-        list(APPEND _gentest_mock_registry_domain_outputs "${_gentest_mock_registry_header_domain}")
-        list(APPEND _gentest_mock_impl_domain_outputs "${_gentest_mock_impl_header_domain}")
-
-        set(_gentest_mock_seen_modules "")
-        set(_gentest_mock_domain_idx 1)
-        foreach(_gentest_module_name IN LISTS _gentest_module_names)
-            if(_gentest_module_name STREQUAL "__gentest_no_module__")
-                continue()
-            endif()
-            list(FIND _gentest_mock_seen_modules "${_gentest_module_name}" _gentest_mock_seen_idx)
-            if(NOT _gentest_mock_seen_idx EQUAL -1)
-                continue()
-            endif()
-            list(APPEND _gentest_mock_seen_modules "${_gentest_module_name}")
-
-            _gentest_make_mock_domain_output_path("${_gentest_mock_registry}" ${_gentest_mock_domain_idx} "${_gentest_module_name}"
-                _gentest_mock_registry_domain)
-            _gentest_make_mock_domain_output_path("${_gentest_mock_impl}" ${_gentest_mock_domain_idx} "${_gentest_module_name}"
-                _gentest_mock_impl_domain)
-            list(APPEND _gentest_mock_registry_domain_outputs "${_gentest_mock_registry_domain}")
-            list(APPEND _gentest_mock_impl_domain_outputs "${_gentest_mock_impl_domain}")
-
-            string(MD5 _gentest_module_key "${_gentest_module_name}")
-            set(_gentest_mock_domain_registry_${_gentest_module_key} "${_gentest_mock_registry_domain}")
-            set(_gentest_mock_domain_impl_${_gentest_module_key} "${_gentest_mock_impl_domain}")
-            math(EXPR _gentest_mock_domain_idx "${_gentest_mock_domain_idx} + 1")
-        endforeach()
-    endif()
-    set(_gentest_depfile "${_gentest_output_dir}/${_gentest_target_id}.gentest.d")
-    set(_gentest_codegen_compdb_dir "")
-    set(_gentest_config_compdb "")
-    if(CMAKE_GENERATOR MATCHES "Ninja|Makefiles")
-        # Codegen reads this target's flags from compile_commands.json, which
-        # these generators only write for targets that export their commands.
-        # Do not rely on the consumer setting CMAKE_EXPORT_COMPILE_COMMANDS.
-        set_property(TARGET ${target} PROPERTY EXPORT_COMPILE_COMMANDS ON)
-    endif()
-    if(CMAKE_GENERATOR STREQUAL "Ninja Multi-Config")
-        _gentest_multi_config_compdb("${_gentest_codegen_target}" "${_gentest_codegen_executable}" _gentest_config_compdb)
-        get_filename_component(_gentest_codegen_compdb_dir "${_gentest_config_compdb}" DIRECTORY)
-    elseif(CMAKE_GENERATOR MATCHES "Ninja|Makefiles" OR EXISTS "${CMAKE_BINARY_DIR}/compile_commands.json")
-        # Depend on command contents, not CMake's configure-time timestamp.
-        # Native restat handling suppresses downstream codegen when the copy is unchanged.
-        set(_gentest_config_compdb "${_gentest_output_dir}/compdb/compile_commands.json")
-        add_custom_command(
-            OUTPUT "${_gentest_config_compdb}"
-            COMMAND "${CMAKE_COMMAND}" -E make_directory "${_gentest_output_dir}/compdb"
-            COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-                "${CMAKE_BINARY_DIR}/compile_commands.json" "${_gentest_config_compdb}"
-            DEPENDS "${CMAKE_BINARY_DIR}/compile_commands.json"
-            COMMENT "Updating compile commands for gentest target ${target}"
-            VERBATIM)
-        get_filename_component(_gentest_codegen_compdb_dir "${_gentest_config_compdb}" DIRECTORY)
-    else()
-        _gentest_append_synthetic_compile_context_args(_gentest_source_inspection_clang_args ${target})
-    endif()
-    if(NOT "${_gentest_codegen_compdb_dir}" STREQUAL "")
-        # Generated scan wrappers do not necessarily have their own compile
-        # database entry yet, so preserve the target dialect as a fallback.
-        _gentest_append_cxx_standard_context_arg(_gentest_source_inspection_clang_args ${target})
-    endif()
-
+# Consume the inputs and output paths prepared by gentest_attach_codegen.
+# Only the final dependencies are needed when attaching the generated sources.
+function(_gentest_define_codegen_rules target)
     set(_gentest_codegen_scan_inputs "")
     if(_gentest_mode STREQUAL "header_declaration")
         set(_gentest_codegen_scan_inputs ${_gentest_registration_scan_sources})
@@ -1888,6 +1668,238 @@ function(gentest_attach_codegen target)
     endif()
 
     cmake_policy(POP)
+    set(_gentest_codegen_target_depends "${_gentest_codegen_target_depends}" PARENT_SCOPE)
+    set(_gentest_import_objects "${_gentest_import_objects}" PARENT_SCOPE)
+endfunction()
+
+function(gentest_attach_codegen target)
+    foreach(_gentest_removed_arg IN LISTS ARGN)
+        if(_gentest_removed_arg STREQUAL "OUTPUT")
+            message(FATAL_ERROR
+                "gentest_attach_codegen(${target}): OUTPUT manifest/single-TU mode was removed in gentest 2.0.0. "
+                "Omit OUTPUT to use header registration. Use OUTPUT_DIR to choose where to write generated files.")
+        endif()
+        if(_gentest_removed_arg STREQUAL "NO_INCLUDE_SOURCES")
+            message(FATAL_ERROR
+                "gentest_attach_codegen(${target}): NO_INCLUDE_SOURCES was removed with legacy manifest mode in gentest 2.0.0. "
+                "gentest compiles your source files separately from the generated registration files.")
+        endif()
+    endforeach()
+
+    set(options STRICT_FIXTURE QUIET_CLANG MODULE_REGISTRATION)
+    set(one_value_args OUTPUT_DIR ENTRY FILE_SET MOCK_BACKEND MOCK_AGGREGATE_MODULE_NAME MOCK_AGGREGATE_MODULE_OUTPUT)
+    set(multi_value_args SOURCES CLANG_ARGS DEPENDS MOCK_INCLUDE_ROOTS)
+    cmake_parse_arguments(GENTEST "${options}" "${one_value_args}" "${multi_value_args}" ${ARGN})
+
+    if(NOT GENTEST_ENTRY)
+        set(GENTEST_ENTRY gentest::run_all_tests)
+    endif()
+
+    _gentest_make_codegen_target_id("${target}" _gentest_target_id)
+    set_property(TARGET ${target} PROPERTY GENTEST_CODEGEN_TARGET_ID "${_gentest_target_id}")
+    get_target_property(_gentest_attach_discovers_mocks ${target} GENTEST_EXPLICIT_MOCK_TARGET)
+    if(NOT _gentest_attach_discovers_mocks OR _gentest_attach_discovers_mocks MATCHES "-NOTFOUND$")
+        set(_gentest_attach_discovers_mocks FALSE)
+    endif()
+
+    if(GENTEST_MODULE_REGISTRATION)
+        if(NOT GENTEST_FILE_SET)
+            message(FATAL_ERROR
+                "gentest_attach_codegen(${target}): MODULE_REGISTRATION requires FILE_SET <name>.")
+        endif()
+        if(GENTEST_SOURCES)
+            message(FATAL_ERROR
+                "gentest_attach_codegen(${target}): MODULE_REGISTRATION selects sources from FILE_SET; SOURCES is not supported.")
+        endif()
+    elseif(GENTEST_FILE_SET)
+        message(FATAL_ERROR
+            "gentest_attach_codegen(${target}): FILE_SET is only valid with MODULE_REGISTRATION.")
+    endif()
+    if(NOT "${GENTEST_MOCK_AGGREGATE_MODULE_NAME}" STREQUAL "" OR NOT "${GENTEST_MOCK_AGGREGATE_MODULE_OUTPUT}" STREQUAL "")
+        if("${GENTEST_MOCK_AGGREGATE_MODULE_NAME}" STREQUAL "" OR "${GENTEST_MOCK_AGGREGATE_MODULE_OUTPUT}" STREQUAL "")
+            message(FATAL_ERROR
+                "gentest_attach_codegen(${target}): MOCK_AGGREGATE_MODULE_NAME and MOCK_AGGREGATE_MODULE_OUTPUT must be provided together.")
+        endif()
+        if(GENTEST_MODULE_REGISTRATION)
+            message(FATAL_ERROR
+                "gentest_attach_codegen(${target}): MOCK_AGGREGATE_MODULE_* is only valid with TU-wrapper mock generation.")
+        endif()
+        if("${GENTEST_MOCK_AGGREGATE_MODULE_OUTPUT}" MATCHES "\\$<")
+            message(FATAL_ERROR
+                "gentest_attach_codegen(${target}): MOCK_AGGREGATE_MODULE_OUTPUT contains generator expressions, which is not supported. "
+                "Pass a concrete path.")
+        endif()
+    endif()
+    _gentest_normalize_mock_backend(
+        "${GENTEST_MOCK_BACKEND}"
+        "gentest_attach_codegen(${target}): MOCK_BACKEND"
+        _gentest_mock_backend)
+
+    _gentest_resolve_codegen_backend(
+        TARGET ${target}
+        OUT_CODEGEN_TARGET _gentest_codegen_target
+        OUT_CODEGEN_EXECUTABLE _gentest_codegen_executable
+        OUT_CODEGEN_BACKEND_KIND _gentest_codegen_backend_kind)
+    _gentest_collect_common_codegen_clang_args(_gentest_source_inspection_clang_args)
+    _gentest_collect_common_codegen_system_include_args(_gentest_source_inspection_system_include_args)
+
+    _gentest_select_codegen_inputs("${target}")
+    set(_gentest_generated_sources "")
+    set(_gentest_wrapper_headers "")
+    set(_gentest_extra_cpp "")
+    set(_gentest_artifact_manifest "")
+    set(_gentest_compile_context_ids "")
+    if(_gentest_mode STREQUAL "module_registration")
+        _gentest_prepare_module_registration_mode(
+            TARGET ${target}
+            TARGET_ID ${_gentest_target_id}
+            OUTPUT_DIR "${GENTEST_OUTPUT_DIR}"
+            TUS ${_gentest_tus}
+            TU_SOURCE_ENTRIES ${_gentest_tu_source_entries}
+            NEEDS_MODULE_SCAN ${_gentest_needs_module_scan}
+            OUT_OUTPUT_ROOT _gentest_output_root
+            OUT_OUTPUT_DIR _gentest_output_dir
+            OUT_REGISTRATION_CPP _gentest_generated_sources
+            OUT_WRAPPER_HEADERS _gentest_wrapper_headers
+            OUT_MANIFEST _gentest_artifact_manifest
+            OUT_COMPILE_CONTEXT_IDS _gentest_compile_context_ids)
+    elseif(_gentest_mode STREQUAL "header_declaration")
+        _gentest_prepare_header_declaration_mode(
+            TARGET ${target}
+            TARGET_ID ${_gentest_target_id}
+            OUTPUT_DIR "${GENTEST_OUTPUT_DIR}"
+            TUS ${_gentest_registration_scan_sources}
+            TU_SOURCE_ENTRIES ${_gentest_registration_scan_source_entries}
+            OUT_OUTPUT_ROOT _gentest_output_root
+            OUT_OUTPUT_DIR _gentest_output_dir
+            OUT_REGISTRATION_CPP _gentest_generated_sources
+            OUT_MANIFEST _gentest_artifact_manifest
+            OUT_COMPILE_CONTEXT_IDS _gentest_compile_context_ids)
+    else()
+        _gentest_prepare_tu_mode(
+            TARGET ${target}
+            TARGET_ID ${_gentest_target_id}
+            OUTPUT_DIR "${GENTEST_OUTPUT_DIR}"
+            TUS ${_gentest_tus}
+            TU_SOURCE_ENTRIES ${_gentest_tu_source_entries}
+            MODULE_NAMES ${_gentest_module_names}
+            NEEDS_MODULE_SCAN ${_gentest_needs_module_scan}
+            OUT_OUTPUT_ROOT _gentest_output_root
+            OUT_OUTPUT_DIR _gentest_output_dir
+            OUT_WRAPPER_CPP _gentest_generated_sources
+            OUT_WRAPPER_HEADERS _gentest_wrapper_headers
+            OUT_EXTRA_CPP _gentest_extra_cpp
+            OUT_ARTIFACT_MANIFEST _gentest_artifact_manifest
+            OUT_COMPILE_CONTEXT_IDS _gentest_compile_context_ids)
+    endif()
+
+    if(CMAKE_CONFIGURATION_TYPES AND NOT "${GENTEST_MOCK_AGGREGATE_MODULE_OUTPUT}" STREQUAL "")
+        _gentest_normalize_path_and_key(
+            "${GENTEST_MOCK_AGGREGATE_MODULE_OUTPUT}"
+            "${CMAKE_CURRENT_BINARY_DIR}"
+            _gentest_mock_aggregate_output_abs
+            _gentest_mock_aggregate_output_key)
+        file(RELATIVE_PATH
+            _gentest_mock_aggregate_output_rel
+            "${_gentest_output_root}"
+            "${_gentest_mock_aggregate_output_abs}")
+        if(_gentest_mock_aggregate_output_rel MATCHES "^\\.\\.([/\\\\]|$)" OR IS_ABSOLUTE "${_gentest_mock_aggregate_output_rel}")
+            message(FATAL_ERROR
+                "gentest_attach_codegen(${target}): MOCK_AGGREGATE_MODULE_OUTPUT must stay within OUTPUT_DIR for multi-config generators. "
+                "Got '${_gentest_mock_aggregate_output_abs}' outside '${_gentest_output_root}'.")
+        endif()
+        set(GENTEST_MOCK_AGGREGATE_MODULE_OUTPUT
+            "${_gentest_output_dir}/${_gentest_mock_aggregate_output_rel}")
+    endif()
+
+    set(_gentest_module_wrapper_outputs "")
+    if(_gentest_mode STREQUAL "module_mock_provider")
+        list(LENGTH _gentest_generated_sources _gentest_wrapper_count)
+        if(_gentest_wrapper_count GREATER 0)
+            math(EXPR _gentest_last_wrapper "${_gentest_wrapper_count} - 1")
+            foreach(_idx RANGE 0 ${_gentest_last_wrapper})
+                list(GET _gentest_module_names ${_idx} _gentest_module_name)
+                if(NOT _gentest_module_name STREQUAL "__gentest_no_module__")
+                    list(GET _gentest_generated_sources ${_idx} _gentest_module_wrapper_output)
+                    list(APPEND _gentest_module_wrapper_outputs "${_gentest_module_wrapper_output}")
+                endif()
+            endforeach()
+        endif()
+    endif()
+
+    set(_gentest_mock_registry "")
+    set(_gentest_mock_impl "")
+    set(_gentest_mock_registry_domain_outputs "")
+    set(_gentest_mock_impl_domain_outputs "")
+    if(NOT _gentest_mode STREQUAL "module_registration")
+        set(_gentest_mock_registry "${_gentest_output_dir}/${_gentest_target_id}_mock_registry.hpp")
+        # Generated mock provider sources include this implementation header.
+        set(_gentest_mock_impl "${_gentest_output_dir}/${_gentest_target_id}_mock_impl.hpp")
+        _gentest_make_mock_domain_output_path("${_gentest_mock_registry}" 0 "header" _gentest_mock_registry_header_domain)
+        _gentest_make_mock_domain_output_path("${_gentest_mock_impl}" 0 "header" _gentest_mock_impl_header_domain)
+        list(APPEND _gentest_mock_registry_domain_outputs "${_gentest_mock_registry_header_domain}")
+        list(APPEND _gentest_mock_impl_domain_outputs "${_gentest_mock_impl_header_domain}")
+
+        set(_gentest_mock_seen_modules "")
+        set(_gentest_mock_domain_idx 1)
+        foreach(_gentest_module_name IN LISTS _gentest_module_names)
+            if(_gentest_module_name STREQUAL "__gentest_no_module__")
+                continue()
+            endif()
+            list(FIND _gentest_mock_seen_modules "${_gentest_module_name}" _gentest_mock_seen_idx)
+            if(NOT _gentest_mock_seen_idx EQUAL -1)
+                continue()
+            endif()
+            list(APPEND _gentest_mock_seen_modules "${_gentest_module_name}")
+
+            _gentest_make_mock_domain_output_path("${_gentest_mock_registry}" ${_gentest_mock_domain_idx} "${_gentest_module_name}"
+                _gentest_mock_registry_domain)
+            _gentest_make_mock_domain_output_path("${_gentest_mock_impl}" ${_gentest_mock_domain_idx} "${_gentest_module_name}"
+                _gentest_mock_impl_domain)
+            list(APPEND _gentest_mock_registry_domain_outputs "${_gentest_mock_registry_domain}")
+            list(APPEND _gentest_mock_impl_domain_outputs "${_gentest_mock_impl_domain}")
+
+            string(MD5 _gentest_module_key "${_gentest_module_name}")
+            set(_gentest_mock_domain_registry_${_gentest_module_key} "${_gentest_mock_registry_domain}")
+            set(_gentest_mock_domain_impl_${_gentest_module_key} "${_gentest_mock_impl_domain}")
+            math(EXPR _gentest_mock_domain_idx "${_gentest_mock_domain_idx} + 1")
+        endforeach()
+    endif()
+    set(_gentest_depfile "${_gentest_output_dir}/${_gentest_target_id}.gentest.d")
+    set(_gentest_codegen_compdb_dir "")
+    set(_gentest_config_compdb "")
+    if(CMAKE_GENERATOR MATCHES "Ninja|Makefiles")
+        # Codegen reads this target's flags from compile_commands.json, which
+        # these generators only write for targets that export their commands.
+        # Do not rely on the consumer setting CMAKE_EXPORT_COMPILE_COMMANDS.
+        set_property(TARGET ${target} PROPERTY EXPORT_COMPILE_COMMANDS ON)
+    endif()
+    if(CMAKE_GENERATOR STREQUAL "Ninja Multi-Config")
+        _gentest_multi_config_compdb("${_gentest_codegen_target}" "${_gentest_codegen_executable}" _gentest_config_compdb)
+        get_filename_component(_gentest_codegen_compdb_dir "${_gentest_config_compdb}" DIRECTORY)
+    elseif(CMAKE_GENERATOR MATCHES "Ninja|Makefiles" OR EXISTS "${CMAKE_BINARY_DIR}/compile_commands.json")
+        # Depend on command contents, not CMake's configure-time timestamp.
+        # Native restat handling suppresses downstream codegen when the copy is unchanged.
+        set(_gentest_config_compdb "${_gentest_output_dir}/compdb/compile_commands.json")
+        add_custom_command(
+            OUTPUT "${_gentest_config_compdb}"
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "${_gentest_output_dir}/compdb"
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+                "${CMAKE_BINARY_DIR}/compile_commands.json" "${_gentest_config_compdb}"
+            DEPENDS "${CMAKE_BINARY_DIR}/compile_commands.json"
+            COMMENT "Updating compile commands for gentest target ${target}"
+            VERBATIM)
+        get_filename_component(_gentest_codegen_compdb_dir "${_gentest_config_compdb}" DIRECTORY)
+    else()
+        _gentest_append_synthetic_compile_context_args(_gentest_source_inspection_clang_args ${target})
+    endif()
+    if(NOT "${_gentest_codegen_compdb_dir}" STREQUAL "")
+        # Generated scan wrappers do not necessarily have their own compile
+        # database entry yet, so preserve the target dialect as a fallback.
+        _gentest_append_cxx_standard_context_arg(_gentest_source_inspection_clang_args ${target})
+    endif()
+
+    _gentest_define_codegen_rules("${target}")
 
     if(_gentest_mode STREQUAL "module_registration")
         _gentest_attach_module_registration_sources(
