@@ -3,10 +3,15 @@
 
 #include "model.hpp"
 
+#include <filesystem>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace gentest::codegen {
+
+// Select a Ninja Multi-Config database without changing the timestamp of identical output.
+bool write_filtered_compdb(const std::filesystem::path &input_dir, const std::filesystem::path &output_dir, std::string_view config);
 
 // Validate the complete generated-artifact output plan before any files are
 // written. Returns false and sets `error` for invalid slots or path collisions.

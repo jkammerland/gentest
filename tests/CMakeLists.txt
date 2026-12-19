@@ -4327,6 +4327,12 @@ _gentest_add_cmake_helper_test(
     -DTARGET_ARG=${_gentest_codegen_cross_target_arg})
 set_property(TEST gentest_generated_artifact_collision APPEND PROPERTY LABELS "codegen")
 
+_gentest_add_cmake_helper_test(
+    gentest_multi_config_compdb
+    ${PROJECT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckMultiConfigCompdb.cmake
+    "cmake;codegen;multiconfig")
+
 gentest_add_fixture_prefix_test(
     CLANG
     gentest_multi_config_explicit_mock_late_link

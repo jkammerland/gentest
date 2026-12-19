@@ -3999,6 +3999,7 @@ enum class MockPhaseCommand {
 struct ParsedArguments {
     CollectorOptions                   options;
     std::optional<std::string>         explicit_host_clang_path;
+    std::optional<std::string>         filter_compdb;
     MockPhaseCommand                   mock_phase                           = MockPhaseCommand::None;
     bool                               inspect_source                       = false;
     bool                               removed_output_requested             = false;
@@ -4050,6 +4051,8 @@ ParsedArguments parse_arguments(int argc, const char **argv) {
                                                         llvm::cl::Hidden, llvm::cl::cat(category)};
     static llvm::cl::opt<std::string> compdb_option{"compdb", llvm::cl::desc("Directory containing compile_commands.json"),
                                                     llvm::cl::init(""), llvm::cl::cat(category)};
+    static llvm::cl::opt<std::string> filter_compdb_option{
+        "filter-compdb", llvm::cl::desc("Write the selected Ninja configuration from --compdb to --output-dir"), llvm::cl::cat(category)};
     static llvm::cl::opt<std::string> source_root_option{
         "source-root", llvm::cl::desc("Source root used to emit stable relative paths in gentest::Case.file"), llvm::cl::init(""),
         llvm::cl::cat(category)};
@@ -4325,10 +4328,11 @@ ParsedArguments parse_arguments(int argc, const char **argv) {
     }
     const auto no_include_sources_env = get_env_value("GENTEST_NO_INCLUDE_SOURCES");
     return ParsedArguments{
-        .options                    = std::move(opts),
-        .explicit_host_clang_path   = std::move(explicit_host_clang_path),
-        .mock_phase                 = mock_phase,
-        .inspect_source             = inspect_source_option.getValue(),
+        .options                  = std::move(opts),
+        .explicit_host_clang_path = std::move(explicit_host_clang_path),
+        .filter_compdb  = filter_compdb_option.getNumOccurrences() ? std::optional{filter_compdb_option.getValue()} : std::nullopt,
+        .mock_phase     = mock_phase,
+        .inspect_source = inspect_source_option.getValue(),
         .removed_output_requested   = output_option.getNumOccurrences() != 0,
         .removed_template_requested = template_option.getNumOccurrences() != 0,
         .removed_no_include_sources_requested =
@@ -4446,6 +4450,16 @@ int run_codegen_tool(int argc, const char **argv) {
             "gentest_codegen: --no-include-sources/GENTEST_NO_INCLUDE_SOURCES was removed with legacy manifest mode in gentest 2.0.0; "
             "gentest compiles your source files separately from the generated registration files\n");
         return 1;
+    }
+    if (parsed_arguments.filter_compdb) {
+        if (parsed_arguments.filter_compdb->empty() || !options.compilation_database || options.tu_output_dir.empty()) {
+            gentest::codegen::log_err_raw("gentest_codegen: --filter-compdb requires a configuration, --compdb and --output-dir\n");
+            return 1;
+        }
+        return gentest::codegen::write_filtered_compdb(*options.compilation_database, options.tu_output_dir,
+                                                       *parsed_arguments.filter_compdb)
+                   ? 0
+                   : 1;
     }
     diagnose_missing_mock_phase_manifest(parsed_arguments.mock_phase, options);
     if (parsed_arguments.inspect_source) {
