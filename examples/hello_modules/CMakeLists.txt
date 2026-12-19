@@ -16,7 +16,7 @@ if(NOT _gentest_module_sets)
         "examples/hello_modules requires gentest to be installed with -DGENTEST_ENABLE_PUBLIC_MODULES=ON")
 endif()
 
-add_executable(gentest_hello_modules cases_impl.cpp)
+add_executable(gentest_hello_modules)
 target_compile_features(gentest_hello_modules PRIVATE cxx_std_20)
 target_sources(gentest_hello_modules
     PRIVATE
@@ -28,6 +28,5 @@ target_link_libraries(gentest_hello_modules PRIVATE
 
 gentest_attach_codegen(gentest_hello_modules
     MODULE_REGISTRATION
-    FILE_SET module_cases
-    OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/gentest_codegen")
+    FILE_SET module_cases)
 gentest_discover_tests(gentest_hello_modules)

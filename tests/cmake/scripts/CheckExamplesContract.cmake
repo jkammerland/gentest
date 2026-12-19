@@ -15,7 +15,6 @@ set(_hello_cases "${SOURCE_DIR}/examples/hello/cases.cpp")
 set(_header_only_cmake "${SOURCE_DIR}/examples/hello_header_only/CMakeLists.txt")
 set(_header_only_cases "${SOURCE_DIR}/examples/hello_header_only/cases.hpp")
 set(_module_cmake "${SOURCE_DIR}/examples/hello_modules/CMakeLists.txt")
-set(_module_impl "${SOURCE_DIR}/examples/hello_modules/cases_impl.cpp")
 set(_module_cases "${SOURCE_DIR}/examples/hello_modules/cases.cppm")
 set(_readme "${SOURCE_DIR}/README.md")
 set(_examples_readme "${SOURCE_DIR}/examples/README.md")
@@ -29,7 +28,6 @@ foreach(_required IN ITEMS
     "${_header_only_cases}"
     "${_module_cmake}"
     "${_module_cases}"
-    "${_module_impl}"
     "${_readme}"
     "${_examples_readme}"
     "${_macos_doc}"
@@ -79,7 +77,7 @@ endforeach()
 
 foreach(_token IN ITEMS
     "find_package(gentest CONFIG REQUIRED)"
-    "add_executable(gentest_hello_modules cases_impl.cpp)"
+    "add_executable(gentest_hello_modules)"
     "CXX_MODULE_SETS"
     "FILE_SET module_cases TYPE CXX_MODULES"
     "gentest::gentest"
@@ -91,17 +89,13 @@ endforeach()
 
 foreach(_token IN ITEMS
     "export module gentest_hello_modules.cases;"
-    "void addition();"
-    "void predicate();")
-  _assert_contains("${_module_cases}" "${_token}" "module example declaration")
-endforeach()
-
-foreach(_token IN ITEMS
-    "module gentest_hello_modules.cases;"
-    "import gentest.assertions;"
+    "import gentest;"
+    "export namespace hello_modules {"
+    "[[gentest::test]]\nvoid addition() {"
+    "[[gentest::test]]\nvoid predicate() {"
     "EXPECT_EQ"
     "EXPECT_TRUE")
-  _assert_contains("${_module_impl}" "${_token}" "module example implementation")
+  _assert_contains("${_module_cases}" "${_token}" "single-file module example")
 endforeach()
 
 # Anchor tokens to the per-example link/path syntax so a substring of one

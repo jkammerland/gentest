@@ -187,9 +187,8 @@ edit. For these two suites, gentest built faster from scratch with headers.
 
 [Test implementations](scripts/bench_case_layout_scale.py#L91-L180) · [Module setup](scripts/bench_frameworks.py) · [Reproduce benchmark](docs/developer_build_measurements.md#compare-frameworks-with-headers-and-modules)
 
-To keep registration out of everyday rebuilds, put test bodies in
-[separate source files](examples/declaration_headers/) or
-[module implementation units](docs/modules.md).
+The gentest benchmarks keep test bodies in separate files so an assertion
+edit skips registration.
 
 <details>
 <summary>C++20 headers only · Clean builds by suite size</summary>
@@ -225,9 +224,6 @@ This suite includes fixtures, coroutines, matchers, benchmarks and jitter tests.
 ![C++23 · 336 gentest cases. Named modules with import std versus headers. Median seconds for one edit 1.16 vs 2.35, all files 3.10 vs 6.98, one rename 1.88 vs 4.51, a clean build 8.26 vs 17.34.](docs/images/module-build-times.svg)
 
 [Test implementation](scripts/bench_workloads/native_suite/definitions.in) · [Reproduce benchmark](docs/developer_build_measurements.md#compare-headers-named-modules-and-import-std)
-
-Both layouts keep test bodies separate from declarations. See the
-[module example](examples/hello_modules) and [setup guide](docs/modules.md).
 
 ## Documentation
 
