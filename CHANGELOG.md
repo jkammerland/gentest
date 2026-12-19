@@ -1,5 +1,39 @@
 # Changelog
 
+## 2.5.0 - 2026-12-19
+
+### Added
+
+- [Bazel mocks](docs/buildsystems/bazel.md#mocks) accept `support_hdrs` to
+  list the headers included by mock definitions. Omit it to keep automatic
+  discovery (#467).
+
+### Changed
+
+- Including `gentest/test.h` pulls in fewer headers. For the full notifier
+  and watchdog APIs, include `gentest/notification.h` (#463).
+- Ninja Multi-Config builds filter compile commands once per configuration
+  across test targets (#462).
+- Code generation reuses source paths when grouping tests for registration
+  (#464).
+- Jitter tests release raw samples after reporting each case, reducing peak
+  memory use in suites with many cases (#465).
+- The async runner handles completed tests without repeatedly scanning
+  the entire group (#466).
+
+### Fixed
+
+- Header registration ignores imports in inactive preprocessor branches,
+  including conditions set by configuration headers (#461).
+- Code generation detects duplicate test names even when both declarations
+  appear on the same source line (#460).
+- Fail-fast cancellation preserves completed async results when a worker
+  releases its test context (#466).
+- Bazel mock generation preserves nested public header paths (#467).
+- Codegen parallelism checks run fresh scans with the requested worker
+  counts. Build benchmarks reject counts that disagree with the CMake
+  configuration (#459).
+
 ## 2.4.0 - 2026-12-18
 
 ### Added
