@@ -37,7 +37,8 @@ void emplace_matrix() {
 
 // Fixtures can be per-test, suite (this C++ namespace and its nested namespaces),
 // or global (all namespaces when declared at global scope).
-// Suite and global fixtures last for one run, including --repeat.
+// --repeat reuses the same suite and global fixtures across iterations.
+// Running the test executable again creates fresh fixtures.
 struct [[gentest::fixture(suite)]] SharedValues {
     std::vector<int> values;
 };
