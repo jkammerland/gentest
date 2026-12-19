@@ -207,7 +207,7 @@ edit. For these two suites, gentest built faster from scratch with headers.
 
 ![C++23 · 5,000 equality tests. Median seconds for one assertion edit and a clean build. gentest (modules) 0.48 and 4.51, gentest (headers) 1.36 and 2.68, doctest (headers) 2.20 and 2.42, Catch2 (headers) 2.56 and 2.74, Boost.UT (modules) 2.56 and 6.80, Boost.UT (headers) 3.73 and 5.74, GoogleTest (headers) 7.30 and 7.94.](docs/images/framework-build-times.svg)
 
-[Test implementations](scripts/bench_case_layout_scale.py#L91-L180) · [Module setup](scripts/bench_frameworks.py) · [Reproduce benchmark](docs/developer_build_measurements.md#compare-frameworks-with-headers-and-modules)
+[Test implementations](scripts/bench_workloads/equality_suite/) · [Module setup](scripts/bench_frameworks.py) · [Reproduce benchmark](docs/developer_build_measurements.md#compare-frameworks-with-headers-and-modules)
 
 The gentest benchmarks keep test bodies in separate files so an assertion
 edit skips registration.
@@ -223,9 +223,10 @@ edit skips registration.
 
 This [separate comparison](docs/developer_build_measurements.md#compare-consumer-builds-with-prebuilt-tools)
 shows median times over five runs with Clang 23, libstdc++ and eight Ninja jobs.
-We used the installed gentest package with `assertions.h`. Each clean build
-compiled eight test files and eight freshly generated registration files. The
-generator could reuse its cached list of tests for unchanged headers.
+We used the installed gentest package with `assertions.h`. Clean builds
+compiled the [equality tests](scripts/bench_workloads/equality_suite/) and
+freshly generated registration files. The generator could reuse its cached
+list of tests for unchanged headers.
 
 </details>
 
@@ -240,12 +241,12 @@ string and container comparisons, exception checks and substring matchers.
 
 ### Editing multiple files in a gentest suite
 
-Across 24 test files, modules cut clean build time by more than half.
 This suite includes fixtures, coroutines, matchers, benchmarks and jitter tests.
+Switching from headers to named modules cut clean build time by more than half.
 
 ![C++23 · 336 gentest cases. Named modules with import std versus headers. Median seconds for one edit 1.16 vs 2.35, all files 3.10 vs 6.98, one rename 1.88 vs 4.51, a clean build 8.26 vs 17.34.](docs/images/module-build-times.svg)
 
-[Test implementation](scripts/bench_workloads/native_suite/definitions.in) · [Reproduce benchmark](docs/developer_build_measurements.md#compare-headers-named-modules-and-import-std)
+[Test implementations](scripts/bench_workloads/native_suite/) · [Reproduce benchmark](docs/developer_build_measurements.md#compare-headers-named-modules-and-import-std)
 
 ## Documentation
 

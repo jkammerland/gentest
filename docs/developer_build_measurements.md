@@ -58,9 +58,8 @@ CTest time for each scenario, and the median time for the first build and test r
 
 ## The workload
 
-The workload in `scripts/bench_workloads/developer_cycle/` is a small CMake
-project with ordinary headers and three source files (`cases.cpp`,
-`fixtures.cpp`, `mock_cases.cpp`). Its nine cases cover a table of boundary
+The [example project](../scripts/bench_workloads/developer_cycle/) uses CMake
+and ordinary headers. Its nine cases cover a table of boundary
 rows, a template type matrix, local fixtures, a shared suite fixture and a
 generated mock (`gentest_add_mocks()`). Every case checks an expected result
 that the workload states independently. `gentest_discover_tests()` makes each
@@ -78,7 +77,7 @@ Each sample runs these scenarios in order. The edits accumulate.
 | `body_edit` | Change an out-of-line case body from `6 + 8` to `5 + 9`; the expected value `14` stays. | 9 |
 | `added_case` | Add an annotated declaration to the header and its out-of-line definition. | 10 |
 | `added_row` | Add the row `(50, 50)` to the row table. | 11 |
-| `production_header_edit` | Rewrite the shared production header from `std::clamp` to the equivalent `std::min`/`std::max`. All three source files and the mock definitions header include it. | 11 |
+| `production_header_edit` | Rewrite the shared production header from `std::clamp` to the equivalent `std::min`/`std::max`. All test sources and the mock definitions header include it. | 11 |
 
 The `cold` scenario records separate wall times for configuration, each
 build step and CTest. Their sum is `adoption_seconds`. The later
@@ -174,20 +173,20 @@ python3 scripts/bench_frameworks.py \
 If you built the host generator separately, pass its path to `--codegen`.
 
 The [benchmark](../scripts/bench_frameworks.py) rotates the build order for
-the [equality tests](../scripts/bench_case_layout_scale.py#L91-L180) and
-[mixed tests](#compare-mixed-test-suites). Each sample starts with a fresh
-build directory. Ninja times include compilation and linking, plus discovery
-and code generation for gentest. Configuration and test execution happen
-outside the timer.
+the [equality tests](../scripts/bench_workloads/equality_suite/) and
+[mixed tests](../scripts/bench_workloads/mixed_suite/). Each sample starts
+with a fresh build directory. Ninja times include compilation and linking,
+plus discovery and code generation for gentest. Configuration and test
+execution happen outside the timer.
 
 - **Headers** use the framework and standard library headers. gentest scans
   declarations in headers and compiles the test bodies separately.
 - **Modules** build the framework and standard library modules during the
   clean build. gentest exports declarations and imports `gentest` and `std`
-  in implementation units. With eight test files, generated registration
-  files import the test modules and include runtime headers. Boost.UT re-exports `std` from
-  `boost.ut`. Both module variants include `<cstdio>` in the mixed suite to
-  report which inputs ran.
+  in implementation units. With the settings above, generated registration
+  files import the test modules and include runtime headers. Boost.UT
+  re-exports `std` from `boost.ut`. Both module variants include `<cstdio>`
+  in the mixed suite to report which inputs ran.
 - **Runners** are prebuilt except for Boost.UT, whose entry point compiles
   with the tests in both modes so it uses the same registry.
 
@@ -198,10 +197,11 @@ medians in `median_s` and individual timings in `samples`.
 
 ## Compare consumer builds with prebuilt tools
 
-For the C++20 header comparison, install gentest with its generator and
-set `GENTEST_PREFIX` to the install directory. Install GoogleTest 1.17.0
-with its pkg-config files. Make fmt,
-Catch2 3.16.1 and Boost.UT 2.3.1 visible to CMake. The script fetches doctest.
+To compare the [equality tests](../scripts/bench_workloads/equality_suite/)
+with C++20 headers, install gentest with its generator and set `GENTEST_PREFIX`
+to the install directory. Install GoogleTest 1.17.0 with its pkg-config files.
+Make fmt, Catch2 3.16.1 and Boost.UT 2.3.1 visible to CMake.
+The script fetches doctest.
 
 For a source checkout, replace `--gentest-prefix "$GENTEST_PREFIX"` with
 `--from-source`. This builds gentest before timing. To measure that build
@@ -387,7 +387,7 @@ python3 scripts/bench_native_suite.py \
 ```
 
 If you built the host generator separately, point `--codegen` at that binary.
-Each group uses the [same declarations and bodies](../scripts/bench_workloads/native_suite)
+Each group uses the [same declarations and bodies](../scripts/bench_workloads/native_suite/)
 for 12 tests, a benchmark and a jitter case. The tests cover parameters,
 a suite fixture, a coroutine, exceptions, assertions and matchers.
 
@@ -427,8 +427,8 @@ object counts and summed action times. Parallel actions overlap.
 
 Use the Linux toolchain and installed package from the C++23 comparison
 above. The [project](../scripts/bench_workloads/module_targets) builds ten
-executables from the mixed test workload. Each has two implementation
-files and shares a fixture definition with the other executables.
+executables from the [mixed tests](../scripts/bench_workloads/mixed_suite/).
+They all share a fixture definition.
 
 ```bash
 export CXX=clang++
