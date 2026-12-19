@@ -4,6 +4,7 @@
 // components to describe parsed attributes and tests.
 #pragma once
 
+#include <compare>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -62,6 +63,8 @@ struct FreeFixtureUse {
     std::string  registry_name; // canonical runtime identity; empty means type_name
     FixtureScope scope = FixtureScope::Local;
     std::string  suite_name; // only for suite fixtures
+
+    auto operator<=>(const FreeFixtureUse &) const = default;
 };
 
 enum class FreeCallArgKind {
@@ -75,6 +78,8 @@ struct FreeCallArg {
     std::size_t fixture_index = 0;
     // C++ expression string when kind == Value.
     std::string value_expression;
+
+    auto operator<=>(const FreeCallArg &) const = default;
 };
 
 struct FixtureDeclInfo {
@@ -92,7 +97,7 @@ struct FixtureDeclInfo {
     // Internal identities for deterministic header-declaration merging.
     std::string declaration_site_key;
     std::string entity_key;
-    std::string semantic_fingerprint;
+    unsigned    odr_hash = 0;
     std::string scan_context;
     // Header paired with the selected owning scan context. `filename` may be
     // replaced by the canonical metadata site during serial merge.
@@ -230,7 +235,8 @@ struct TestCaseInfo {
     // Internal identities for deterministic header-declaration merging.
     std::string declaration_site_key;
     std::string entity_key;
-    std::string semantic_fingerprint;
+    std::string canonical_signature;
+    unsigned    linkage = 0;
     std::string scan_context;
     std::size_t scan_slot = 0;
     // Authored headers that must be included under the selected occurrence's

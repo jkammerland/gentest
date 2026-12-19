@@ -68,7 +68,8 @@ std::string source_file_identity(const SourceManager &sm, SourceLocation locatio
         const auto uid = entry->getUniqueID();
         return fmt::format("{}:{}", uid.getDevice(), uid.getFile());
     }
-    return sm.getFilename(file_location).str();
+    const auto filename = sm.getFilename(file_location);
+    return fmt::format("path:{}:{}", filename.size(), filename.str());
 }
 
 std::string source_location_identity(const SourceManager &sm, SourceLocation location) {
@@ -190,9 +191,10 @@ bool is_reachable_from_importer(const NamedDecl &decl, const NamedDecl &importer
 std::string stable_entity_identity(const NamedDecl &decl) {
     llvm::SmallString<256> usr;
     if (!clang::index::generateUSRForDecl(&decl, usr)) {
-        return fmt::format("usr:{}|module:{}", std::string_view(usr.data(), usr.size()), owning_module_identity(decl));
+        return fmt::format("usr:{}:{}{}", usr.size(), std::string_view(usr.data(), usr.size()), owning_module_identity(decl));
     }
-    return fmt::format("fallback:{}|module:{}", decl.getQualifiedNameAsString(), owning_module_identity(decl));
+    const auto name = decl.getQualifiedNameAsString();
+    return fmt::format("fallback:{}:{}{}", name.size(), name, owning_module_identity(decl));
 }
 
 bool ends_with_ci(llvm::StringRef text, llvm::StringRef suffix) {
@@ -1718,47 +1720,10 @@ void TestCaseCollector::run(const MatchFinder::MatchResult &result) {
             info.fixture_qualified_name = fixture_ctx->qualified_name;
             info.fixture_lifetime       = fixture_ctx->lifetime;
         }
-        info.semantic_fingerprint =
-            fmt::format("signature:{}|linkage:{}|module:{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}", canonical_signature,
-                        static_cast<int>(func->getFormalLinkage()), owning_module_identity(*func), info.qualified_name, info.display_name,
-                        info.base_name, info.suite_name, info.call_arguments, info.fixture_qualified_name,
-                        static_cast<int>(info.fixture_lifetime), info.is_benchmark, info.is_jitter, info.is_baseline, info.returns_value,
-                        info.returns_async, info.items_per_call, info.should_skip, info.skip_reason, info.owner);
-        info.semantic_fingerprint +=
-            fmt::format("|bench-once:{}|bench-supplied:{}|bench-warmup:{}", info.benchmark.once, info.benchmark.supplied_time,
-                        info.benchmark.warmup_epochs ? std::to_string(*info.benchmark.warmup_epochs) : "default");
-        for (auto index : inline_namespace_indices)
-            info.semantic_fingerprint += fmt::format("|inline-namespace:{}", index);
-        info.semantic_fingerprint += fmt::format("|death:{}", info.is_death);
-        if (info.is_death) {
-            info.semantic_fingerprint +=
-                fmt::format("|death-parameters:{}:{}", death_parameters.template_parameters, death_parameters.declarations);
-        }
-        // Length framing keeps punctuation in labels distinct from metadata separators.
-        for (const auto &tag : info.tags) {
-            info.semantic_fingerprint += fmt::format("|tag:{}:{}", tag.size(), tag);
-        }
-        for (const auto &requirement : info.requirements) {
-            info.semantic_fingerprint += "|requirement:" + requirement;
-        }
-        for (const auto &template_arg : info.template_args) {
-            info.semantic_fingerprint += "|template:" + template_arg;
-        }
-        for (const auto &fixture_type : info.free_fixture_types) {
-            info.semantic_fingerprint += "|fixture:" + fixture_type;
-        }
-        for (const auto &fixture_type : info.free_fixture_emit_types) {
-            info.semantic_fingerprint += "|fixture-emit:" + fixture_type;
-        }
-        for (const auto &fixture_entity : info.free_fixture_entity_keys) {
-            info.semantic_fingerprint += "|fixture-entity:" + fixture_entity;
-        }
-        for (const auto required_scope : info.free_fixture_required_scopes) {
-            info.semantic_fingerprint +=
-                required_scope.has_value() ? fmt::format("|fixture-scope:{}", static_cast<int>(*required_scope)) : "|fixture-scope:local";
-        }
-        std::string key = info.qualified_name + "#" + info.display_name + "@" + info.filename + ":" + std::to_string(info.line);
-        if (seen_.insert(key).second)
+        info.canonical_signature = canonical_signature;
+        info.linkage             = static_cast<unsigned>(func->getFormalLinkage());
+
+        if (seen_.emplace(info.qualified_name, info.display_name, info.declaration_site_key).second)
             out_.push_back(std::move(info));
     };
 
@@ -2523,9 +2488,7 @@ void FixtureDeclCollector::run(const MatchFinder::MatchResult &result) {
         info.entity_key                = stable_entity_identity(*record);
         ODRHash odr_hash;
         odr_hash.AddCXXRecordDecl(record);
-        info.semantic_fingerprint = fmt::format("entity:{}|odr:{}|module:{}|{}|{}|{}|{}", info.entity_key, odr_hash.CalculateHash(),
-                                                owning_module_identity(*record), info.qualified_name, info.suite_name,
-                                                static_cast<int>(info.scope), info.base_name);
+        info.odr_hash = odr_hash.CalculateHash();
     }
     out_.push_back(std::move(info));
 }

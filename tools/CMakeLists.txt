@@ -59,6 +59,7 @@ add_executable(gentest_codegen
     src/main.cpp
     src/parse_core.cpp
     src/parse.cpp
+    src/declaration_merge.cpp
     src/discovery.cpp
     src/discovery_cache.cpp
     src/module_cache.cpp

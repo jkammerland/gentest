@@ -6,6 +6,7 @@
 
 #include <clang/ASTMatchers/ASTMatchFinder.h>
 #include <set>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -33,9 +34,9 @@ class TestCaseCollector : public clang::ast_matchers::MatchFinder::MatchCallback
     bool                       allow_includes_                  = false;
     bool                       header_declaration_registration_ = false;
     bool                       module_importer_registration_    = false;
-    // Dedup emitted test cases by a composite key (qualified + display + file:line)
-    std::set<std::string> seen_;
-    mutable bool          had_error_ = false;
+    // Keep distinct declarations even if they share a source line.
+    std::set<std::tuple<std::string, std::string, std::string>> seen_;
+    mutable bool                                                had_error_ = false;
     // Namespaces whose attributes this collector has already validated.
     std::unordered_set<const clang::NamespaceDecl *> validated_namespaces_;
     // Enforce unique final base names (suite_path/base), before decorations
