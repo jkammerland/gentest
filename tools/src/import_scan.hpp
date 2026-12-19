@@ -12,8 +12,8 @@ class Preprocessor;
 
 namespace gentest::codegen {
 
-// Header registration checks imports in Clang's existing discovery pass.
-void reject_header_imports(clang::Preprocessor &preprocessor);
+// Reject unsupported imports during the existing discovery pass.
+void reject_named_imports(clang::Preprocessor &preprocessor, std::string_view message);
 
 // Module builds need provider names before Clang can load their PCMs.
 std::vector<std::string> parse_imported_named_modules_from_source(const std::filesystem::path &path, std::string_view current_module_name,

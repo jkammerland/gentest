@@ -1594,10 +1594,10 @@ void register_codegen_matchers(MatchFinder &finder, TestCaseCollector &test_coll
 class MatchFinderAction final : public clang::ASTFrontendAction {
   public:
     MatchFinderAction(clang::ast_matchers::MatchFinder &finder, std::vector<std::string> &dependencies, bool allow_includes,
-                      bool allow_mock_includes, bool fallback_header, bool header_registration, MockUsageCollector *mock_collector,
+                      bool allow_mock_includes, bool fallback_header, std::string_view import_error, MockUsageCollector *mock_collector,
                       gentest::codegen::DiscoveryCache *cache = nullptr)
         : finder_(finder), dependencies_(dependencies), allow_includes_(allow_includes), allow_mock_includes_(allow_mock_includes),
-          fallback_header_(fallback_header), header_registration_(header_registration), mock_collector_(mock_collector), cache_(cache) {}
+          fallback_header_(fallback_header), import_error_(import_error), mock_collector_(mock_collector), cache_(cache) {}
 
     bool PrepareToExecuteAction(clang::CompilerInstance &compiler) override {
         if (fallback_header_) {
@@ -1612,8 +1612,8 @@ class MatchFinderAction final : public clang::ASTFrontendAction {
         // by ScopedTraversalASTConsumer, independently of semantic analysis.
         if (cache_)
             cache_->observe(compiler);
-        if (header_registration_)
-            gentest::codegen::reject_header_imports(compiler.getPreprocessor());
+        if (!import_error_.empty())
+            gentest::codegen::reject_named_imports(compiler.getPreprocessor(), import_error_);
         compiler.getPreprocessor().addPPCallbacks(std::make_unique<DependencyRecorder>(compiler.getSourceManager(), dependencies_));
         const std::string normalized = normalize_dependency_path(input_file.str());
         if (!normalized.empty()) {
@@ -1630,22 +1630,22 @@ class MatchFinderAction final : public clang::ASTFrontendAction {
     bool                              allow_includes_      = false;
     bool                              allow_mock_includes_ = false;
     bool                              fallback_header_     = false;
-    bool                              header_registration_ = false;
-    MockUsageCollector               *mock_collector_      = nullptr;
+    std::string_view                  import_error_;
+    MockUsageCollector               *mock_collector_ = nullptr;
     gentest::codegen::DiscoveryCache *cache_;
 };
 
 class MatchFinderActionFactory final : public clang::tooling::FrontendActionFactory {
   public:
     MatchFinderActionFactory(clang::ast_matchers::MatchFinder &finder, std::vector<std::string> &dependencies, bool allow_includes,
-                             bool allow_mock_includes, bool fallback_header, bool header_registration, MockUsageCollector *mock_collector,
-                             gentest::codegen::DiscoveryCache *cache = nullptr)
+                             bool allow_mock_includes, bool fallback_header, std::string_view import_error,
+                             MockUsageCollector *mock_collector, gentest::codegen::DiscoveryCache *cache = nullptr)
         : finder_(finder), dependencies_(dependencies), allow_includes_(allow_includes), allow_mock_includes_(allow_mock_includes),
-          fallback_header_(fallback_header), header_registration_(header_registration), mock_collector_(mock_collector), cache_(cache) {}
+          fallback_header_(fallback_header), import_error_(import_error), mock_collector_(mock_collector), cache_(cache) {}
 
     std::unique_ptr<clang::FrontendAction> create() override {
         return std::make_unique<MatchFinderAction>(finder_, dependencies_, allow_includes_, allow_mock_includes_, fallback_header_,
-                                                   header_registration_, mock_collector_, cache_);
+                                                   import_error_, mock_collector_, cache_);
     }
 
   private:
@@ -1654,8 +1654,8 @@ class MatchFinderActionFactory final : public clang::tooling::FrontendActionFact
     bool                              allow_includes_      = false;
     bool                              allow_mock_includes_ = false;
     bool                              fallback_header_     = false;
-    bool                              header_registration_ = false;
-    MockUsageCollector               *mock_collector_      = nullptr;
+    std::string_view                  import_error_;
+    MockUsageCollector               *mock_collector_ = nullptr;
     gentest::codegen::DiscoveryCache *cache_;
 };
 
@@ -5190,56 +5190,31 @@ int run_codegen_tool(int argc, const char **argv) {
                 return 1;
             }
         }
-
-        // Header registrations need no dependency pre-scan. Check imports
-        // using the active preprocessor during declaration discovery.
-        for (std::size_t idx = 0; !options.header_declaration_registration && idx < options.sources.size(); ++idx) {
-            std::string current_module_name;
-            if (const auto module_it =
-                    std::ranges::find_if(named_module_sources, [&](const NamedModuleSourceInfo &info) { return info.source_index == idx; });
-                module_it != named_module_sources.end()) {
-                current_module_name = module_it->module_name;
-            }
-            auto imports = parse_imported_named_modules_from_source(
-                options.sources[idx], current_module_name, scan_include_search_paths[idx],
-                std::span<const std::string>(scan_command_lines[idx].data(), scan_command_lines[idx].size()));
-            if (const auto wrapped_source = resolve_wrapped_source_from_codegen_shim(options.sources[idx]); wrapped_source.has_value()) {
-                auto wrapped_imports = parse_imported_named_modules_from_source(
-                    *wrapped_source, current_module_name, scan_include_search_paths[idx],
-                    std::span<const std::string>(scan_command_lines[idx].data(), scan_command_lines[idx].size()));
-                imports.insert(imports.end(), wrapped_imports.begin(), wrapped_imports.end());
-            }
-            std::ranges::sort(imports);
-            const auto import_tail = std::ranges::unique(imports);
-            imports.erase(import_tail.begin(), import_tail.end());
-            imported_named_modules_by_source[idx] = std::move(imports);
-            if (should_log_module_import_resolution()) {
-                gentest::codegen::log_err("gentest_codegen: source-scanned module imports for '{}':\n", options.sources[idx]);
-                for (const auto &import_name : imported_named_modules_by_source[idx]) {
-                    gentest::codegen::log_err("  {}\n", import_name);
-                }
-            }
-        }
     }
 
-    const bool source_scan_found_named_imports =
-        std::ranges::any_of(imported_named_modules_by_source, [](const auto &imports) { return !imports.empty(); });
-    if (!used_scan_deps &&
-        (!named_module_sources.empty() || (source_scan_found_named_imports && !options.header_declaration_registration))) {
+    // Without a dependency graph, named module inputs cannot be built. For
+    // ordinary inputs, report the error only if Clang sees an active import.
+    std::string import_error;
+    if (!used_scan_deps) {
         if (!scan_deps_error.empty()) {
-            gentest::codegen::log_err("gentest_codegen: failed to resolve named-module dependencies via clang-scan-deps: {}\n",
-                                      scan_deps_error);
+            import_error =
+                fmt::format("gentest_codegen: failed to resolve named-module dependencies via clang-scan-deps: {}", scan_deps_error);
         } else {
-            gentest::codegen::log_err_raw(
-                "gentest_codegen: named-module codegen requires clang-scan-deps; pass --clang-scan-deps <path> or configure the "
-                "build integration with the host LLVM scanner\n");
+            import_error = "gentest_codegen: named-module codegen requires clang-scan-deps; pass --clang-scan-deps <path> or configure the "
+                           "build integration with the host LLVM scanner";
         }
-        return 1;
-    }
-    if (!used_scan_deps && options.clang_scan_deps_executable.has_value() && !scan_deps_error.empty() && should_log_scan_deps_decisions()) {
-        gentest::codegen::log_err("gentest_codegen: info: skipping clang-scan-deps for named-module dependency discovery ({}); "
-                                  "no named modules in this run\n",
-                                  scan_deps_error);
+        if (!named_module_sources.empty()) {
+            gentest::codegen::log_err("{}\n", import_error);
+            return 1;
+        }
+        if (options.header_declaration_registration) {
+            import_error = "gentest_codegen: header registration does not support sources with active named-module imports. "
+                           "Use MODULE_REGISTRATION for tests declared in a named module.";
+        } else if (!scan_deps_error.empty() && should_log_scan_deps_decisions()) {
+            gentest::codegen::log_err("gentest_codegen: info: skipping clang-scan-deps for named-module dependency discovery ({}); "
+                                      "checking for imports during discovery\n",
+                                      scan_deps_error);
+        }
     }
 
     for (auto &module_source : named_module_sources) {
@@ -6230,7 +6205,7 @@ int run_codegen_tool(int argc, const char **argv) {
                                                     options.discover_mocks,
                                                     idx < options.scan_slot_kinds.size() &&
                                                         options.scan_slot_kinds[idx] == "fallback-header",
-                                                    options.header_declaration_registration,
+                                                    import_error,
                                                     mock_collector.has_value() ? &*mock_collector : nullptr,
                                                     cache ? &*cache : nullptr};
 
@@ -6382,7 +6357,7 @@ int run_codegen_tool(int argc, const char **argv) {
                                                 allow_includes,
                                                 options.discover_mocks,
                                                 !options.scan_slot_kinds.empty() && options.scan_slot_kinds.front() == "fallback-header",
-                                                options.header_declaration_registration,
+                                                import_error,
                                                 mock_collector.has_value() ? &*mock_collector : nullptr};
 
         const int status = tool.run(&action_factory);
