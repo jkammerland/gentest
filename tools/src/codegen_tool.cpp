@@ -187,10 +187,10 @@ bool enforce_unique_base_names(std::vector<TestCaseInfo> &cases) {
                std::tie(b.base_name, b.filename, b.line, b.display_name, b.qualified_name);
     });
 
-    std::unordered_map<std::string, std::string> first_location;
-    std::unordered_set<std::string>              reported;
-    std::vector<bool>                            keep(cases.size(), true);
-    bool                                         ok = true;
+    std::unordered_map<std::string_view, const TestCaseInfo *> first_location;
+    std::unordered_set<std::string>                            reported;
+    std::vector<bool>                                          keep(cases.size(), true);
+    bool                                                       ok = true;
 
     for (const auto idx : order) {
         const auto &c = cases[idx];
@@ -200,10 +200,10 @@ bool enforce_unique_base_names(std::vector<TestCaseInfo> &cases) {
         const std::string here = fmt::format("{}:{}", c.filename, c.line);
         auto              it   = first_location.find(c.base_name);
         if (it == first_location.end()) {
-            first_location.emplace(c.base_name, here);
+            first_location.emplace(c.base_name, &c);
             continue;
         }
-        if (it->second == here) {
+        if (it->second->declaration_site_key == c.declaration_site_key) {
             continue; // template instantiations from the same declaration
         }
         ok        = false;
@@ -211,15 +211,15 @@ bool enforce_unique_base_names(std::vector<TestCaseInfo> &cases) {
 
         const std::string report_key = fmt::format("{}\n{}", c.base_name, here);
         if (reported.insert(report_key).second) {
-            gentest::codegen::log_err("gentest_codegen: duplicate test name '{}' at {} (previously declared at {})\n", c.base_name, here,
-                                      it->second);
+            gentest::codegen::log_err("gentest_codegen: duplicate test name '{}' at {} (previously declared at {}:{})\n", c.base_name, here,
+                                      it->second->filename, it->second->line);
         }
     }
 
     // Base names can differ while the registered names collide: test("p")
     // with parameters(i, 1) and a separate test("p(1)") both register "p(1)".
     // Uniqueness is a property of the final display name.
-    std::unordered_map<std::string, std::string> first_display_location;
+    std::unordered_map<std::string_view, const TestCaseInfo *> first_display_location;
     for (const auto idx : order) {
         if (!keep[idx]) {
             continue;
@@ -231,10 +231,10 @@ bool enforce_unique_base_names(std::vector<TestCaseInfo> &cases) {
         const std::string here = fmt::format("{}:{}", c.filename, c.line);
         auto              it   = first_display_location.find(c.display_name);
         if (it == first_display_location.end()) {
-            first_display_location.emplace(c.display_name, here);
+            first_display_location.emplace(c.display_name, &c);
             continue;
         }
-        if (it->second == here) {
+        if (it->second->declaration_site_key == c.declaration_site_key) {
             continue; // the same declaration seen through more than one scan slot
         }
         ok        = false;
@@ -242,8 +242,8 @@ bool enforce_unique_base_names(std::vector<TestCaseInfo> &cases) {
 
         const std::string report_key = fmt::format("display\n{}\n{}", c.display_name, here);
         if (reported.insert(report_key).second) {
-            gentest::codegen::log_err("gentest_codegen: duplicate test name '{}' at {} (previously declared at {})\n", c.display_name, here,
-                                      it->second);
+            gentest::codegen::log_err("gentest_codegen: duplicate test name '{}' at {} (previously declared at {}:{})\n", c.display_name,
+                                      here, it->second->filename, it->second->line);
         }
     }
 

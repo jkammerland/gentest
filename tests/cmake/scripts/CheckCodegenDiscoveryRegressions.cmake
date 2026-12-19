@@ -373,6 +373,18 @@ template <typename T> [[using gentest: test("unresolved"), template(T, Box<int>)
 ]=])
   _gentest_cdr_expect_failure("unresolvable fixture binding" "cannot use template binding 'Box<int>' as the fixture type")
 elseif(SCENARIO STREQUAL "display_name_uniqueness")
+  # Source coordinates for the diagnostic can coincide for distinct declarations.
+  _gentest_cdr_scan(same_line CODEGEN_ARGS --quiet-clang CONTENT [=[
+struct Fixture {};
+[[gentest::test]] void f(); [[gentest::test]] void f(Fixture &);
+]=])
+  _gentest_cdr_expect_failure("same-line overloads" "duplicate test name 'f'")
+
+  _gentest_cdr_scan(same_line_display CODEGEN_ARGS --quiet-clang CONTENT [=[
+[[using gentest: test("p"), parameters(i, 1, 2)]] void p(int i); [[gentest::test("p(1)")]] void q();
+]=])
+  _gentest_cdr_expect_failure("same-line display name" "duplicate test name 'p(1)'")
+
   # Registered names must be unique even when the base names differ.
   _gentest_cdr_scan(collision CODEGEN_ARGS --quiet-clang CONTENT [=[
 #pragma once
