@@ -75,7 +75,7 @@ In `cases.hpp`, include the generated header and use the alias from
 
 using namespace gentest::asserts;
 
-[[using gentest: test("clock/seconds_until")]]
+[[gentest::test]]
 inline void seconds_until_deadline() {
     app::mocks::ClockMock clock;
     EXPECT_CALL(clock, now).returns(100);
@@ -84,7 +84,7 @@ inline void seconds_until_deadline() {
 }
 ```
 
-Build against your gentest install and run `clock/seconds_until`.
+Build and run the test against your gentest install.
 
 ```bash
 cmake -S . \
@@ -326,7 +326,7 @@ With `using SinkMock = gentest::mock<app::Sink>;` in namespace `app::mocks` and
 #include "public/sink_mocks.hpp"
 #include "sink.hpp"
 
-[[using gentest: test("sink/emit")]]
+[[gentest::test]]
 inline void emit_scales_then_writes() {
     app::mocks::SinkMock sink;
     EXPECT_CALL(sink, scale).with(7).returns(70);

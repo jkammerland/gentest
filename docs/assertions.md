@@ -191,7 +191,7 @@ using namespace gentest::asserts;
 
 export namespace exceptions {
 
-[[using gentest: test("callables")]]
+[[gentest::test]]
 void callables() {
     EXPECT_THROW<std::runtime_error>([] { throw std::runtime_error("boom"); });
     EXPECT_NO_THROW([] {});
@@ -374,7 +374,7 @@ Use the `skip` attribute to skip a case before it starts.
 
 namespace outcomes {
 
-[[using gentest: test("vendor_driver"), skip("needs the vendor driver")]]
+[[using gentest: test, skip("needs the vendor driver")]]
 inline void vendor_driver() {}
 
 } // namespace outcomes

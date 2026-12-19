@@ -35,15 +35,15 @@ struct [[gentest::fixture(suite)]] Server : AsyncFixtureSetup {
     }
 };
 
-[[gentest::test("local_connection")]]
-inline auto localConnection(Connection &connection, Server &server) -> awaitable<> {
+[[gentest::test]]
+inline auto local_connection(Connection &connection, Server &server) -> awaitable<> {
     EXPECT_TRUE(connection.connected);
     EXPECT_EQ(server.port, 8080);
     co_return;
 }
 
-[[gentest::test("shared_server")]]
-inline auto sharedServer(Server &server) -> awaitable<> {
+[[gentest::test]]
+inline auto shared_server(Server &server) -> awaitable<> {
     co_await yield();
     EXPECT_EQ(server.port, 8080);
 }

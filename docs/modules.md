@@ -32,8 +32,7 @@ for builds that can fall back to headers on unsupported toolchains.
 
 ## Quick start
 
-Create these two files in an empty directory. CTest will discover
-`demo/addition` and `demo/fixture`.
+Create these two files in an empty directory.
 
 `CMakeLists.txt`:
 
@@ -63,7 +62,8 @@ gentest_attach_codegen(my_tests
 gentest_discover_tests(my_tests)
 ```
 
-`cases.cppm`:
+In `cases.cppm`, the second test takes a `Counter&` parameter. gentest
+creates the [fixture](fixtures.md) and calls `setUp()` before running the test.
 
 ```cpp
 export module my.tests;
@@ -74,18 +74,18 @@ using namespace gentest::asserts;
 
 export namespace demo {
 
+[[gentest::test]]
+void addition() {
+    EXPECT_EQ(2 + 2, 4);
+}
+
 struct Counter : gentest::FixtureSetup {
     void setUp() override { value = 7; }
     int value = 0;
 };
 
 [[gentest::test]]
-void addition() {
-    EXPECT_EQ(2 + 2, 4);
-}
-
-[[gentest::test("fixture")]]
-void uses_fixture(Counter& counter) {
+void counter_starts_at_seven(Counter &counter) {
     EXPECT_EQ(counter.value, 7);
 }
 
@@ -275,8 +275,8 @@ using namespace gentest::asserts;
 
 export namespace demo {
 
-[[using gentest: test("mock")]]
-void uses_mock() {
+[[gentest::test]]
+void compute_returns_nine() {
     demo::mocks::ServiceMock service;
     gentest::expect(service, &demo::Service::compute).times(1).with(3).returns(9);
 

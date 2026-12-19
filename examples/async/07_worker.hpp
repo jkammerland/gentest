@@ -123,16 +123,16 @@ struct [[gentest::fixture(suite)]] Infrastructure {
     Loop loop;
 };
 
-[[gentest::test("callback_value_on_runner")]]
-inline auto callbackValueOnRunner(Infrastructure &infrastructure) -> awaitable<> {
+[[gentest::test]]
+inline auto callback_value_on_runner(Infrastructure &infrastructure) -> awaitable<> {
     const auto runner = std::this_thread::get_id();
     auto       value  = co_await Read{infrastructure.loop};
     EXPECT_EQ(*value, 42);
     EXPECT_TRUE(std::this_thread::get_id() == runner);
 }
 
-[[gentest::test("bounded_callback")]]
-inline auto boundedCallback(Infrastructure &infrastructure) -> awaitable<> {
+[[gentest::test]]
+inline auto bounded_callback(Infrastructure &infrastructure) -> awaitable<> {
     using namespace std::chrono_literals;
     auto result = co_await wait_for(Read{infrastructure.loop}, 5s);
     if (result.timed_out()) {
@@ -142,8 +142,8 @@ inline auto boundedCallback(Infrastructure &infrastructure) -> awaitable<> {
     EXPECT_EQ(*result.value(), 42);
 }
 
-[[gentest::test("backend_error")]]
-inline auto backendError(Infrastructure &infrastructure) -> awaitable<> {
+[[gentest::test]]
+inline auto backend_error(Infrastructure &infrastructure) -> awaitable<> {
     bool rejected = false;
     try {
         (void)co_await Read{infrastructure.loop, Reply::unavailable};

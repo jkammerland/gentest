@@ -24,7 +24,7 @@ such as a batch of decoded records. A periodic heartbeat can hide a hang.
 #include <gentest/test.h>
 #include <sstream>
 
-[[gentest::test("import/total")]]
+[[gentest::test]]
 inline void import_total() {
     using namespace gentest::asserts;
     const auto events = gentest::currentNotifier();

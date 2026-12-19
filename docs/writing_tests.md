@@ -136,11 +136,9 @@ between them can silently leave the case out of the test list.
 
 ## Names
 
-A case's full name is its namespace path and its base name, joined by `/`:
-
-- The base name is the argument of `test("...")`. Without an argument, it is
-  the function name.
-- The namespace path is the enclosing named namespaces, joined by `/`.
+By default, gentest joins the enclosing namespaces and the function name
+with `/`. An optional name in `[[gentest::test("...")]]` replaces the
+function name.
 
 ```cpp
 namespace net::http {
@@ -154,10 +152,9 @@ inline void header_lookup() {} // net/http/headers/case_insensitive
 } // namespace net::http
 ```
 
-You select cases by these names (see [Test selection](test_selection.md)), and
-CTest uses them as test names. Pass a name to
-`test("...")` to keep it stable when you rename the function, or to tell
-overloads apart. Choose a unique name within the test target.
+[Test selection](test_selection.md) and CTest use the full name. Give a test
+a custom name to distinguish overloads or keep a filter working when you
+rename the function. Each full name must be unique within the test target.
 
 Template and parameterized cases add their template arguments and parameter
 values to the name, as in `sort<int>` or `bounded_value(-1)`. See

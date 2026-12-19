@@ -26,23 +26,23 @@ struct [[gentest::fixture(suite)]] Notifications : FixtureSetup {
     void setUp() override { connected.set("primary", Connected{.peer = "localhost", .port = 8080}); }
 };
 
-[[gentest::test("named_typed_value")]]
-inline auto namedTypedValue(Notifications &notifications) -> awaitable<> {
+[[gentest::test]]
+inline auto named_typed_value(Notifications &notifications) -> awaitable<> {
     const auto &message = co_await notifications.connected.wait("primary");
     EXPECT_EQ(message.peer, std::string{"localhost"});
     EXPECT_EQ(message.port, 8080);
 }
 
 // Waiting observes the latched value; it does not consume another case's message.
-[[gentest::test("another_observer")]]
-inline auto anotherObserver(Notifications &notifications) -> awaitable<> {
+[[gentest::test]]
+inline auto another_observer(Notifications &notifications) -> awaitable<> {
     co_await yield();
     const auto &message = co_await notifications.connected.wait("primary");
     EXPECT_EQ(message.port, 8080);
 }
 
-[[gentest::test("one_shot_value")]]
-inline auto oneShotValue() -> awaitable<> {
+[[gentest::test]]
+inline auto one_shot_value() -> awaitable<> {
     promise<std::unique_ptr<int>> reply;
     auto                          response = reply.get_future();
 

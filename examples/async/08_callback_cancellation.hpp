@@ -74,8 +74,8 @@ class Read {
     bool                          registered_ = false;
 };
 
-[[gentest::test("stop_and_join_registration")]]
-inline auto stopAndJoinRegistration() -> awaitable<> {
+[[gentest::test]]
+inline auto stop_and_join_registration() -> awaitable<> {
     using namespace std::chrono_literals;
     Backend backend;
 

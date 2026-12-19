@@ -38,8 +38,8 @@ void emplace_matrix() {
 
 namespace payments {
 
-[[gentest::test("payment_succeeds")]]
-inline void paymentSucceeds() {
+[[gentest::test]]
+inline void payment_succeeds() {
     shop::mocks::PaymentGatewayMock gateway;
     gentest::expect(gateway, &shop::PaymentGateway::charge).times(1).with(250).returns(true);
 

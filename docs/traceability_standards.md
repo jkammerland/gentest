@@ -18,12 +18,12 @@ using namespace gentest::asserts;
 
 namespace math {
 
-[[using gentest: test("add"), req("SSR-001"), owner("team-runtime")]]
+[[using gentest: test, req("SSR-001"), owner("team-runtime")]]
 inline void add() {
     EXPECT_EQ(1 + 1, 2);
 }
 
-[[using gentest: test("divide"), req("SSR-002", "SSR-003")]]
+[[using gentest: test, req("SSR-002", "SSR-003")]]
 inline void divide() {
     EXPECT_EQ(8 / 2, 4);
 }

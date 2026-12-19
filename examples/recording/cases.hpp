@@ -45,7 +45,7 @@ struct Input : gentest::FixtureSetup, gentest::FixtureTearDown {
     void tearDown() override { gentest::record_property("teardown_complete", true); }
 };
 
-[[using gentest: test("sum"), req("SUM-001")]]
+[[using gentest: test, req("SUM-001")]]
 inline void sum(Input &input, Environment &) {
     EXPECT_EQ(std::accumulate(input.snapshot.samples.begin(), input.snapshot.samples.end(), 0), 10);
     gentest::record_property("observed_sum", 10);

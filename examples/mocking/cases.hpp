@@ -7,8 +7,8 @@ using namespace gentest::asserts;
 
 namespace mocking {
 
-[[gentest::test("payment_succeeds")]]
-inline void paymentSucceeds() {
+[[gentest::test]]
+inline void payment_succeeds() {
     shop::mocks::PaymentGatewayMock gateway;
     gentest::expect(gateway, &shop::PaymentGateway::charge).times(1).with(250).returns(true);
 
@@ -16,8 +16,8 @@ inline void paymentSucceeds() {
     EXPECT_TRUE(checkout.pay(250));
 }
 
-[[gentest::test("payment_declined")]]
-inline void paymentDeclined() {
+[[gentest::test]]
+inline void payment_declined() {
     shop::mocks::PaymentGatewayMock gateway;
     gentest::expect(gateway, &shop::PaymentGateway::charge).times(1).with(250).returns(false);
 
@@ -25,8 +25,8 @@ inline void paymentDeclined() {
     EXPECT_FALSE(checkout.pay(250));
 }
 
-[[using gentest: test("invalid_amount"), parameters(cents, -1, 0)]]
-inline void invalidAmount(int cents) {
+[[using gentest: test, parameters(cents, -1, 0)]]
+inline void invalid_amount(int cents) {
     shop::mocks::PaymentGatewayMock gateway;
     gentest::expect(gateway, &shop::PaymentGateway::charge).times(0);
 
