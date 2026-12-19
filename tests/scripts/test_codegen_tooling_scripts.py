@@ -535,7 +535,7 @@ class BenchmarkInventoryTests(unittest.TestCase):
 
 class ParallelOutputTests(unittest.TestCase):
     def test_replay_overrides_configured_jobs_and_forces_fresh_discovery(self) -> None:
-        command = "gentest_codegen --jobs=1 --incremental a.cpp b.cpp c.cpp"
+        command = "gentest_codegen --jobs=1 --incremental --reuse-modules a.cpp b.cpp c.cpp"
         with patch("verify_codegen_parallel.subprocess.run") as run:
             run.return_value = subprocess.CompletedProcess([], 0, stderr=b"gentest_codegen: parse wave workers=2\n")
             verify_codegen_parallel.run_codegen(command, 4)
@@ -548,6 +548,14 @@ class ParallelOutputTests(unittest.TestCase):
                 run.return_value = subprocess.CompletedProcess([], 0, stderr=log)
                 with self.assertRaisesRegex(ValueError, "parse workers"):
                     verify_codegen_parallel.run_codegen("gentest_codegen --jobs 1", 0)
+
+    def test_benchmark_rejects_mixed_build_selectors(self) -> None:
+        with patch.object(sys, "argv", ["bench_compile.py", "--preset", "release", "--build-dir", "build/debug-system"]), \
+                patch("bench_compile.cmake_build") as build, patch("sys.stderr"):
+            with self.assertRaises(SystemExit) as error:
+                bench_compile.main()
+            self.assertEqual(error.exception.code, 2)
+            build.assert_not_called()
 
     def test_benchmark_checks_cache_before_clean_build(self) -> None:
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, GENTEST_CODEGEN_FORCE_SERIAL_PARSE="0"):

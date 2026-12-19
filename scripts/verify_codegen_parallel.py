@@ -109,7 +109,7 @@ def run_codegen(command: str, jobs: int) -> None:
     command, count = re.subn(r"(?<!\S)--jobs(?:=|\s+)\d+(?=\s|$)", f"--jobs={jobs}", command)
     if count != 1:
         raise ValueError("expected one explicit --jobs argument in the Ninja command")
-    command = re.sub(r"(?<!\S)--incremental(?:=\w+)?(?=\s|$)", "", command)
+    command = re.sub(r"(?<!\S)--(?:incremental|reuse-modules)(?:=\w+)?(?=\s|$)", "", command)
     env = dict(os.environ, GENTEST_CODEGEN_LOG_PARSE_POLICY="1")
     proc = subprocess.run(command, shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, text=False)
     if proc.returncode != 0:

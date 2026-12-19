@@ -88,8 +88,9 @@ def check_codegen_jobs(build_dir: Path, jobs: int) -> None:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--build-dir", default=None)
-    ap.add_argument("--preset", default=None, help="CMake preset name to build/time")
+    selector = ap.add_mutually_exclusive_group(required=True)
+    selector.add_argument("--build-dir", default=None)
+    selector.add_argument("--preset", default=None, help="CMake preset name to build/time")
     ap.add_argument("--config", default=None)
     ap.add_argument("--jobs", type=int, default=1)
     ap.add_argument("--codegen-jobs", type=int, default=None, help="Require this GENTEST_CODEGEN_JOBS configuration")
@@ -99,9 +100,6 @@ def main():
     args = ap.parse_args()
 
     if not args.preset:
-        if not args.build_dir:
-            print("error: either --build-dir or --preset must be provided", file=sys.stderr)
-            return 2
         build_dir = Path(args.build_dir)
         if not build_dir.exists():
             print(f"error: build dir not found: {build_dir}", file=sys.stderr)
