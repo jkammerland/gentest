@@ -3,12 +3,9 @@
 Verify that gentest_codegen produces identical per-slot outputs when
 running serial vs parallel.
 
-This script:
-  1) Extracts the exact gentest_codegen command for a target from build.ninja.
-  2) Runs it once with GENTEST_CODEGEN_JOBS=<serial_jobs> (default 1).
-  3) Captures hashes of every output declared by the codegen command.
-  4) Runs it N times with GENTEST_CODEGEN_JOBS=<parallel_jobs> (default 0=auto).
-  5) Fails if any parallel run differs from the serial baseline.
+Replay the configured Ninja command with incremental discovery disabled.
+Check the worker counts for real parse waves before comparing output hashes.
+Build gentest_codegen_parallel_bench first to prepare its dependencies.
 
 Usage:
   python3 scripts/verify_codegen_parallel.py --build-dir build/debug-system \\
@@ -108,8 +105,12 @@ def hash_outputs(paths: list[Path]) -> dict[str, str]:
 
 
 def run_codegen(command: str, jobs: int) -> None:
-    env = os.environ.copy()
-    env["GENTEST_CODEGEN_JOBS"] = str(jobs)
+    # CMake passes the cached value explicitly, overriding the environment.
+    command, count = re.subn(r"(?<!\S)--jobs(?:=|\s+)\d+(?=\s|$)", f"--jobs={jobs}", command)
+    if count != 1:
+        raise ValueError("expected one explicit --jobs argument in the Ninja command")
+    command = re.sub(r"(?<!\S)--(?:incremental|reuse-modules)(?:=\w+)?(?=\s|$)", "", command)
+    env = dict(os.environ, GENTEST_CODEGEN_LOG_PARSE_POLICY="1")
     proc = subprocess.run(command, shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, text=False)
     if proc.returncode != 0:
         sys.stderr.write("[verify] gentest_codegen invocation failed\n")
@@ -118,6 +119,13 @@ def run_codegen(command: str, jobs: int) -> None:
         if proc.stderr:
             sys.stderr.write(proc.stderr.decode(errors="replace"))
         raise subprocess.CalledProcessError(proc.returncode, command, output=proc.stdout, stderr=proc.stderr)
+
+    waves = re.findall(rb"^gentest_codegen: parse wave workers=(\d+)", proc.stderr, re.MULTILINE)
+    workers = max(map(int, waves), default=0)
+    if not workers or (jobs == 1) != (workers == 1) or (jobs and workers > jobs):
+        raise ValueError(f"requested jobs={jobs}, observed at most {workers} parse workers. "
+                         "Check forced serial mode and use a target with several independent inputs.")
+    print(f"[verify] Maximum workers in a parse wave: {workers}")
 
 
 def diff_hashes(a: dict[str, str], b: dict[str, str]) -> list[str]:
@@ -143,6 +151,9 @@ def main() -> int:
     ap.add_argument("--parallel-jobs", type=int, default=0, help="0 means auto (hardware_concurrency)")
     ap.add_argument("--repeats", type=int, default=3, help="Number of parallel runs to compare against serial baseline")
     args = ap.parse_args()
+
+    if args.serial_jobs != 1 or args.parallel_jobs < 0 or args.parallel_jobs == 1 or args.repeats < 1:
+        ap.error("use serial jobs 1, parallel jobs 0 or at least 2, and a positive repeat count")
 
     build_dir = Path(args.build_dir)
     build_ninja = build_dir / "build.ninja"
@@ -185,4 +196,7 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except ValueError as exc:
+        sys.exit(f"[verify] {exc}")

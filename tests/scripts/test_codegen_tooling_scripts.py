@@ -20,6 +20,7 @@ sys.path.insert(0, str(SCRIPTS))
 
 import bench_case_layout_scale  # noqa: E402
 import bench_case_scale  # noqa: E402
+import bench_compile  # noqa: E402
 import bench_frameworks  # noqa: E402
 import bench_gtest_compare  # noqa: E402
 import bench_inventory  # noqa: E402
@@ -533,6 +534,38 @@ class BenchmarkInventoryTests(unittest.TestCase):
 
 
 class ParallelOutputTests(unittest.TestCase):
+    def test_replay_overrides_configured_jobs_and_forces_fresh_discovery(self) -> None:
+        command = "gentest_codegen --jobs=1 --incremental --reuse-modules a.cpp b.cpp c.cpp"
+        with patch("verify_codegen_parallel.subprocess.run") as run:
+            run.return_value = subprocess.CompletedProcess([], 0, stderr=b"gentest_codegen: parse wave workers=2\n")
+            verify_codegen_parallel.run_codegen(command, 4)
+            self.assertEqual(run.call_args.args[0].split(), ["gentest_codegen", "--jobs=4", "a.cpp", "b.cpp", "c.cpp"])
+            self.assertEqual(run.call_args.kwargs["env"]["GENTEST_CODEGEN_LOG_PARSE_POLICY"], "1")
+
+    def test_replay_rejects_serial_or_missing_work(self) -> None:
+        with patch("verify_codegen_parallel.subprocess.run") as run:
+            for log in (b"", b"gentest_codegen: parse wave workers=1\n", b"gentest_codegen: forcing serial multi-TU parse"):
+                run.return_value = subprocess.CompletedProcess([], 0, stderr=log)
+                with self.assertRaisesRegex(ValueError, "parse workers"):
+                    verify_codegen_parallel.run_codegen("gentest_codegen --jobs 1", 0)
+
+    def test_benchmark_rejects_invalid_build_selectors_before_clean_build(self) -> None:
+        for args in (["--build-dir", ""], ["--preset", ""], ["--preset", "release", "--build-dir", "build/debug-system"]):
+            with self.subTest(args=args), patch.object(sys, "argv", ["bench_compile.py", *args]), \
+                    patch("bench_compile.cmake_build") as build, patch("sys.stderr"):
+                with self.assertRaises(SystemExit) as error:
+                    bench_compile.main()
+                self.assertEqual(error.exception.code, 2)
+                build.assert_not_called()
+
+    def test_benchmark_checks_cache_before_clean_build(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, GENTEST_CODEGEN_FORCE_SERIAL_PARSE="0"):
+            build = Path(tmp)
+            (build / "CMakeCache.txt").write_text("GENTEST_CODEGEN_JOBS:STRING=4\n")
+            bench_compile.check_codegen_jobs(build, 4)
+            with self.assertRaisesRegex(ValueError, "GENTEST_CODEGEN_JOBS=2"):
+                bench_compile.check_codegen_jobs(build, 2)
+
     def test_collects_every_additive_output(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             output_dir = Path(tmp)
