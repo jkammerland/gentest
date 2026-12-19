@@ -98,6 +98,8 @@ def main():
     ap.add_argument("--codegen-only", action="store_true")
     ap.add_argument("--targets", default=None, help="Comma-separated target names to build and time")
     args = ap.parse_args()
+    if not (args.preset or args.build_dir):
+        ap.error("provide a nonempty --build-dir or --preset")
 
     if not args.preset:
         build_dir = Path(args.build_dir)

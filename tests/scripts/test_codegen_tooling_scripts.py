@@ -549,13 +549,14 @@ class ParallelOutputTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "parse workers"):
                     verify_codegen_parallel.run_codegen("gentest_codegen --jobs 1", 0)
 
-    def test_benchmark_rejects_mixed_build_selectors(self) -> None:
-        with patch.object(sys, "argv", ["bench_compile.py", "--preset", "release", "--build-dir", "build/debug-system"]), \
-                patch("bench_compile.cmake_build") as build, patch("sys.stderr"):
-            with self.assertRaises(SystemExit) as error:
-                bench_compile.main()
-            self.assertEqual(error.exception.code, 2)
-            build.assert_not_called()
+    def test_benchmark_rejects_invalid_build_selectors_before_clean_build(self) -> None:
+        for args in (["--build-dir", ""], ["--preset", ""], ["--preset", "release", "--build-dir", "build/debug-system"]):
+            with self.subTest(args=args), patch.object(sys, "argv", ["bench_compile.py", *args]), \
+                    patch("bench_compile.cmake_build") as build, patch("sys.stderr"):
+                with self.assertRaises(SystemExit) as error:
+                    bench_compile.main()
+                self.assertEqual(error.exception.code, 2)
+                build.assert_not_called()
 
     def test_benchmark_checks_cache_before_clean_build(self) -> None:
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, GENTEST_CODEGEN_FORCE_SERIAL_PARSE="0"):
