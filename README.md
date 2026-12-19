@@ -20,9 +20,10 @@ using namespace gentest::asserts;
 namespace containers {
 
 [[gentest::test]]
-inline void starts_empty() {
-    const std::vector<int> values;
-    EXPECT_TRUE(values.empty());
+inline void emplace_one() {
+    std::vector<int> values;
+    values.emplace_back(1);
+    EXPECT_EQ(values.size(), std::size_t{1});
 }
 
 // Test each combination of element type and container.
@@ -32,6 +33,24 @@ void emplace_matrix() {
     C<T> values;
     values.emplace_back(T{1});
     EXPECT_EQ(values.size(), std::size_t{1});
+}
+
+// Both tests share this suite fixture. Fixtures can also be per-test or global.
+struct [[gentest::fixture(suite)]] SharedValues {
+    std::vector<int> values;
+};
+
+// Either test can run first. Use --shuffle to catch order dependencies.
+[[gentest::test]]
+inline void emplace_into_shared_vector(SharedValues &shared) {
+    shared.values.emplace_back(1);
+    EXPECT_GE(shared.values.size(), std::size_t{1});
+}
+
+[[gentest::test]]
+inline void emplace_sets_last_value(SharedValues &shared) {
+    shared.values.emplace_back(2);
+    EXPECT_EQ(shared.values.back(), 2);
 }
 
 } // namespace containers
