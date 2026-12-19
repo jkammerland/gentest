@@ -203,9 +203,11 @@ gentest keeps rebuilds fast, even in large test suites. In both framework
 comparisons, gentest with named modules rebuilt fastest after an assertion
 edit. For these two suites, gentest built faster from scratch with headers.
 
+[Individual build times (CSV)](docs/images/build-times.csv)
+
 ### 5,000 equality tests
 
-![C++23 · 5,000 equality tests. Median seconds for one assertion edit and a clean build. gentest (modules) 0.48 and 4.51, gentest (headers) 1.36 and 2.68, doctest (headers) 2.20 and 2.42, Catch2 (headers) 2.56 and 2.74, Boost.UT (modules) 2.56 and 6.80, Boost.UT (headers) 3.73 and 5.74, GoogleTest (headers) 7.30 and 7.94.](docs/images/framework-build-times.svg)
+![Build time · 5,000 equality tests · C++23. Median seconds (min–max) over 7 builds per result. Rebuild after one assertion edit, then clean build. gentest (modules) 0.48 (0.48–0.51) and 4.51 (4.45–5.66). gentest (headers) 1.36 (1.34–1.50) and 2.68 (2.60–3.92). doctest (headers) 2.20 (2.13–2.43) and 2.42 (2.38–2.52). Catch2 (headers) 2.56 (2.50–3.12) and 2.74 (2.70–3.86). Boost.UT (modules) 2.56 (2.42–3.02) and 6.80 (6.45–8.57). Boost.UT (headers) 3.73 (3.54–4.55) and 5.74 (5.56–6.70). GoogleTest (headers) 7.30 (7.07–8.39) and 7.94 (7.82–10.22).](docs/images/framework-build-times.svg)
 
 [Test implementations](scripts/bench_workloads/equality_suite/) · [Module setup](scripts/bench_frameworks.py) · [Reproduce benchmark](docs/developer_build_measurements.md#compare-frameworks-with-headers-and-modules)
 
@@ -215,14 +217,18 @@ edit skips registration.
 <details>
 <summary>C++20 headers only · Clean builds by suite size</summary>
 
-| Tests | gentest | doctest 2.5.3 | Catch2 3.16.1 | Boost.UT 2.3.1 | GoogleTest 1.17.0 |
-|---|---:|---:|---:|---:|---:|
-| 100 | 1.37 s | 0.15 s | 0.94 s | 1.84 s | 1.04 s |
-| 1,000 | 1.57 s | 0.43 s | 1.26 s | 2.19 s | 2.19 s |
-| 5,000 | 2.55 s | 1.88 s | 2.74 s | 4.00 s | 8.50 s |
+Times in seconds over five builds. Each cell shows the median followed by the full range.
+
+| Framework | 100 tests | 1,000 tests | 5,000 tests |
+|---|---:|---:|---:|
+| gentest | 1.37 (1.36–1.39) | 1.57 (1.56–1.59) | 2.55 (2.52–2.58) |
+| doctest 2.5.3 | 0.15 (0.15–0.17) | 0.43 (0.42–0.45) | 1.88 (1.86–1.90) |
+| Catch2 3.16.1 | 0.94 (0.93–0.95) | 1.26 (1.21–1.30) | 2.74 (2.72–2.75) |
+| Boost.UT 2.3.1 | 1.84 (1.83–1.85) | 2.19 (2.16–2.20) | 4.00 (3.96–4.06) |
+| GoogleTest 1.17.0 | 1.04 (1.02–1.05) | 2.19 (2.15–2.19) | 8.50 (8.47–8.53) |
 
 This [separate comparison](docs/developer_build_measurements.md#compare-consumer-builds-with-prebuilt-tools)
-shows median times over five runs with Clang 23, libstdc++ and eight Ninja jobs.
+used Clang 23, libstdc++ and eight Ninja jobs.
 We used the installed gentest package with `assertions.h`. Clean builds
 compiled the [equality tests](scripts/bench_workloads/equality_suite/) and
 freshly generated registration files. The generator could reuse its cached
@@ -235,7 +241,7 @@ list of tests for unchanged headers.
 This suite combines ordinary assertions, value and type parameters, fixtures,
 string and container comparisons, exception checks and substring matchers.
 
-![C++23 · 288 mixed test executions. Median seconds for one assertion edit and a clean build. gentest (modules) 0.69 and 4.47, doctest (headers) 1.05 and 1.10, Catch2 (headers) 1.34 and 1.44, gentest (headers) 1.57 and 2.29, Boost.UT (modules) 1.80 and 5.90, GoogleTest (headers) 2.78 and 2.89, Boost.UT (headers) 3.57 and 5.02.](docs/images/mixed-build-times.svg)
+![Build time · 288 mixed test executions · C++23. Median seconds (min–max) over 7 builds per result. Rebuild after one assertion edit, then clean build. gentest (modules) 0.69 (0.67–0.77) and 4.47 (4.26–5.40). doctest (headers) 1.05 (1.02–1.23) and 1.10 (1.06–1.81). Catch2 (headers) 1.34 (1.29–1.61) and 1.44 (1.37–2.31). gentest (headers) 1.57 (1.49–1.83) and 2.29 (2.25–3.43). Boost.UT (modules) 1.80 (1.71–2.04) and 5.90 (5.51–6.82). GoogleTest (headers) 2.78 (2.61–3.13) and 2.89 (2.81–4.32). Boost.UT (headers) 3.57 (3.10–3.65) and 5.02 (4.90–6.22).](docs/images/mixed-build-times.svg)
 
 [Test implementations](scripts/bench_workloads/mixed_suite/) · [Module setup](scripts/bench_frameworks.py) · [Reproduce benchmark](docs/developer_build_measurements.md#compare-frameworks-with-headers-and-modules)
 
@@ -244,7 +250,7 @@ string and container comparisons, exception checks and substring matchers.
 This suite includes fixtures, coroutines, matchers, benchmarks and jitter tests.
 Switching from headers to named modules cut clean build time by more than half.
 
-![C++23 · 336 gentest cases. Named modules with import std versus headers. Median seconds for one edit 1.16 vs 2.35, all files 3.10 vs 6.98, one rename 1.88 vs 4.51, a clean build 8.26 vs 17.34.](docs/images/module-build-times.svg)
+![Build time · 336 gentest cases · C++23. Median seconds (min–max) over 3 builds per result. Modules with import std, then headers. Edit one test body 1.16 (1.14–1.20) and 2.35 (2.34–2.35). Edit one test body per file 3.10 (3.10–3.15) and 6.98 (6.96–6.99). Rename one test 1.88 (1.82–1.91) and 4.51 (4.48–4.52). Clean build 8.26 (8.23–8.30) and 17.34 (17.31–17.34).](docs/images/module-build-times.svg)
 
 [Test implementations](scripts/bench_workloads/native_suite/) · [Reproduce benchmark](docs/developer_build_measurements.md#compare-headers-named-modules-and-import-std)
 

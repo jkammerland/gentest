@@ -1,77 +1,98 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="860" height="476" viewBox="0 0 860 476"
-     font-family="DejaVu Sans, sans-serif" role="img" aria-labelledby="title" aria-describedby="setup">
-  <title id="title">C++23 · 5,000 equality tests · Build times in seconds, lower is better</title>
-  <desc>C++23 · 5,000 equality tests. Median seconds for one assertion edit and a clean build. gentest (modules) 0.48 and 4.51, gentest (headers) 1.36 and 2.68, doctest (headers) 2.20 and 2.42, Catch2 (headers) 2.56 and 2.74, Boost.UT (modules) 2.56 and 6.80, Boost.UT (headers) 3.73 and 5.74, GoogleTest (headers) 7.30 and 7.94.</desc>
-  <rect width="860" height="476" rx="12" fill="#f6f8fa"/>
-  <text x="20" y="34" text-anchor="start" font-size="21" font-weight="bold" fill="#192b3a">C++23 · 5,000 equality tests</text>
-  <text x="840" y="33" text-anchor="end" font-size="16" font-weight="normal" fill="#45576b">Seconds · Lower is better</text>
-  <path d="M20 51H840" stroke="#cdd7e1"/>
-  <text x="20" y="80" text-anchor="start" font-size="16" font-weight="bold" fill="#192b3a">Framework</text>
-  <text x="144" y="80" text-anchor="start" font-size="16" font-weight="bold" fill="#192b3a">Mode</text>
-  <text x="248" y="80" text-anchor="start" font-size="16" font-weight="bold" fill="#192b3a">One assertion edit</text>
-  <text x="552" y="80" text-anchor="start" font-size="16" font-weight="bold" fill="#192b3a">Clean build</text>
-  <text x="20" y="114" text-anchor="start" font-size="17" font-weight="bold" fill="#192b3a">gentest</text>
-  <text x="144" y="114" text-anchor="start" font-size="16" font-weight="normal" fill="#45576b">modules</text>
-  <rect x="248" y="99" width="10.32" height="18" rx="3" fill="#00806a"/>
-  <path d="M258.14 108H258.94 M258.14 104v8 M258.94 104v8" stroke="#132535" stroke-width="1.5"/>
-  <text x="267.94" y="114" font-size="16" fill="#192b3a">0.48 s</text>
-  <rect x="552" y="99" width="96.18" height="18" rx="3" fill="#00806a"/>
-  <path d="M646.82 108H672.64 M646.82 104v8 M672.64 104v8" stroke="#132535" stroke-width="1.5"/>
-  <text x="681.64" y="114" font-size="16" fill="#192b3a">4.51 s</text>
-  <text x="20" y="148" text-anchor="start" font-size="17" font-weight="bold" fill="#192b3a">gentest</text>
-  <text x="144" y="148" text-anchor="start" font-size="16" font-weight="normal" fill="#45576b">headers</text>
-  <rect x="248" y="133" width="29.02" height="18" rx="3" fill="#00806a"/>
-  <path d="M276.62 142H280.03 M276.62 138v8 M280.03 138v8" stroke="#132535" stroke-width="1.5"/>
-  <text x="289.03" y="148" font-size="16" fill="#192b3a">1.36 s</text>
-  <rect x="552" y="133" width="57.10" height="18" rx="3" fill="#00806a"/>
-  <path d="M607.34 142H635.66 M607.34 138v8 M635.66 138v8" stroke="#132535" stroke-width="1.5"/>
-  <text x="644.66" y="148" font-size="16" fill="#192b3a">2.68 s</text>
-  <text x="20" y="182" text-anchor="start" font-size="17" font-weight="normal" fill="#192b3a">doctest</text>
-  <text x="144" y="182" text-anchor="start" font-size="16" font-weight="normal" fill="#45576b">headers</text>
-  <rect x="248" y="167" width="46.81" height="18" rx="3" fill="#47698e"/>
-  <path d="M293.39 176H299.75 M293.39 172v8 M299.75 172v8" stroke="#132535" stroke-width="1.5"/>
-  <text x="308.75" y="182" font-size="16" fill="#192b3a">2.20 s</text>
-  <rect x="552" y="167" width="51.68" height="18" rx="3" fill="#47698e"/>
-  <path d="M602.65 176H605.67 M602.65 172v8 M605.67 172v8" stroke="#132535" stroke-width="1.5"/>
-  <text x="614.67" y="182" font-size="16" fill="#192b3a">2.42 s</text>
-  <text x="20" y="216" text-anchor="start" font-size="17" font-weight="normal" fill="#192b3a">Catch2</text>
-  <text x="144" y="216" text-anchor="start" font-size="16" font-weight="normal" fill="#45576b">headers</text>
-  <rect x="248" y="201" width="54.53" height="18" rx="3" fill="#47698e"/>
-  <path d="M301.22 210H314.58 M301.22 206v8 M314.58 206v8" stroke="#132535" stroke-width="1.5"/>
-  <text x="323.58" y="216" font-size="16" fill="#192b3a">2.56 s</text>
-  <rect x="552" y="201" width="58.42" height="18" rx="3" fill="#47698e"/>
-  <path d="M609.56 210H634.3 M609.56 206v8 M634.3 206v8" stroke="#132535" stroke-width="1.5"/>
-  <text x="643.3" y="216" font-size="16" fill="#192b3a">2.74 s</text>
-  <text x="20" y="250" text-anchor="start" font-size="17" font-weight="normal" fill="#192b3a">Boost.UT</text>
-  <text x="144" y="250" text-anchor="start" font-size="16" font-weight="normal" fill="#45576b">modules</text>
-  <rect x="248" y="235" width="54.66" height="18" rx="3" fill="#47698e"/>
-  <path d="M299.53 244H312.37 M299.53 240v8 M312.37 240v8" stroke="#132535" stroke-width="1.5"/>
-  <text x="321.37" y="250" font-size="16" fill="#192b3a">2.56 s</text>
-  <rect x="552" y="235" width="145.04" height="18" rx="3" fill="#47698e"/>
-  <path d="M689.58 244H734.67 M689.58 240v8 M734.67 240v8" stroke="#132535" stroke-width="1.5"/>
-  <text x="743.67" y="250" font-size="16" fill="#192b3a">6.80 s</text>
-  <text x="20" y="284" text-anchor="start" font-size="17" font-weight="normal" fill="#192b3a">Boost.UT</text>
-  <text x="144" y="284" text-anchor="start" font-size="16" font-weight="normal" fill="#45576b">headers</text>
-  <rect x="248" y="269" width="79.63" height="18" rx="3" fill="#47698e"/>
-  <path d="M323.37 278H345.02 M323.37 274v8 M345.02 274v8" stroke="#132535" stroke-width="1.5"/>
-  <text x="354.02" y="284" font-size="16" fill="#192b3a">3.73 s</text>
-  <rect x="552" y="269" width="122.31" height="18" rx="3" fill="#47698e"/>
-  <path d="M670.57 278H694.89 M670.57 274v8 M694.89 274v8" stroke="#132535" stroke-width="1.5"/>
-  <text x="703.89" y="284" font-size="16" fill="#192b3a">5.74 s</text>
-  <text x="20" y="318" text-anchor="start" font-size="17" font-weight="normal" fill="#192b3a">GoogleTest</text>
-  <text x="144" y="318" text-anchor="start" font-size="16" font-weight="normal" fill="#45576b">headers</text>
-  <rect x="248" y="303" width="155.57" height="18" rx="3" fill="#47698e"/>
-  <path d="M398.7 312H426.91 M398.7 308v8 M426.91 308v8" stroke="#132535" stroke-width="1.5"/>
-  <text x="435.91" y="318" font-size="16" fill="#192b3a">7.30 s</text>
-  <rect x="552" y="303" width="169.28" height="18" rx="3" fill="#47698e"/>
-  <path d="M718.78 312H770.0 M718.78 308v8 M770.0 308v8" stroke="#132535" stroke-width="1.5"/>
-  <text x="779.0" y="318" font-size="16" fill="#192b3a">7.94 s</text>
-  <path d="M20 341H840" stroke="#cdd7e1"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="530" viewBox="0 0 960 530"
+     font-family="DejaVu Sans, sans-serif" role="img" aria-labelledby="title" aria-describedby="description setup">
+  <title id="title">Build time · 5,000 equality tests · C++23 · Seconds · Lower is better</title>
+  <desc id="description">Build time · 5,000 equality tests · C++23. Median seconds (min–max) over 7 builds per result. Rebuild after one assertion edit, then clean build. gentest (modules) 0.48 (0.48–0.51) and 4.51 (4.45–5.66). gentest (headers) 1.36 (1.34–1.50) and 2.68 (2.60–3.92). doctest (headers) 2.20 (2.13–2.43) and 2.42 (2.38–2.52). Catch2 (headers) 2.56 (2.50–3.12) and 2.74 (2.70–3.86). Boost.UT (modules) 2.56 (2.42–3.02) and 6.80 (6.45–8.57). Boost.UT (headers) 3.73 (3.54–4.55) and 5.74 (5.56–6.70). GoogleTest (headers) 7.30 (7.07–8.39) and 7.94 (7.82–10.22).</desc>
+  <rect width="960" height="530" rx="12" fill="#f6f8fa"/>
+  <text x="22" y="33" text-anchor="start" font-size="21" fill="#192b3a" font-weight="bold">Build time · 5,000 equality tests · C++23</text>
+  <text x="938" y="33" text-anchor="end" font-size="16" fill="#415870">Seconds · Lower is better</text>
+  <text x="22" y="62" text-anchor="start" font-size="16" fill="#415870">7 builds per result. Bars show the median. Whiskers show the full range from fastest to slowest.</text>
+  <path d="M22 80H938" stroke="#c9d4df"/>
+  <text x="234" y="107" text-anchor="start" font-size="17" fill="#192b3a" font-weight="bold">Rebuild after one assertion edit</text>
+  <text x="454" y="132" text-anchor="end" font-size="15" fill="#192b3a" font-weight="bold">Median</text>
+  <text x="572" y="132" text-anchor="end" font-size="15" fill="#192b3a" font-weight="bold">Min–max</text>
+  <text x="600" y="107" text-anchor="start" font-size="17" fill="#192b3a" font-weight="bold">Clean build</text>
+  <text x="820" y="132" text-anchor="end" font-size="15" fill="#192b3a" font-weight="bold">Median</text>
+  <text x="938" y="132" text-anchor="end" font-size="15" fill="#192b3a" font-weight="bold">Min–max</text>
+  <text x="22" y="132" text-anchor="start" font-size="16" fill="#192b3a" font-weight="bold">Framework</text>
+  <text x="143" y="132" text-anchor="start" font-size="16" fill="#192b3a" font-weight="bold">Mode</text>
+  <path d="M22 144H938" stroke="#c9d4df"/>
+  <path d="M585 92V387" stroke="#c9d4df"/>
+  <text x="22" y="172" text-anchor="start" font-size="17" fill="#192b3a" font-weight="bold">gentest</text>
+  <text x="143" y="172" text-anchor="start" font-size="16" fill="#415870">modules</text>
+  <rect x="234" y="157" width="6.819" height="18" rx="3" fill="#007b68"/>
+  <path d="M240.699 166H241.227 M240.699 161v10 M241.227 161v10" stroke="#122432" stroke-width="1.6"/>
+  <text x="454" y="172" text-anchor="end" font-size="16" fill="#192b3a" font-weight="bold">0.48 s</text>
+  <text x="572" y="172" text-anchor="end" font-size="16" fill="#415870">0.48–0.51</text>
+  <rect x="600" y="157" width="63.531" height="18" rx="3" fill="#007b68"/>
+  <path d="M662.636 166H679.689 M662.636 161v10 M679.689 161v10" stroke="#122432" stroke-width="1.6"/>
+  <text x="820" y="172" text-anchor="end" font-size="16" fill="#192b3a" font-weight="bold">4.51 s</text>
+  <text x="938" y="172" text-anchor="end" font-size="16" fill="#415870">4.45–5.66</text>
+  <text x="22" y="207" text-anchor="start" font-size="17" fill="#192b3a" font-weight="bold">gentest</text>
+  <text x="143" y="207" text-anchor="start" font-size="16" fill="#415870">headers</text>
+  <rect x="234" y="192" width="19.166" height="18" rx="3" fill="#007b68"/>
+  <path d="M252.907 201H255.154 M252.907 196v10 M255.154 196v10" stroke="#122432" stroke-width="1.6"/>
+  <text x="454" y="207" text-anchor="end" font-size="16" fill="#192b3a" font-weight="bold">1.36 s</text>
+  <text x="572" y="207" text-anchor="end" font-size="16" fill="#415870">1.34–1.50</text>
+  <rect x="600" y="192" width="37.717" height="18" rx="3" fill="#007b68"/>
+  <path d="M636.555 201H655.260 M636.555 196v10 M655.260 196v10" stroke="#122432" stroke-width="1.6"/>
+  <text x="820" y="207" text-anchor="end" font-size="16" fill="#192b3a" font-weight="bold">2.68 s</text>
+  <text x="938" y="207" text-anchor="end" font-size="16" fill="#415870">2.60–3.92</text>
+  <text x="22" y="242" text-anchor="start" font-size="17" fill="#192b3a">doctest</text>
+  <text x="143" y="242" text-anchor="start" font-size="16" fill="#415870">headers</text>
+  <rect x="234" y="227" width="30.918" height="18" rx="3" fill="#486b90"/>
+  <path d="M263.984 236H268.186 M263.984 231v10 M268.186 231v10" stroke="#122432" stroke-width="1.6"/>
+  <text x="454" y="242" text-anchor="end" font-size="16" fill="#192b3a" font-weight="bold">2.20 s</text>
+  <text x="572" y="242" text-anchor="end" font-size="16" fill="#415870">2.13–2.43</text>
+  <rect x="600" y="227" width="34.135" height="18" rx="3" fill="#486b90"/>
+  <path d="M633.455 236H635.455 M633.455 231v10 M635.455 231v10" stroke="#122432" stroke-width="1.6"/>
+  <text x="820" y="242" text-anchor="end" font-size="16" fill="#192b3a" font-weight="bold">2.42 s</text>
+  <text x="938" y="242" text-anchor="end" font-size="16" fill="#415870">2.38–2.52</text>
+  <text x="22" y="277" text-anchor="start" font-size="17" fill="#192b3a">Catch2</text>
+  <text x="143" y="277" text-anchor="start" font-size="16" fill="#415870">headers</text>
+  <rect x="234" y="262" width="36.018" height="18" rx="3" fill="#486b90"/>
+  <path d="M269.153 271H277.978 M269.153 266v10 M277.978 266v10" stroke="#122432" stroke-width="1.6"/>
+  <text x="454" y="277" text-anchor="end" font-size="16" fill="#192b3a" font-weight="bold">2.56 s</text>
+  <text x="572" y="277" text-anchor="end" font-size="16" fill="#415870">2.50–3.12</text>
+  <rect x="600" y="262" width="38.587" height="18" rx="3" fill="#486b90"/>
+  <path d="M638.019 271H654.364 M638.019 266v10 M654.364 266v10" stroke="#122432" stroke-width="1.6"/>
+  <text x="820" y="277" text-anchor="end" font-size="16" fill="#192b3a" font-weight="bold">2.74 s</text>
+  <text x="938" y="277" text-anchor="end" font-size="16" fill="#415870">2.70–3.86</text>
+  <text x="22" y="312" text-anchor="start" font-size="17" fill="#192b3a">Boost.UT</text>
+  <text x="143" y="312" text-anchor="start" font-size="16" fill="#415870">modules</text>
+  <rect x="234" y="297" width="36.102" height="18" rx="3" fill="#486b90"/>
+  <path d="M268.037 306H276.521 M268.037 301v10 M276.521 301v10" stroke="#122432" stroke-width="1.6"/>
+  <text x="454" y="312" text-anchor="end" font-size="16" fill="#192b3a" font-weight="bold">2.56 s</text>
+  <text x="572" y="312" text-anchor="end" font-size="16" fill="#415870">2.42–3.02</text>
+  <rect x="600" y="297" width="95.809" height="18" rx="3" fill="#486b90"/>
+  <path d="M690.879 306H720.662 M690.879 301v10 M720.662 301v10" stroke="#122432" stroke-width="1.6"/>
+  <text x="820" y="312" text-anchor="end" font-size="16" fill="#192b3a" font-weight="bold">6.80 s</text>
+  <text x="938" y="312" text-anchor="end" font-size="16" fill="#415870">6.45–8.57</text>
+  <text x="22" y="347" text-anchor="start" font-size="17" fill="#192b3a">Boost.UT</text>
+  <text x="143" y="347" text-anchor="start" font-size="16" fill="#415870">headers</text>
+  <rect x="234" y="332" width="52.597" height="18" rx="3" fill="#486b90"/>
+  <path d="M283.788 341H298.085 M283.788 336v10 M298.085 336v10" stroke="#122432" stroke-width="1.6"/>
+  <text x="454" y="347" text-anchor="end" font-size="16" fill="#192b3a" font-weight="bold">3.73 s</text>
+  <text x="572" y="347" text-anchor="end" font-size="16" fill="#415870">3.54–4.55</text>
+  <rect x="600" y="332" width="80.794" height="18" rx="3" fill="#486b90"/>
+  <path d="M678.321 341H694.383 M678.321 336v10 M694.383 336v10" stroke="#122432" stroke-width="1.6"/>
+  <text x="820" y="347" text-anchor="end" font-size="16" fill="#192b3a" font-weight="bold">5.74 s</text>
+  <text x="938" y="347" text-anchor="end" font-size="16" fill="#415870">5.56–6.70</text>
+  <text x="22" y="382" text-anchor="start" font-size="17" fill="#192b3a">GoogleTest</text>
+  <text x="143" y="382" text-anchor="start" font-size="16" fill="#415870">headers</text>
+  <rect x="234" y="367" width="102.759" height="18" rx="3" fill="#486b90"/>
+  <path d="M333.543 376H352.180 M333.543 371v10 M352.180 371v10" stroke="#122432" stroke-width="1.6"/>
+  <text x="454" y="382" text-anchor="end" font-size="16" fill="#192b3a" font-weight="bold">7.30 s</text>
+  <text x="572" y="382" text-anchor="end" font-size="16" fill="#415870">7.07–8.39</text>
+  <rect x="600" y="367" width="111.817" height="18" rx="3" fill="#486b90"/>
+  <path d="M710.166 376H744.000 M710.166 371v10 M744.000 371v10" stroke="#122432" stroke-width="1.6"/>
+  <text x="820" y="382" text-anchor="end" font-size="16" fill="#192b3a" font-weight="bold">7.94 s</text>
+  <text x="938" y="382" text-anchor="end" font-size="16" fill="#415870">7.82–10.22</text>
+  <path d="M22 398H938" stroke="#c9d4df"/>
   <g id="setup">
-  <text x="20" y="365" text-anchor="start" font-size="15" font-weight="normal" fill="#45576b">Clean builds include discovery and code generation for gentest. All timings include linking.</text>
-  <text x="20" y="388" text-anchor="start" font-size="15" font-weight="normal" fill="#45576b">Module builds compile std and the framework. Generated gentest files also include runtime headers.</text>
-  <text x="20" y="411" text-anchor="start" font-size="15" font-weight="normal" fill="#45576b">Boost.UT compiles its entry point in both modes. The other runners are prebuilt.</text>
-  <text x="20" y="434" text-anchor="start" font-size="15" font-weight="normal" fill="#45576b">Bars show median seconds over 7 builds. Whiskers show the fastest and slowest runs.</text>
-  <text x="20" y="457" text-anchor="start" font-size="15" font-weight="normal" fill="#45576b">Linux · Clang 23 · libc++ · Release · 8 Ninja jobs · 8 test files · Installed gentest</text>
+  <text x="22" y="422" text-anchor="start" font-size="15" fill="#415870">Time from starting Ninja through linking. Excludes configuration and test execution.</text>
+  <text x="22" y="444" text-anchor="start" font-size="15" fill="#415870">Clean builds include gentest discovery and code generation. Module builds also compile std and the framework.</text>
+  <text x="22" y="466" text-anchor="start" font-size="15" fill="#415870">Generated gentest registration files include runtime headers.</text>
+  <text x="22" y="488" text-anchor="start" font-size="15" fill="#415870">Boost.UT compiles its entry point in both modes. The other runners are prebuilt.</text>
+  <text x="22" y="510" text-anchor="start" font-size="15" fill="#415870">Linux · Clang 23 · libc++ · Release · 8 Ninja jobs · 8 test files · Installed gentest</text>
   </g>
 </svg>
