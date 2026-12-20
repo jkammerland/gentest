@@ -54,8 +54,10 @@ struct Approx {
             const long double abs_a = std::abs(a);
             const long double abs_t = std::abs(target);
             const long double scale = abs_a > abs_t ? abs_a : abs_t;
-            // Normalize first so finite extreme operands cannot produce inf <= inf.
-            const long double relative_diff = std::abs(a / scale - target / scale);
+
+            // Subtract before scaling to retain precision at the tolerance boundary.
+            // Opposite-sign extremes can overflow the subtraction.
+            const long double relative_diff = std::isfinite(diff) ? diff / scale : std::abs(a / scale - target / scale);
             if (relative_diff <= rel_percent / 100.0L)
                 return true;
         }
