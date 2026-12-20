@@ -391,9 +391,9 @@ void overloadCase() {
 // Identical progress for one subject occupies a single queue slot while it is
 // pending, so repetition alone cannot overflow. Nothing reads during the flood:
 // the socket fills, the writer stalls, and the result is independent of timing.
-void progressCoalescingCase() {
+void progressCoalescingCase(std::size_t capacity) {
     auto                    channel = gentest::LinuxNotificationChannel::create();
-    auto                    sink    = gentest::LinuxNotificationSink::attach(channel.releaseProducer(), identity, 64);
+    auto                    sink    = gentest::LinuxNotificationSink::attach(channel.releaseProducer(), identity, capacity);
     const gentest::Notifier first(sink, identity, 1);
     const gentest::Notifier second(sink, identity, 2);
     require(first.start("first") == gentest::NotifyResult::accepted && second.start("second") == gentest::NotifyResult::accepted,
@@ -402,9 +402,20 @@ void progressCoalescingCase() {
         require(first.progress("suspend") == gentest::NotifyResult::accepted, "repeated progress overflowed the queue");
         require(second.progress("suspend") == gentest::NotifyResult::accepted, "interleaved subject overflowed the queue");
     }
+    // A busy second subject must not displace the first subject's pending label.
+    if (capacity > 256) {
+        for (int i = 0; i < 256; ++i) {
+            require(second.progress(std::to_string(i)) == gentest::NotifyResult::accepted, "distinct label rejected");
+        }
+        for (int i = 0; i < 1024; ++i) {
+            require(first.progress("suspend") == gentest::NotifyResult::accepted, "repeated progress lost in large queue");
+        }
+    }
+
     // A different label, an allowance, and the progress after it are distinct
     // events and must all arrive, in submission order.
     require(first.progress("phase") == gentest::NotifyResult::accepted, "label change rejected");
+    require(first.progress("suspend") == gentest::NotifyResult::accepted, "return to previous label rejected");
     require(first.allowSilenceFor(1s, "quiet") == gentest::NotifyResult::accepted, "allowance rejected");
     require(first.progress("suspend") == gentest::NotifyResult::accepted, "progress after allowance rejected");
     require(first.finish() == gentest::NotifyResult::accepted && second.finish() == gentest::NotifyResult::accepted,
@@ -451,7 +462,7 @@ void progressCoalescingCase() {
     const bool               closed = sink->close(5s);
     reader.join();
     require(closed && ordered, "coalescing sink did not drain in sequence");
-    const std::vector<std::string> expected{"1:first", "2:suspend", "2:phase", "4:quiet", "2:suspend", "5:"};
+    const std::vector<std::string> expected{"1:first", "2:suspend", "2:phase", "2:suspend", "4:quiet", "2:suspend", "5:"};
     require(firstSubject == expected, "coalescing dropped or reordered a distinct record");
     require(secondProgress >= 1, "coalescing dropped another subject's progress");
 }
@@ -840,7 +851,8 @@ int main() {
         malformedCase(true, false);
         malformedCase(false, true);
         overloadCase();
-        progressCoalescingCase();
+        progressCoalescingCase(64);
+        progressCoalescingCase(512);
         forkReuseCase(false);
         forkReuseCase(true);
         environmentCase();
