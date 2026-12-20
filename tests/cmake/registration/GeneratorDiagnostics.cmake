@@ -850,6 +850,17 @@ gentest_add_check_death(
         ${_gentest_codegen_direct_clang_args})
 
 gentest_add_check_death(
+    NAME gentest_codegen_async_template_bench
+    NO_EMULATOR
+    PROG ${_gentest_codegen_prog}
+    REQUIRED_SUBSTRING "gentest::awaitable<T> return types are supported only for test cases"
+    ARGS
+        --check
+        --compdb ${CMAKE_BINARY_DIR}
+        ${CMAKE_CURRENT_SOURCE_DIR}/smoke/async_template_bench.cpp
+        -- ${_gentest_codegen_direct_clang_args})
+
+gentest_add_check_death(
     NAME gentest_codegen_async_multiple_shared_fixtures
     NO_EMULATOR
     PROG ${_gentest_codegen_prog}

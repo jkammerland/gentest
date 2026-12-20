@@ -8,7 +8,16 @@
 #include <span>
 #include <type_traits>
 
+namespace gentest {
+template <typename T> class awaitable;
+}
+
 namespace gentest::detail {
+
+// A template specialization can reveal an awaitable only when its call is compiled.
+template <class T> struct IsAwaitable : std::false_type {};
+template <class T> struct IsAwaitable<awaitable<T>> : std::true_type {};
+template <class T> constexpr bool safe_sync_result = !IsAwaitable<std::remove_cvref_t<T>>::value;
 
 // Called by generated sources to register discovered cases. Not intended for
 // direct use in normal test code.

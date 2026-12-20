@@ -475,11 +475,20 @@ gentest_add_check_counts(
     SKIP 0
     ARGS --filter=async/template/type* --kind=test --no-color)
 
+gentest_add_cmake_script_test(
+    NAME async_template_dependent_return
+    PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
+    SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckNoSubstring.cmake"
+    ARGS --run=async/template/dependent_return<int> --kind=test --no-color
+    DEFINES
+        "EXPECT_RC=1"
+        "REQUIRED_SUBSTRINGS=[ FAIL ] async/template/dependent_return<int>|resumed typed coroutine")
+
 gentest_add_check_counts(
     NAME async_inventory
     PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
     LIST
-    CASES 104
+    CASES 105
     ARGS --kind=test)
 
 gentest_add_cmake_script_test(

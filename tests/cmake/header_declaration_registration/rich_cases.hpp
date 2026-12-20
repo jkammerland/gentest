@@ -17,8 +17,9 @@ void rich_range(int value);
 
 template <typename T>
 [[using gentest: test("header_declaration/rich/template"), template(T, int, long)]]
-inline void rich_template() {
+inline T rich_template() {
     gentest::expect(std::is_integral_v<T>);
+    return T{};
 }
 
 [[using gentest: test("header_declaration/rich/async"), req("REQ-107"), owner("codegen")]]

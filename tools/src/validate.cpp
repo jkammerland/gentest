@@ -536,6 +536,12 @@ auto validate_attributes(const std::vector<ParsedAttribute> &parsed, const std::
         }
     }
 
+    // Registration initializes the case name from a null-terminated literal.
+    if (summary.case_name && summary.case_name->find('\0') != std::string::npos) {
+        summary.had_error = true;
+        report("case names cannot contain NUL");
+    }
+
     // baseline is only meaningful for benchmarks/jitter measurements.
     if (summary.is_baseline && !summary.is_benchmark && !summary.is_jitter) {
         summary.had_error = true;
