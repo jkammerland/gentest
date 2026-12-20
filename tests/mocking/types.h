@@ -16,6 +16,10 @@ struct Calculator {
 };
 
 struct Processor {
+    // These user names must not hide the generated access helpers.
+    using GentestOperators = int;
+    using GentestProtected = int;
+
     virtual ~Processor() = default;
 
     // Leave the public entry point on the base class.
@@ -25,6 +29,7 @@ struct Processor {
     virtual int transform(int input) const noexcept = 0;
     virtual int operator()(int input) const         = 0;
     virtual int operator[](int input)               = 0;
+    virtual int operator+(int input)                = 0;
 
   private:
     int transform(double input) const;

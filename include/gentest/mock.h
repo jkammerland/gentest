@@ -929,6 +929,12 @@ namespace detail::mocking {
 // holds the pointer selected by the derived access helper.
 template <class Method> constexpr auto method_pointer(Method method) { return method; }
 template <class Method> constexpr auto method_pointer(const Method *method) { return *method; }
+
+// A generated operator carries the original pointer in its return type.
+template <auto Method> struct ProtectedOperator {};
+template <auto Method, class Owner, class... Args> constexpr auto method_pointer(ProtectedOperator<Method> (Owner::*)(Args...)) {
+    return Method;
+}
 } // namespace detail::mocking
 
 // Convenience macros to configure expectations with a terse syntax.
