@@ -4,9 +4,11 @@
 #include "gentest/runner.h"
 #include "public/mock_actions_results_mocks.hpp"
 
+#include <functional>
 #include <memory>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace fixture {
 
@@ -33,6 +35,59 @@ void move_only_result() {
     Factory &other = mock_other;
     gentest::expect_eq(other.make_job()->id, 8, "move-only action, first call");
     gentest::expect_eq(other.make_job()->id, 8, "move-only action, second call");
+}
+
+template <typename Signature, typename Action>
+concept AcceptsAction = requires(gentest::detail::mocking::ExpectationHandle<Signature> &handle, Action action) { handle.invokes(action); };
+
+static_assert(!AcceptsAction<const int &(), int (*)()>);
+static_assert(!AcceptsAction<const int &(), const short &(*)()>);
+
+// The deleted overload forces the fallback that passes arguments by const reference.
+template <typename Result> struct ConstOnly {
+    Result operator()(int &&) = delete;
+    Result operator()(const int &);
+};
+static_assert(!AcceptsAction<const int &(int), ConstOnly<int>>);
+static_assert(AcceptsAction<const int &(int), ConstOnly<const int &>>);
+
+void reference_action() {
+    int                    cell = 7;
+    gentest::mock<Factory> mock_factory;
+    EXPECT_CALL(mock_factory, value).invokes([&]() -> const int & { return cell; });
+
+    Factory &factory = mock_factory;
+    gentest::expect(&factory.value() == &cell);
+
+    const auto             wrapper = std::ref(cell);
+    gentest::mock<Factory> wrapped;
+    EXPECT_CALL(wrapped, value).invokes([&]() -> const std::reference_wrapper<int> & { return wrapper; });
+    gentest::expect(&wrapped.value() == &cell);
+}
+
+void move_only_container() {
+    std::vector<std::unique_ptr<Job>> jobs;
+    jobs.push_back(std::make_unique<Job>(Job{17}));
+    const auto *original = jobs.front().get();
+
+    gentest::mock<Factory> mock_factory;
+    EXPECT_CALL(mock_factory, make_jobs).returns(std::move(jobs));
+
+    Factory   &factory = mock_factory;
+    const auto result  = factory.make_jobs();
+    gentest::expect(result.size() == 1 && result.front().get() == original && result.front()->id == 17);
+
+    std::vector<std::vector<std::unique_ptr<Job>>> batches(1);
+    batches.front().push_back(std::make_unique<Job>(Job{23}));
+    gentest::mock<Factory> other;
+    EXPECT_CALL(other, make_batches).returns(std::move(batches));
+    EXPECT_CALL(other, numbers).times(2).returns(std::vector<int>{7, 8});
+
+    const auto received = other.make_batches();
+    gentest::expect(received.size() == 1 && received.front().size() == 1 && received.front().front() && received.front().front()->id == 23);
+    const std::vector<int> expected{7, 8};
+    gentest::expect_eq(other.numbers(), expected);
+    gentest::expect_eq(other.numbers(), expected);
 }
 
 void stateful_action() {
