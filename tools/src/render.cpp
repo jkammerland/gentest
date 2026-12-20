@@ -548,7 +548,7 @@ std::string build_helper_definition(const WrapperSpec &spec, std::string_view he
     }
 
     std::string            helper;
-    const std::string_view result_type = spec.is_death && spec.returns_async ? "::gentest::awaitable<void>" : "decltype(auto)";
+    const std::string_view result_type = spec.returns_async ? "::gentest::awaitable<void>" : "decltype(auto)";
     append_format(helper, "static {} {}({}) {{\n", result_type, helper_name, params);
 
     // Other declaring headers can contribute names to the registration TU.
@@ -562,6 +562,10 @@ std::string build_helper_definition(const WrapperSpec &spec, std::string_view he
 
     if (spec.is_death) {
         helper += death_helper_body(spec, call);
+    } else if (spec.returns_async) {
+        // Keep argument temporaries (including defaults) alive across suspension
+        // by awaiting the case in the same full expression that creates them.
+        append_format(helper, "    static_cast<void>(co_await {}({}));\n", call.target, call.arguments);
     } else {
         append_format(helper, "    return {}({});\n", call.target, call.arguments);
     }
