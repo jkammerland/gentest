@@ -86,6 +86,11 @@ int main(int argc, char **argv) {
         if (arg == "--list-json") {
             if (argc > 2 && std::string_view(argv[2]) == "--empty-inventory") {
                 std::cout << "[]";
+            } else if (argc > 2 && std::string_view(argv[2]) == "--large-inventory") {
+                std::cout << "[";
+                for (int i = 0; i < 300; ++i)
+                    std::cout << R"({"name":"ordinary/)" << i << R"(","tags":["large"],"skipped":false,"is_death":false},)";
+                std::cout << R"({"name":"demo/death","tags":[],"skipped":false,"is_death":true}])";
             } else {
                 list_json();
             }

@@ -114,7 +114,9 @@ function(gentest_discover_tests_impl)
   set(death_suffix "")
   set(script)
   set(tests)
-  set(file_write_mode WRITE)
+  # A failed discovery must never leave a partial inventory for the next CTest invocation.
+  string(RANDOM LENGTH 16 ALPHABET 0123456789abcdef nonce)
+  set(pending_file "${arg_CTEST_FILE}.${nonce}.tmp")
 
   if(NOT EXISTS "${arg_TEST_EXECUTABLE}")
     message(FATAL_ERROR "Specified test executable does not exist: '${arg_TEST_EXECUTABLE}'")
@@ -189,6 +191,7 @@ function(gentest_discover_tests_impl)
 
     if(is_death)
       if(NOT EXISTS "${arg_TEST_SUPERVISOR}" OR IS_DIRECTORY "${arg_TEST_SUPERVISOR}")
+        file(REMOVE "${pending_file}")
         message(FATAL_ERROR
           "gentest_discover_tests: death case '${case_id}' requires a host gentest_supervise executable. "
           "Set GENTEST_SUPERVISE_EXECUTABLE to its path.")
@@ -256,8 +259,7 @@ function(gentest_discover_tests_impl)
     endif()
     string(LENGTH "${script}" script_len)
     if(script_len GREATER "50000")
-      file(${file_write_mode} "${arg_CTEST_FILE}" "${script}")
-      set(file_write_mode APPEND)
+      file(APPEND "${pending_file}" "${script}")
       set(script "")
     endif()
   endwhile()
@@ -267,7 +269,8 @@ function(gentest_discover_tests_impl)
   endif()
   _gentest_add_command(set "${arg_TEST_LIST}" "${tests}")
 
-  file(${file_write_mode} "${arg_CTEST_FILE}" "${script}")
+  file(APPEND "${pending_file}" "${script}")
+  file(RENAME "${pending_file}" "${arg_CTEST_FILE}")
 endfunction()
 
 if(CMAKE_SCRIPT_MODE_FILE)
