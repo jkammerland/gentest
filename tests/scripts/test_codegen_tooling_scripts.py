@@ -22,7 +22,6 @@ import bench_case_layout_scale  # noqa: E402
 import bench_case_scale  # noqa: E402
 import bench_compile  # noqa: E402
 import bench_frameworks  # noqa: E402
-import bench_gtest_compare  # noqa: E402
 import bench_inventory  # noqa: E402
 import bench_mixed_suite  # noqa: E402
 import bench_module_targets  # noqa: E402
@@ -492,18 +491,6 @@ class MixedSuiteTests(unittest.TestCase):
 
 
 class BenchmarkInventoryTests(unittest.TestCase):
-    def test_port_identity_and_skip_status(self) -> None:
-        inventories = {
-            "gentest": [("unit/attributes/digit_separator_before_attribute", False), ("integration/errors/errors/throw", True)],
-            "gtest": [("IntegrationErrors.ThrowError", True), ("UnitAttributes.DigitSeparatorBeforeAttribute", False)],
-            "doctest": [("unit/attributes/digit_separator_before_attribute", False), ("integration/errors/throw", True)],
-        }
-        with patch.object(bench_gtest_compare, "run_inventory", side_effect=lambda path, key, env: inventories[key]):
-            self.assertEqual(bench_gtest_compare.verify_ports(ROOT, {}), {"tests": 2, "skipped": 1})
-            inventories["gtest"][0] = ("IntegrationErrors.ThrowError", False)
-            with self.assertRaisesRegex(ValueError, "gtest"):
-                bench_gtest_compare.verify_ports(ROOT, {})
-
     def test_junit_inventory_checks_executed_names_and_skips(self) -> None:
         for framework, skip in [("catch2", "<testcase name='b'><skipped/></testcase>"),
                                 ("boost_ut", "<testcase name='b' skipped='1'/>")]:

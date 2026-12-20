@@ -466,14 +466,6 @@ the first executable compiles the registration module and the second
 reuses it. Changing the C++ standard or exception mode requires a separate
 compilation.
 
-### Compare the repository's tests
-
-For the repository's unit, integration and skip tests, use
-`scripts/bench_gtest_compare.py` with
-`--codegen-executable "$GENTEST_PREFIX/bin/gentest_codegen"`. This harness
-builds the runtime from the checkout, checks that the ports have matching
-test names and skip states, and times the benchmark executables separately.
-
 ## Other measurement scripts
 
 | Script | What it measures |
@@ -483,7 +475,6 @@ test names and skip states, and times the benchmark executables separately.
 | `scripts/bench_clean.py` | Configures a clean build directory and runs `bench_compile.py` |
 | `scripts/bench_case_scale.py` | Rebuild time of a one-file test project as the number of cases grows, against GoogleTest and doctest |
 | `scripts/bench_case_layout_scale.py` | The same total number of cases spread over several source files or several test executables |
-| `scripts/bench_gtest_compare.py` | End-to-end build time of the same tests written for gentest, GoogleTest and doctest |
 | `scripts/bench_release_e2e_compare.py` | Release build time of representative test executables against a base ref, excluding the `gentest_codegen` build |
 | `scripts/profile_codegen.sh` | CPU profile (`perf`) and peak memory of every `gentest_codegen` run in a build |
 
