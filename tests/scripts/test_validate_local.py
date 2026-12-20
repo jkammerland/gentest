@@ -256,12 +256,28 @@ class PlanTests(unittest.TestCase):
                 self.assertEqual(stage.commands[0].args[1:3], [str(ROOT / "scripts/llvm_tools.py"), "check-toolchain"])
             self.assertIn("--preset=alusan-system", self.commands_without_preflight(stages["asan-ubsan"])[0])
             self.assertIn("--preset=tsan-system", self.commands_without_preflight(stages["tsan"])[0])
-            self.assertIn("--parallel", self.commands_without_preflight(stages["coverage"])[2])
+            coverage = self.commands_without_preflight(stages["coverage"])
+            self.assertIn("--build", coverage[1])
+            self.assertIn("--parallel", coverage[3])
+            self.assertEqual(coverage[3][0], "ctest")
+
+            build = output / "work/coverage"
+            obj = build / "tools/example"
+            obj.parent.mkdir(parents=True)
+            (build / "CMakeCache.txt").touch()
+            (build / "coverage-report").mkdir()
+            obj.with_suffix(".gcda").touch()
+            obj.with_suffix(".gcno").touch()
+            subprocess.run(coverage[2], check=True)
+            self.assertFalse(obj.with_suffix(".gcda").exists())
+            self.assertFalse((build / "coverage-report").exists())
+            self.assertTrue(obj.with_suffix(".gcno").exists())
             self.assertTrue(stages["recording"].missing)
             self.assertIn("gentest_benchmarks_tests", self.commands_without_preflight(stages["measured"])[1])
             for stage in linux[:6]:
-                self.assertNotIn("--label-regex", self.commands_without_preflight(stage)[2])
-                self.assertIn("--no-tests=error", self.commands_without_preflight(stage)[2])
+                test, = [args for args in self.commands_without_preflight(stage) if args[0] == "ctest"]
+                self.assertNotIn("--label-regex", test)
+                self.assertIn("--no-tests=error", test)
             windows = validator.make_plan("Windows", ROOT, output, output / "base", 2)
             self.assertEqual([s.name for s in windows], ["clang-relwithdebinfo", "msvc-relwithdebinfo"])
             for stage in windows:

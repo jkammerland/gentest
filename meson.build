@@ -341,7 +341,7 @@ foreach s : tests_suites
     dependencies: runtime_deps
   )
 
-  test('meson_@0@'.format(s), exe)
+  test('meson_@0@'.format(s), exe, args: ['--fail-on-empty'])
 endforeach
 
 consumer_mock_out_dir = meson.current_build_dir()

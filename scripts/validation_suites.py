@@ -109,7 +109,7 @@ def suite_commands(suite: str, source: Path, work: Path, *, jobs: int = 2,
         add("xmake", "f", "-c", "-y", "-m", "release", "-o", work / "build", f"--cc={cc}", f"--cxx={cxx}")
         add("xmake", "build", "-y", "-j", jobs)
         for name in ["unit", "integration", "fixtures", "skiponly"]:
-            add("xmake", "r", "-y", f"gentest_{name}_xmake")
+            add("xmake", "r", "-y", f"gentest_{name}_xmake", "--fail-on-empty")
         add("xmake", "test", "-y", "gentest_death/death")
         add("xmake", "r", "-y", "gentest_process_smoke")
         add("xmake", "r", "-y", "gentest_notifications_native_smoke")

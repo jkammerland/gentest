@@ -945,6 +945,7 @@ def gentest_suite(name, codegen_host_clang = None):
 
     cc_test(
         name = "gentest_{}_bazel".format(name),
+        args = ["--fail-on-empty"],
         srcs = [src, _gentest_output_groups(gen_name)["srcs"]],
         copts = _gentest_compile_copts(),
         deps = [_GENTEST_MAIN_LABEL, source_headers],
