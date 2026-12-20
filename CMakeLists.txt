@@ -332,7 +332,10 @@ if(${PROJECT_NAME}_INSTALL)
     set(_gentest_layout_bindir "")
     if(IS_ABSOLUTE "${CMAKE_INSTALL_BINDIR}")
         set(_gentest_layout_bindir "${CMAKE_INSTALL_BINDIR}")
-    elseif(NOT IS_ABSOLUTE "${CMAKE_INSTALL_DATADIR}")
+    elseif(IS_ABSOLUTE "${CMAKE_INSTALL_DATADIR}")
+        # A fixed data directory need not share the prefix of the binaries.
+        set(_gentest_layout_bindir "${CMAKE_INSTALL_FULL_BINDIR}")
+    else()
         cmake_path(RELATIVE_PATH CMAKE_INSTALL_BINDIR
             BASE_DIRECTORY "${CMAKE_INSTALL_DATADIR}/cmake/gentest/gentest"
             OUTPUT_VARIABLE _gentest_layout_bindir)

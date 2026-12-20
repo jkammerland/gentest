@@ -226,4 +226,24 @@ gentest_check_run_or_fail(
   WORKING_DIRECTORY "${_work_dir}"
   STRIP_TRAILING_WHITESPACE)
 
-message(STATUS "Installed gentest package works with CMAKE_INSTALL_DATADIR=${_datadir}")
+# Reuse the built producer with fixed data and a prefix-relative binary directory.
+set(_absolute_data "${_install_prefix}/absolute-data")
+gentest_check_run_or_fail(COMMAND "${CMAKE_COMMAND}" -S "${GENTEST_SOURCE_DIR}" -B "${_producer_build_dir}"
+  "-DCMAKE_INSTALL_DATADIR=${_absolute_data}" WORKING_DIRECTORY "${_work_dir}")
+gentest_check_run_or_fail(COMMAND "${CMAKE_COMMAND}" ${_producer_build_args} WORKING_DIRECTORY "${_work_dir}")
+set(_absolute_config "${_absolute_data}/cmake/gentest")
+file(CONFIGURE OUTPUT "${_work_dir}/absolute.cmake" CONTENT [=[
+cmake_minimum_required(VERSION 3.31)
+set(PACKAGE_PREFIX_DIR "@_decoy_prefix@")
+include("@_absolute_config@/gentest/CodegenToolchain.cmake")
+foreach(tool IN ITEMS gentest_codegen gentest_supervise)
+  _gentest_find_installed_tool(resolved "${tool}")
+  if(NOT resolved STREQUAL "@_install_prefix@/bin/${tool}@_exe_ext@")
+    message(FATAL_ERROR "Unexpected ${tool} path: '${resolved}'")
+  endif()
+endforeach()
+]=] @ONLY)
+gentest_check_run_or_fail(COMMAND "${CMAKE_COMMAND}" -P "${_work_dir}/absolute.cmake"
+  WORKING_DIRECTORY "${_work_dir}")
+
+message(STATUS "Installed gentest package works with relative and absolute data directories")
