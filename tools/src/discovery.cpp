@@ -1596,7 +1596,8 @@ void TestCaseCollector::run(const MatchFinder::MatchResult &result) {
         param.type_spelling   = print_type(p->getType(), policy);
         param.has_default_arg = p->hasDefaultArg();
         if (!param.name.empty()) {
-            param_types.emplace(param.name, AxisType{classify_axis_type(p->getType(), *result.Context), param.type_spelling});
+            param_types.emplace(param.name,
+                                AxisType{.kind = classify_axis_type(p->getType(), *result.Context), .spelling = param.type_spelling});
         }
         function_params.push_back(std::move(param));
     }
