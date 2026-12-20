@@ -67,6 +67,35 @@ foreach(_mode IN ITEMS POST_BUILD PRE_TEST)
       if(_rc EQUAL 0 OR NOT "${_out}\n${_err}" MATCHES "${_expected_error}")
         message(FATAL_ERROR "Expected strict ${_mode}/${_policy} discovery rejection: ${_rc}\n${_out}\n${_err}")
       endif()
+      if(_large AND _mode STREQUAL "PRE_TEST")
+        execute_process(COMMAND "${CMAKE_COMMAND}" -E env GENTEST_FIXTURE_MALFORMED=1 --
+          "${_ctest_cmd}" --test-dir "${_policy_dir}" --show-only=json-v1 ${_ctest_common_args}
+          RESULT_VARIABLE _rc OUTPUT_VARIABLE _out ERROR_VARIABLE _err)
+        file(GLOB _pending "${_policy_dir}/*.tmp")
+        if(_rc EQUAL 0 OR NOT "${_out}\n${_err}" MATCHES "is_death" OR _pending)
+          message(FATAL_ERROR "Malformed final entry must fail without leaving files: ${_pending}\n${_err}")
+        endif()
+
+        execute_process(COMMAND "${CMAKE_COMMAND}" -E env GENTEST_FIXTURE_DOUBLE_ENCODED=1 --
+          "${_ctest_cmd}" --test-dir "${_policy_dir}" --show-only=json-v1 ${_ctest_common_args}
+          RESULT_VARIABLE _rc OUTPUT_VARIABLE _out ERROR_VARIABLE _err)
+        if(_rc EQUAL 0 OR NOT "${_out}\n${_err}" MATCHES "Invalid gentest inventory")
+          message(FATAL_ERROR "Discovery should reject double-encoded objects: ${_err}")
+        endif()
+
+        # Only inventory is requested, so a stand-in executable suffices.
+        file(COPY_FILE "${CMAKE_COMMAND}" "${_work_dir}/missing-supervisor")
+        execute_process(COMMAND "${_ctest_cmd}" --test-dir "${_policy_dir}" --show-only=json-v1 ${_ctest_common_args}
+          RESULT_VARIABLE _rc OUTPUT_VARIABLE _inventory ERROR_VARIABLE _err)
+        if(NOT _rc EQUAL 0)
+          message(FATAL_ERROR "Discovery did not recover after the supervisor became available: ${_err}")
+        endif()
+        string(JSON _count LENGTH "${_inventory}" tests)
+        string(JSON _last GET "${_inventory}" tests 300 name)
+        if(NOT _count EQUAL 301 OR NOT _last STREQUAL "death/demo/death")
+          message(FATAL_ERROR "Recovered ${_count} registrations ending with '${_last}', expected all 301")
+        endif()
+      endif()
     else()
       if(NOT _rc EQUAL 0)
         message(FATAL_ERROR "Strict ${_mode}/${_policy} must register its match: ${_rc}\n${_out}\n${_err}")

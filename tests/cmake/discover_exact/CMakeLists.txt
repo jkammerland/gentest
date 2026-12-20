@@ -23,3 +23,14 @@ gentest_discover_tests(probe TEST_FILTER fallback/decode TEST_PREFIX changed/ EX
 gentest_discover_tests(probe TEST_FILTER terminate TEST_PREFIX control/ DEATH_EXPECT_SUBSTRING "entered terminating body")
 gentest_discover_tests(probe TEST_FILTER terminate TEST_PREFIX include/ EXTRA_ARGS --tag=fast)
 gentest_discover_tests(probe TEST_FILTER terminate TEST_PREFIX require-selection/ EXTRA_ARGS --tag=fast --fail-on-empty)
+
+# Exercise CMake's built-in discovery with the same binary and selection rules.
+if(COMMAND discover_tests)
+    discover_tests(COMMAND probe
+        DISCOVERY_ARGS --list-selected --kind=test
+        DISCOVERY_MATCH "^(.+)$"
+        TEST_NAME "native/\\1"
+        TEST_ARGS "--gentest-run-exact=\\1" --skip-return-code=77 --exclude=decode
+        TEST_PROPERTIES SKIP_RETURN_CODE 77 LABELS native)
+    file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/native-enabled" "")
+endif()
