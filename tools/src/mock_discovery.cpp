@@ -1336,6 +1336,16 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
             inaccessible_method_names.push_back(method->getNameAsString());
             return;
         }
+
+        // Final overriders omit nonvirtual siblings. A using-declaration for
+        // an inherited operator would still import the entire overload set.
+        if (method->isOverloadedOperator() && method->getParent() != definition_record) {
+            const auto overloads = method->getParent()->lookup(method->getDeclName());
+            if (std::ranges::any_of(overloads, [](const NamedDecl *decl) { return !is_supported_access(decl->getAccess()); })) {
+                inaccessible_method_names.push_back(method->getNameAsString());
+            }
+        }
+
         if (method->isDeleted()) {
             unhidden_method_names.push_back(method->getNameAsString());
             return;
@@ -1371,6 +1381,7 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
         method_info.method_name            = method->getNameAsString();
         const bool is_template             = method->getDescribedFunctionTemplate() != nullptr;
         method_info.return_type            = print_return_type(method->getReturnType(), ctx, is_template);
+        method_info.is_protected           = method->getAccess() == AS_protected;
         method_info.is_static              = method->isStatic();
         method_info.is_virtual             = method->isVirtual();
         method_info.is_pure_virtual        = method->isPureVirtual();
@@ -1434,6 +1445,12 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
     captured_method_names.reserve(info.methods.size());
     for (const auto &method : info.methods) {
         captured_method_names.push_back(method.method_name);
+
+        // EXPECT_CALL can expose an operator by name only when none of its
+        // overloads are private. Apply the same access check as for base methods.
+        if (method.is_protected && method.is_overloaded_operator) {
+            unhidden_method_names.push_back(method.method_name);
+        }
     }
     std::ranges::sort(captured_method_names);
     const auto captured_tail = std::ranges::unique(captured_method_names);

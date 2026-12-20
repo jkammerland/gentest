@@ -781,18 +781,15 @@ template <typename R, typename... Args> class ExpectationHandle<R(Args...)> {
         return *this;
     }
 
-    template <typename RR = R> ExpectationHandle &returns_ref(std::remove_reference_t<RR> &value) {
+    // The leading pack forces deduction of Value even with explicit template arguments.
+    // Test pointer compatibility so no temporary is created by a conversion.
+    template <auto... Explicit, typename Value>
+        requires(sizeof...(Explicit) == 0 && std::is_lvalue_reference_v<R> && std::is_convertible_v<Value *, std::remove_reference_t<R> *>)
+    ExpectationHandle &returns_ref(Value &value) {
         require_configurable();
-        if constexpr (!std::is_lvalue_reference_v<RR>) {
-            static_assert(std::is_lvalue_reference_v<RR>, "returns_ref() is only available for lvalue-reference returning methods");
-        } else {
-            if (expectation_) {
-                auto *ptr = std::addressof(value);
-                expectation_->set_action(method_name_, [ptr](Args &&...a) -> R {
-                    (void)sizeof...(a);
-                    return *ptr;
-                });
-            }
+        if (expectation_) {
+            auto *ptr = std::addressof(value);
+            expectation_->set_action(method_name_, [ptr](Args &&...) -> R { return *ptr; });
         }
         return *this;
     }
@@ -901,6 +898,7 @@ template <class Mock> struct MockAccess {
 } // namespace detail
 
 template <class Mock, class MethodPtr>
+    requires requires { typename detail::mocking::MethodTraits<MethodPtr>::Signature; }
 auto expect(Mock &instance, MethodPtr method, const std::source_location &location = std::source_location::current()) {
     ::gentest::detail::require_not_adopted_context("mock expectation configured");
     ::gentest::detail::MockConfigurationLocationScope source(location);
@@ -926,11 +924,19 @@ template <class Mock> void make_strict(Mock &instance, const std::source_locatio
     detail::MockAccess<std::remove_cvref_t<Mock>>::set_nice(instance, false);
 }
 
+namespace detail::mocking {
+// Public names yield method pointers directly. A generated protected name
+// holds the pointer selected by the derived access helper.
+template <class Method> constexpr auto method_pointer(Method method) { return method; }
+template <class Method> constexpr auto method_pointer(const Method *method) { return *method; }
+} // namespace detail::mocking
+
 // Convenience macros to configure expectations with a terse syntax.
 // Usage: EXPECT_CALL(mock, method).times(2)...
 #ifndef GENTEST_NO_EXPECT_CALL_MACROS
 #define EXPECT_CALL(instance, method)                                                                                                      \
-    (::gentest::expect<&std::remove_reference_t<decltype(instance)>::GentestTarget::method>((instance), #method))
+    (::gentest::expect<::gentest::detail::mocking::method_pointer(&std::remove_reference_t<decltype(instance)>::GentestTarget::method)>(   \
+        (instance), #method))
 #define ASSERT_CALL(instance, method) EXPECT_CALL(instance, method)
 #endif
 

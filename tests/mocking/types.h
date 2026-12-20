@@ -15,15 +15,41 @@ struct Calculator {
     virtual void reset()                   = 0;
 };
 
+struct Processor {
+    virtual ~Processor() = default;
+
+    // Leave the public entry point on the base class.
+    virtual int process(int input) const final { return transform(input) + 1; }
+
+  protected:
+    virtual int transform(int input) const noexcept = 0;
+    virtual int operator()(int input) const         = 0;
+    virtual int operator[](int input)               = 0;
+
+  private:
+    int transform(double input) const;
+    int operator()(double input) const;
+};
+
+struct DerivedProcessor : Processor {};
+
 struct RefProvider {
-    virtual ~RefProvider() = default;
-    virtual int &value()   = 0;
+    virtual ~RefProvider()                  = default;
+    virtual int               &value()      = 0;
+    virtual const std::string &name() const = 0;
+    virtual const RefProvider &self() const = 0;
 };
 
 struct Ticker {
     static int                 add(int lhs, int rhs) noexcept { return lhs + rhs; }
     void                       tick(int value) { (void)value; }
     template <typename T> void tadd(T value) { (void)value; }
+
+  protected:
+    template <typename T> static T scale(T value) { return value; }
+
+  private:
+    static int scale(double value);
 };
 
 struct NoDefault {

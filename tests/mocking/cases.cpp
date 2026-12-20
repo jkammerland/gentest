@@ -6,6 +6,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <string>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -25,16 +26,40 @@ void interface_returns() {
 
 namespace mocking {
 
+template <typename Handle, typename Value>
+concept CanReturnRef = requires(Handle &handle, Value &&value) { handle.returns_ref(std::forward<Value>(value)); };
+
+template <typename Handle, typename Value>
+concept CanForceStringRef =
+    requires(Handle &handle, Value &&value) { handle.template returns_ref<const std::string>(std::forward<Value>(value)); };
+
 void interface_returns_ref() {
-    gentest::mock<RefProvider> mock_ref;
     int                        storage = 7;
+    const std::string          label   = "fixed";
+    std::string                other   = "mutable";
+    gentest::mock<RefProvider> mock_ref;
+
+    // Reject both direct temporaries and conversions that create a temporary.
+    using NameHandle = decltype(EXPECT_CALL(mock_ref, name));
+    static_assert(!CanReturnRef<NameHandle, std::string>);
+    static_assert(!CanReturnRef<NameHandle, decltype("literal")>);
+    static_assert(!CanForceStringRef<NameHandle, std::string>);
+    static_assert(!CanForceStringRef<NameHandle, decltype("literal")>);
+
     EXPECT_CALL(mock_ref, value).times(1).returns_ref(storage);
+    EXPECT_CALL(mock_ref, name).returns_ref(label);
+    EXPECT_CALL(mock_ref, name).returns_ref(other);
+    EXPECT_CALL(mock_ref, self).returns_ref(mock_ref);
 
     RefProvider *iface  = &mock_ref;
     int         &result = iface->value();
     EXPECT_EQ(&result, &storage);
     result = 9;
     EXPECT_EQ(storage, 9);
+
+    EXPECT_EQ(&iface->name(), &label);
+    EXPECT_EQ(&iface->name(), &other);
+    EXPECT_EQ(&iface->self(), iface);
 }
 
 } // namespace mocking
@@ -69,6 +94,37 @@ void interface_reset() {
 } // namespace mocking
 
 namespace mocking {
+
+void interface_protected_virtual() {
+    gentest::mock<Processor> processor;
+    EXPECT_CALL(processor, transform).with(7).returns(41);
+
+    // A caller with access can supply the original member pointer directly.
+    struct Access : Processor {
+        static constexpr auto hook() { return static_cast<int (Processor::*)(int) const noexcept>(&Access::transform); }
+        static constexpr auto call() { return static_cast<int (Processor::*)(int) const>(&Access::operator()); }
+    };
+    gentest::expect(processor, Access::hook()).with(11).returns(12);
+
+    // Operator names need a public using-declaration only if the entire overload set is accessible.
+    gentest::expect(processor, Access::call()).with(4).returns(8);
+    EXPECT_CALL(processor, operator[]).with(5).returns(9);
+
+    // Both transform expectations apply to the virtual call inside process().
+    const Processor &base = processor;
+    EXPECT_EQ(base.process(7), 42);
+    EXPECT_EQ(base.process(11), 13);
+    EXPECT_EQ(processor(4), 8);
+    EXPECT_EQ(processor[5], 9);
+
+    // Inherited operators retain the access restrictions of their declaring class.
+    gentest::mock<DerivedProcessor> derived;
+    gentest::expect<Access::call()>(derived, "operator()").with(6).returns(10);
+    EXPECT_CALL(derived, operator[]).with(7).returns(11);
+
+    EXPECT_EQ(derived(6), 10);
+    EXPECT_EQ(derived[7], 11);
+}
 
 void interface_non_default_ctor() {
     gentest::mock<NeedsInit> mock_clock{5};
@@ -310,8 +366,10 @@ namespace mocking {
 void concrete_static_member() {
     gentest::mock<Ticker> mock_tick;
     EXPECT_CALL(mock_tick, add).times(1).returns(123);
+    EXPECT_CALL(mock_tick, scale<int>).with(6).returns(30);
 
     EXPECT_EQ(mock_tick.add(4, 5), 123);
+    EXPECT_EQ(mock_tick.scale(6), 30);
 }
 
 } // namespace mocking
@@ -931,7 +989,8 @@ void bench_measured_call_verification_does_not_throw() {
     ASSERT_EQ(every_call->failures.size(), std::size_t{8});
     EXPECT_TRUE(every_call->failures.front().find("tick but observed 0") != std::string::npos, every_call->failures.front());
     if constexpr (gentest::detail::exceptions_enabled) {
-        EXPECT_TRUE(unwound);
+        // The mock overload must leave boolean lvalue assertions alone.
+        gentest::expect(unwound, "fatal failure must unwind an unmet mock");
         ASSERT_EQ(unwinding->failures.size(), std::size_t{2});
         EXPECT_TRUE(unwinding->failures[0].find("fatal failure unwinds an unmet mock") != std::string::npos);
         EXPECT_TRUE(unwinding->failures[1].find("but observed 0") != std::string::npos);

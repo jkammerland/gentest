@@ -97,6 +97,7 @@
           "type": "array",
           "items": { "$ref": "#/$defs/template_param" }
         },
+        "is_protected": { "type": "boolean" },
         "is_static": { "type": "boolean" },
         "is_virtual": { "type": "boolean" },
         "is_pure_virtual": { "type": "boolean" },

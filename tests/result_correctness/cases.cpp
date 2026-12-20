@@ -95,6 +95,16 @@ void approx_special_values() {
     gentest::expect(1.0L != Approx(1.01L));
     gentest::expect(1.25L == Approx(1).abs(-0.25L));
     gentest::expect(2.0L == Approx(1).rel(-50));
+
+    // Decimal percentages include the boundary but exclude its next neighbour.
+    for (const auto percent : {5.0L, 10.0L}) {
+        const auto boundary = 100.0L - percent;
+        gentest::expect(boundary == Approx(100).rel(percent));
+        gentest::expect(Approx(boundary).rel(percent) == 100.0L);
+        gentest::expect(std::nextafter(boundary, 100.0L) == Approx(100).rel(percent));
+        gentest::expect(std::nextafter(boundary, 0.0L) != Approx(100).rel(percent));
+    }
+
     gentest::expect(max != Approx(-max).rel(150));
     gentest::expect(max == Approx(-max).rel(200));
 }

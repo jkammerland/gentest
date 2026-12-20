@@ -20,6 +20,7 @@
 [PASS] mocking/mocking/interface/declarator_template_and_ctor
 [PASS] mocking/mocking/interface/conditional_noexcept
 [PASS] mocking/mocking/interface/non_default_ctor
+[PASS] mocking/mocking/interface/protected_virtual
 [PASS] mocking/mocking/interface/reset
 [PASS] mocking/mocking/interface/returns
 [PASS] mocking/mocking/interface/returns_matches
