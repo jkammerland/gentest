@@ -64,6 +64,8 @@ def check_output(binary):
     assert "passing async" not in asynchronous.stdout + asynchronous.stderr, asynchronous
     assert asynchronous.stderr.count("failing async before yield") == 2, asynchronous
     assert asynchronous.stderr.count("failing async after yield") == 2, asynchronous
+    messages = re.findall(r"failing async (before|after) yield", asynchronous.stderr)
+    assert messages == ["before", "after"] * 2, asynchronous
     assert "Summary: passed 2/4; failed 2;" in asynchronous.stdout, asynchronous
     assert "\x1b" not in asynchronous.stdout + asynchronous.stderr, asynchronous
     assert asynchronous.stderr.count("Rerun:") == 1, asynchronous

@@ -4,12 +4,14 @@
 #include "gentest/detail/runtime_support.h"
 #include "gentest/framework_events.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cassert>
 #include <condition_variable>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <iterator>
 #include <memory>
 #include <mutex>
 #include <stop_token>
@@ -173,13 +175,8 @@ class DefaultStdoutLogWriterScope {
 }
 
 template <class T> inline void append_moved(std::vector<T> &dst, std::vector<T> &src) {
-    if (src.empty()) {
-        return;
-    }
-    dst.reserve(dst.size() + src.size());
-    for (auto &value : src) {
-        dst.push_back(std::move(value));
-    }
+    // Let push_back grow capacity geometrically across repeated small flushes.
+    std::move(src.begin(), src.end(), std::back_inserter(dst));
 }
 
 inline void flush_current_buffer_for(TestContextInfo *ctx) {
