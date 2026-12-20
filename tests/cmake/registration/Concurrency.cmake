@@ -496,7 +496,7 @@ gentest_add_check_counts(
     NAME async_inventory
     PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
     LIST
-    CASES 105
+    CASES 106
     ARGS --kind=test)
 
 gentest_add_cmake_script_test(
