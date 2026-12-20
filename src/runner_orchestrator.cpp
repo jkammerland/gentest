@@ -21,6 +21,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace gentest::runner {
@@ -407,6 +408,39 @@ std::string format_run_summary(const TestCounters &counters, const TimedRunStatu
     return fmt::to_string(summary);
 }
 
+void print_failure_reruns(const CliOptions &opt, std::span<const gentest::Case> cases, std::span<const std::size_t> selected,
+                          std::span<const FailureSummary> failures) {
+    if (failures.empty() || !opt.executable)
+        return;
+
+    // Index only distinct failures, even when a large selection repeats.
+    std::unordered_map<std::string_view, const gentest::Case *> matches;
+    for (const auto &failure : failures)
+        matches.try_emplace(failure.name, nullptr);
+
+    // run_sorted_cases groups equal names together. Check both neighbors in
+    // the full inventory because a selector can hide a duplicate.
+    for (const auto index : selected) {
+        const auto &test  = cases[index];
+        const auto  match = matches.find(test.name);
+        if (match == matches.end())
+            continue;
+        if ((index > 0 && cases[index - 1].name == test.name) || (index + 1 < cases.size() && cases[index + 1].name == test.name))
+            continue;
+
+        match->second = &test;
+    }
+
+    // Consume each name at its first failure, preserving execution order.
+    for (const auto &failure : failures) {
+        const auto match = matches.extract(failure.name);
+        if (match && match.mapped()) {
+            if (const auto rerun = failure_rerun_command(opt, *match.mapped()); !rerun.empty())
+                fmt::print(stderr, "Rerun: {}\n", rerun);
+        }
+    }
+}
+
 int run_execution(std::span<const gentest::Case> kCases, const CliOptions &opt, const SelectionResult &selection) {
     // Validate manual registrations as well as generated ones, before shared/local fixture setup.
     for (const auto index : selection.idxs) {
@@ -565,21 +599,7 @@ int run_execution(std::span<const gentest::Case> kCases, const CliOptions &opt, 
         }
     }
 
-    // Use unambiguous inventory names once, independent of wildcard/suffix/repeat.
-    std::vector<std::string_view> rerun_names;
-    for (const auto &failure : state.acc.failure_items) {
-        if (std::ranges::find(rerun_names, failure.name) != rerun_names.end() ||
-            std::ranges::count_if(kCases, [&](const auto &test) { return test.name == failure.name; }) != 1) {
-            continue;
-        }
-        const auto selected = std::ranges::find_if(selection.idxs, [&](std::size_t index) { return kCases[index].name == failure.name; });
-        if (selected != selection.idxs.end()) {
-            if (const auto rerun = failure_rerun_command(opt, kCases[*selected]); !rerun.empty()) {
-                fmt::print(stderr, "Rerun: {}\n", rerun);
-                rerun_names.push_back(kCases[*selected].name);
-            }
-        }
-    }
+    print_failure_reruns(opt, kCases, selection.idxs, state.acc.failure_items);
 
     const bool ok = (counters.failures == 0) && (counters.blocked == 0) && bench_status.ok && jitter_status.ok && fixture_guard.ok() &&
                     state.acc.infra_errors.empty();

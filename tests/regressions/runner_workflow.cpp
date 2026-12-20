@@ -97,6 +97,10 @@ auto workflow_cases() -> std::vector<gentest::Case> {
         test_case("duplicates/name", &pass),
         test_case("duplicates/name", &fail),
     };
+    // The failing duplicate can be selected alone, but its name remains ambiguous.
+    static constexpr std::array duplicate_tags{std::string_view{"failure-only"}};
+    cases.back().tags = duplicate_tags;
+
     cases[5].async_fn            = &async_pass;
     cases[5].is_async            = true;
     cases[6].async_fn            = &async_fail;
