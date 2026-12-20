@@ -47,6 +47,19 @@ struct [[gentest::fixture(suite)]] Unrelated : gentest::FixtureSetup {
     void setUp() override;
 };
 
+struct [[gentest::fixture(suite)]] RejectedSuite {
+    RejectedSuite() { gentest::expect(false, "suite creation failure"); }
+    ~RejectedSuite() { gentest::log("released rejected suite"); }
+};
+
+struct [[gentest::fixture(global)]] RejectedGlobal {
+    RejectedGlobal() { gentest::expect(false, "global creation failure"); }
+    ~RejectedGlobal() {
+        gentest::log("released rejected global");
+        gentest::expect(false, "global destruction failure");
+    }
+};
+
 struct Local : gentest::FixtureSetup, gentest::FixtureTearDown {
     void setUp() override;
     void tearDown() override;
@@ -64,5 +77,9 @@ struct Local : gentest::FixtureSetup, gentest::FixtureTearDown {
 [[using gentest: jitter("skipped_jitter"), skip]] void skipped_jitter(Unrelated &);
 
 [[gentest::test]] void nested_failure(NestedFailure &);
+
+[[gentest::test]] inline void rejected_suite(RejectedSuite &) { gentest::fail("rejected suite body ran"); }
+[[gentest::test]] inline void rejected_global(RejectedGlobal &) { gentest::fail("rejected global body ran"); }
+[[gentest::test]] inline void rejected_independent() { ++counts.bodies; }
 
 } // namespace fixture_selection

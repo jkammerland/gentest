@@ -11,6 +11,15 @@ def main():
     assert result.returncode == 0, result
     assert "fixture selection lifecycle contract passed" in result.stdout, result
 
+    # Each rejected fixture is destroyed once, even when its dependents repeat.
+    for scope in ("suite", "global"):
+        prefix = f"[ BLOCKED ] fixture_selection/rejected_{scope} "
+        blocked = [line for line in result.stdout.splitlines() if line.startswith(prefix)]
+        assert len(blocked) == 2 and all(f"{scope} creation failure" in line for line in blocked), result
+        assert f"{scope} creation failure" in result.stderr, result
+        assert result.stderr.count(f"released rejected {scope}") == 1, result
+    assert "global destruction failure" in result.stderr, result
+
     # The C++ driver checks activation counters, dependencies, repeats, timing
     # phases, and destruction. Independently check mixed-group case outcomes.
     for mode in ("sync", "async"):

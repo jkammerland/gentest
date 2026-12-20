@@ -200,7 +200,8 @@ std::string resolve_fixture_context_issue(const std::shared_ptr<gentest::detail:
     return current_error;
 }
 
-bool run_fixture_phase(std::string_view label, const std::function<void(std::string &)> &fn, std::string &error_out) {
+bool run_fixture_phase(std::string_view label, const std::function<void(std::string &)> &fn, std::string &error_out,
+                       bool fixture_already_failed = false) {
     error_out.clear();
     gentest::detail::clear_bench_error();
     auto ctx                 = gentest::runner::detail::make_active_test_context(label);
@@ -218,11 +219,10 @@ bool run_fixture_phase(std::string_view label, const std::function<void(std::str
         }
     }
     error_out = resolve_fixture_context_issue(ctx, std::move(error_out), caught_assertion, caught_runtime_skip);
-    if (!error_out.empty()) {
+    if (fixture_already_failed || !error_out.empty()) {
         gentest::runner::print_fixture_failure_logs(*ctx);
-        return false;
     }
-    return true;
+    return error_out.empty();
 }
 
 std::string format_fixture_error(std::string_view stage, std::string_view detail) {
@@ -299,8 +299,14 @@ void initialize_shared_fixture(std::size_t target_idx) {
             gentest::runner::print_fixture_failure_logs(*ctx);
     }
 
-    if (!error.empty()) {
-        instance.reset();
+    // A nonfatal expectation can reject a fully constructed fixture. Give its
+    // destructor a fresh context and keep the creation error for dependents.
+    if (!error.empty() && instance) {
+        std::string destruction_error;
+        if (!run_fixture_phase(
+                fmt::format("fixture destruction {}", fixture_name), [&](std::string &) { instance.reset(); }, destruction_error, true)) {
+            fmt::print(stderr, "gentest: fixture destruction failed for {}: {}\n", fixture_name, destruction_error);
+        }
     }
 
     if (!instance) {
