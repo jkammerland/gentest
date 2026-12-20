@@ -7,6 +7,13 @@
 [PASS] discovery_render_regressions/members/typed<std::string>
 [PASS] discovery_render_regressions/returns/abstract_ref
 [PASS] discovery_render_regressions/returns/noncopyable_ref
+[PASS] discovery_render_regressions/values/adjacent(9007199254740992)
+[PASS] discovery_render_regressions/values/adjacent(9007199254740993)
+[PASS] discovery_render_regressions/values/char_literal('8')
+[PASS] discovery_render_regressions/values/char_range(10)
+[PASS] discovery_render_regressions/values/char_range(11)
+[PASS] discovery_render_regressions/values/char_range(8)
+[PASS] discovery_render_regressions/values/char_range(9)
 [PASS] discovery_render_regressions/values/default_tail(9)
 [PASS] discovery_render_regressions/values/escapes("a\x41")
 [PASS] discovery_render_regressions/values/escapes("nul\0x")
@@ -17,3 +24,12 @@
 [PASS] discovery_render_regressions/values/long_double_range(0.25)
 [PASS] discovery_render_regressions/values/long_double_range(0.5)
 [PASS] discovery_render_regressions/values/owned("a/*literal*/b")
+[PASS] discovery_render_regressions/values/positive_half(-2)
+[PASS] discovery_render_regressions/values/positive_half(1)
+[PASS] discovery_render_regressions/values/positive_half(3)
+[PASS] discovery_render_regressions/values/wide(-1)
+[PASS] discovery_render_regressions/values/wide(-9223372036854775808)
+[PASS] discovery_render_regressions/values/wide(9223372036854775807)
+[PASS] discovery_render_regressions/values/zero_suffix(0)
+[PASS] discovery_render_regressions/values/zero_suffix(1)
+[PASS] discovery_render_regressions/values/zero_suffix(2)

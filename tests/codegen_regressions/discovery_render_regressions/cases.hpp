@@ -76,6 +76,24 @@ struct Members {
 [[using gentest: test("values/escapes"), parameters(text, "a\x41", "nul\0x")]]
 void escapes(std::string_view text);
 
+[[using gentest: test("values/zero_suffix"), range(value, 0u, 1ULL, 2u)]]
+void zero_suffix(unsigned value);
+
+[[using gentest: test("values/char_range"), range(value, 8, 1, 11)]]
+void char_range(char value);
+
+[[using gentest: test("values/char_literal"), parameters(value, 8)]]
+void char_literal(char value);
+
+[[using gentest: test("values/adjacent"), linspace(value, 9007199254740992, 9007199254740993, 2)]]
+void adjacent(long long value);
+
+[[using gentest: test("values/wide"), linspace(value, 9223372036854775807, -9223372036854775808, 3)]]
+void wide(long long value);
+
+[[using gentest: test("values/positive_half"), linspace(value, -2, 3, 3)]]
+void positive_half(int value);
+
 [[using gentest: test("values/hex_range"), range(value, 0x10, 1, 0x12)]]
 void hex_range(int value);
 

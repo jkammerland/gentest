@@ -141,6 +141,7 @@ if(TARGET gentest_codegen_support)
     add_executable(gentest_core_discovery_tests
         discovery_tests.cpp
         ${_gentest_tool_core_src_dir}/discovery.cpp
+        ${_gentest_tool_core_src_dir}/numeric_axes.cpp
         ${_gentest_tool_core_src_dir}/parse.cpp
         ${_gentest_tool_core_src_dir}/parse_core.cpp
         ${_gentest_tool_core_src_dir}/render.cpp

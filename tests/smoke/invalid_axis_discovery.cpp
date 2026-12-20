@@ -32,3 +32,8 @@ void unknown_row_name(int lhs, int rhs) {
     (void)lhs;
     (void)rhs;
 }
+
+[[using gentest: test, range(i, 0uu, 1, 2)]]
+void invalid_zero_suffix(int i) {
+    (void)i;
+}
