@@ -3,9 +3,13 @@
 #include "gentest/runner.h"
 #include "gentest/temporary_directory.h"
 
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <latch>
 #include <stdexcept>
+#include <stop_token>
+#include <thread>
 
 namespace temporary_directory {
 
@@ -40,7 +44,7 @@ inline void writeProbe(const gentest::TemporaryDirectory &directory) {
     throw std::runtime_error("fixture exception with cleanup");
 }
 
-[[gentest::test]] inline void keepException(gentest::TemporaryDirectory &directory) {
+[[using gentest: test, tag("deferred")]] inline void keepException(gentest::TemporaryDirectory &directory) {
     writeProbe(directory);
     directory.keepOnFailure();
     throw std::runtime_error("fixture exception with retention");
@@ -51,6 +55,49 @@ inline void writeProbe(const gentest::TemporaryDirectory &directory) {
     directory.keepOnFailure();
     co_await gentest::async::yield();
     gentest::assert_true(false, "fatal fixture assertion");
+}
+
+[[gentest::test]] inline auto keepCanceled(gentest::TemporaryDirectory &directory) -> gentest::awaitable<> {
+    writeProbe(directory);
+    directory.keepOnFailure();
+    gentest::expect(false, "failure before suspension");
+
+    gentest::async::manual_event never;
+    co_await never.wait("never");
+}
+
+[[using gentest: test, tag("deferred")]] inline auto deferredCanceled(gentest::TemporaryDirectory &directory) -> gentest::awaitable<> {
+    writeProbe(directory);
+    directory.keepOnFailure();
+    gentest::expect(false, "failure before deferred cancellation");
+
+    // A standalone run has no sibling to request stop and release the worker.
+    if (!std::getenv("GENTEST_TEST_DEFERRED_PAIR"))
+        co_return;
+
+    // Keep an adopted lease until fail-fast requests stop, forcing deferred cleanup.
+    std::latch   ready(1);
+    std::jthread worker([context = gentest::get_current_context(), &ready] {
+        auto               lease = gentest::set_current_context(context);
+        std::latch         stopped(1);
+        std::stop_callback onStop(context.stop_token(), [&] { stopped.count_down(); });
+        ready.count_down();
+        stopped.wait();
+    });
+    ready.wait();
+    gentest::log("deferred worker adopted context");
+
+    gentest::async::manual_event never;
+    co_await never.wait("never");
+}
+
+[[using gentest: test, tag("deferred")]] inline auto cleanCanceled(gentest::TemporaryDirectory &directory) -> gentest::awaitable<> {
+    writeProbe(directory);
+    directory.keepOnFailure();
+    gentest::log("suspending without a failure");
+
+    gentest::async::manual_event never;
+    co_await never.wait("never");
 }
 
 struct FailingSetup : gentest::FixtureSetup {

@@ -98,6 +98,11 @@ int main() {
         !shared_lifecycle() || !check(counts.bodies == 0, "failed parent setup blocks its case"))
         return 11;
 
+    if (!check(run({"--filter=fixture_selection/rejected_*", "--repeat=2", "--log-output=failures"}) == 1,
+               "rejected constructors fail the run") ||
+        !check(counts.bodies == 2, "independent case still runs in both iterations"))
+        return 13;
+
     const gentest::Case late_lookup{
         .name         = "manual/measured_lookup",
         .fn           = &measured_lookup,

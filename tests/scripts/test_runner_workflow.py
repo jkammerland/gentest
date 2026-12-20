@@ -64,6 +64,8 @@ def check_output(binary):
     assert "passing async" not in asynchronous.stdout + asynchronous.stderr, asynchronous
     assert asynchronous.stderr.count("failing async before yield") == 2, asynchronous
     assert asynchronous.stderr.count("failing async after yield") == 2, asynchronous
+    messages = re.findall(r"failing async (before|after) yield", asynchronous.stderr)
+    assert messages == ["before", "after"] * 2, asynchronous
     assert "Summary: passed 2/4; failed 2;" in asynchronous.stdout, asynchronous
     assert "\x1b" not in asynchronous.stdout + asynchronous.stderr, asynchronous
     assert asynchronous.stderr.count("Rerun:") == 1, asynchronous
@@ -166,8 +168,18 @@ def check_reruns(binary):
         assert "Summary: passed 0/1; failed 1;" in rerun.stdout, rerun
         assert name in rerun.stderr, rerun
 
-    ambiguous = run(binary, "--filter=duplicates/*", "--no-color", expected=1)
-    assert "Rerun:" not in ambiguous.stdout + ambiguous.stderr, ambiguous
+    # Even when just one duplicate matches a tag, a name-only rerun is ambiguous.
+    for tags, count in (((), 4), (("--tag=failure-only",), 2)):
+        ambiguous = run(binary, "--filter=duplicates/*", "--no-color", "--repeat=2", *tags, expected=1)
+        assert f"/{count}; failed 2;" in ambiguous.stdout, ambiguous
+        assert "Rerun:" not in ambiguous.stdout + ambiguous.stderr, ambiguous
+
+    # Compare against observed failure order, independently of shuffle implementation.
+    repeated = run(binary, "--filter=workflow/sync/*", "--shuffle", "--seed=2", "--repeat=3", "--no-color", expected=1)
+    observed = re.findall(r"^\[ (?:FAIL|XPASS) \] (workflow/sync/\w+)", repeated.stderr, re.MULTILINE)
+    hints = re.findall(r"^Rerun: .*?--run=(workflow/sync/\w+)", repeated.stderr, re.MULTILINE)
+    assert len(observed) == 6 and set(observed) == {"workflow/sync/fail", "workflow/sync/xpass"}, repeated
+    assert hints == list(dict.fromkeys(observed)), repeated
 
 
 def case_order(output):

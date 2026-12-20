@@ -19,6 +19,30 @@ def run(root, case_name, expected_rc, message='', *args):
     return result.stderr
 
 
+def check_fail_fast(root, canceled, *selectors):
+    root.mkdir()
+    env = {**os.environ, **dict.fromkeys(('TMPDIR', 'TEMP', 'TMP'), str(root))}
+    if canceled == 'deferredCanceled':
+        env['GENTEST_TEST_DEFERRED_PAIR'] = '1'
+    command = target_command(sys.argv[1], '--fail-fast', '--kind=test', '--no-color', *selectors)
+    result = subprocess.run(command, env=env, capture_output=True, text=True, encoding='utf-8', timeout=30)
+    assert result.returncode == 1 and 'fixture exception with retention' in result.stderr, result
+    assert 'Summary: passed 0/1; failed 1;' in result.stdout, result
+
+    if canceled == 'deferredCanceled':
+        assert 'suspending without a failure' in result.stdout, result
+        assert 'deferred worker adopted context' in result.stdout, result
+
+    # Only the completed exception gets a result. Both failures retain evidence.
+    paths = set(root.iterdir())
+    assert len(paths) == 2, (paths, result)
+    for name in (canceled, 'keepException'):
+        prefix = f'kept temporary directory for temporary_directory/{name} at '
+        kept, = [path for path in paths if f'{prefix}{path}\n' in result.stderr]
+        assert (kept / 'probe.txt').read_text() == 'fixture probe\n', kept
+        paths.remove(kept)
+
+
 def main(root):
     for name, code, message in [
         ('pass', 0, '[ PASS ]'),
@@ -49,6 +73,13 @@ def main(root):
         assert sum(f' at {path}\n' in output for path in paths) == 1, output
     assert all(sum(f' at {path}\n' in output for output in outputs) == 1 for path in paths), outputs
 
+    stderr = run(root, 'keepCanceled', 1, 'cannot resume async test')
+    kept, = set(root.iterdir()) - paths
+    assert 'failure before suspension' in stderr, stderr
+    assert f'kept temporary directory for temporary_directory/keepCanceled at {kept}\n' in stderr, stderr
+    assert (kept / 'probe.txt').read_text() == 'fixture probe\n', kept
+    paths.add(kept)
+
     stderr = run(root, 'keepTeardown', 1, 'teardown after directory release failed')
     kept, = set(root.iterdir()) - paths
     assert f' at {kept}\n' in stderr and (kept / 'probe.txt').is_file(), stderr
@@ -57,6 +88,10 @@ def main(root):
     stderr = run(root, 'keepMeasurement', 1, 'measured call failed', '--kind=bench')
     kept, = set(root.iterdir()) - paths
     assert f' at {kept}\n' in stderr and kept.is_dir(), stderr
+
+    check_fail_fast(root / 'immediate', 'keepCanceled', '--filter=temporary_directory/keep*',
+                    '--exclude=temporary_directory/keepAssertion')
+    check_fail_fast(root / 'deferred', 'deferredCanceled', '--tag=deferred')
 
 
 def check_noexceptions(root):
