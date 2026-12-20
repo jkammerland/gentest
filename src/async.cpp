@@ -262,6 +262,13 @@ static auto run_async_task(gentest::awaitable<void> operation, std::string_view 
     close_context_to_late_operations(*ctx);
     flush_current_buffer_for(ctx.get());
 
+    // Canceled fixture teardown runs in a nested context. Only the owning
+    // case knows whether to retain directories after all hooks finish.
+    if (const auto owner = current_test(); owner && !ctx->temporary_directories.empty()) {
+        append_moved(owner->temporary_directories, ctx->temporary_directories);
+        ctx->temporary_directories.clear();
+    }
+
     if (status != BlockingAsyncStatus::Completed) {
         error_out = blocked_reason.empty() ? std::string("async task cannot resume") : std::move(blocked_reason);
         return false;

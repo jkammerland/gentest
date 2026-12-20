@@ -9,6 +9,7 @@
 #include "runner_context_scope.h"
 #include "runner_fixture_runtime.h"
 #include "runner_reporting.h"
+#include "temporary_directory_internal.h"
 
 #include <algorithm>
 #include <atomic>
@@ -23,6 +24,14 @@
 
 namespace gentest::runner {
 namespace {
+
+// Fail-fast can retire a suspended frame without reporting a case result.
+// Its own failures still decide retention after the last fixture is gone.
+void finish_canceled_directories(gentest::detail::TestContextInfo &ctx) {
+    const bool failed = ctx.has_failures.load(std::memory_order_acquire);
+    for (const auto &issue : gentest::detail::finishTemporaryDirectories(ctx.temporary_directories, failed, ctx.display_name))
+        fmt::print(stderr, "gentest: {}: {}\n", ctx.display_name, issue);
+}
 
 auto outcome_color_code(Outcome outcome) -> std::string_view {
     switch (outcome) {
@@ -272,6 +281,8 @@ bool run_tests_async_batch(TestRunContext &state, std::span<const gentest::Case>
             }
             if (deferred.record_result_on_cleanup) {
                 record_canceled_completed_result(deferred);
+            } else if (deferred.ctx) {
+                finish_canceled_directories(*deferred.ctx);
             }
         }
         deferred_canceled_tasks.clear();
@@ -418,6 +429,7 @@ bool run_tests_async_batch(TestRunContext &state, std::span<const gentest::Case>
                 }
                 gentest::detail::close_context_to_late_operations(*run.ctxinfo);
                 gentest::detail::finish_framework_case(*run.ctxinfo);
+                finish_canceled_directories(*run.ctxinfo);
             }
             run.finalized = true;
         }
