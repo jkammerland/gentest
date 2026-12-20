@@ -16,8 +16,10 @@ struct Calculator {
 };
 
 struct RefProvider {
-    virtual ~RefProvider() = default;
-    virtual int &value()   = 0;
+    virtual ~RefProvider()                  = default;
+    virtual int               &value()      = 0;
+    virtual const std::string &name() const = 0;
+    virtual const RefProvider &self() const = 0;
 };
 
 struct Ticker {

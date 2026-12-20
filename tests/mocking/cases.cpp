@@ -6,6 +6,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <string>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -25,16 +26,40 @@ void interface_returns() {
 
 namespace mocking {
 
+template <typename Handle, typename Value>
+concept CanReturnRef = requires(Handle &handle, Value &&value) { handle.returns_ref(std::forward<Value>(value)); };
+
+template <typename Handle, typename Value>
+concept CanForceStringRef =
+    requires(Handle &handle, Value &&value) { handle.template returns_ref<const std::string>(std::forward<Value>(value)); };
+
 void interface_returns_ref() {
-    gentest::mock<RefProvider> mock_ref;
     int                        storage = 7;
+    const std::string          label   = "fixed";
+    std::string                other   = "mutable";
+    gentest::mock<RefProvider> mock_ref;
+
+    // Reject both direct temporaries and conversions that create a temporary.
+    using NameHandle = decltype(EXPECT_CALL(mock_ref, name));
+    static_assert(!CanReturnRef<NameHandle, std::string>);
+    static_assert(!CanReturnRef<NameHandle, decltype("literal")>);
+    static_assert(!CanForceStringRef<NameHandle, std::string>);
+    static_assert(!CanForceStringRef<NameHandle, decltype("literal")>);
+
     EXPECT_CALL(mock_ref, value).times(1).returns_ref(storage);
+    EXPECT_CALL(mock_ref, name).returns_ref(label);
+    EXPECT_CALL(mock_ref, name).returns_ref(other);
+    EXPECT_CALL(mock_ref, self).returns_ref(mock_ref);
 
     RefProvider *iface  = &mock_ref;
     int         &result = iface->value();
     EXPECT_EQ(&result, &storage);
     result = 9;
     EXPECT_EQ(storage, 9);
+
+    EXPECT_EQ(&iface->name(), &label);
+    EXPECT_EQ(&iface->name(), &other);
+    EXPECT_EQ(&iface->self(), iface);
 }
 
 } // namespace mocking

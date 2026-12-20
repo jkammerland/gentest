@@ -214,6 +214,9 @@ EXPECT_CALL(store, load).invokes([](std::string &out) {
   move-only value such as `std::make_unique<T>()` is moved out by the first
   call, and later calls get the moved-from value; use `.invokes(...)` to make a
   fresh object for each call.
+- `.returns_ref(...)` borrows an addressable lvalue. Keep the object alive
+  while its reference is in use. For a method returning `const std::string &`,
+  pass a named `std::string`. A temporary string or a string literal won't compile.
 - `.invokes(...)` passes the arguments as the method declares them, so the
   callable can assign through a non-const reference, as above, or take
   ownership of a by-value or rvalue-reference argument such as a

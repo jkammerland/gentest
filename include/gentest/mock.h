@@ -781,18 +781,15 @@ template <typename R, typename... Args> class ExpectationHandle<R(Args...)> {
         return *this;
     }
 
-    template <typename RR = R> ExpectationHandle &returns_ref(std::remove_reference_t<RR> &value) {
+    // The leading pack forces deduction of Value even with explicit template arguments.
+    // Test pointer compatibility so no temporary is created by a conversion.
+    template <auto... Explicit, typename Value>
+        requires(sizeof...(Explicit) == 0 && std::is_lvalue_reference_v<R> && std::is_convertible_v<Value *, std::remove_reference_t<R> *>)
+    ExpectationHandle &returns_ref(Value &value) {
         require_configurable();
-        if constexpr (!std::is_lvalue_reference_v<RR>) {
-            static_assert(std::is_lvalue_reference_v<RR>, "returns_ref() is only available for lvalue-reference returning methods");
-        } else {
-            if (expectation_) {
-                auto *ptr = std::addressof(value);
-                expectation_->set_action(method_name_, [ptr](Args &&...a) -> R {
-                    (void)sizeof...(a);
-                    return *ptr;
-                });
-            }
+        if (expectation_) {
+            auto *ptr = std::addressof(value);
+            expectation_->set_action(method_name_, [ptr](Args &&...) -> R { return *ptr; });
         }
         return *this;
     }
