@@ -1,5 +1,36 @@
 # Changelog
 
+## 2.6.0 - 2026-12-20
+
+### Added
+
+- [CMake’s built-in discovery](docs/discover_tests.md#use-cmakes-built-in-discovery)
+  can register ordinary tests with CMake 4.4 or newer. Use
+  `gentest_discover_tests()` for automatic labels and supervised death tests.
+
+### Changed
+
+- CTest discovery reads large inventories faster, especially with CMake 4.5.
+  Single-config builds share one compilation database across test targets.
+- Repeated log writes and rerun hints for large numbers of failures require
+  less work.
+
+### Fixed
+
+- A failed CTest discovery can no longer leave a partial test list for the
+  next run. Installed tools are found when the data directory is absolute.
+- Async tests keep temporary arguments alive through suspension. Canceled
+  tests honor `keepOnFailure()` for temporary directories.
+- Failed shared fixture construction can log during destruction without
+  aborting the test binary.
+- Integer parameter ranges accept zero with a suffix and preserve numeric
+  character values. Integer linspace keeps adjacent large values distinct.
+- Relative comparisons with `Approx` include decimal tolerance boundaries.
+- Mocks reject temporary values in `returns_ref()`, support protected virtual
+  methods and leave ordinary boolean assertions available.
+- The Linux watchdog preserves progress labels when a subject returns to a
+  previous label. Process supervision bounds waits by the earliest deadline.
+
 ## 2.5.0 - 2026-12-19
 
 ### Added
