@@ -3,8 +3,11 @@
 #include "gentest/runner.h"
 
 #include <array>
+#include <chrono>
 #include <csignal>
+#include <latch>
 #include <memory>
+#include <semaphore>
 #include <span>
 #include <sstream>
 #include <string>
@@ -30,6 +33,7 @@ void fail(void *) {
         gentest::log("failing worker marker");
     });
     worker.join();
+    gentest::log("failing joined marker");
 
     in_assertion = 1;
     EXPECT_EQ(1, 2, "workflow deliberate failure");
@@ -211,6 +215,73 @@ auto debugger_probe(const char *binary) -> int {
     return gentest::run_cases(std::span{&sync_failure, 1}, ordinary) == 1 ? 0 : 85;
 }
 
+// Keep the worker lease until cancellation or a later case releases it.
+// Each probe runs in its own process.
+std::counting_semaphore<2> release_worker(0);
+std::jthread               adopted_worker;
+
+template <bool FailAtCleanup> gentest::awaitable<void> adopted_outcome() {
+    std::latch adopted(1);
+    adopted_worker = std::jthread([ctx = gentest::get_current_context(), &adopted] {
+        auto lease = gentest::set_current_context(ctx);
+        adopted.count_down();
+        if (!release_worker.try_acquire_for(std::chrono::seconds(5))) {
+            gentest::log("worker release timed out");
+        }
+    });
+    adopted.wait();
+
+    gentest::xfail("expected worker case failure");
+    const auto cancel = +[](void *) noexcept {
+        release_worker.release();
+        if constexpr (FailAtCleanup) {
+            EXPECT_TRUE(false, "expected cleanup failure");
+        }
+    };
+    (void)gentest::detail::register_context_cancel_hook({.hook = cancel});
+    co_return;
+}
+
+auto fail_fast_probe(const char *binary, bool fail_at_cleanup) -> int {
+    auto first     = test_case("first", &pass);
+    first.is_async = true;
+    first.async_fn = fail_at_cleanup ? +[](void *) { return gentest::detail::make_async_task(adopted_outcome<true>()); }
+                                     : +[](void *) { return gentest::detail::make_async_task(adopted_outcome<false>()); };
+    auto second    = test_case("second", +[](void *) { release_worker.release(); });
+
+    const std::array cases{first, second};
+    const char      *args[]{binary, "--fail-fast", "--no-color"};
+    return gentest::run_cases(cases, args);
+}
+
+enum class FixtureFailure { None, Setup, Teardown };
+
+template <FixtureFailure Failure> struct LoggingFixture final : gentest::AsyncFixtureSetup, gentest::AsyncFixtureTearDown {
+    gentest::awaitable<void> setUp() override {
+        gentest::log("setup before yield");
+        co_await gentest::async::yield();
+        gentest::log("setup after yield");
+        EXPECT_TRUE(Failure != FixtureFailure::Setup, "deliberate setup failure");
+    }
+
+    gentest::awaitable<void> tearDown() override {
+        gentest::log("teardown before yield");
+        co_await gentest::async::yield();
+        gentest::log("teardown after yield");
+        EXPECT_TRUE(Failure != FixtureFailure::Teardown, "deliberate teardown failure");
+    }
+};
+
+template <FixtureFailure Failure> auto fixture_probe(const char *binary, const char *output) -> int {
+    gentest::detail::register_shared_fixture<LoggingFixture<Failure>>(gentest::detail::SharedFixtureScope::Suite, "hooks", "logging");
+    auto test             = test_case("hooks/body", &pass);
+    test.suite            = "hooks";
+    test.fixture          = "logging";
+    test.fixture_lifetime = gentest::FixtureLifetime::MemberSuite;
+    const char *args[]{binary, output, "--no-color"};
+    return gentest::run_cases(std::span{&test, 1}, args);
+}
+
 auto blocked_probe(const char *binary) -> int {
     const auto create = +[](std::string_view, std::string &reason) -> std::shared_ptr<void> {
         gentest::log("fixture allocation marker");
@@ -235,6 +306,21 @@ int main(int argc, char **argv) {
     }
     if (argc == 2 && std::string_view(argv[1]) == "--probe=debugger") {
         return debugger_probe(argv[0]);
+    }
+    if (argc == 2 && std::string_view(argv[1]) == "--probe=xpass") {
+        return fail_fast_probe(argv[0], false);
+    }
+    if (argc == 2 && std::string_view(argv[1]) == "--probe=cleanup-xfail") {
+        return fail_fast_probe(argv[0], true);
+    }
+    if (argc == 3 && std::string_view(argv[1]) == "--probe=fixture-pass") {
+        return fixture_probe<FixtureFailure::None>(argv[0], argv[2]);
+    }
+    if (argc == 3 && std::string_view(argv[1]) == "--probe=fixture-setup") {
+        return fixture_probe<FixtureFailure::Setup>(argv[0], argv[2]);
+    }
+    if (argc == 3 && std::string_view(argv[1]) == "--probe=fixture-teardown") {
+        return fixture_probe<FixtureFailure::Teardown>(argv[0], argv[2]);
     }
     if (argc == 2 && std::string_view(argv[1]) == "--probe=blocked") {
         return blocked_probe(argv[0]);

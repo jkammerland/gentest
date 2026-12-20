@@ -182,15 +182,6 @@ class BlockingAsyncScheduler final : public AsyncScheduler {
     gentest::runner::AsyncSchedulerCore                  core_;
 };
 
-auto make_context(std::string_view label) -> std::shared_ptr<TestContextInfo> {
-    auto ctx          = std::make_shared<TestContextInfo>();
-    ctx->display_name = std::string(label);
-    ctx->recording    = current_test() ? current_test()->recording : current_recording_target();
-    inherit_framework_context(*ctx);
-    start_context(*ctx);
-    return ctx;
-}
-
 auto first_failure_or_empty(const std::shared_ptr<TestContextInfo> &ctx) -> std::string {
     if (!ctx) {
         return {};
@@ -232,7 +223,12 @@ auto set_current_async_scheduler(AsyncScheduler *scheduler) noexcept -> AsyncSch
 
 static auto run_async_task(gentest::awaitable<void> operation, std::string_view label, std::string &error_out, bool wait_for_work) -> bool {
     error_out.clear();
-    auto ctx = make_context(label);
+    const auto parent = current_test();
+    auto       ctx    = gentest::runner::detail::make_active_test_context(label);
+    // Keep the configured log mode. A live parent may suppress stdout for
+    // its renderer, but this nested context has no renderer of its own.
+    if (parent)
+        ctx->recording = parent->recording;
 
     AsyncTaskPtr task_ptr;
     {
@@ -254,6 +250,15 @@ static auto run_async_task(gentest::awaitable<void> operation, std::string_view 
         gentest::runner::detail::CurrentTestContextScope current_scope(ctx);
         task_ptr.reset();
     }
+
+    // The owning phase decides whether to print captured hook logs. All
+    // nested workers have drained, but the parent may still have workers.
+    if (parent && !ctx->logs.empty()) {
+        std::lock_guard lock(parent->mtx);
+        append_moved(parent->logs, ctx->logs);
+        parent->log_count += ctx->log_count;
+    }
+
     close_context_to_late_operations(*ctx);
     flush_current_buffer_for(ctx.get());
 

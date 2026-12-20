@@ -120,14 +120,9 @@ CurrentContextLease::~CurrentContextLease() {
 }
 
 void log(std::string_view message) {
-    auto  ctx    = detail::current_test_storage();
-    auto &buffer = detail::current_buffer_storage();
+    auto ctx = detail::current_test_storage();
     if (!detail::accepts_late_test_operation(ctx)) {
         detail::fail_without_active_context("log called");
-    }
-    if (buffer.owner != ctx.get()) {
-        detail::flush_current_buffer_for(buffer.owner);
-        buffer.owner = ctx.get();
     }
 
     std::vector<std::string>  recent_logs;
@@ -135,9 +130,10 @@ void log(std::string_view message) {
     void                     *observer_state = nullptr;
     detail::TestLogObserverFn observer       = nullptr;
     std::size_t               observer_id    = 0;
-    buffer.logs.emplace_back(message);
     {
+        // Capture at emission so worker lease release order cannot reorder the log.
         std::lock_guard<std::mutex> lk(ctx->mtx);
+        ctx->logs.emplace_back(message);
         ++ctx->log_count;
         log_count = ctx->log_count;
         if (ctx->recent_log_limit != 0) {

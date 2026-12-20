@@ -368,6 +368,13 @@ gentest_add_cmake_script_test(
     ARGS --filter=async_live_slow/pingpong/* --kind=test --async-log-tail=0 --no-color)
 
 gentest_add_cmake_script_test(
+    NAME async_live_canceled_teardown_log
+    PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
+    SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckAsyncLiveTerminal.cmake"
+    ARGS --run=async/fixture/local_unresumable_teardown/00_async_never --log-output=all --no-color
+    DEFINES "EXPECT_TEARDOWN_LOG=unresumable teardown log")
+
+gentest_add_cmake_script_test(
     NAME async_live_slow_terminal_rendering
     PROG $<TARGET_FILE:${PROJECT_NAME}_async_live_slow_tests>
     SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckAsyncLiveTerminal.cmake"
