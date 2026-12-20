@@ -21,6 +21,40 @@ const gentest::runner::ReportAttachment &attachment(const gentest::runner::Repor
     return *it;
 }
 
+void check_scope_inheritance() {
+    gentest::detail::RecordingRunScope scope(true);
+    auto                              &session                 = *scope.session;
+    session.run.properties["level"]                            = "run";
+    session.suites[""].properties["root"]                      = true;
+    session.suites["suite1"].properties["unrelated"]           = true;
+    session.suites["suite10"].properties["level"]              = "parent";
+    session.suites["suite10::child"].properties["level"]       = "child";
+    session.suites["suite10::child/inner"].properties["exact"] = true;
+
+    const gentest::Case test{.name = "test", .suite = "suite10::child/inner"};
+    auto                recording                   = gentest::detail::make_case_recording(test);
+    recording->occurrence->data.properties["exact"] = false;
+    gentest::runner::RunAccumulator acc;
+    acc.report_items.push_back({.recording = std::move(recording)});
+    gentest::runner::prepare_record_reports(acc, session, {.allure_dir = "unused-allure-path"});
+
+    expect(acc.infra_errors.empty(), "preparing inherited properties failed");
+    const auto &item = acc.report_items.front();
+    expect(item.properties.size() == 3 && !item.properties.contains("unrelated"), "matched a partial ancestor name");
+    expect(std::get<bool>(item.properties.at("root").value), "missing root scope");
+    expect(std::get<std::string>(item.properties.at("level").value) == "child", "the closest ancestor should win");
+    expect(!std::get<bool>(item.properties.at("exact").value), "case properties should override suite properties");
+
+    const auto &index  = *attachment(item, "runtime record index").contents;
+    std::size_t offset = 0;
+    for (const auto *name : {"", "suite10", "suite10::child", "suite10::child/inner"}) {
+        const auto marker = std::string(R"("scope":"suite","name":")") + name + '"';
+        const auto pos    = index.find(marker, offset);
+        expect(pos != std::string::npos, "missing or out-of-order suite in Allure index");
+        offset = pos + marker.size();
+    }
+}
+
 void check_shared_payloads() {
     constexpr std::size_t                            case_count   = 64;
     constexpr std::size_t                            payload_size = std::size_t{1024} * 1024;
@@ -77,6 +111,7 @@ void check_shared_payloads() {
 
 int main() {
     try {
+        check_scope_inheritance();
         check_shared_payloads();
         return 0;
     } catch (const std::exception &e) {

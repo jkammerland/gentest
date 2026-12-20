@@ -275,7 +275,7 @@ void AllureReport::write_cases(RunAccumulator &acc, bool &report_ok) {
         if (it.outcome == Outcome::Blocked) {
             write_label(json, "blocked", "true");
         }
-        if (it.skipped && it.skip_reason.starts_with("xfail")) {
+        if (it.outcome == Outcome::XFail) {
             const std::string_view reason = it.skip_reason == "xfail" ? std::string_view{} : trim_reason_prefix(it.skip_reason, "xfail:");
             write_label(json, "xfail", reason);
         } else if (it.outcome == Outcome::Blocked) {

@@ -464,6 +464,30 @@ template <typename R, typename... Args> struct Expectation<R(Args...)> : Expecta
 // Adapts a user callable to an expectation action. The callable is tried with
 // the declared argument types first and with const references otherwise.
 template <typename R, typename... Args> struct ActionCall {
+    template <typename T>
+    static constexpr bool direct_reference =
+        std::is_reference_v<T> && std::is_convertible_v<std::remove_reference_t<T> *, std::remove_reference_t<R> *>;
+
+    // References can bind to the action's result or the object held by a reference_wrapper.
+    template <typename Callable, typename... A> static consteval bool compatible_result() {
+        if constexpr (!std::is_invocable_r_v<R, Callable &, A...>) {
+            return false;
+        } else if constexpr (std::is_reference_v<R>) {
+            using Result = std::invoke_result_t<Callable &, A...>;
+            return direct_reference<Result> || direct_reference<std::unwrap_reference_t<std::remove_cvref_t<Result>>>;
+        } else {
+            return true;
+        }
+    }
+
+    template <typename Callable> static consteval bool accepts() {
+        if constexpr (std::is_invocable_v<Callable &, Args...>) {
+            return compatible_result<Callable, Args...>();
+        } else {
+            return compatible_result<Callable, const std::decay_t<Args> &...>();
+        }
+    }
+
     template <typename Callable> static R call(Callable &callable, Args &&...args) {
         if constexpr (std::is_invocable_v<Callable &, Args...>) {
             if constexpr (std::is_void_v<R>) {
@@ -472,8 +496,6 @@ template <typename R, typename... Args> struct ActionCall {
                 return callable(std::forward<Args>(args)...);
             }
         } else {
-            static_assert(std::is_invocable_v<Callable &, const std::decay_t<Args> &...>,
-                          "invokes(): the callable cannot be called with the mocked method's arguments");
             if constexpr (std::is_void_v<R>) {
                 (void)callable(static_cast<const std::decay_t<Args> &>(args)...);
             } else {
@@ -645,6 +667,18 @@ class InstanceState {
 inline InstanceState::InstanceState()  = default;
 inline InstanceState::~InstanceState() = default;
 
+// Standard containers can declare a copy constructor even when their elements cannot be copied.
+template <typename T> consteval bool repeatable_result() {
+    if constexpr (requires {
+                      typename T::allocator_type;
+                      typename T::value_type;
+                  }) {
+        if constexpr (!std::is_same_v<T, typename T::value_type>)
+            return std::is_copy_constructible_v<T> && repeatable_result<typename T::value_type>();
+    }
+    return std::is_copy_constructible_v<T>;
+}
+
 template <typename Signature> class ExpectationHandle;
 
 template <typename R, typename... Args> class ExpectationHandle<R(Args...)> {
@@ -668,7 +702,9 @@ template <typename R, typename... Args> class ExpectationHandle<R(Args...)> {
         return *this;
     }
 
-    template <typename Callable> ExpectationHandle &invokes(Callable &&callable) {
+    template <typename Callable>
+        requires(ActionCall<R, Args...>::template accepts<std::decay_t<Callable>>())
+    ExpectationHandle &invokes(Callable &&callable) {
         require_configurable();
         if (expectation_) {
             using Fn = std::decay_t<Callable>;
@@ -723,7 +759,7 @@ template <typename R, typename... Args> class ExpectationHandle<R(Args...)> {
             static_assert(!std::is_reference_v<R>, "returns() is not available for reference-returning methods; use returns_ref()");
         } else {
             using Stored = std::decay_t<Value>;
-            if constexpr (std::is_copy_constructible_v<Stored> && std::is_convertible_v<const Stored &, R>) {
+            if constexpr (repeatable_result<Stored>() && std::is_convertible_v<const Stored &, R>) {
                 if (expectation_) {
                     expectation_->set_action(method_name_, [captured = Stored(std::forward<Value>(value))](Args &&...a) -> R {
                         (void)sizeof...(a);

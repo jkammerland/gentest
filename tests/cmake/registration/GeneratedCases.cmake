@@ -145,7 +145,7 @@ _gentest_add_codegen_regression(gentest_cgr_mock_actions_results mock_actions_re
 gentest_add_check_counts(
     NAME gentest_codegen_mock_actions_results_runs
     PROG gentest_cgr_mock_actions_results
-    PASS 5 FAIL 0 SKIP 0)
+    PASS 7 FAIL 0 SKIP 0)
 # A call that cannot produce a result terminates; the reason must be printed first.
 gentest_add_check_death(
     NAME gentest_codegen_mock_actions_results_reference_without_action

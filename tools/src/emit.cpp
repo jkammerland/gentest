@@ -1701,12 +1701,12 @@ int emit(const CollectorOptions &opts, const std::vector<TestCaseInfo> &cases, c
             return 1;
         }
 
-        // Copy each record directly into its final group before rendering in parallel.
-        RenderPaths                                        paths(opts);
-        std::unordered_map<std::string, PerSourceEmitData> per_source;
-        per_source.reserve(opts.sources.size());
+        // A symlink and its target can be distinct scan slots. Preserve the owner
+        // selected by declaration merging even when both canonical paths agree.
+        RenderPaths                    paths(opts);
+        std::vector<PerSourceEmitData> slots(opts.sources.size());
         for (const auto &test : cases) {
-            auto &data = per_source[paths.key(test.tu_filename)];
+            auto &data = slots.at(test.scan_slot);
             if (!opts.header_registration_outputs.empty()) {
                 if (test.registration_headers.empty() && !test.filename.empty())
                     data.headers.emplace(test.filename);
@@ -1718,13 +1718,19 @@ int emit(const CollectorOptions &opts, const std::vector<TestCaseInfo> &cases, c
             paths.relativize(data.cases.emplace_back(test).filename);
         }
         for (const auto &fixture : fixtures) {
-            auto       &data   = per_source[paths.key(fixture.tu_filename)];
+            auto       &data   = slots.at(fixture.scan_slot);
             const auto &header = fixture.registration_header.empty() ? fixture.filename : fixture.registration_header;
             if (!opts.header_registration_outputs.empty() && !header.empty())
                 data.headers.emplace(header);
             paths.relativize(data.fixtures.emplace_back(fixture).filename);
         }
 
+        // Legacy mock discovery identifies the definition and usage files by path.
+        std::unordered_map<std::string, std::size_t> source_indices;
+        if (!mocks.empty()) {
+            for (std::size_t idx = 0; idx < opts.sources.size(); ++idx)
+                source_indices.try_emplace(paths.key(opts.sources[idx]), idx);
+        }
         std::unordered_map<std::string, std::vector<const MockClassInfo *>> registration_mocks_by_module;
         for (const auto &mock : mocks) {
             if (mock.definition_kind == MockClassInfo::DefinitionKind::NamedModule) {
@@ -1735,7 +1741,8 @@ int emit(const CollectorOptions &opts, const std::vector<TestCaseInfo> &cases, c
                     }
                     registration_mocks_by_module[mock.definition_module_name].push_back(&mock);
                 } else if (!mock.definition_file.empty()) {
-                    per_source[paths.key(mock.definition_file)].direct_module_mocks.push_back(&mock);
+                    if (const auto it = source_indices.find(paths.key(mock.definition_file)); it != source_indices.end())
+                        slots[it->second].direct_module_mocks.push_back(&mock);
                 }
             }
             if (mock.definition_kind != MockClassInfo::DefinitionKind::HeaderLike) {
@@ -1743,7 +1750,8 @@ int emit(const CollectorOptions &opts, const std::vector<TestCaseInfo> &cases, c
             }
             for (const auto &use_file : mock.use_files) {
                 if (!use_file.empty()) {
-                    per_source[paths.key(use_file)].needs_mock_codegen_include = true;
+                    if (const auto it = source_indices.find(paths.key(use_file)); it != source_indices.end())
+                        slots[it->second].needs_mock_codegen_include = true;
                 }
             }
         }
@@ -1770,11 +1778,11 @@ int emit(const CollectorOptions &opts, const std::vector<TestCaseInfo> &cases, c
                         module_name);
                     return 1;
                 }
-                auto &source_mocks = per_source[paths.key(opts.sources[source_it->second])].direct_module_mocks;
+                auto &source_mocks = slots[source_it->second].direct_module_mocks;
                 source_mocks.insert(source_mocks.end(), module_mocks.begin(), module_mocks.end());
             }
         }
-        for (auto &[_, data] : per_source) {
+        for (auto &data : slots) {
             std::ranges::sort(data.cases, {}, &TestCaseInfo::display_name);
         }
 
@@ -1790,15 +1798,11 @@ int emit(const CollectorOptions &opts, const std::vector<TestCaseInfo> &cases, c
         if (opts.prune_registrations && inventory) {
             inventory->resize(opts.sources.size());
         }
-        std::vector<int>                       statuses(opts.sources.size(), 0);
-        std::vector<const PerSourceEmitData *> slots;
-        slots.reserve(opts.sources.size());
-        for (const auto &source : opts.sources)
-            slots.push_back(&per_source[paths.key(source)]);
+        std::vector<int> statuses(opts.sources.size(), 0);
 
         parallel_for(opts.sources.size(), jobs, [&](std::size_t idx) {
             const fs::path source_path(opts.sources[idx]);
-            const auto    &data                       = *slots[idx];
+            const auto    &data                       = slots[idx];
             const auto    &tu_cases                   = data.cases;
             const auto    &tu_fixtures                = data.fixtures;
             const auto    &source_mocks               = data.direct_module_mocks;

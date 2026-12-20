@@ -368,6 +368,13 @@ gentest_add_cmake_script_test(
     ARGS --filter=async_live_slow/pingpong/* --kind=test --async-log-tail=0 --no-color)
 
 gentest_add_cmake_script_test(
+    NAME async_live_canceled_teardown_log
+    PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
+    SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckAsyncLiveTerminal.cmake"
+    ARGS --run=async/fixture/local_unresumable_teardown/00_async_never --log-output=all --no-color
+    DEFINES "EXPECT_TEARDOWN_LOG=unresumable teardown log")
+
+gentest_add_cmake_script_test(
     NAME async_live_slow_terminal_rendering
     PROG $<TARGET_FILE:${PROJECT_NAME}_async_live_slow_tests>
     SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckAsyncLiveTerminal.cmake"
@@ -468,11 +475,20 @@ gentest_add_check_counts(
     SKIP 0
     ARGS --filter=async/template/type* --kind=test --no-color)
 
+gentest_add_cmake_script_test(
+    NAME async_template_dependent_return
+    PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
+    SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckNoSubstring.cmake"
+    ARGS --run=async/template/dependent_return<int> --kind=test --no-color
+    DEFINES
+        "EXPECT_RC=1"
+        "REQUIRED_SUBSTRINGS=[ FAIL ] async/template/dependent_return<int>|resumed typed coroutine")
+
 gentest_add_check_counts(
     NAME async_inventory
     PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
     LIST
-    CASES 104
+    CASES 105
     ARGS --kind=test)
 
 gentest_add_cmake_script_test(

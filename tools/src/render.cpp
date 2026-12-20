@@ -473,6 +473,16 @@ struct WrapperCall {
     std::string arguments;
 };
 
+void append_sync_result_check(std::string &helper, const WrapperSpec &spec, const std::string &target, auto &&arguments) {
+    if (!spec.method_is_template || !spec.returns_value || spec.returns_async)
+        return;
+
+    append_format(helper,
+                  "{}static_assert(::gentest::detail::safe_sync_result<decltype({}({}))>, "
+                  "\"gentest cannot discard an awaitable. Declare async tests with a gentest::awaitable<T> return type.\");\n",
+                  spec.is_death ? "        " : "    ", target, std::forward<decltype(arguments)>(arguments));
+}
+
 std::string death_helper_body(const WrapperSpec &spec, const WrapperCall &call) {
     const auto            &formals     = spec.death_parameters;
     const std::string_view result_type = spec.returns_async ? "::gentest::awaitable<void>" : "void";
@@ -498,6 +508,8 @@ std::string death_helper_body(const WrapperSpec &spec, const WrapperCall &call) 
                       "\"death test parameters with nontrivial move, copy or destruction must be passed by reference\");\n",
                       fmt::join(types, ", "));
     }
+
+    append_sync_result_check(helper, spec, call.target, fmt::join(forwarded, ", "));
 
     // Close the marker before the end of the full expression destroys the
     // returned value or coroutine frame. The guard also covers unwinding.
@@ -544,6 +556,9 @@ std::string build_helper_definition(const WrapperSpec &spec, std::string_view he
     if (!spec.method_is_template && spec.overload_pointer_type.empty()) {
         append_format_runtime(helper, "    static_assert(requires {{ &{}; }});\n", qualified);
     }
+
+    if (!spec.is_death)
+        append_sync_result_check(helper, spec, call.target, call.arguments);
 
     if (spec.is_death) {
         helper += death_helper_body(spec, call);

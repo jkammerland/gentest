@@ -65,6 +65,28 @@ class MeasurementComparisonTests(unittest.TestCase):
     def comparison(self, baseline, current):
         return compare.compare_reports(baseline, current, None, 10, 0)
 
+    def test_csv_invalid_number_cannot_hide_behind_a_valid_metric(self):
+        baseline = Path(self.directory.name) / "baseline.csv"
+        current = baseline.with_name("current.csv")
+        text = report_text([primary()], "csv")
+        baseline.write_text(text, encoding="utf-8", newline="")
+        args = ["--baseline", str(baseline), "--current", str(current),
+                "--metric", "median_ns_per_item", "--metric", "p95_ns_per_item"]
+
+        for value in ("bad", "NaN", "inf", "1e999", ""):
+            with self.subTest(value=value), redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as errors:
+                current.write_text(text.replace("p95_ns_per_item,number,12", f"p95_ns_per_item,number,{value}"),
+                                   encoding="utf-8", newline="")
+                self.assertEqual(compare.main(args), 2)
+                self.assertIn("current.csv", errors.getvalue())
+                self.assertIn("row 0", errors.getvalue())
+                self.assertIn("p95_ns_per_item", errors.getvalue())
+
+        current.write_text(report_text([primary(p95_ns_per_item=None)], "csv"), encoding="utf-8", newline="")
+        with redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(compare.main(args), 0)
+            self.assertIn("unavailable in current", output.getvalue())
+
     def test_primary_and_named_metrics_are_separate_in_both_formats(self):
         for format in ("json", "csv"):
             with self.subTest(format=format):

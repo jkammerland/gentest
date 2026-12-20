@@ -221,12 +221,13 @@ bool is_gentest_awaitable_return(QualType type) {
     if (!type_ptr) {
         return false;
     }
-    const auto *record = type_ptr->getAsCXXRecordDecl();
-    const auto *spec   = llvm::dyn_cast_or_null<ClassTemplateSpecializationDecl>(record);
-    if (!spec) {
-        return false;
+    // A dependent awaitable<T> has a template name but no instantiated record yet.
+    const TemplateDecl *templ = nullptr;
+    if (const auto *dependent = llvm::dyn_cast<TemplateSpecializationType>(type_ptr)) {
+        templ = dependent->getTemplateName().getAsTemplateDecl();
+    } else if (const auto *record = llvm::dyn_cast_or_null<ClassTemplateSpecializationDecl>(type_ptr->getAsCXXRecordDecl())) {
+        templ = record->getSpecializedTemplate();
     }
-    const auto *templ = spec->getSpecializedTemplate();
     return templ && templ->getQualifiedNameAsString() == "gentest::awaitable";
 }
 

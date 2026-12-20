@@ -124,6 +124,9 @@ file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/header_only_target_sources.txt" "${_head
 # The same header may back a second target; each registers it independently and
 # TEST_PREFIX keeps the two CTest registrations distinct.
 add_executable(header_declaration_header_only_alias_tests header_only_cases.hpp)
+if(IS_SYMLINK "${CMAKE_CURRENT_SOURCE_DIR}/header_only_alias.hpp")
+    target_sources(header_declaration_header_only_alias_tests PRIVATE header_only_alias.hpp)
+endif()
 target_link_libraries(header_declaration_header_only_alias_tests PRIVATE gentest::gentest_main)
 target_compile_features(header_declaration_header_only_alias_tests PRIVATE cxx_std_20)
 gentest_attach_codegen(header_declaration_header_only_alias_tests

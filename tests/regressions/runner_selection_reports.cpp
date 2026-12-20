@@ -380,6 +380,10 @@ int check_allure_report(const std::filesystem::path &directory) {
     auto blocked_bad        = make_blocked_item();
     blocked_bad.skip_reason = "blocked: reason-" + bad;
     acc.report_items.push_back(blocked_bad);
+    auto expected        = make_item("reports/expected", gentest::runner::Outcome::XFail, 0.0);
+    expected.skipped     = true;
+    expected.skip_reason = skipped.skip_reason;
+    acc.report_items.push_back(expected);
     acc.infra_errors.push_back("infra-" + bad);
 
     const std::string path = results.string();
@@ -391,7 +395,7 @@ int check_allure_report(const std::filesystem::path &directory) {
     expect(std::filesystem::is_directory(results / "result-8-directory"), "directories are never removed");
 
     const auto result_file = [&](int index) { return results / (acc.report_token + "-" + std::to_string(index) + "-result.json"); };
-    for (int index = 0; index < 5; ++index) {
+    for (int index = 0; index < 6; ++index) {
         const std::string json = read_file(result_file(index));
         expect(!json.empty(), "result file exists: " + result_file(index).filename().string());
         expect(is_valid_utf8(json), "result file is valid UTF-8: " + result_file(index).filename().string());
@@ -404,12 +408,15 @@ int check_allure_report(const std::filesystem::path &directory) {
     // Named after the program, without directory or extension, so same-named tests of other programs stay apart.
     expect(contains(blocked, R"("fullName":"report-runner:reports/blocked","name":"reports/blocked")"), "the full name has the program");
     expect(contains(blocked, R"({"name":"parentSuite","value":"report-runner"})"), "the program is the parent suite");
-    expect(contains(read_file(result_file(4)), R"("fullName":"report-runner:gentest/infra_error/0")"), "infrastructure results too");
+    expect(contains(read_file(result_file(5)), R"("fullName":"report-runner:gentest/infra_error/0")"), "infrastructure results too");
     const std::string failure = read_file(result_file(1));
     // The JSON encoder shared by every report spells U+FFFD as the escape \uFFFD.
     expect(contains(failure, R"(failure-bad\uFFFD\uFFFD(bytes)"), "malformed bytes become U+FFFD");
     expect(contains(failure, R"("trace":"failure-bad\uFFFD\uFFFD(bytes\n\nsecond failure")"), "the trace lists every failure");
     expect(contains(read_file(result_file(2)), R"("status":"skipped")"), "an ordinary skip stays skipped");
+    expect(!contains(read_file(result_file(2)), R"("name":"xfail")"), "a skip reason cannot mark an expected failure");
+    expect(contains(read_file(result_file(4)), R"({"name":"xfail","value":"reason-bad\uFFFD\uFFFD(bytes"})"),
+           "an expected failure keeps its reason");
     return g_failures == 0 ? 0 : 1;
 }
 

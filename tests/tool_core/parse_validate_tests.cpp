@@ -102,6 +102,14 @@ int main() {
         t.expect(!diags.empty(), "non-gentest scoped attribute reports a diagnostic");
     }
 
+    // Distinct names must not collapse to the same C string at registration.
+    for (const auto *source : {R"(test("x\0y"))", R"(bench("x\0y"))", R"(benchmark("x\0y"))", R"(jitter("x\0y"))"}) {
+        std::vector<std::string> errors;
+        const auto summary = validate_attributes(parse_attribute_list(source), [&](const auto &msg) { errors.push_back(msg); });
+        t.expect(summary.had_error && errors == std::vector<std::string>{"case names cannot contain NUL"},
+                 std::string("reject embedded NUL in ") + source);
+    }
+
     // Tags are user labels; only the death attribute controls execution.
     {
         auto attrs =

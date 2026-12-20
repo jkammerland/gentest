@@ -204,8 +204,7 @@ bool run_tests_async_batch(TestRunContext &state, std::span<const gentest::Case>
         return run.ctxinfo && run.ctxinfo->adopted_contexts.load(std::memory_order_acquire) != 0;
     };
 
-    bool        fail_fast_stop_requested = false;
-    const auto  should_stop = [&] { return fail_fast && (fail_fast_stop_requested || counters.failures > 0 || counters.blocked > 0); };
+    const auto  should_stop            = [&] { return fail_fast && (counters.failures > 0 || counters.blocked > 0); };
     std::size_t first_unfinalized_scan = 0;
 
     const auto advance_first_unfinalized = [&] {
@@ -278,56 +277,6 @@ bool run_tests_async_batch(TestRunContext &state, std::span<const gentest::Case>
         deferred_canceled_tasks.clear();
     };
 
-    const auto finalize_canceled_adopted_run = [&](std::size_t run_index, bool request_stop) {
-        auto &run = async_runs[run_index];
-        if (run.finalized) {
-            return;
-        }
-
-        scheduler.cancel_owner(run_index);
-        run.finalized = true;
-        if (request_stop) {
-            fail_fast_stop_requested = true;
-        }
-        ++counters.total;
-
-        classify_async_exception(run);
-        gentest::runner::detail::cancel_active_test_context_without_wait(run.ctxinfo);
-        gentest::detail::flush_current_buffer_for(run.ctxinfo.get());
-
-        gentest::detail::wait_for_adopted_contexts(run.ctxinfo);
-        {
-            gentest::runner::detail::CurrentTestContextScope current_scope(run.ctxinfo);
-            run.task.reset();
-        }
-        if (run.ctxinfo) {
-            gentest::detail::close_context_to_late_operations(*run.ctxinfo);
-            gentest::detail::finish_framework_case(*run.ctxinfo);
-        }
-
-        gentest::detail::flush_current_buffer_for(run.ctxinfo.get());
-        run.end = std::chrono::steady_clock::now();
-
-        InvokeResult inv;
-        inv.ctxinfo   = run.ctxinfo;
-        inv.exception = run.exception;
-        inv.message   = std::move(run.message);
-        inv.elapsed_s = std::chrono::duration<double>(run.end - run.start).count();
-
-        CaseResult rr = finish_invoke_result(final_state, cases[run.case_index], inv, counters);
-        if (renderer.enabled()) {
-            auto line = renderer.mark_final(run_index, async_live_status_for(rr), async_live_detail_for(rr), duration_ms(rr.time_s));
-            if (line.empty()) {
-                line = deferred_case_line(cases[run.case_index].name, rr, final_state.color_output);
-            }
-            renderer.result_line(line);
-            log_async_details(renderer, rr);
-        }
-        if (state.acc) {
-            gentest::runner::record_case_result(*state.acc, cases[run.case_index], std::move(rr), state.record_results);
-        }
-    };
-
     std::vector<std::size_t> completed;
     const auto               finalize_completed_runs = [&] {
         scheduler.take_completed(completed);
@@ -336,15 +285,14 @@ bool run_tests_async_batch(TestRunContext &state, std::span<const gentest::Case>
             if (run.finalized || !run.ready_to_finalize) {
                 continue;
             }
-            const bool force_stop_result = fail_fast && has_adopted_work(run) && async_run_would_stop_fail_fast(run);
-            if (has_adopted_work(run) && !force_stop_result) {
-                continue;
+            if (has_adopted_work(run)) {
+                if (!fail_fast || !async_run_needs_fail_fast_cleanup(run)) {
+                    continue;
+                }
+                scheduler.cancel_owner(run_index);
+                gentest::runner::detail::cancel_active_test_context_without_wait(run.ctxinfo);
             }
-            if (force_stop_result) {
-                finalize_canceled_adopted_run(run_index, true);
-            } else {
-                finalize_run(run_index);
-            }
+            finalize_run(run_index);
             if (should_stop()) {
                 advance_first_unfinalized();
                 return true;

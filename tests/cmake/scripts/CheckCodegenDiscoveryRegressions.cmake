@@ -639,7 +639,7 @@ inline void param(std::string_view text) { (void)text; }
 elseif(SCENARIO STREQUAL "fallback_header_extensions")
   # Listed headers with an extension the clang driver does not know are still
   # compiled as C++ headers.
-  foreach(_extension IN ITEMS inl ipp tpp)
+  foreach(_extension IN ITEMS inl ipp tpp HPP)
     _gentest_cdr_scan(${_extension} HEADER "cases.${_extension}" CODEGEN_ARGS --quiet-clang CONTENT [=[
 #pragma once
 namespace ext {

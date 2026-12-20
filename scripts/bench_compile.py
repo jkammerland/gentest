@@ -79,8 +79,11 @@ def discover_test_targets(build_dir, config=None, preset=None):
 
 def check_codegen_jobs(build_dir: Path, jobs: int) -> None:
     cache = (build_dir / "CMakeCache.txt").read_text(encoding="utf-8")
-    configured = re.search(r"^GENTEST_CODEGEN_JOBS:\w+=(\d+)$", cache, re.MULTILINE)
-    if jobs < 0 or not configured or int(configured[1]) != jobs:
+    match = re.search(r"^GENTEST_CODEGEN_JOBS:\w+=(\d+|(?i:auto))$", cache, re.MULTILINE)
+    configured = None
+    if match:
+        configured = 0 if match[1].upper() == "AUTO" else int(match[1])
+    if jobs < 0 or configured != jobs:
         raise ValueError(f"configure {build_dir} with -DGENTEST_CODEGEN_JOBS={jobs} before benchmarking")
     if jobs != 1 and os.getenv("GENTEST_CODEGEN_FORCE_SERIAL_PARSE", "0") != "0":
         raise ValueError("forced serial parsing conflicts with the requested codegen job count")

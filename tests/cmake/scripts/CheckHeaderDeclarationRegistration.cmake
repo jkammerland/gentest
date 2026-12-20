@@ -235,6 +235,18 @@ function(_gentest_expect_fixture_build_failure scenario build_mode expected_text
   endif()
 endfunction()
 
+# Two scan slots for the same physical header must still have one registration owner.
+file(CREATE_LINK "${_src_dir}/header_only_cases.hpp" "${_src_dir}/header_only_alias.hpp"
+  SYMBOLIC RESULT _link_result)
+if(IS_SYMLINK "${_src_dir}/header_only_alias.hpp")
+  set(_alias_slots 2)
+elseif(CMAKE_HOST_WIN32)
+  # Creating a symbolic link may require privileges on Windows.
+  set(_alias_slots 1)
+else()
+  message(FATAL_ERROR "Could not create the header-only symlink: ${_link_result}")
+endif()
+
 gentest_check_run_or_fail(
   COMMAND "${CMAKE_COMMAND}" -G Ninja -S "${_src_dir}" -B "${_build_dir}" ${_cache_args} ${_prefix_cache_args}
   WORKING_DIRECTORY "${_work_dir}"
@@ -523,7 +535,7 @@ endif()
 # say so and must not claim to include an authored source.
 foreach(_header_only_manifest_spec IN ITEMS
     "generated_header_only;header_declaration_header_only_tests;3"
-    "generated_header_only_alias;header_declaration_header_only_alias_tests;1")
+    "generated_header_only_alias;header_declaration_header_only_alias_tests;${_alias_slots}")
   list(GET _header_only_manifest_spec 0 _header_only_manifest_dir)
   list(GET _header_only_manifest_spec 1 _header_only_manifest_target)
   list(GET _header_only_manifest_spec 2 _header_only_manifest_slot_count)
@@ -564,10 +576,20 @@ foreach(_header_only_target IN ITEMS
     WORKING_DIRECTORY "${_build_dir}"
     STRIP_TRAILING_WHITESPACE
     OUTPUT_VARIABLE _header_only_list)
-  foreach(_header_only_case IN ITEMS "header_only/first" "header_only/second")
-    if(NOT _header_only_list MATCHES "${_header_only_case}")
+  foreach(_name IN ITEMS first second)
+    set(_header_only_case "header_declaration_registration/header_only/header_only/${_name}")
+    string(REGEX MATCHALL "${_header_only_case}" _matches "${_header_only_list}")
+    list(LENGTH _matches _count)
+    if(NOT _count EQUAL 1)
       message(FATAL_ERROR
-        "Header-only target '${_header_only_target}' must register '${_header_only_case}'.\n${_header_only_list}")
+        "Header-only target '${_header_only_target}' must register '${_header_only_case}' once.\n${_header_only_list}")
+    endif()
+    gentest_check_run_or_fail(
+      COMMAND "${_header_only_exe}" "--gentest-run-exact=${_header_only_case}" --no-color
+      WORKING_DIRECTORY "${_build_dir}"
+      OUTPUT_VARIABLE _single_run)
+    if(NOT _single_run MATCHES "Summary: passed 1/1;")
+      message(FATAL_ERROR "Expected one invocation of '${_header_only_case}'.\n${_single_run}")
     endif()
   endforeach()
   if(_header_only_target STREQUAL "header_declaration_header_only_tests")
@@ -655,6 +677,76 @@ string(FIND "${_header_rebuild_stdout}${_header_rebuild_stderr}" "Running gentes
 if(_codegen_rerun_pos EQUAL -1)
   message(FATAL_ERROR "Changing a transitive annotated header did not rerun codegen.\n${_header_rebuild_stdout}\n${_header_rebuild_stderr}")
 endif()
+
+# Only the authored translation units include these headers. A partial scan
+# would appear to pass unless we compare the full inventory.
+foreach(_unit IN ITEMS regular legacy mixed plus forced)
+  file(WRITE "${_src_dir}/${_unit}.hpp" "[[gentest::test]] inline void test_${_unit}() {}\n")
+endforeach()
+file(WRITE "${_src_dir}/regular.cpp" "#include \"regular.hpp\"\n#include \"authored.HPP\"\n")
+file(WRITE "${_src_dir}/legacy.C" "#include \"legacy.hpp\"\n")
+file(WRITE "${_src_dir}/mixed.CPP" "#include \"mixed.hpp\"\n")
+file(WRITE "${_src_dir}/plus.c++" "#include \"plus.hpp\"\n")
+file(WRITE "${_src_dir}/forced.c" "#include \"forced.hpp\"\n")
+file(WRITE "${_src_dir}/ignored.c" "int ignored(void) { return 0; }\n")
+file(WRITE "${_src_dir}/extra.HPP" "[[gentest::test]] inline void test_extra() {}\n")
+
+# Including authored.HPP without its source definition must not hide the
+# test that appears when CMake compiles that file as its own C++ source.
+file(WRITE "${_src_dir}/authored.HPP" [=[
+#ifdef AS_TRANSLATION_UNIT
+[[gentest::test]] inline void test_authored() {}
+#endif
+]=])
+file(WRITE "${_src_dir}/c_only.HPP" "int c_only(void) { return 0; }\n")
+file(APPEND "${_src_dir}/CMakeLists.txt" [=[
+enable_language(C)
+add_executable(extensions regular.cpp ${LEGACY_SOURCE} mixed.CPP plus.c++ forced.c ignored.c extra.HPP authored.HPP c_only.HPP)
+set_source_files_properties(forced.c PROPERTIES LANGUAGE CXX)
+set_source_files_properties(authored.HPP PROPERTIES LANGUAGE CXX COMPILE_DEFINITIONS AS_TRANSLATION_UNIT)
+set_source_files_properties(c_only.HPP PROPERTIES LANGUAGE C)
+target_link_libraries(extensions PRIVATE gentest::gentest_main)
+gentest_attach_codegen(extensions OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated_extensions")
+file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/extensions_path.txt" CONTENT "$<TARGET_FILE:extensions>")
+]=])
+
+foreach(_legacy IN ITEMS legacy.C renamed.cc)
+  if(_legacy STREQUAL "renamed.cc")
+    file(RENAME "${_src_dir}/legacy.C" "${_src_dir}/renamed.cc")
+  endif()
+  gentest_check_run_or_fail(COMMAND "${CMAKE_COMMAND}" -S "${_src_dir}" -B "${_build_dir}" "-DLEGACY_SOURCE=${_legacy}")
+  gentest_check_run_or_fail(COMMAND "${CMAKE_COMMAND}" --build "${_build_dir}" --target extensions)
+  file(GLOB _manifest "${_build_dir}/generated_extensions/*.artifact_manifest.json")
+  file(READ "${_manifest}" _manifest_text)
+  string(JSON _source_count LENGTH "${_manifest_text}" sources)
+  if(NOT _source_count EQUAL 7)
+    message(FATAL_ERROR "Expected six C++ inputs and one header.\n${_manifest_text}")
+  endif()
+  set(_slots "")
+  foreach(_idx RANGE 0 6)
+    string(JSON _source GET "${_manifest_text}" sources ${_idx} source)
+    string(JSON _kind GET "${_manifest_text}" sources ${_idx} scan_slot_kind)
+    get_filename_component(_name "${_source}" NAME)
+    list(APPEND _slots "${_name}:${_kind}")
+  endforeach()
+  set(_expected_slots regular.cpp:authored-tu ${_legacy}:authored-tu mixed.CPP:authored-tu plus.c++:authored-tu
+    forced.c:authored-tu authored.HPP:authored-tu extra.HPP:fallback-header)
+  list(SORT _slots)
+  list(SORT _expected_slots)
+  if(NOT _slots STREQUAL _expected_slots)
+    message(FATAL_ERROR "Unexpected mixed-language registration inputs. Expected ${_expected_slots}, got ${_slots}")
+  endif()
+
+  file(READ "${_build_dir}/extensions_path.txt" _extensions_exe)
+  gentest_check_run_or_fail(COMMAND "${_extensions_exe}" --list-json OUTPUT_VARIABLE _inventory)
+  string(JSON _count LENGTH "${_inventory}")
+  if(NOT _count EQUAL 7)
+    message(FATAL_ERROR "Expected all seven tests with ${_legacy}.\n${_inventory}")
+  endif()
+  foreach(_name IN ITEMS test_regular test_legacy test_mixed test_plus test_forced test_extra test_authored)
+    gentest_check_run_or_fail(COMMAND "${_extensions_exe}" "--run=${_name}")
+  endforeach()
+endforeach()
 
 set(_cpp_only_header "${_work_dir}/cpp_only_case.hpp")
 file(WRITE "${_cpp_only_header}" [=[
@@ -887,6 +979,20 @@ void missing_definition_case();
 set(GENTEST_SCENARIO_FILE "${_missing_definition_header}")
 set(GENTEST_SCENARIO_CASES_A_PREFIX "#include \"missing_definition.hpp\"")
 _gentest_expect_fixture_build_failure("missing_definition" LINK "missing_definition_case")
+unset(GENTEST_SCENARIO_FILE)
+unset(GENTEST_SCENARIO_CASES_A_PREFIX)
+
+# The coroutine return type is hidden until the generated call is instantiated.
+set(GENTEST_SCENARIO_FILE "${_work_dir}/opaque_result.hpp")
+file(WRITE "${GENTEST_SCENARIO_FILE}" [=[
+#pragma once
+#include <gentest/async.h>
+template <typename Result>
+[[using gentest: test, template(Result, gentest::awaitable<int>)]]
+inline Result opaque_result() { co_return 1; }
+]=])
+set(GENTEST_SCENARIO_CASES_A_PREFIX "#include \"opaque_result.hpp\"")
+_gentest_expect_fixture_build_failure("opaque_result" OBJECTS "gentest cannot discard an awaitable")
 unset(GENTEST_SCENARIO_FILE)
 unset(GENTEST_SCENARIO_CASES_A_PREFIX)
 

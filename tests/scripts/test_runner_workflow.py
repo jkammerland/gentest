@@ -73,6 +73,15 @@ def check_output(binary):
     assert "passing async" not in restoration.stdout + restoration.stderr, restoration
     assert restoration.stderr.count("failing async before yield") == 2, restoration
 
+    xpass = run(binary, "--probe=xpass", expected=1)
+    assert "[ XPASS ] first" in xpass.stdout + xpass.stderr, xpass
+    assert "second" not in xpass.stdout + xpass.stderr and "passed 0/1;" in xpass.stdout, xpass
+    assert "worker release timed out" not in xpass.stdout + xpass.stderr, xpass
+
+    cleanup = run(binary, "--probe=cleanup-xfail")
+    assert "[ XFAIL ] first" in cleanup.stdout and "[ PASS ] second" in cleanup.stdout, cleanup
+    assert "worker release timed out" not in cleanup.stdout + cleanup.stderr, cleanup
+
     blocked = run(binary, "--probe=blocked", expected=1)
     assert "[ BLOCKED ] blocked/case" in blocked.stderr and "deliberate unavailable fixture" in blocked.stderr, blocked
     assert blocked.stderr.count("fixture allocation marker") == 1, blocked
@@ -80,7 +89,35 @@ def check_output(binary):
     assert "blocked 1;" in blocked.stdout, blocked
 
 
+def check_fixture_logs(binary):
+    setup = ["setup before yield", "setup after yield"]
+    teardown = ["teardown before yield", "teardown after yield"]
+    markers = setup + ["passing body marker"] + teardown
+
+    live = run(binary, "--probe=fixture-pass", "--log-output=all")
+    assert [line for line in live.stdout.splitlines() if line in markers] == markers, live
+
+    for option in ("--output=failures-only", "--log-output=failures"):
+        for probe, expected_logs in (("pass", []), ("setup", setup), ("teardown", teardown)):
+            result = run(binary, "--probe=fixture-" + probe, option, expected=1 if expected_logs else 0)
+            assert all(marker not in result.stdout for marker in markers), result
+            lines = [line.strip() for line in result.stderr.splitlines()]
+            assert [line for line in lines if line in markers] == expected_logs, result
+
+
 def check_reports(binary, directory):
+    # The body creates the worker after its first message and joins it before its last.
+    markers = ["failing body marker", "failing worker marker", "failing joined marker"]
+    for mode in ("all", "failures"):
+        allure = directory / mode
+        logged = run(binary, "--filter=workflow/sync/fail*", "--log-output=" + mode,
+                     "--allure-dir=" + str(allure), expected=1)
+        stream = logged.stdout if mode == "all" else logged.stderr
+        assert re.findall(r"failing \w+ marker", stream) == markers, logged
+        attachments = list(allure.glob("*-logs-attachment.txt"))
+        assert len(attachments) == 1, attachments
+        assert attachments[0].read_text(encoding="utf-8").splitlines() == markers, logged
+
     for format_name in ("csv", "json"):
         result = run(binary, "--run=workflow/measured/failure", "--report-format=" + format_name,
                      "--output=failures-only", expected=1)
@@ -205,6 +242,7 @@ def check_invalid_options(binary):
 def main():
     binary = sys.argv[1]
     check_output(binary)
+    check_fixture_logs(binary)
     check_invalid_options(binary)
     run(binary, "--probe=debugger")
     check_shuffle(binary)

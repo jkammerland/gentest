@@ -149,8 +149,11 @@ unset(_gentest_build_codegen_default)
 
 # Runtime-only installs use an explicitly selected host tool in their consumers.
 # Native installs still build and install codegen by default.
-if(${PROJECT_NAME}_INSTALL AND NOT GENTEST_BUILD_CODEGEN)
-    message(STATUS "gentest: installing runtime without codegen; consumers must select a host tool")
+if(${PROJECT_NAME}_INSTALL)
+    include(GNUInstallDirs)
+    if(NOT GENTEST_BUILD_CODEGEN)
+        message(STATUS "gentest: installing runtime without codegen; consumers must select a host tool")
+    endif()
 endif()
 
 if(GENTEST_BUILD_CODEGEN)
@@ -185,11 +188,6 @@ elseif(GENTEST_BUILD_RING_EXAMPLE)
 endif()
 
 if(${PROJECT_NAME}_INSTALL)
-    # The package helper installs the config files, and with them
-    # GentestCodegen.cmake, under CMAKE_INSTALL_DATADIR. Everything installed
-    # next to them must use the same root.
-    include(GNUInstallDirs)
-
     # This helper runs in CMake on the host, outside any target sysroot.
     if(GENTEST_USE_INSTALLED_PACKAGE_HELPER)
         find_package(target_install_package 7.5 CONFIG REQUIRED)

@@ -12,45 +12,6 @@
 
 namespace gentest::runner {
 
-[[nodiscard]] auto async_run_requests_xfail(const AsyncCaseRun &run) -> bool {
-    if (!run.ctxinfo) {
-        return false;
-    }
-    std::lock_guard<std::mutex> lk(run.ctxinfo->mtx);
-    return run.ctxinfo->xfail_requested;
-}
-
-[[nodiscard]] auto async_exception_would_stop_fail_fast(const AsyncCaseRun &run) -> bool {
-    if (run.exception == InvokeException::Blocked) {
-        return true;
-    }
-    if (run.exception != InvokeException::None && run.exception != InvokeException::Skip) {
-        return !async_run_requests_xfail(run);
-    }
-    if (!run.task) {
-        return false;
-    }
-    const auto ex = run.task->exception();
-    if (!ex) {
-        return false;
-    }
-    try {
-        std::rethrow_exception(ex);
-    } catch (const gentest::detail::blocked_exception &) { return true; } catch (const gentest::detail::skip_exception &) {
-        return false;
-    } catch (...) { return !async_run_requests_xfail(run); }
-}
-
-[[nodiscard]] auto async_run_would_stop_fail_fast(const AsyncCaseRun &run) -> bool {
-    if (!run.ready_to_finalize) {
-        return false;
-    }
-    if (async_exception_would_stop_fail_fast(run)) {
-        return true;
-    }
-    return run.ctxinfo && !async_run_requests_xfail(run) && run.ctxinfo->has_failures.load(std::memory_order_acquire);
-}
-
 void classify_async_exception(AsyncCaseRun &run) {
     if (run.exception != InvokeException::None || !run.task) {
         return;
@@ -82,6 +43,23 @@ void classify_async_exception(AsyncCaseRun &run) {
         gentest::detail::record_failure("unknown exception");
         run.message = "unknown exception";
     }
+}
+
+bool async_run_needs_fail_fast_cleanup(AsyncCaseRun &run) {
+    classify_async_exception(run);
+    if (run.exception == InvokeException::Blocked) {
+        return true;
+    }
+
+    const bool failed = run.ctxinfo->has_failures.load(std::memory_order_acquire);
+    if (run.exception == InvokeException::Skip) {
+        return failed;
+    }
+
+    // An expected failure with a successful body may become an XPASS.
+    // Cleanup can still change its outcome before the executor checks the counters.
+    std::lock_guard<std::mutex> lk(run.ctxinfo->mtx);
+    return run.ctxinfo->xfail_requested != (failed || run.exception != InvokeException::None);
 }
 
 auto finish_async_run(AsyncCaseRun &run) -> InvokeResult {
