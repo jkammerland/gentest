@@ -566,6 +566,7 @@ struct LocalAsyncThrowingTeardownFixture : gentest::AsyncFixtureTearDown {
 struct LocalAsyncFailingUnresumableTeardownFixture : gentest::AsyncFixtureTearDown {
     gentest::awaitable<void> tearDown() override {
         co_await gentest::async::yield();
+        gentest::log("unresumable teardown log");
         EXPECT_TRUE(false, "async-local-unresumable-teardown-marker");
     }
 };
