@@ -24,6 +24,7 @@ using ::gentest::detail::mocking::ExpectationPusher;
 using ::gentest::detail::mocking::InstanceState;
 using ::gentest::detail::mocking::method_constant_identity;
 using ::gentest::detail::mocking::MethodTraits;
+using ::gentest::detail::mocking::ProtectedOperator;
 using ::gentest::detail::mocking::same_v;
 using FalseType  = ::std::false_type;
 using SizeType   = ::std::size_t;

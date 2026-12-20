@@ -106,15 +106,19 @@ void interface_protected_virtual() {
     };
     gentest::expect(processor, Access::hook()).with(11).returns(12);
 
-    // Operator names need a public using-declaration only if the entire overload set is accessible.
+    // The private overload requires an explicit pointer for operator().
     gentest::expect(processor, Access::call()).with(4).returns(8);
+
+    // Operators with identical signatures must still select distinct expectations.
     EXPECT_CALL(processor, operator[]).with(5).returns(9);
+    EXPECT_CALL(processor, operator+).with(5).returns(15);
 
     // Both transform expectations apply to the virtual call inside process().
     const Processor &base = processor;
     EXPECT_EQ(base.process(7), 42);
     EXPECT_EQ(base.process(11), 13);
     EXPECT_EQ(processor(4), 8);
+    EXPECT_EQ(processor + 5, 15);
     EXPECT_EQ(processor[5], 9);
 
     // Inherited operators retain the access restrictions of their declaring class.

@@ -682,8 +682,8 @@ std::string method_access_declarations(const MockClassInfo &cls, const std::stri
     // would import every overload, including inaccessible private siblings.
     RenderBuffer access;
     RenderBuffer names;
+    RenderBuffer operators;
     access.append("    struct GentestProtected : {} {{\n", fq_type);
-    names.append("    struct GentestTarget : {} {{\n", fq_type);
     std::unordered_map<std::string, std::size_t> name_counts;
     for (const auto &method : cls.methods) {
         ++name_counts[method.method_name];
@@ -707,18 +707,34 @@ std::string method_access_declarations(const MockClassInfo &cls, const std::stri
             continue;
         }
         if (method.is_overloaded_operator) {
-            // An operator cannot be the name of a pointer constant.
+            // MSVC rejects taking the protected operator's address through a
+            // public using-declaration. Give EXPECT_CALL a public name whose
+            // return type identifies the pointer already selected above.
             if (std::ranges::find(cls.unhidden_method_names, method.method_name) != cls.unhidden_method_names.end()) {
-                names.append("        using {}::{};\n", fq_type, method.method_name);
+                if (!method.template_prefix.empty()) {
+                    operators.append("        {}\n", method.template_prefix);
+                }
+                operators.append("        ::gentest::detail::mocking::ProtectedOperator<GentestProtected::gentest_method_{}{}> "
+                                 "{}({}) {{ return {{}}; }}\n",
+                                 i, usage, method.method_name, type_parts.parameter_types);
+                names.append("        using ::gentest::mock<{}>::GentestOperators::{};\n", fq_type, method.method_name);
             }
             continue;
         }
         if (!method.template_prefix.empty()) {
             names.append("        {}\n", method.template_prefix);
         }
-        names.append("        static constexpr auto {} = GentestProtected::gentest_method_{}{};\n", method.method_name, i, usage);
+        names.append("        static constexpr auto {} = ::gentest::mock<{}>::GentestProtected::gentest_method_{}{};\n", method.method_name,
+                     fq_type, i, usage);
     }
-    return access.str() + "    };\n" + names.str() + "    };\n";
+    access.append_raw("    };\n");
+    const auto operator_names = operators.str();
+    if (!operator_names.empty()) {
+        access.append("    struct GentestOperators {{\n{}    }};\n", operator_names);
+    }
+    access.append("    struct GentestTarget : {}{} {{\n{}    }};\n", fq_type, operator_names.empty() ? "" : ", GentestOperators",
+                  names.str());
+    return access.str();
 }
 
 std::string build_class_declaration(const MockClassInfo &cls) {
