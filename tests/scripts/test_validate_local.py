@@ -48,6 +48,30 @@ class ReportsTests(unittest.TestCase):
                 self.assertEqual(validator.collect(COMMIT, dirs + dirs[:1])["status"], "INCOMPLETE")
                 self.assertEqual(validator.collect(COMMIT, [])["status"], "INCOMPLETE")
 
+    def test_collect_accepts_checkout_line_endings_but_rejects_source_changes(self):
+        with tempfile.TemporaryDirectory() as temp:
+            dirs = self.reports(Path(temp))
+            def save_host_report(directory):
+                report = json.loads((directory / "report.json").read_text())
+                with patch.object(validator, "__file__", str(directory / "validate_local.py")):
+                    report["validator"] = validator.validator_hashes()
+                validator.save_report(directory, report)
+
+            linux, windows, _ = dirs
+            for name in validator.validator_hashes():
+                source = (ROOT / "scripts" / name).read_bytes().replace(b"\r\n", b"\n")
+                (linux / name).write_bytes(source)
+                (windows / name).write_bytes(source.replace(b"\n", b"\r\n"))
+
+            save_host_report(linux)
+            save_host_report(windows)
+            self.assertEqual(validator.collect(COMMIT, dirs)["status"], "PASS")
+
+            with (windows / "validation_suites.py").open("ab") as stream:
+                stream.write(b"changed = True\r\n")
+            save_host_report(windows)
+            self.assertEqual(validator.collect(COMMIT, dirs)["status"], "INCOMPLETE")
+
     def test_collect_rejects_wrong_revision_base_missing_stages_and_failures(self):
         mutations = [lambda r: r.update(commit=BASE), lambda r: r.update(base_commit=COMMIT),
                      lambda r: r.update(source_verified=False), lambda r: r["stages"].pop(),

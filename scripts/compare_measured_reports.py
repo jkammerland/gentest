@@ -210,7 +210,7 @@ def _load_csv_report(path: Path, text: str) -> dict[CaseKey, CaseMetrics]:
         fields[record["field"]] = (record["type"], record["value"])
 
     cases: dict[CaseKey, CaseMetrics] = {}
-    for (report, table, _row), fields in grouped.items():
+    for (report, table, row), fields in grouped.items():
         benchmark = fields.get("benchmark")
         if benchmark is None:
             continue
@@ -219,7 +219,10 @@ def _load_csv_report(path: Path, text: str) -> dict[CaseKey, CaseMetrics]:
             if field_type == "null":
                 values[field] = None
             elif field_type == "number" and field != "calls_per_sample":
-                values[field] = _as_float(value)
+                number = _as_float(value)
+                if number is None:
+                    raise ValueError(f"{path}: {table} row {row} has invalid number for {field}: {value!r}")
+                values[field] = number
             else:
                 # Batch widths are integer semantics; converting through float can merge distinct large widths.
                 values[field] = value
