@@ -1759,11 +1759,10 @@ bool uses_cl_driver_mode(std::span<const std::string> args) {
     return clang::driver::IsClangCL(clang::driver::getDriverMode(args.front(), flags));
 }
 
-// Extensions the clang driver itself maps to a C or C++ header.
+// Clang classifies extensions case-sensitively. For example, .HPP is a linker input.
 bool has_driver_known_header_extension(std::string_view path) {
-    std::string extension = std::filesystem::path{std::string(path)}.extension().string();
-    std::ranges::transform(extension, extension.begin(), [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
-    return extension == ".h" || extension == ".hh" || extension == ".hpp" || extension == ".hxx";
+    const auto extension = std::filesystem::path{std::string(path)}.extension().string();
+    return extension == ".h" || extension == ".H" || extension == ".hh" || extension == ".hpp" || extension == ".hxx";
 }
 
 // Selects the C++ header language for every input of a scan command unless

@@ -26,7 +26,12 @@ foreach(_name IN ITEMS first second)
   file(MAKE_DIRECTORY "${_src}/${_name}")
   file(WRITE "${_src}/${_name}/CMakeLists.txt" [=[
 get_filename_component(name "${CMAKE_CURRENT_SOURCE_DIR}" NAME)
-add_library(${name} STATIC cases.cpp)
+if(name STREQUAL "second")
+  add_library(${name} STATIC cases.inl)
+  set_source_files_properties(cases.inl PROPERTIES LANGUAGE CXX COMPILE_DEFINITIONS "SOURCE_MODE=$<IF:$<CONFIG:Debug>,1,${RELEASE_MODE}>")
+else()
+  add_library(${name} STATIC cases.cpp)
+endif()
 if(WITH_EXTRA AND name STREQUAL "first")
   target_sources(${name} PRIVATE extra.cpp)
 endif()
@@ -37,6 +42,13 @@ get_target_property(generate ${name} GENTEST_CODEGEN_DEP_TARGET)
 add_dependencies(generate_both ${generate})
 ]=])
   file(WRITE "${_src}/${_name}/cases.cpp" "#include \"cases.hpp\"\nvoid check_mode() {}\n")
+  file(WRITE "${_src}/${_name}/cases.inl" [=[
+#if !defined(SOURCE_MODE) || SOURCE_MODE != MODE
+#error Missing configuration-specific source definition
+#endif
+#include "cases.hpp"
+void check_mode() {}
+]=])
   file(WRITE "${_src}/${_name}/cases.hpp" [=[
 #if MODE == 1
 [[using gentest: test("mode/1")]] void check_mode();

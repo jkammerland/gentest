@@ -678,6 +678,76 @@ if(_codegen_rerun_pos EQUAL -1)
   message(FATAL_ERROR "Changing a transitive annotated header did not rerun codegen.\n${_header_rebuild_stdout}\n${_header_rebuild_stderr}")
 endif()
 
+# Only the authored translation units include these headers. A partial scan
+# would appear to pass unless we compare the full inventory.
+foreach(_unit IN ITEMS regular legacy mixed plus forced)
+  file(WRITE "${_src_dir}/${_unit}.hpp" "[[gentest::test]] inline void test_${_unit}() {}\n")
+endforeach()
+file(WRITE "${_src_dir}/regular.cpp" "#include \"regular.hpp\"\n#include \"authored.HPP\"\n")
+file(WRITE "${_src_dir}/legacy.C" "#include \"legacy.hpp\"\n")
+file(WRITE "${_src_dir}/mixed.CPP" "#include \"mixed.hpp\"\n")
+file(WRITE "${_src_dir}/plus.c++" "#include \"plus.hpp\"\n")
+file(WRITE "${_src_dir}/forced.c" "#include \"forced.hpp\"\n")
+file(WRITE "${_src_dir}/ignored.c" "int ignored(void) { return 0; }\n")
+file(WRITE "${_src_dir}/extra.HPP" "[[gentest::test]] inline void test_extra() {}\n")
+
+# Including authored.HPP without its source definition must not hide the
+# test that appears when CMake compiles that file as its own C++ source.
+file(WRITE "${_src_dir}/authored.HPP" [=[
+#ifdef AS_TRANSLATION_UNIT
+[[gentest::test]] inline void test_authored() {}
+#endif
+]=])
+file(WRITE "${_src_dir}/c_only.HPP" "int c_only(void) { return 0; }\n")
+file(APPEND "${_src_dir}/CMakeLists.txt" [=[
+enable_language(C)
+add_executable(extensions regular.cpp ${LEGACY_SOURCE} mixed.CPP plus.c++ forced.c ignored.c extra.HPP authored.HPP c_only.HPP)
+set_source_files_properties(forced.c PROPERTIES LANGUAGE CXX)
+set_source_files_properties(authored.HPP PROPERTIES LANGUAGE CXX COMPILE_DEFINITIONS AS_TRANSLATION_UNIT)
+set_source_files_properties(c_only.HPP PROPERTIES LANGUAGE C)
+target_link_libraries(extensions PRIVATE gentest::gentest_main)
+gentest_attach_codegen(extensions OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated_extensions")
+file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/extensions_path.txt" CONTENT "$<TARGET_FILE:extensions>")
+]=])
+
+foreach(_legacy IN ITEMS legacy.C renamed.cc)
+  if(_legacy STREQUAL "renamed.cc")
+    file(RENAME "${_src_dir}/legacy.C" "${_src_dir}/renamed.cc")
+  endif()
+  gentest_check_run_or_fail(COMMAND "${CMAKE_COMMAND}" -S "${_src_dir}" -B "${_build_dir}" "-DLEGACY_SOURCE=${_legacy}")
+  gentest_check_run_or_fail(COMMAND "${CMAKE_COMMAND}" --build "${_build_dir}" --target extensions)
+  file(GLOB _manifest "${_build_dir}/generated_extensions/*.artifact_manifest.json")
+  file(READ "${_manifest}" _manifest_text)
+  string(JSON _source_count LENGTH "${_manifest_text}" sources)
+  if(NOT _source_count EQUAL 7)
+    message(FATAL_ERROR "Expected six C++ inputs and one header.\n${_manifest_text}")
+  endif()
+  set(_slots "")
+  foreach(_idx RANGE 0 6)
+    string(JSON _source GET "${_manifest_text}" sources ${_idx} source)
+    string(JSON _kind GET "${_manifest_text}" sources ${_idx} scan_slot_kind)
+    get_filename_component(_name "${_source}" NAME)
+    list(APPEND _slots "${_name}:${_kind}")
+  endforeach()
+  set(_expected_slots regular.cpp:authored-tu ${_legacy}:authored-tu mixed.CPP:authored-tu plus.c++:authored-tu
+    forced.c:authored-tu authored.HPP:authored-tu extra.HPP:fallback-header)
+  list(SORT _slots)
+  list(SORT _expected_slots)
+  if(NOT _slots STREQUAL _expected_slots)
+    message(FATAL_ERROR "Unexpected mixed-language registration inputs. Expected ${_expected_slots}, got ${_slots}")
+  endif()
+
+  file(READ "${_build_dir}/extensions_path.txt" _extensions_exe)
+  gentest_check_run_or_fail(COMMAND "${_extensions_exe}" --list-json OUTPUT_VARIABLE _inventory)
+  string(JSON _count LENGTH "${_inventory}")
+  if(NOT _count EQUAL 7)
+    message(FATAL_ERROR "Expected all seven tests with ${_legacy}.\n${_inventory}")
+  endif()
+  foreach(_name IN ITEMS test_regular test_legacy test_mixed test_plus test_forced test_extra test_authored)
+    gentest_check_run_or_fail(COMMAND "${_extensions_exe}" "--run=${_name}")
+  endforeach()
+endforeach()
+
 set(_cpp_only_header "${_work_dir}/cpp_only_case.hpp")
 file(WRITE "${_cpp_only_header}" [=[
 #pragma once
