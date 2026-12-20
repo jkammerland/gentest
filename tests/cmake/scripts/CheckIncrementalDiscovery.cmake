@@ -281,3 +281,58 @@ gentest_check_run_or_fail(COMMAND ${_replace} ${_end})
 if(EXISTS "${_dir}/${_slot}" OR NOT EXISTS "${_dir}/tu_0000_b.header_registration.gentest.cpp")
   message(FATAL_ERROR "Expected the successful build to retire the previous slot")
 endif()
+
+# Compare one header with the same slot in a serial scan and a parallel scan.
+# Three headers leave two workers after Clang's serial warm-up.
+set(_scan "${_work_dir}/scan")
+file(MAKE_DIRECTORY "${_scan}")
+file(WRITE "${_scan}/primary.hpp" [=[
+namespace suite {
+struct [[gentest::fixture(suite)]] Fixture {};
+[[gentest::test("example")]] inline void example(Fixture&) {}
+}
+]=])
+set(_first "${_scan}/tu_0000_primary.header_registration.gentest.cpp")
+set(_base "${PROG}" --quiet-clang --tu-out-dir "${_scan}" --artifact-manifest "${_scan}/manifest.json"
+    --input-kind header --header-registration-output "${_first}")
+set(_worker "${_scan}/tu_0001_primary.header_registration.gentest.cpp")
+set(_multi "${PROG}" --quiet-clang --tu-out-dir "${_scan}" --artifact-manifest "${_scan}/manifest.json" --incremental
+    --input-kind header --header-registration-output "${_scan}/tu_0000_extra0.header_registration.gentest.cpp"
+    --input-kind header --header-registration-output "${_worker}"
+    --input-kind header --header-registration-output "${_scan}/tu_0002_extra2.header_registration.gentest.cpp")
+set(_inputs "${_scan}/extra0.hpp" "${_scan}/primary.hpp" "${_scan}/extra2.hpp")
+foreach(_index IN ITEMS 0 2)
+  file(WRITE "${_scan}/extra${_index}.hpp" "[[gentest::test]] inline void extra${_index}() {}\n")
+endforeach()
+
+gentest_check_run_or_fail(COMMAND ${_base} "${_scan}/primary.hpp" -- -std=c++20)
+file(READ "${_first}" _single)
+if(NOT _single MATCHES "suite/example" OR NOT _single MATCHES "suite::Fixture")
+  message(FATAL_ERROR "Missing case or fixture in single-input scan")
+endif()
+# The worker slot changes only the generated registrar name.
+string(REPLACE "register_tu_0000" "register_tu_0001" _expected "${_single}")
+foreach(_jobs IN ITEMS 3 1)
+  file(WRITE "${_worker}" "// stale registration\n")
+  gentest_check_run_or_fail(COMMAND ${_multi} --jobs=${_jobs} ${_inputs} -- -std=c++20 OUTPUT_VARIABLE _out)
+  file(READ "${_worker}" _result)
+  if(NOT _result STREQUAL _expected OR
+     (_jobs EQUAL 3 AND NOT _out MATCHES "discovery miss for '[^']*primary[.]hpp'") OR
+     (_jobs EQUAL 1 AND NOT _out MATCHES "discovery hit for '[^']*primary[.]hpp'"))
+    message(FATAL_ERROR "Unexpected registration or cache state for jobs=${_jobs}.\n${_out}")
+  endif()
+endforeach()
+
+# An invalid edit must trigger the same collector diagnostic in either path.
+file(APPEND "${_scan}/primary.hpp" "[[using gentest: test, range(missing, 1, 1, 2)]] inline void invalid(int i) {}\n")
+foreach(_mode IN ITEMS single multi)
+  if(_mode STREQUAL "single")
+    set(_args ${_base} "${_scan}/primary.hpp")
+  else()
+    set(_args ${_multi} --jobs=3 ${_inputs})
+  endif()
+  execute_process(COMMAND ${_args} -- -std=c++20 RESULT_VARIABLE _rc OUTPUT_VARIABLE _out ERROR_VARIABLE _err)
+  if(NOT _rc EQUAL 1 OR NOT "${_out}${_err}" MATCHES "primary[.]hpp:5: unknown parameter name 'missing' in parameters_range")
+    message(FATAL_ERROR "Missing invalid-axis diagnostic in ${_mode} scan.\n${_out}${_err}")
+  endif()
+endforeach()
