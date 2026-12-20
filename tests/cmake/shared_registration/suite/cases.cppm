@@ -43,11 +43,13 @@ gentest::awaitable<void> check(Suite &, Local &, int value) {
     }
 }
 
-[[using gentest: test, parameters(value, 3, 4)]]
-void global_check(Global &, int value) {
+template <typename T>
+[[using gentest: test, template(T, int), parameters(value, 3, 4)]]
+T global_check(Global &, int value) {
     gentest::expect_true(value == 3 || value == 4);
     gentest::expect_eq(global_setups, 1);
     ++calls;
+    return value;
 }
 
 [[gentest::bench("measure")]]

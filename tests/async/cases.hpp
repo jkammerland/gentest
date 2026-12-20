@@ -762,6 +762,14 @@ inline gentest::awaitable<void> template_type() {
     EXPECT_TRUE(std::is_integral_v<T>);
 }
 
+template <typename T>
+[[using gentest: test("template/dependent_return"), template(T, int)]]
+inline gentest::awaitable<T> dependent_return() {
+    co_await gentest::async::yield();
+    EXPECT_TRUE(false, "resumed typed coroutine");
+    co_return T{};
+}
+
 [[using gentest: test("fixture/local_lifecycle/00_async_use")]]
 gentest::awaitable<void> local_async_lifecycle_use(LocalAsyncLifecycleFixture &fixture);
 

@@ -235,6 +235,18 @@ function(_gentest_expect_fixture_build_failure scenario build_mode expected_text
   endif()
 endfunction()
 
+# Two scan slots for the same physical header must still have one registration owner.
+file(CREATE_LINK "${_src_dir}/header_only_cases.hpp" "${_src_dir}/header_only_alias.hpp"
+  SYMBOLIC RESULT _link_result)
+if(IS_SYMLINK "${_src_dir}/header_only_alias.hpp")
+  set(_alias_slots 2)
+elseif(CMAKE_HOST_WIN32)
+  # Creating a symbolic link may require privileges on Windows.
+  set(_alias_slots 1)
+else()
+  message(FATAL_ERROR "Could not create the header-only symlink: ${_link_result}")
+endif()
+
 gentest_check_run_or_fail(
   COMMAND "${CMAKE_COMMAND}" -G Ninja -S "${_src_dir}" -B "${_build_dir}" ${_cache_args} ${_prefix_cache_args}
   WORKING_DIRECTORY "${_work_dir}"
@@ -523,7 +535,7 @@ endif()
 # say so and must not claim to include an authored source.
 foreach(_header_only_manifest_spec IN ITEMS
     "generated_header_only;header_declaration_header_only_tests;3"
-    "generated_header_only_alias;header_declaration_header_only_alias_tests;1")
+    "generated_header_only_alias;header_declaration_header_only_alias_tests;${_alias_slots}")
   list(GET _header_only_manifest_spec 0 _header_only_manifest_dir)
   list(GET _header_only_manifest_spec 1 _header_only_manifest_target)
   list(GET _header_only_manifest_spec 2 _header_only_manifest_slot_count)
@@ -564,10 +576,20 @@ foreach(_header_only_target IN ITEMS
     WORKING_DIRECTORY "${_build_dir}"
     STRIP_TRAILING_WHITESPACE
     OUTPUT_VARIABLE _header_only_list)
-  foreach(_header_only_case IN ITEMS "header_only/first" "header_only/second")
-    if(NOT _header_only_list MATCHES "${_header_only_case}")
+  foreach(_name IN ITEMS first second)
+    set(_header_only_case "header_declaration_registration/header_only/header_only/${_name}")
+    string(REGEX MATCHALL "${_header_only_case}" _matches "${_header_only_list}")
+    list(LENGTH _matches _count)
+    if(NOT _count EQUAL 1)
       message(FATAL_ERROR
-        "Header-only target '${_header_only_target}' must register '${_header_only_case}'.\n${_header_only_list}")
+        "Header-only target '${_header_only_target}' must register '${_header_only_case}' once.\n${_header_only_list}")
+    endif()
+    gentest_check_run_or_fail(
+      COMMAND "${_header_only_exe}" "--gentest-run-exact=${_header_only_case}" --no-color
+      WORKING_DIRECTORY "${_build_dir}"
+      OUTPUT_VARIABLE _single_run)
+    if(NOT _single_run MATCHES "Summary: passed 1/1;")
+      message(FATAL_ERROR "Expected one invocation of '${_header_only_case}'.\n${_single_run}")
     endif()
   endforeach()
   if(_header_only_target STREQUAL "header_declaration_header_only_tests")
@@ -887,6 +909,20 @@ void missing_definition_case();
 set(GENTEST_SCENARIO_FILE "${_missing_definition_header}")
 set(GENTEST_SCENARIO_CASES_A_PREFIX "#include \"missing_definition.hpp\"")
 _gentest_expect_fixture_build_failure("missing_definition" LINK "missing_definition_case")
+unset(GENTEST_SCENARIO_FILE)
+unset(GENTEST_SCENARIO_CASES_A_PREFIX)
+
+# The coroutine return type is hidden until the generated call is instantiated.
+set(GENTEST_SCENARIO_FILE "${_work_dir}/opaque_result.hpp")
+file(WRITE "${GENTEST_SCENARIO_FILE}" [=[
+#pragma once
+#include <gentest/async.h>
+template <typename Result>
+[[using gentest: test, template(Result, gentest::awaitable<int>)]]
+inline Result opaque_result() { co_return 1; }
+]=])
+set(GENTEST_SCENARIO_CASES_A_PREFIX "#include \"opaque_result.hpp\"")
+_gentest_expect_fixture_build_failure("opaque_result" OBJECTS "gentest cannot discard an awaitable")
 unset(GENTEST_SCENARIO_FILE)
 unset(GENTEST_SCENARIO_CASES_A_PREFIX)
 

@@ -42,7 +42,7 @@ using ::gentest::detail::NoExceptionsFatalHookScope, ::gentest::detail::bench_ph
 using ::gentest::detail::preserve_local_fixture_skip, ::gentest::detail::record_bench_error, ::gentest::detail::record_failure;
 using ::gentest::detail::recorded_assertion, ::gentest::detail::skip_exception, ::gentest::detail::register_cases;
 using ::gentest::detail::run_async_task_blocking, ::gentest::detail::run_canceled_fixture_teardown,
-    ::gentest::detail::safe_death_parameters;
+    ::gentest::detail::safe_death_parameters, ::gentest::detail::safe_sync_result;
 using ::gentest::detail::SharedFixtureScope, ::gentest::detail::exceptions_enabled, ::gentest::detail::get_shared_fixture_typed;
 using ::gentest::detail::skip_shared_fixture_unavailable, ::gentest::detail::unregister_context_cancel_hook;
 } // namespace detail
