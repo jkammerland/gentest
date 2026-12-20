@@ -28,6 +28,8 @@ if(DEFINED GENTEST_DISCOVER_POLICY_FILTER)
   set(_policy_extra)
   if(GENTEST_DISCOVER_POLICY_EMPTY)
     list(APPEND _policy_extra DISCOVERY_EXTRA_ARGS --empty-inventory)
+  elseif(GENTEST_DISCOVER_POLICY_LARGE)
+    list(APPEND _policy_extra DISCOVERY_EXTRA_ARGS --large-inventory)
   endif()
   gentest_discover_tests(demo_tests
     FAIL_ON_EMPTY

@@ -29,6 +29,13 @@ def main():
         assert result.returncode == 8, result
         cases = {case.attrib["name"]: case for case in ET.parse(report).iter("testcase")}
 
+        if (root / "native-enabled").exists():
+            native = {name for name in cases if name.startswith("native/")}
+            assert native == {"native/decode", "native/fallback/decode"}, native
+            assert cases["native/decode"].find("skipped") is not None, result
+            fallback = cases["native/fallback/decode"]
+            assert fallback.attrib["status"] == "run" and "entered fallback/decode body" in fallback.findtext("system-out"), result
+
         control = cases["control/decode"]
         assert control.find("failure") is not None and "entered decode body" in control.findtext("system-out"), result
         for prefix in ("include", "exclude-tag", "exclude-name"):

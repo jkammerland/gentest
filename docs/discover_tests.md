@@ -162,6 +162,25 @@ and execution both honor `TEST_LAUNCHER` followed by
 `CROSSCOMPILING_EMULATOR`. Set `GENTEST_SUPERVISE_EXECUTABLE` if the host
 supervisor is outside the host codegen directory and search path.
 
+## Use CMake’s built-in discovery
+
+For ordinary tests with one name per line, CMake 4.4 and later can register
+the [runner’s selection](test_selection.md#previewing-a-selection) directly.
+Use this in place of `gentest_discover_tests(my_tests)`.
+
+```cmake
+discover_tests(COMMAND my_tests
+    DISCOVERY_ARGS --list-selected --kind=test
+    DISCOVERY_MATCH "^(.+)$"
+    TEST_NAME "\\1"
+    TEST_ARGS "--gentest-run-exact=\\1" --skip-return-code=77
+    TEST_PROPERTIES SKIP_RETURN_CODE 77)
+```
+
+[CTest](https://cmake.org/cmake/help/latest/command/discover_tests.html)
+lists the tests when it starts. Use `gentest_discover_tests()` for automatic
+tag labels, supervised death tests or names containing line breaks.
+
 ## Arguments
 
 | Task | Argument |

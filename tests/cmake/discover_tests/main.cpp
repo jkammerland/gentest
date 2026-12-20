@@ -86,6 +86,18 @@ int main(int argc, char **argv) {
         if (arg == "--list-json") {
             if (argc > 2 && std::string_view(argv[2]) == "--empty-inventory") {
                 std::cout << "[]";
+            } else if (argc > 2 && std::string_view(argv[2]) == "--large-inventory") {
+                if (std::getenv("GENTEST_FIXTURE_DOUBLE_ENCODED")) {
+                    std::cout << R"(["{\"name\":\"nested\",\"tags\":[],\"skipped\":false,\"is_death\":false}"])";
+                    return 0;
+                }
+                std::cout << "[";
+                for (int i = 0; i < 300; ++i)
+                    std::cout << R"({"name":"ordinary/)" << i << R"(","tags":["large"],"skipped":false,"is_death":false},)";
+                if (std::getenv("GENTEST_FIXTURE_MALFORMED"))
+                    std::cout << R"({"name":"invalid","tags":[],"skipped":false}])";
+                else
+                    std::cout << R"({"name":"demo/death","tags":[],"skipped":false,"is_death":true}])";
             } else {
                 list_json();
             }
