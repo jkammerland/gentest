@@ -45,6 +45,9 @@ void interface_returns_matches();
 [[using gentest: test("mocking/interface/reset")]]
 void interface_reset();
 
+[[using gentest: test("mocking/interface/protected_virtual")]]
+void interface_protected_virtual();
+
 [[using gentest: test("mocking/interface/non_default_ctor")]]
 void interface_non_default_ctor();
 

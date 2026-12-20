@@ -358,6 +358,7 @@ struct MockMethodInfo {
     std::vector<MockParamInfo>     parameters;
     std::string                    template_prefix; // e.g. "template <typename T, int N>"
     std::vector<TemplateParamInfo> template_params;
+    bool                           is_protected           = false;
     bool                           is_static              = false;
     bool                           is_virtual             = false;
     bool                           is_pure_virtual        = false;

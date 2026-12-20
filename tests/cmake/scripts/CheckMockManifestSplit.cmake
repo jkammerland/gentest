@@ -29,6 +29,8 @@ namespace mock_manifest_split {
 struct Service {
     virtual ~Service() = default;
     virtual int value(int input) const = 0;
+
+  protected:
     void reset() noexcept {}
 };
 
@@ -312,6 +314,8 @@ string(JSON _manifest_ctor_count LENGTH "${_manifest_json}" mocks 0 constructors
 string(JSON _manifest_method_count LENGTH "${_manifest_json}" mocks 0 methods)
 string(JSON _manifest_method_name GET "${_manifest_json}" mocks 0 methods 0 method_name)
 string(JSON _manifest_method_return GET "${_manifest_json}" mocks 0 methods 0 return_type)
+string(JSON _manifest_protected_reset GET "${_manifest_json}" mocks 0 methods 0 is_protected)
+string(JSON _manifest_protected_value GET "${_manifest_json}" mocks 0 methods 1 is_protected)
 foreach(_actual_expected IN ITEMS
     "_manifest_schema=gentest.mock_manifest.v1"
     "_manifest_domain_module_count=0"
@@ -321,7 +325,9 @@ foreach(_actual_expected IN ITEMS
     "_manifest_ctor_count=0"
     "_manifest_method_count=2"
     "_manifest_method_name=reset"
-    "_manifest_method_return=void")
+    "_manifest_method_return=void"
+    "_manifest_protected_reset=ON"
+    "_manifest_protected_value=OFF")
   string(REPLACE "=" ";" _pair "${_actual_expected}")
   list(GET _pair 0 _actual_var)
   list(GET _pair 1 _expected_value)
@@ -432,7 +438,7 @@ if(_aggregate_impl_include_pos EQUAL -1)
 endif()
 
 file(READ "${_domain_registry}" _domain_registry_text)
-foreach(_token IN ITEMS "mock_manifest_fixture.hpp" "mock_manifest_split::Service" "MockAccess")
+foreach(_token IN ITEMS "mock_manifest_fixture.hpp" "mock_manifest_split::Service" "MockAccess" "&GentestProtected::reset")
   string(FIND "${_domain_registry_text}" "${_token}" _domain_registry_token_pos)
   if(_domain_registry_token_pos EQUAL -1)
     message(FATAL_ERROR "Expected registry domain token '${_token}'.\n${_domain_registry_text}")
@@ -491,7 +497,7 @@ if(_phase_aggregate_impl_include_pos EQUAL -1)
 endif()
 
 file(READ "${_phase_domain_registry}" _phase_domain_registry_text)
-foreach(_token IN ITEMS "mock_manifest_fixture.hpp" "mock_manifest_split::Service" "MockAccess")
+foreach(_token IN ITEMS "mock_manifest_fixture.hpp" "mock_manifest_split::Service" "MockAccess" "&GentestProtected::reset")
   string(FIND "${_phase_domain_registry_text}" "${_token}" _phase_domain_registry_token_pos)
   if(_phase_domain_registry_token_pos EQUAL -1)
     message(FATAL_ERROR "Expected emit-mocks registry domain token '${_token}'.\n${_phase_domain_registry_text}")

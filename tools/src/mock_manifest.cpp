@@ -223,6 +223,7 @@ json::Object method_object(const MockMethodInfo &method) {
         {.K = "parameters", .V = param_array(method.parameters)},
         {.K = "template_prefix", .V = method.template_prefix},
         {.K = "template_params", .V = template_param_array(method.template_params)},
+        {.K = "is_protected", .V = method.is_protected},
         {.K = "is_static", .V = method.is_static},
         {.K = "is_virtual", .V = method.is_virtual},
         {.K = "is_pure_virtual", .V = method.is_pure_virtual},
@@ -457,9 +458,9 @@ bool parse_method(const json::Object &obj, MockMethodInfo &out, std::string &err
         !require_string(obj, "return_type", out.return_type, error) || !parse_params(obj, "parameters", out.parameters, error) ||
         !optional_string(obj, "template_prefix", out.template_prefix, error) ||
         !parse_template_params(obj, "template_params", out.template_params, error) ||
-        !optional_bool(obj, "is_static", out.is_static, error) || !optional_bool(obj, "is_virtual", out.is_virtual, error) ||
-        !optional_bool(obj, "is_pure_virtual", out.is_pure_virtual, error) || !optional_bool(obj, "is_final", out.is_final, error) ||
-        !optional_bool(obj, "is_variadic", out.is_variadic, error) ||
+        !optional_bool(obj, "is_protected", out.is_protected, error) || !optional_bool(obj, "is_static", out.is_static, error) ||
+        !optional_bool(obj, "is_virtual", out.is_virtual, error) || !optional_bool(obj, "is_pure_virtual", out.is_pure_virtual, error) ||
+        !optional_bool(obj, "is_final", out.is_final, error) || !optional_bool(obj, "is_variadic", out.is_variadic, error) ||
         !optional_bool(obj, "is_overloaded_operator", out.is_overloaded_operator, error) ||
         !optional_bool(obj, "is_conversion_operator", out.is_conversion_operator, error)) {
         return false;

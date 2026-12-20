@@ -924,11 +924,19 @@ template <class Mock> void make_strict(Mock &instance, const std::source_locatio
     detail::MockAccess<std::remove_cvref_t<Mock>>::set_nice(instance, false);
 }
 
+namespace detail::mocking {
+// Public names yield method pointers directly. A generated protected name
+// holds the pointer selected by the derived access helper.
+template <class Method> constexpr auto method_pointer(Method method) { return method; }
+template <class Method> constexpr auto method_pointer(const Method *method) { return *method; }
+} // namespace detail::mocking
+
 // Convenience macros to configure expectations with a terse syntax.
 // Usage: EXPECT_CALL(mock, method).times(2)...
 #ifndef GENTEST_NO_EXPECT_CALL_MACROS
 #define EXPECT_CALL(instance, method)                                                                                                      \
-    (::gentest::expect<&std::remove_reference_t<decltype(instance)>::GentestTarget::method>((instance), #method))
+    (::gentest::expect<::gentest::detail::mocking::method_pointer(&std::remove_reference_t<decltype(instance)>::GentestTarget::method)>(   \
+        (instance), #method))
 #define ASSERT_CALL(instance, method) EXPECT_CALL(instance, method)
 #endif
 

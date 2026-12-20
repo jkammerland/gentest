@@ -19,6 +19,10 @@ _gentest_expect_schema_value(
   "string"
   "$defs" parameter properties default_arg type)
 _gentest_expect_schema_value(
+  "method.is_protected.type"
+  "boolean"
+  "$defs" method properties is_protected type)
+_gentest_expect_schema_value(
   "method.is_final.type"
   "boolean"
   "$defs" method properties is_final type)

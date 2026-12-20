@@ -250,8 +250,12 @@ mode; add `.allow_more()` to accept them.
 
 ### Select the method
 
-Use `EXPECT_CALL` for an unambiguous method name. For an overload such as
-`Logger::write(int)`, select the exact signature.
+Use `EXPECT_CALL` for an unambiguous method name, including a protected method.
+For example, if `Processor::process()` calls the protected virtual `transform()`,
+set `EXPECT_CALL(processor, transform)` and call `process()` through a
+`Processor &` bound to the mock.
+
+For an overload such as `Logger::write(int)`, select the exact signature.
 
 ```cpp
 using WriteInt = void (app::Logger::*)(int);
