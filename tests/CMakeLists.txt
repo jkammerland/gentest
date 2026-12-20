@@ -150,6 +150,7 @@ endif()
 if(TARGET gentest_supervise)
     add_executable(gentest_process_checks process_owner/main.cpp)
     target_link_libraries(gentest_process_checks PRIVATE gentest::process)
+    target_include_directories(gentest_process_checks PRIVATE "${PROJECT_SOURCE_DIR}/tools")
     target_compile_definitions(gentest_process_checks PRIVATE PROCESS_PYTHON="${Python3_EXECUTABLE}")
     add_dependencies(gentest_test_suites gentest_process_checks)
     add_test(NAME process_owner COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/process_owner/run.py"

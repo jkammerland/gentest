@@ -83,15 +83,15 @@ struct Process::State {
     void run(const ProcessOptions &options) {
         bool launched = false;
         try {
-            auto       deadline     = Clock::now() + options.startupTimeout;
-            auto       stopDeadline = Clock::time_point::max();
+            supervisor::Deadlines deadlines{.active = Clock::now() + options.startupTimeout};
+
             const auto observeReady = [&] {
                 if (!result.ready && (options.readyFile.empty() || fs::is_regular_file(fs::symlink_status(options.readyFile)))) {
                     if (!options.readyFile.empty() && !options.stopFile.empty() && fs::exists(fs::symlink_status(options.stopFile)) &&
                         fs::equivalent(options.readyFile, options.stopFile))
                         throw std::invalid_argument("process markers must be distinct");
-                    result.ready = true;
-                    deadline     = Clock::now() + options.timeout;
+                    result.ready     = true;
+                    deadlines.active = Clock::now() + options.timeout;
                     phase.store(running);
                     phase.notify_all();
                 }
@@ -105,29 +105,29 @@ struct Process::State {
                                     .options       = options,
                                     .result        = result};
 
-            const auto expired = [&] {
+            const auto nextDeadline = [&] {
                 const auto now = Clock::now();
-                if (now >= std::min(deadline, stopDeadline))
-                    return true;
+                if (now >= deadlines.earliest())
+                    return deadlines.earliest();
 
                 observeReady();
-                if (cancel.load() && stopDeadline == Clock::time_point::max()) {
+                if (cancel.load() && deadlines.stop == Clock::time_point::max()) {
                     if (options.stopFile.empty()) {
-                        stopDeadline = now;
-                        return true;
+                        deadlines.stop = now;
+                        return deadlines.stop;
                     }
                     publishStop(options.stopFile);
-                    stopDeadline = now + options.grace;
+                    deadlines.stop = now + options.grace;
                 }
-                return false;
+                return deadlines.earliest();
             };
 
-            const auto child = supervisor::runChild(options.command, {}, expired, 2ms, &owner);
+            const auto child = supervisor::runChild(options.command, {}, nextDeadline, 2ms, &owner);
             result.status    = child.status;
             if (child.exit == supervisor::ChildExit::timedOut) {
-                result.exit = stopDeadline <= deadline ? ProcessExit::forcedStop
-                              : result.ready           ? ProcessExit::timedOut
-                                                       : ProcessExit::startupTimeout;
+                result.exit = deadlines.stop <= deadlines.active ? ProcessExit::forcedStop
+                              : result.ready                     ? ProcessExit::timedOut
+                                                                 : ProcessExit::startupTimeout;
             } else {
                 // A short-lived child may publish readiness and exit in one tick.
                 observeReady();

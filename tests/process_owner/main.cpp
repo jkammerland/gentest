@@ -1,3 +1,5 @@
+#include "supervise/process.h"
+
 #include <chrono>
 #include <csignal>
 #include <filesystem>
@@ -5,6 +7,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 using namespace std::chrono_literals;
 using gentest::Process;
@@ -19,6 +22,59 @@ void require(bool condition, const char *message) {
 auto utf8(const std::filesystem::path &path) -> std::string {
     const auto bytes = path.u8string();
     return {bytes.begin(), bytes.end()};
+}
+
+void checkDeadlines() {
+    using namespace gentest::supervisor;
+    const Clock::time_point start{};
+
+    // Stop arrives on the second poll. Time spent checking markers must
+    // come out of the remaining grace period, even when it is below 1 ms.
+    for (const auto exitAt : {11ms, 12ms}) {
+        auto       current = start;
+        Deadlines  deadlines{.active = start + 1s};
+        const auto nextDeadline = [&] {
+            if (current == start + 10ms) {
+                deadlines.stop = current + 1ms;
+                current += 250us;
+            }
+            return deadlines.earliest();
+        };
+
+        std::vector<Clock::duration> waits;
+        const auto                   poll = [&](Clock::duration delay) {
+            waits.push_back(delay);
+            current += delay;
+            return current >= start + exitAt;
+        };
+
+        const bool exited = waitForExit(nextDeadline, 10ms, poll, [&] { return current; });
+        require(waits == std::vector<Clock::duration>{0ms, 10ms, 750us}, "poll exceeded stop grace");
+        require(exited == (exitAt == 11ms), "observable exit should win at the deadline");
+    }
+
+    // A delayed wakeup alone does not tell us when the child exited.
+    for (const bool completed : {true, false}) {
+        auto       current = start;
+        const auto poll    = [&](Clock::duration delay) {
+            if (delay == 0ms)
+                return false;
+            current += delay + 2ms;
+            return completed;
+        };
+        const bool exited = waitForExit([&] { return start + 1ms; }, 10ms, poll, [&] { return current; });
+        require(exited == completed && current == start + 3ms, "late wakeup lost the observable exit state");
+    }
+
+    // An active work deadline can be earlier than the stop deadline.
+    const Deadlines deadlines{.active = start + 2ms, .stop = start + 5ms};
+    auto            current = start;
+    const auto      poll    = [&](Clock::duration delay) {
+        current += delay;
+        return false;
+    };
+    const bool exited = waitForExit([&] { return deadlines.earliest(); }, 10ms, poll, [&] { return current; });
+    require(!exited && current == start + 2ms, "stop grace extended the active deadline");
 }
 
 void checkStreams(const std::filesystem::path &root, unsigned long port, const char *systemRoot) {
@@ -168,6 +224,7 @@ int main(int argc, char **argv) {
     if (argc != 4)
         return 2;
     try {
+        checkDeadlines();
         check(argv[1]);
         checkStreams(argv[1], std::stoul(argv[2]), argv[3]);
     } catch (const std::exception &error) {

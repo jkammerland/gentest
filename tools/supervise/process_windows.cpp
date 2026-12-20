@@ -256,7 +256,7 @@ class ChildJob {
 
 } // namespace
 
-auto runChild(const std::vector<std::string> &command, const std::filesystem::path &output, const std::function<bool()> &expired,
+auto runChild(const std::vector<std::string> &command, const std::filesystem::path &output, const ChildDeadline &nextDeadline,
               std::chrono::milliseconds pollInterval, Owner *owner) -> ChildResult {
     if (command.empty() || command.front().empty())
         throw std::invalid_argument("empty supervised command");
@@ -324,30 +324,30 @@ auto runChild(const std::vector<std::string> &command, const std::filesystem::pa
 
     if (owner)
         owner->launched();
-    const auto waitMs = std::clamp(pollInterval.count(), std::chrono::milliseconds::rep{0}, std::chrono::milliseconds::rep{INFINITE - 1});
-    for (;;) {
-        stdoutPipe.drain(false);
-        stderrPipe.drain(false);
-        const DWORD wait = WaitForSingleObject(process.get(), static_cast<DWORD>(waitMs));
-        if (wait == WAIT_OBJECT_0) {
-            DWORD status{};
-            if (!GetExitCodeProcess(process.get(), &status))
-                check(GetLastError(), "get supervised process exit code");
-            check(job.stop(), "clean up supervised process job");
-            stdoutPipe.drain(true);
-            stderrPipe.drain(true);
-            return {.exit = ChildExit::exited, .status = status};
-        }
+    const auto poll = [&](Clock::duration delay) {
+        // WaitForSingleObject accepts whole milliseconds. Round down so a
+        // fractional remainder cannot extend the requested wait.
+        using Milliseconds = std::chrono::milliseconds;
+        const auto  waitMs = std::min(std::chrono::duration_cast<Milliseconds>(delay), Milliseconds{INFINITE - 1});
+        const DWORD wait   = WaitForSingleObject(process.get(), static_cast<DWORD>(waitMs.count()));
+        if (wait == WAIT_OBJECT_0)
+            return true;
         if (wait != WAIT_TIMEOUT)
             check(GetLastError(), "wait for supervised command");
 
-        if (expired()) {
-            check(job.stop(), "terminate timed-out process job");
-            stdoutPipe.drain(true);
-            stderrPipe.drain(true);
-            return {.exit = ChildExit::timedOut, .status = 0};
-        }
-    }
+        stdoutPipe.drain(false);
+        stderrPipe.drain(false);
+        return false;
+    };
+
+    const bool exited = waitForExit(nextDeadline, pollInterval, poll);
+    DWORD      status{};
+    if (exited && !GetExitCodeProcess(process.get(), &status))
+        check(GetLastError(), "get supervised process exit code");
+    check(job.stop(), exited ? "clean up supervised process job" : "terminate timed-out process job");
+    stdoutPipe.drain(true);
+    stderrPipe.drain(true);
+    return {.exit = exited ? ChildExit::exited : ChildExit::timedOut, .status = status};
 }
 
 } // namespace gentest::supervisor
