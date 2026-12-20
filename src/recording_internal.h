@@ -6,6 +6,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace gentest::detail {
@@ -74,9 +75,13 @@ class RecordingTargetScope {
     std::shared_ptr<RecordingTarget> previous_;
 };
 
-bool                                              recording_suite_matches(std::string_view parent, std::string_view child);
-std::vector<const RecordingBag *>                 recording_bags(const RecordingSession &session, const CaseRecording &c);
-std::map<std::string, PropertyValue, std::less<>> effective_properties(const RecordingSession &session, const CaseRecording &c);
-std::string                                       property_text(const PropertyValue &value);
+struct RecordingScopeView {
+    std::string_view    scope;
+    std::string_view    name;
+    const RecordingBag *bag;
+};
+
+std::vector<RecordingScopeView> recording_bags(const RecordingSession &session, const CaseRecording &c);
+std::string                     property_text(const PropertyValue &value);
 
 } // namespace gentest::detail

@@ -1,7 +1,6 @@
 #include "gentest/detail/runtime_context.h"
 #include "recording_internal.h"
 
-#include <algorithm>
 #include <cmath>
 #include <fmt/format.h>
 
@@ -86,33 +85,29 @@ std::shared_ptr<RecordingTarget> make_fixture_recording(std::string_view suite, 
         RecordingTarget{.session = active_session, .suite = std::string(suite), .current = global ? RecordScope::Run : RecordScope::Suite});
 }
 
-bool recording_suite_matches(std::string_view parent, std::string_view child) {
-    if (parent.empty() || parent == child)
-        return true;
-    if (!child.starts_with(parent))
-        return false;
-    const auto suffix = child.substr(parent.size());
-    return suffix.starts_with('/') || suffix.starts_with("::");
-}
+std::vector<RecordingScopeView> recording_bags(const RecordingSession &session, const CaseRecording &c) {
+    std::vector<RecordingScopeView> result;
+    result.reserve(4);
+    result.push_back({.scope = "run", .name = {}, .bag = &session.run});
 
-std::vector<const RecordingBag *> recording_bags(const RecordingSession &session, const CaseRecording &c) {
-    std::vector<std::pair<std::string_view, const RecordingBag *>> scopes;
-    for (const auto &[suite, data] : session.suites)
-        if (recording_suite_matches(suite, c.suite))
-            scopes.emplace_back(suite, &data);
-    std::ranges::sort(scopes, [](const auto &a, const auto &b) { return a.first.size() < b.first.size(); });
-    std::vector<const RecordingBag *> result{&session.run};
-    for (const auto &scope : scopes)
-        result.push_back(scope.second);
-    result.push_back(&c.data);
-    return result;
-}
+    // Visit only complete ancestor names, outermost first so narrower scopes win.
+    if (!session.suites.empty()) {
+        const auto add_suite = [&](std::string_view name) {
+            if (const auto it = session.suites.find(name); it != session.suites.end())
+                result.push_back({.scope = "suite", .name = it->first, .bag = &it->second});
+        };
 
-auto effective_properties(const RecordingSession &session, const CaseRecording &c) -> std::map<std::string, PropertyValue, std::less<>> {
-    std::map<std::string, PropertyValue, std::less<>> result;
-    for (auto bag : recording_bags(session, c))
-        for (const auto &[key, value] : bag->properties)
-            result.insert_or_assign(key, value);
+        const std::string_view suite = c.suite;
+        if (!suite.empty())
+            add_suite({});
+        for (std::size_t i = 1; i < suite.size(); ++i) {
+            if (suite[i] == '/' || suite.substr(i).starts_with("::"))
+                add_suite(suite.substr(0, i));
+        }
+        add_suite(suite);
+    }
+
+    result.push_back({.scope = "case", .name = c.name, .bag = &c.data});
     return result;
 }
 

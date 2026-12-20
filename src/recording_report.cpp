@@ -2,7 +2,6 @@
 #include "runner_paths.h"
 #include "runner_reporting.h"
 
-#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <filesystem>
@@ -167,34 +166,25 @@ void prepare_record_reports(RunAccumulator &acc, const gentest::detail::Recordin
         for (auto &item : acc.report_items) {
             if (!item.recording || !item.recording->occurrence)
                 continue;
-            const auto &c         = *item.recording->occurrence;
-            item.properties       = gentest::detail::effective_properties(session, c);
-            item.record_index     = index_path;
-            const auto applicable = gentest::detail::recording_bags(session, c);
-            const bool has_data =
-                std::ranges::any_of(applicable, [](const RecordingBag *bag) { return !bag->properties.empty() || !bag->records.empty(); });
+            const auto &c          = *item.recording->occurrence;
+            const auto  applicable = gentest::detail::recording_bags(session, c);
+            item.record_index      = index_path;
+            item.properties.clear();
+            bool has_data = false;
+            for (const auto &entry : applicable) {
+                for (const auto &[key, value] : entry.bag->properties)
+                    item.properties.insert_or_assign(key, value);
+                has_data = has_data || !entry.bag->records.empty() || !entry.bag->properties.empty();
+            }
+
             if (cfg.allure_dir && has_data) {
                 std::string scopes      = R"({"schemaVersion":1,"caseId":)" + std::to_string(c.id) + ",\"scopes\":[";
                 bool        first_scope = true;
-                for (auto bag : applicable) {
+                for (const auto &[scope, name, bag] : applicable) {
                     const auto &exported = bags.at(bag);
                     if (!first_scope)
                         scopes += ',';
-                    first_scope       = false;
-                    std::string scope = "case";
-                    std::string name  = c.name;
-                    if (bag == &session.run) {
-                        scope = "run";
-                        name.clear();
-                    } else if (bag != &c.data) {
-                        scope = "suite";
-                        for (const auto &[suite_name, suite_bag] : session.suites) {
-                            if (&suite_bag == bag) {
-                                name = suite_name;
-                                break;
-                            }
-                        }
-                    }
+                    first_scope = false;
                     scopes += "{\"scope\":" + json_string(scope) + ",\"name\":" + json_string(name) + ",\"data\":" + exported.json + '}';
                     item.attachments.insert(item.attachments.end(), exported.attachments.begin(), exported.attachments.end());
                 }
