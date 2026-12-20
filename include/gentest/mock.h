@@ -898,6 +898,7 @@ template <class Mock> struct MockAccess {
 } // namespace detail
 
 template <class Mock, class MethodPtr>
+    requires requires { typename detail::mocking::MethodTraits<MethodPtr>::Signature; }
 auto expect(Mock &instance, MethodPtr method, const std::source_location &location = std::source_location::current()) {
     ::gentest::detail::require_not_adopted_context("mock expectation configured");
     ::gentest::detail::MockConfigurationLocationScope source(location);

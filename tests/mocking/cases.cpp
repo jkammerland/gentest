@@ -956,7 +956,8 @@ void bench_measured_call_verification_does_not_throw() {
     ASSERT_EQ(every_call->failures.size(), std::size_t{8});
     EXPECT_TRUE(every_call->failures.front().find("tick but observed 0") != std::string::npos, every_call->failures.front());
     if constexpr (gentest::detail::exceptions_enabled) {
-        EXPECT_TRUE(unwound);
+        // The mock overload must leave boolean lvalue assertions alone.
+        gentest::expect(unwound, "fatal failure must unwind an unmet mock");
         ASSERT_EQ(unwinding->failures.size(), std::size_t{2});
         EXPECT_TRUE(unwinding->failures[0].find("fatal failure unwinds an unmet mock") != std::string::npos);
         EXPECT_TRUE(unwinding->failures[1].find("but observed 0") != std::string::npos);
