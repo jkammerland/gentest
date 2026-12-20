@@ -10,6 +10,12 @@ void non_default_constructible_result();
 [[using gentest: test("mock_actions_results/move_only_result")]]
 void move_only_result();
 
+[[gentest::test]]
+void reference_action();
+
+[[gentest::test]]
+void move_only_container();
+
 [[using gentest: test("mock_actions_results/stateful_action")]]
 void stateful_action();
 

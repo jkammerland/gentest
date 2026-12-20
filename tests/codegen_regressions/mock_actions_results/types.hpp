@@ -2,6 +2,7 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace fixture {
 
@@ -22,14 +23,18 @@ struct Buf {
 };
 
 struct Factory {
-    virtual ~Factory()                                                    = default;
-    virtual Token                make_token()                             = 0; // not default-constructible
-    virtual std::unique_ptr<Job> make_job()                               = 0; // move-only
-    virtual int                  next()                                   = 0;
-    virtual bool                 parse(const std::string &text, int &out) = 0;
-    virtual void                 consume(Buf &&buffer)                    = 0;
-    virtual void                 submit(std::unique_ptr<Job> job)         = 0;
-    virtual int                 &slot()                                   = 0;
+    virtual ~Factory()                                                                              = default;
+    virtual Token                                          make_token()                             = 0; // not default-constructible
+    virtual std::unique_ptr<Job>                           make_job()                               = 0; // move-only
+    virtual std::vector<std::unique_ptr<Job>>              make_jobs()                              = 0;
+    virtual std::vector<std::vector<std::unique_ptr<Job>>> make_batches()                           = 0;
+    virtual std::vector<int>                               numbers()                                = 0;
+    virtual const int                                     &value()                                  = 0;
+    virtual int                                            next()                                   = 0;
+    virtual bool                                           parse(const std::string &text, int &out) = 0;
+    virtual void                                           consume(Buf &&buffer)                    = 0;
+    virtual void                                           submit(std::unique_ptr<Job> job)         = 0;
+    virtual int                                           &slot()                                   = 0;
 };
 
 } // namespace fixture
