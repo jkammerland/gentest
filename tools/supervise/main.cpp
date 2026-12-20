@@ -149,12 +149,12 @@ auto runCommand(const RunOptions &options) -> int {
 
     // The child acknowledges readiness by creating a file. Start the work
     // deadline when the supervisor first observes it.
-    bool       ready            = false;
-    auto       deadline         = Clock::now() + options.startupTimeout;
-    const auto observeReadiness = [&] {
+    bool                           ready = false;
+    gentest::supervisor::Deadlines deadlines{.active = Clock::now() + options.startupTimeout};
+    const auto                     observeReadiness = [&] {
         if (!ready && fs::is_regular_file(fs::symlink_status(options.readyFile))) {
-            ready    = true;
-            deadline = Clock::now() + options.timeout;
+            ready            = true;
+            deadlines.active = Clock::now() + options.timeout;
         }
     };
     const auto validateMarkers = [&] {
@@ -165,22 +165,22 @@ auto runCommand(const RunOptions &options) -> int {
 
     // A cooperative stop can shorten either deadline. Readiness must never
     // restart the grace period, even if cancellation arrives during startup.
-    auto       stopDeadline = Clock::time_point::max();
-    const auto expired      = [&] {
+    const auto nextDeadline = [&] {
         const auto now = Clock::now();
-        if (now >= std::min(deadline, stopDeadline))
-            return true;
+        if (now >= deadlines.earliest())
+            return deadlines.earliest();
+
         observeReadiness();
         validateMarkers();
-        if (!options.stopFile.empty() && stopDeadline == Clock::time_point::max() &&
+        if (!options.stopFile.empty() && deadlines.stop == Clock::time_point::max() &&
             fs::is_regular_file(fs::symlink_status(options.stopFile)))
-            stopDeadline = now + options.grace;
-        return false;
+            deadlines.stop = now + options.grace;
+        return deadlines.earliest();
     };
     const auto pollInterval = std::clamp(std::min(options.startupTimeout, options.timeout) / 4, Milliseconds(1), Milliseconds(10));
-    const auto child        = gentest::supervisor::runChild(options.command, {}, expired, pollInterval);
+    const auto child        = gentest::supervisor::runChild(options.command, {}, nextDeadline, pollInterval);
     if (child.exit == ChildExit::timedOut) {
-        if (stopDeadline <= deadline)
+        if (deadlines.stop <= deadlines.active)
             std::cerr << "Child exceeded stop grace period\n";
         else
             std::cerr << (ready ? "Child timed out after readiness\n" : "Child timed out waiting for readiness\n");
@@ -296,20 +296,20 @@ auto runDeath(Options options) -> int {
         options.command.emplace_back("--gentest-death-watchdog");
     }
 
-    const auto start    = Clock::now();
-    const auto timedOut = [&] { return options.timeout && Clock::now() - start >= *options.timeout; };
-    const auto expired  = [&] {
+    const auto deadline     = options.timeout ? Clock::now() + *options.timeout : Clock::time_point::max();
+    const auto nextDeadline = [&] {
         if (watchdog)
             watchdog->check();
-        return timedOut();
+        return deadline;
     };
     const auto shortest     = std::min(options.timeout.value_or(Milliseconds(40)), options.inactivity.value_or(Milliseconds(40)));
     const auto pollInterval = std::clamp(shortest / 4, Milliseconds(1), Milliseconds(10));
     gentest::supervisor::ChildResult child;
     try {
-        child = gentest::supervisor::runChild(options.command, output, expired, pollInterval);
+        child = gentest::supervisor::runChild(options.command, output, nextDeadline, pollInterval);
     } catch (const std::system_error &e) { throw std::runtime_error(std::string("Death test process could not execute: ") + e.what()); }
-    if (child.exit == ChildExit::timedOut || timedOut())
+    // The death test's hard limit also covers retiring its process tree.
+    if (child.exit == ChildExit::timedOut || Clock::now() >= deadline)
         throw std::runtime_error("Death test timed out: " + options.name);
     // Drain progress published immediately before death. The selected body can end with an active subject.
     if (watchdog)

@@ -42,10 +42,35 @@ struct Capture {
     }
 };
 
+using Clock         = std::chrono::steady_clock;
+using ChildDeadline = std::function<Clock::time_point()>;
+
+struct Deadlines {
+    Clock::time_point active;
+    Clock::time_point stop = Clock::time_point::max();
+
+    [[nodiscard]] auto earliest() const -> Clock::time_point { return std::min(active, stop); }
+};
+
+// An observable exit wins, including after a delayed wakeup. Otherwise
+// check the clock again after any marker I/O before choosing the next wait.
+template <typename Poll, typename Now = decltype(&Clock::now)>
+bool waitForExit(const ChildDeadline &nextDeadline, Clock::duration pollInterval, Poll poll, Now now = &Clock::now) {
+    auto delay = Clock::duration::zero();
+    while (!poll(delay)) {
+        const auto deadline = nextDeadline();
+        const auto current  = now();
+        if (current >= deadline)
+            return false;
+        delay = std::min(pollInterval, deadline - current);
+    }
+    return true;
+}
+
 // Run one child in the standalone supervisor or library. An empty output path inherits
 // stdout and stderr. Otherwise both streams go to the caller's new capture file.
-// The callback may inspect progress and returns true when a deadline expires.
-auto runChild(const std::vector<std::string> &command, const std::filesystem::path &output, const std::function<bool()> &expired,
+// The callback observes progress and returns the earliest active deadline.
+auto runChild(const std::vector<std::string> &command, const std::filesystem::path &output, const ChildDeadline &nextDeadline,
               std::chrono::milliseconds pollInterval = std::chrono::milliseconds(10), Owner *owner = nullptr) -> ChildResult;
 
 } // namespace gentest::supervisor

@@ -170,6 +170,11 @@ Descendants that leave the group escape cleanup. Inherited pipe writers
 can delay it, so follow a fork promptly with an exec. Keep `SIGCHLD`
 waitable and let the library reap its own children.
 
+Both `gentest::Process` and `gentest_supervise run` check for child exit
+before enforcing a deadline. An exit already visible at that check takes
+precedence, even if the operating system woke the supervisor late. If the
+child is still running, the next wait is capped at the earliest deadline.
+
 Forced cleanup waits up to two seconds for the Windows job or two seconds
 each for the POSIX child and guardian. A timeout can leave a POSIX child
 waitable. Use positive durations that fit in a signed 32-bit millisecond

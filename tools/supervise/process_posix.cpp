@@ -302,7 +302,7 @@ class ChildGroup {
 
 } // namespace
 
-auto runChild(const std::vector<std::string> &command, const std::filesystem::path &output, const std::function<bool()> &expired,
+auto runChild(const std::vector<std::string> &command, const std::filesystem::path &output, const ChildDeadline &nextDeadline,
               std::chrono::milliseconds pollInterval, Owner *owner) -> ChildResult {
     if (command.empty() || command.front().empty())
         throw std::invalid_argument("empty supervised command");
@@ -394,34 +394,34 @@ auto runChild(const std::vector<std::string> &command, const std::filesystem::pa
     if (owner)
         owner->launched();
 
-    for (;;) {
+    siginfo_t  info{};
+    const auto poll = [&](Clock::duration delay) {
+        if (delay > Clock::duration::zero())
+            std::this_thread::sleep_for(delay);
         out.drain(false);
         err.drain(false);
-        if (!owner && interrupted != 0)
-            throw std::runtime_error("supervisor interrupted by signal " + std::to_string(interrupted));
 
-        siginfo_t info{};
-        if (::waitid(P_PID, static_cast<id_t>(child), &info, WEXITED | WNOHANG | WNOWAIT) == -1) {
-            if (errno == EINTR)
-                continue;
-            check(errno, "wait for supervised command");
-        }
-        if (info.si_pid == child) {
-            check(group.stop(), "clean up supervised process group");
-            out.drain(true);
-            err.drain(true);
-            return {.exit   = info.si_code == CLD_EXITED ? ChildExit::exited : ChildExit::signaled,
-                    .status = static_cast<unsigned long>(info.si_status)};
-        }
+        for (;;) {
+            if (!owner && interrupted != 0)
+                throw std::runtime_error("supervisor interrupted by signal " + std::to_string(interrupted));
 
-        if (expired()) {
-            check(group.stop(), "terminate timed-out process group");
-            out.drain(true);
-            err.drain(true);
-            return {.exit = ChildExit::timedOut, .status = 0};
+            info = {};
+            if (::waitid(P_PID, static_cast<id_t>(child), &info, WEXITED | WNOHANG | WNOWAIT) == 0)
+                return info.si_pid == child;
+            if (errno != EINTR)
+                check(errno, "wait for supervised command");
         }
-        std::this_thread::sleep_for(pollInterval);
-    }
+    };
+
+    const bool exited = waitForExit(nextDeadline, pollInterval, poll);
+    check(group.stop(), exited ? "clean up supervised process group" : "terminate timed-out process group");
+    out.drain(true);
+    err.drain(true);
+
+    if (!exited)
+        return {.exit = ChildExit::timedOut, .status = 0};
+    return {.exit   = info.si_code == CLD_EXITED ? ChildExit::exited : ChildExit::signaled,
+            .status = static_cast<unsigned long>(info.si_status)};
 }
 
 } // namespace gentest::supervisor
