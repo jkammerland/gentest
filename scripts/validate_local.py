@@ -48,7 +48,8 @@ def sha256(path: Path) -> str:
 
 
 def validator_hashes() -> dict[str, str]:
-    return {name: sha256(Path(__file__).with_name(name))
+    # Git may check out the same validator with CRLF on Windows. Evidence stays byte-exact.
+    return {name: hashlib.sha256(Path(__file__).with_name(name).read_bytes().replace(b"\r\n", b"\n")).hexdigest()
             for name in ("validate_local.py", "validation_suites.py", "llvm_tools.py", "llvm_toolchain.json")}
 
 
