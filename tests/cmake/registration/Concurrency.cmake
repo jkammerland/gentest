@@ -244,7 +244,7 @@ gentest_add_cmake_script_test(
     ARGS --filter=async/fixture/local_unresumable_teardown/* --kind=test --no-color
     DEFINES
         "EXPECT_RC=1"
-        "REQUIRED_SUBSTRINGS=[ FAIL ] async/fixture/local_unresumable_teardown/00_async_never|cannot resume async test; suspended at tests/async/cases.cpp|local async fixture teardown should report after unresumable body|async-local-unresumable-teardown-marker")
+        "REQUIRED_SUBSTRINGS=[ FAIL ] async/fixture/local_unresumable_teardown/00_async_never|cannot resume async test; suspended at tests/async/cases.cpp|local async fixture teardown should report after unresumable body|async-local-unresumable-teardown-marker|async-default-argument-released")
 
 gentest_add_cmake_script_test(
     NAME async_fail_fast_final_drain_stops_ready_snapshot
@@ -460,6 +460,14 @@ gentest_add_check_counts(
     ARGS --run=async/fixture/mixed)
 
 gentest_add_check_counts(
+    NAME async_parameterized_temporary
+    PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
+    PASS 1
+    FAIL 0
+    SKIP 0
+    ARGS --filter=async/parameterized/temporary* --kind=test --no-color)
+
+gentest_add_check_counts(
     NAME async_parameterized_values
     PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
     PASS 3
@@ -488,7 +496,7 @@ gentest_add_check_counts(
     NAME async_inventory
     PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
     LIST
-    CASES 105
+    CASES 106
     ARGS --kind=test)
 
 gentest_add_cmake_script_test(

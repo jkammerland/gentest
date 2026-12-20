@@ -563,7 +563,33 @@ struct LocalAsyncThrowingTeardownFixture : gentest::AsyncFixtureTearDown {
     }
 };
 
+// Check lifetime without dereferencing a potentially expired reference.
+template <int Id> struct ArgumentProbe {
+    static inline int live = 0;
+    int               value;
+
+    explicit ArgumentProbe(int v) : value(v) { ++live; }
+    ArgumentProbe(const ArgumentProbe &)            = delete;
+    ArgumentProbe &operator=(const ArgumentProbe &) = delete;
+    ~ArgumentProbe() { --live; }
+};
+
+using RowProbe     = ArgumentProbe<0>;
+using DefaultProbe = ArgumentProbe<1>;
+
+struct ArgumentCleanup : gentest::FixtureTearDown {
+    void tearDown() override { EXPECT_EQ(RowProbe::live, 0); }
+};
+
 struct LocalAsyncFailingUnresumableTeardownFixture : gentest::AsyncFixtureTearDown {
+    // Cancellation invokes tearDown before destroying the suspended frames.
+    // The local fixture outlives those frames.
+    ~LocalAsyncFailingUnresumableTeardownFixture() override {
+        if (DefaultProbe::live == 0) {
+            (void)std::fputs("async-default-argument-released\n", stderr);
+        }
+    }
+
     gentest::awaitable<void> tearDown() override {
         co_await gentest::async::yield();
         gentest::log("unresumable teardown log");
@@ -752,6 +778,9 @@ gentest::awaitable<void> local_async_fixture(LocalAsyncFixture &fixture);
 [[using gentest: test("fixture/mixed")]]
 gentest::awaitable<void> mixed_fixtures(LocalSyncFixture &sync_fixture, LocalAsyncFixture &async_fixture);
 
+[[using gentest: test("parameterized/temporary"),
+  parameters(row, RowProbe{42})]] gentest::awaitable<int> parameterized_temporary(ArgumentCleanup &, const RowProbe &row);
+
 [[using gentest: test("parameterized/value"), parameters(value, 1, 2, 3)]]
 gentest::awaitable<void> parameterized_value(int value);
 
@@ -780,7 +809,8 @@ void shared_async_adopted_setup(BlockingSchedulerAdoptedFixture &fixture);
 gentest::awaitable<void> local_async_teardown_preserves_primary_failure(LocalAsyncThrowingTeardownFixture &);
 
 [[using gentest: test("fixture/local_unresumable_teardown/00_async_never")]]
-gentest::awaitable<void> local_async_unresumable_reports_teardown(LocalAsyncFailingUnresumableTeardownFixture &);
+gentest::awaitable<void> local_async_unresumable_reports_teardown(LocalAsyncFailingUnresumableTeardownFixture &,
+                                                                  const DefaultProbe &arg = DefaultProbe{17});
 
 [[using gentest: test("fixture/shared_suite/00_async_wait")]]
 gentest::awaitable<void> shared_suite_async_wait(SharedSuiteAsyncFixture &fixture);

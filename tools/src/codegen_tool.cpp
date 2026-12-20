@@ -1659,6 +1659,55 @@ class MatchFinderActionFactory final : public clang::tooling::FrontendActionFact
     gentest::codegen::DiscoveryCache *cache_;
 };
 
+struct ScanSettings {
+    const CollectorOptions &options;
+    bool                    allow_includes;
+    bool                    mock_manifest_discovery_only;
+    std::string_view        import_error;
+};
+
+struct ParseResult : gentest::codegen::Discovery {
+    int                                          status     = 0;
+    bool                                         had_errors = false;
+    std::vector<gentest::codegen::MockClassInfo> mocks;
+};
+
+// Both per-slot tools and a single invocation collect into a fresh result.
+// Keep Clang's exit status separate so it takes precedence over collector errors.
+ParseResult scan_declarations(clang::tooling::ClangTool &tool, const ScanSettings &settings, std::size_t slot,
+                              gentest::codegen::DiscoveryCache *cache = nullptr) {
+    const auto          &options = settings.options;
+    ParseResult          result;
+    TestCaseCollector    tests{result.cases, options.strict_fixture, settings.allow_includes, options.header_declaration_registration,
+                               options.module_importer_registration};
+    FixtureDeclCollector fixtures{result.fixtures, options.header_declaration_registration, options.module_importer_registration};
+    std::optional<MockUsageCollector> mocks;
+    if (options.discover_mocks) {
+        mocks.emplace(result.mocks);
+    }
+
+    auto       *mock_collector = mocks ? &*mocks : nullptr;
+    const bool  collect_tests  = !settings.mock_manifest_discovery_only;
+    const bool  fallback       = slot < options.scan_slot_kinds.size() && options.scan_slot_kinds[slot] == "fallback-header";
+    MatchFinder finder;
+    register_codegen_matchers(finder, tests, fixtures, mock_collector, collect_tests);
+    MatchFinderActionFactory actions{finder,   result.dependencies,   settings.allow_includes, options.discover_mocks,
+                                     fallback, settings.import_error, mock_collector,          cache};
+    result.status     = tool.run(&actions);
+    result.had_errors = (collect_tests && (tests.has_errors() || fixtures.has_errors())) || (mocks && mocks->has_errors());
+
+    const auto &context         = slot < options.compile_context_ids.size() ? options.compile_context_ids[slot] : options.sources[slot];
+    const auto  assign_identity = [&](auto &declarations) {
+        for (auto &decl : declarations) {
+            decl.scan_slot    = slot;
+            decl.scan_context = context;
+        }
+    };
+    assign_identity(result.cases);
+    assign_identity(result.fixtures);
+    return result;
+}
+
 // MSVC cl.exe's module mapping flags that take their value as a separate argument, as spelled in
 // CMake's exported compile_commands.json and .modmap files.
 bool is_msvc_module_mapping_value_flag(std::string_view arg) {
@@ -6033,12 +6082,28 @@ int run_codegen_tool(int argc, const char **argv) {
         };
     }();
 
-    struct ParseResult : gentest::codegen::Discovery {
-        int                                          status             = 0;
-        bool                                         had_test_errors    = false;
-        bool                                         had_fixture_errors = false;
-        bool                                         had_mock_errors    = false;
-        std::vector<gentest::codegen::MockClassInfo> mocks;
+    const ScanSettings scan_settings{.options                      = options,
+                                     .allow_includes               = allow_includes,
+                                     .mock_manifest_discovery_only = mock_manifest_discovery_only,
+                                     .import_error                 = import_error};
+
+    // ClangTool stores StringRefs into mapped files. Keep the returned storage
+    // alive until the scan (including any cache validation) has finished.
+    const auto prepare_scan = [&](clang::tooling::ClangTool &tool, std::size_t first, std::size_t count) {
+        std::vector<std::string> overlays;
+        if (named_module_sources.empty() && !has_any_named_module_imports) {
+            overlays.reserve(count);
+            for (std::size_t i = first; i < first + count; ++i) {
+                const auto include_paths = scan_include_search_paths_from_compile_commands(tool_compile_commands[i], options.sources[i]);
+                if (auto overlay = build_normalized_module_source_overlay(options.sources[i], include_paths, scan_command_lines[i])) {
+                    overlays.push_back(std::move(*overlay));
+                    tool.mapVirtualFile(options.sources[i], overlays.back());
+                }
+            }
+        }
+        tool.appendArgumentsAdjuster(args_adjuster);
+        tool.appendArgumentsAdjuster(syntax_only_adjuster);
+        return overlays;
     };
 
     const bool  multi_tu            = allow_includes && options.sources.size() > 1;
@@ -6161,25 +6226,12 @@ int run_codegen_tool(int argc, const char **argv) {
                 std::make_shared<clang::PCHContainerOperations>(),
                 base_fs,
             };
-            bool       mapped_source = false;
-            const auto overlay_include_paths =
-                scan_include_search_paths_from_compile_commands(tool_compile_commands[idx], options.sources[idx]);
-            if (named_module_sources.empty() && !has_any_named_module_imports) {
-                const auto normalized_overlay = build_normalized_module_source_overlay(
-                    options.sources[idx], overlay_include_paths,
-                    std::span<const std::string>(scan_command_lines[idx].data(), scan_command_lines[idx].size()));
-                if (normalized_overlay.has_value()) {
-                    mapped_source = true;
-                    tool.mapVirtualFile(options.sources[idx], *normalized_overlay);
-                }
-            }
-            tool.appendArgumentsAdjuster(args_adjuster);
-            tool.appendArgumentsAdjuster(syntax_only_adjuster);
+            const auto overlays = prepare_scan(tool, idx, 1);
 
             std::optional<gentest::codegen::DiscoveryCache> cache;
             // Older Clang versions can omit an explicit -fmodules when reconstructing cc1 arguments.
             const auto &command = scan_command_lines[idx];
-            if (!mapped_source && std::ranges::find(command, "-fmodules") == command.end()) {
+            if (overlays.empty() && std::ranges::find(command, "-fmodules") == command.end()) {
                 if (!generator.empty()) {
                     cache.emplace(options, generator, idx, DiscoveryContext{.fingerprint = compile_context_fingerprints[idx]});
                 } else if (!module_inputs.empty() && !module_inputs[idx].module_arg.empty()) {
@@ -6196,53 +6248,11 @@ int run_codegen_tool(int argc, const char **argv) {
             tool.setDiagnosticConsumer(tu_diag_consumer.get());
             const auto prior_diagnostics = gentest::codegen::diagnostic_count;
 
-            std::vector<TestCaseInfo> local_cases;
-            TestCaseCollector collector{local_cases, options.strict_fixture, allow_includes, options.header_declaration_registration,
-                                        options.module_importer_registration};
-            std::vector<FixtureDeclInfo>                 local_fixtures;
-            FixtureDeclCollector                         fixture_collector{local_fixtures, options.header_declaration_registration,
-                                                                           options.module_importer_registration};
-            std::vector<gentest::codegen::MockClassInfo> local_mocks;
-            std::optional<MockUsageCollector>            mock_collector;
-            if (options.discover_mocks) {
-                mock_collector.emplace(local_mocks);
-            }
-            std::vector<std::string> local_dependencies;
-
-            MatchFinder finder;
-            register_codegen_matchers(finder, collector, fixture_collector, mock_collector.has_value() ? &*mock_collector : nullptr,
-                                      !mock_manifest_discovery_only);
-            MatchFinderActionFactory action_factory{finder,
-                                                    local_dependencies,
-                                                    allow_includes,
-                                                    options.discover_mocks,
-                                                    idx < options.scan_slot_kinds.size() &&
-                                                        options.scan_slot_kinds[idx] == "fallback-header",
-                                                    import_error,
-                                                    mock_collector.has_value() ? &*mock_collector : nullptr,
-                                                    cache ? &*cache : nullptr};
-
-            ParseResult result;
-            result.status             = tool.run(&action_factory);
-            result.had_test_errors    = !mock_manifest_discovery_only && collector.has_errors();
-            result.had_fixture_errors = !mock_manifest_discovery_only && fixture_collector.has_errors();
-            result.had_mock_errors    = mock_collector.has_value() && mock_collector->has_errors();
-            for (auto &test : local_cases) {
-                test.scan_slot    = idx;
-                test.scan_context = idx < options.compile_context_ids.size() ? options.compile_context_ids[idx] : options.sources[idx];
-            }
-            for (auto &fixture : local_fixtures) {
-                fixture.scan_slot    = idx;
-                fixture.scan_context = idx < options.compile_context_ids.size() ? options.compile_context_ids[idx] : options.sources[idx];
-            }
-            result.cases        = std::move(local_cases);
-            result.fixtures     = std::move(local_fixtures);
-            result.mocks        = std::move(local_mocks);
-            result.dependencies = std::move(local_dependencies);
+            auto result = scan_declarations(tool, scan_settings, idx, cache ? &*cache : nullptr);
             diag_stream.flush();
             // Discovery snapshots do not serialize mock definitions or diagnostics.
-            if (cache && result.status == 0 && !result.had_test_errors && !result.had_fixture_errors && !result.had_mock_errors &&
-                result.mocks.empty() && diag_buffer.empty() && prior_diagnostics == gentest::codegen::diagnostic_count)
+            if (cache && result.status == 0 && !result.had_errors && result.mocks.empty() && diag_buffer.empty() &&
+                prior_diagnostics == gentest::codegen::diagnostic_count)
                 cache->store(result);
             results[idx]    = std::move(result);
             diag_texts[idx] = std::move(diag_buffer);
@@ -6314,7 +6324,7 @@ int run_codegen_tool(int argc, const char **argv) {
             if (status == 0 && r.status != 0) {
                 status = r.status;
             }
-            had_errors = had_errors || r.had_test_errors || r.had_fixture_errors || r.had_mock_errors;
+            had_errors = had_errors || r.had_errors;
             cases.insert(cases.end(), std::make_move_iterator(r.cases.begin()), std::make_move_iterator(r.cases.end()));
             fixtures.insert(fixtures.end(), std::make_move_iterator(r.fixtures.begin()), std::make_move_iterator(r.fixtures.end()));
             mocks.insert(mocks.end(), std::make_move_iterator(r.mocks.begin()), std::make_move_iterator(r.mocks.end()));
@@ -6334,63 +6344,22 @@ int run_codegen_tool(int argc, const char **argv) {
         }
         const SnapshotCompilationDatabase file_database{std::move(file_commands)};
         clang::tooling::ClangTool         tool{file_database, options.sources};
-        std::vector<std::string>          normalized_overlays;
-        normalized_overlays.reserve(options.sources.size());
-        for (std::size_t i = 0; i < options.sources.size(); ++i) {
-            const auto overlay_include_paths =
-                scan_include_search_paths_from_compile_commands(tool_compile_commands[i], options.sources[i]);
-            if (named_module_sources.empty() && !has_any_named_module_imports) {
-                if (auto normalized_overlay = build_normalized_module_source_overlay(
-                        options.sources[i], overlay_include_paths,
-                        std::span<const std::string>(scan_command_lines[i].data(), scan_command_lines[i].size()));
-                    normalized_overlay.has_value()) {
-                    normalized_overlays.push_back(std::move(*normalized_overlay));
-                    tool.mapVirtualFile(options.sources[i], normalized_overlays.back());
-                }
-            }
-        }
+        const auto                        overlays = prepare_scan(tool, 0, options.sources.size());
         tool.setDiagnosticConsumer(diag_consumer.get());
-        tool.appendArgumentsAdjuster(args_adjuster);
-        tool.appendArgumentsAdjuster(syntax_only_adjuster);
 
-        TestCaseCollector    collector{cases, options.strict_fixture, allow_includes, options.header_declaration_registration,
-                                       options.module_importer_registration};
-        FixtureDeclCollector fixture_collector{fixtures, options.header_declaration_registration, options.module_importer_registration};
-        std::optional<MockUsageCollector> mock_collector;
-        if (options.discover_mocks) {
-            mock_collector.emplace(mocks);
+        auto result = scan_declarations(tool, scan_settings, 0);
+        if (result.status != 0) {
+            return result.status;
         }
-        std::vector<std::string> depfile_dependencies_local;
-
-        MatchFinder finder;
-        register_codegen_matchers(finder, collector, fixture_collector, mock_collector.has_value() ? &*mock_collector : nullptr,
-                                  !mock_manifest_discovery_only);
-        MatchFinderActionFactory action_factory{finder,
-                                                depfile_dependencies_local,
-                                                allow_includes,
-                                                options.discover_mocks,
-                                                !options.scan_slot_kinds.empty() && options.scan_slot_kinds.front() == "fallback-header",
-                                                import_error,
-                                                mock_collector.has_value() ? &*mock_collector : nullptr};
-
-        const int status = tool.run(&action_factory);
-        if (status != 0) {
-            return status;
-        }
-        if ((!mock_manifest_discovery_only && (collector.has_errors() || fixture_collector.has_errors())) ||
-            (mock_collector.has_value() && mock_collector->has_errors())) {
+        if (result.had_errors) {
             return 1;
         }
-        for (auto &test : cases) {
-            test.scan_slot    = 0;
-            test.scan_context = !options.compile_context_ids.empty() ? options.compile_context_ids.front() : options.sources.front();
-        }
-        for (auto &fixture : fixtures) {
-            fixture.scan_slot    = 0;
-            fixture.scan_context = !options.compile_context_ids.empty() ? options.compile_context_ids.front() : options.sources.front();
-        }
-        depfile_dependencies.insert(depfile_dependencies.end(), std::make_move_iterator(depfile_dependencies_local.begin()),
-                                    std::make_move_iterator(depfile_dependencies_local.end()));
+
+        cases    = std::move(result.cases);
+        fixtures = std::move(result.fixtures);
+        mocks    = std::move(result.mocks);
+        depfile_dependencies.insert(depfile_dependencies.end(), std::make_move_iterator(result.dependencies.begin()),
+                                    std::make_move_iterator(result.dependencies.end()));
     }
 
     merge_duplicate_mocks(mocks);

@@ -939,6 +939,16 @@ gentest::awaitable<void> mixed_fixtures(LocalSyncFixture &sync_fixture, LocalAsy
 
 namespace async {
 
+gentest::awaitable<int> parameterized_temporary(ArgumentCleanup &, const RowProbe &row) {
+    ASSERT_EQ(RowProbe::live, 1);
+    EXPECT_EQ(row.value, 42);
+
+    co_await gentest::async::yield();
+    ASSERT_EQ(RowProbe::live, 1);
+    EXPECT_EQ(row.value, 42);
+    co_return row.value;
+}
+
 gentest::awaitable<void> parameterized_value(int value) {
     co_await gentest::async::yield();
     EXPECT_TRUE(value >= 1 && value <= 3);
@@ -974,7 +984,14 @@ gentest::awaitable<void> local_async_teardown_preserves_primary_failure(LocalAsy
 
 namespace async {
 
-gentest::awaitable<void> local_async_unresumable_reports_teardown(LocalAsyncFailingUnresumableTeardownFixture &) {
+gentest::awaitable<void> local_async_unresumable_reports_teardown(LocalAsyncFailingUnresumableTeardownFixture &, const DefaultProbe &arg) {
+    ASSERT_EQ(DefaultProbe::live, 1);
+    ASSERT_EQ(arg.value, 17);
+
+    co_await gentest::async::yield();
+    ASSERT_EQ(DefaultProbe::live, 1);
+    ASSERT_EQ(arg.value, 17);
+
     local_unresumable_teardown_never.reset_all();
     co_await local_unresumable_teardown_never.wait("local async fixture teardown should report after unresumable body");
 }

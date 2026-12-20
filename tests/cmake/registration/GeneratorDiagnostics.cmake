@@ -509,6 +509,19 @@ gentest_add_check_death(
         ${_gentest_codegen_direct_clang_args})
 
 gentest_add_check_death(
+    NAME gentest_codegen_invalid_axis_range_invalid_suffix
+    NO_EMULATOR
+    PROG ${_gentest_codegen_prog}
+    REQUIRED_SUBSTRING "start '0uu' is not an integer literal"
+    ARGS
+        --check
+        --compdb
+        ${CMAKE_BINARY_DIR}
+        ${CMAKE_CURRENT_SOURCE_DIR}/smoke/invalid_axis_discovery.cpp
+        --
+        ${_gentest_codegen_direct_clang_args})
+
+gentest_add_check_death(
     NAME gentest_codegen_invalid_axis_range_unsupported
     NO_EMULATOR
     PROG ${_gentest_codegen_prog}
@@ -925,6 +938,7 @@ set_tests_properties(
     gentest_codegen_invalid_axis_duplicate_axis
     gentest_codegen_invalid_axis_overlap_pack
     gentest_codegen_invalid_axis_range_inconsistent
+    gentest_codegen_invalid_axis_range_invalid_suffix
     gentest_codegen_invalid_axis_range_unsupported
     gentest_codegen_invalid_axis_linspace_unsupported
     gentest_codegen_invalid_axis_geom_unsupported

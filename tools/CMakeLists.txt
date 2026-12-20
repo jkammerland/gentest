@@ -61,6 +61,7 @@ add_executable(gentest_codegen
     src/parse.cpp
     src/declaration_merge.cpp
     src/discovery.cpp
+    src/numeric_axes.cpp
     src/discovery_cache.cpp
     src/import_scan.cpp
     src/module_cache.cpp

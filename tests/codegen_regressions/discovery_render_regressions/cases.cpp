@@ -2,6 +2,8 @@
 
 #include "gentest/runner.h"
 
+#include <limits>
+
 namespace discovery_render_regressions {
 
 using namespace gentest::asserts;
@@ -30,6 +32,20 @@ void escapes(std::string_view text) {
     // "a\x41" is two characters; "nul\0x" is a C string that ends at the NUL.
     EXPECT_TRUE(text == "aA" || text == "nul");
 }
+
+void zero_suffix(unsigned value) { EXPECT_TRUE(value <= 2u); }
+
+void char_range(char value) { EXPECT_TRUE(value >= 8 && value <= 11); }
+
+void char_literal(char value) { EXPECT_EQ(value, '8'); }
+
+void adjacent(long long value) { EXPECT_TRUE(value == 9007199254740992LL || value == 9007199254740993LL); }
+
+void wide(long long value) {
+    EXPECT_TRUE(value == std::numeric_limits<long long>::max() || value == -1 || value == std::numeric_limits<long long>::min());
+}
+
+void positive_half(int value) { EXPECT_TRUE(value == -2 || value == 1 || value == 3); }
 
 void hex_range(int value) { EXPECT_TRUE(value >= 16 && value <= 18); }
 
