@@ -138,18 +138,28 @@ function(_gentest_resolve_synthetic_cxx_standard target out_standard out_extensi
     set(${out_extensions} "${_gentest_extensions}" PARENT_SCOPE)
 endfunction()
 
+function(_gentest_cxx_standard_context_flag out_flag standard extensions)
+    if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+        # clang-cl ignores /std:c++23. Forward the exact dialect without changing
+        # C++20, whose native /std: spelling must match the compile database.
+        if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND standard EQUAL 23)
+            set(_flag "-clang:-std=c++23")
+        else()
+            set(_flag "/std:c++${standard}")
+        endif()
+    elseif(extensions)
+        set(_flag "-std=gnu++${standard}")
+    else()
+        set(_flag "-std=c++${standard}")
+    endif()
+    set(${out_flag} "${_flag}" PARENT_SCOPE)
+endfunction()
+
 function(_gentest_append_cxx_standard_context_arg args_var target)
     set(_gentest_args "${${args_var}}")
     _gentest_resolve_synthetic_cxx_standard(${target} _gentest_standard _gentest_extensions)
-    if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
-        set(_gentest_standard_prefix "/std:c++")
-    elseif(_gentest_extensions)
-        set(_gentest_standard_prefix "-std=gnu++")
-    else()
-        set(_gentest_standard_prefix "-std=c++")
-    endif()
+    _gentest_cxx_standard_context_flag(_gentest_standard_arg ${_gentest_standard} "${_gentest_extensions}")
 
-    set(_gentest_standard_arg "${_gentest_standard_prefix}${_gentest_standard}")
     # COMPILE_FEATURES gains linked INTERFACE_COMPILE_FEATURES only during
     # generator-expression evaluation, so defer dialect upgrades until then.
     get_property(_gentest_known_features GLOBAL PROPERTY CMAKE_CXX_KNOWN_FEATURES)
@@ -162,8 +172,9 @@ function(_gentest_append_cxx_standard_context_arg args_var target)
     list(REMOVE_DUPLICATES _gentest_known_standards)
     list(SORT _gentest_known_standards COMPARE NATURAL ORDER ASCENDING)
     foreach(_gentest_feature_standard IN LISTS _gentest_known_standards)
+        _gentest_cxx_standard_context_flag(_feature_flag ${_gentest_feature_standard} "${_gentest_extensions}")
         set(_gentest_standard_arg
-            "$<IF:$<IN_LIST:cxx_std_${_gentest_feature_standard},$<TARGET_PROPERTY:${target},COMPILE_FEATURES>>,${_gentest_standard_prefix}${_gentest_feature_standard},${_gentest_standard_arg}>")
+            "$<IF:$<IN_LIST:cxx_std_${_gentest_feature_standard},$<TARGET_PROPERTY:${target},COMPILE_FEATURES>>,${_feature_flag},${_gentest_standard_arg}>")
     endforeach()
     list(APPEND _gentest_args "${_gentest_standard_arg}")
     set(${args_var} "${_gentest_args}" PARENT_SCOPE)
