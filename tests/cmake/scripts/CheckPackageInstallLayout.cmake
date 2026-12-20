@@ -1,5 +1,4 @@
-# Installs a runtime-only gentest with a non-default CMAKE_INSTALL_DATADIR and
-# checks that the installed package still works from that layout.
+# Relocate a runtime-only package with custom data and include directories.
 #
 # Requires:
 #  -DBUILD_ROOT=<path to parent build dir>
@@ -31,6 +30,7 @@ set(_consumer_source_dir "${_work_dir}/consumer")
 set(_consumer_build_dir "${_work_dir}/c")
 # Deliberately not one directory deep, unlike the default "share".
 set(_datadir "data/gentest-layout")
+set(_includedir "sdk/headers")
 gentest_remove_fixture_path("${_work_dir}")
 file(MAKE_DIRECTORY "${_consumer_source_dir}")
 
@@ -75,6 +75,7 @@ gentest_check_run_or_fail(
     "-DGENTEST_BUILD_CODEGEN=OFF"
     "-DGENTEST_ENABLE_PUBLIC_MODULES=OFF"
     "-DCMAKE_INSTALL_DATADIR=${_datadir}"
+    "-DCMAKE_INSTALL_INCLUDEDIR=${_includedir}"
     "-DCMAKE_INSTALL_PREFIX=${_install_prefix}"
   WORKING_DIRECTORY "${_work_dir}"
   STRIP_TRAILING_WHITESPACE)
@@ -88,6 +89,14 @@ gentest_check_run_or_fail(
   COMMAND "${CMAKE_COMMAND}" ${_producer_build_args}
   WORKING_DIRECTORY "${_work_dir}"
   STRIP_TRAILING_WHITESPACE)
+
+# The consumer must only see the relocated prefix through the exported targets.
+set(_original_prefix "${_install_prefix}")
+set(_install_prefix "${_work_dir}/relocated")
+file(RENAME "${_original_prefix}" "${_install_prefix}")
+if(NOT EXISTS "${_install_prefix}/${_includedir}/gentest/runner.h")
+  message(FATAL_ERROR "Missing runner.h under CMAKE_INSTALL_INCLUDEDIR=${_includedir}")
+endif()
 
 set(_config_dir "${_install_prefix}/${_datadir}/cmake/gentest")
 foreach(_installed IN ITEMS
@@ -147,6 +156,7 @@ set(PACKAGE_PREFIX_DIR "@_decoy_prefix@")
 set(CMAKE_INSTALL_BINDIR "not-the-producer-bindir")
 
 add_executable(layout_cases cases.cpp)
+target_link_libraries(layout_cases PRIVATE gentest::gentest_main)
 gentest_attach_codegen(layout_cases OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
 _gentest_find_installed_tool(resolved_tool gentest_codegen)
 file(WRITE "${CMAKE_BINARY_DIR}/resolved_tool.txt" "${resolved_tool}")
@@ -196,6 +206,9 @@ if(BUILD_CONFIG)
 endif()
 gentest_check_run_or_fail(COMMAND "${CMAKE_COMMAND}" ${_build_supervised} WORKING_DIRECTORY "${_work_dir}")
 gentest_check_run_or_fail(COMMAND "${CMAKE_CTEST_COMMAND}" ${_run_supervised} WORKING_DIRECTORY "${_work_dir}")
+
+file(RENAME "${_install_prefix}" "${_original_prefix}")
+set(_install_prefix "${_original_prefix}")
 
 # A source-tree helper has no installation and must not probe around the repository.
 set(_source_probe "${_work_dir}/source_probe.cmake")

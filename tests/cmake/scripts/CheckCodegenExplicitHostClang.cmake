@@ -183,6 +183,9 @@ file(MAKE_DIRECTORY "${_cmake_project_dir}")
 gentest_fixture_write_file("${_cmake_project_dir}/CMakeLists.txt" [=[
 cmake_minimum_required(VERSION 3.31)
 project(gentest_host_clang_contract LANGUAGES C CXX)
+if(USE_LOCAL_JOBS)
+  set(GENTEST_CODEGEN_JOBS AUTO)
+endif()
 
 include("]=] "${_source_dir_norm}" [=[/cmake/GentestCodegen.cmake")
 
@@ -193,6 +196,9 @@ add_executable(host_clang_consumer main.cpp cases.cpp)
 gentest_attach_codegen(host_clang_consumer
   OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated"
   SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/cases.cpp")
+if(USE_LOCAL_JOBS AND NOT "$CACHE{GENTEST_CODEGEN_JOBS}" STREQUAL "3")
+  message(FATAL_ERROR "The local job count must not overwrite the cache")
+endif()
 ]=])
 gentest_fixture_write_file("${_cmake_project_dir}/main.cpp" "int main() { return 0; }\n")
 gentest_fixture_write_file("${_cmake_project_dir}/cases.cpp" "void host_clang_consumer_case() {}\n")
@@ -286,4 +292,12 @@ if(_auto_jobs_env_pos EQUAL -1)
   message(FATAL_ERROR
     "explicit host-clang regression: environment value GENTEST_CODEGEN_JOBS=aUtO was not normalized to --jobs=0.\n"
     "build.ninja:\n${_env_build_ninja}")
+endif()
+
+# A parent project can override the cache in its own directory scope.
+execute_process(COMMAND ${_env_configure_cmd} -DGENTEST_CODEGEN_JOBS=3 -DUSE_LOCAL_JOBS=ON
+  COMMAND_ERROR_IS_FATAL ANY)
+file(READ "${_cmake_env_build_dir}/build.ninja" _local_build_ninja)
+if(NOT _local_build_ninja MATCHES "--jobs=0")
+  message(FATAL_ERROR "The local AUTO value did not produce --jobs=0")
 endif()

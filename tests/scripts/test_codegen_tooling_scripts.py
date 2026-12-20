@@ -548,6 +548,11 @@ class ParallelOutputTests(unittest.TestCase):
     def test_benchmark_checks_cache_before_clean_build(self) -> None:
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, GENTEST_CODEGEN_FORCE_SERIAL_PARSE="0"):
             build = Path(tmp)
+            (build / "CMakeCache.txt").write_text("GENTEST_CODEGEN_JOBS:STRING=AuTo\n")
+            bench_compile.check_codegen_jobs(build, 0)
+            with self.assertRaisesRegex(ValueError, "GENTEST_CODEGEN_JOBS=1"):
+                bench_compile.check_codegen_jobs(build, 1)
+
             (build / "CMakeCache.txt").write_text("GENTEST_CODEGEN_JOBS:STRING=4\n")
             bench_compile.check_codegen_jobs(build, 4)
             with self.assertRaisesRegex(ValueError, "GENTEST_CODEGEN_JOBS=2"):

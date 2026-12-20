@@ -534,6 +534,7 @@ function(_gentest_prepare_header_declaration_mode)
     endif()
     _gentest_configure_output_dir("${_gentest_output_root}" _gentest_output_dir)
 
+    set(_gentest_explicit_cxx "")
     set(_gentest_registration_cpp "")
     set(_gentest_compile_context_ids "")
     list(LENGTH GENTEST_TUS _gentest_tu_count)
@@ -557,24 +558,44 @@ function(_gentest_prepare_header_declaration_mode)
             string(REPEAT "0" ${_gentest_pad} _gentest_zeros)
             set(_gentest_idx_str "${_gentest_zeros}${_gentest_idx_str}")
         endif()
-        list(APPEND _gentest_registration_cpp
-            "${_gentest_output_dir}/tu_${_gentest_idx_str}_${_gentest_stem}.header_registration.gentest.cpp")
+        set(_gentest_registration "${_gentest_output_dir}/tu_${_gentest_idx_str}_${_gentest_stem}.header_registration.gentest.cpp")
+        list(APPEND _gentest_registration_cpp "${_gentest_registration}")
         list(APPEND _gentest_compile_context_ids "${GENTEST_TARGET_ID}:${_gentest_tu}")
+
+        # Codegen retargets the registration command to the original input.
+        # Keep the C++ driver flag when its extension cannot imply the language.
+        get_source_file_property(_language "${_gentest_tu}" TARGET_DIRECTORY ${GENTEST_TARGET} LANGUAGE)
+        get_filename_component(_extension "${_gentest_tu}" LAST_EXT)
+        string(REGEX REPLACE "^[.]" "" _suffix "${_extension}")
+        if(_language STREQUAL "CXX" AND NOT _suffix IN_LIST CMAKE_CXX_SOURCE_FILE_EXTENSIONS)
+            list(APPEND _gentest_explicit_cxx "${_gentest_registration}")
+        endif()
     endforeach()
 
-    set_source_files_properties(${_gentest_registration_cpp} PROPERTIES
-        GENERATED TRUE
-        SKIP_LINTING ON
-        SKIP_UNITY_BUILD_INCLUSION ON
-        CXX_SCAN_FOR_MODULES OFF)
-    _gentest_copy_source_properties_to_generated_sources(
-        NO_IMPLICIT_SOURCE_DIR
-        TU_SOURCE_ENTRIES ${GENTEST_TU_SOURCE_ENTRIES}
-        TUS ${GENTEST_TUS}
-        GENERATED_SOURCES ${_gentest_registration_cpp})
-    # For header registration, keep module scanning disabled
-    # after copying the authored source properties.
-    set_source_files_properties(${_gentest_registration_cpp} PROPERTIES CXX_SCAN_FOR_MODULES OFF)
+    # CMake looks up source properties by concrete path. A literal $<CONFIG>
+    # would drop the language, definitions and flags from the scan command.
+    set(_configs "${CMAKE_CONFIGURATION_TYPES}")
+    if(NOT _configs)
+        set(_configs ".")
+    endif()
+    foreach(_config IN LISTS _configs)
+        string(REPLACE "$<CONFIG>" "${_config}" _sources "${_gentest_registration_cpp}")
+        if(_gentest_explicit_cxx)
+            string(REPLACE "$<CONFIG>" "${_config}" _explicit_cxx "${_gentest_explicit_cxx}")
+            set_source_files_properties(${_explicit_cxx} PROPERTIES LANGUAGE CXX)
+        endif()
+        _gentest_copy_source_properties_to_generated_sources(
+            NO_IMPLICIT_SOURCE_DIR
+            TU_SOURCE_ENTRIES ${GENTEST_TU_SOURCE_ENTRIES}
+            TUS ${GENTEST_TUS}
+            GENERATED_SOURCES ${_sources})
+        # Keep module scanning disabled after copying the authored properties.
+        set_source_files_properties(${_sources} PROPERTIES
+            GENERATED TRUE
+            SKIP_LINTING ON
+            SKIP_UNITY_BUILD_INCLUSION ON
+            CXX_SCAN_FOR_MODULES OFF)
+    endforeach()
 
     set(${GENTEST_OUT_OUTPUT_ROOT} "${_gentest_output_root}" PARENT_SCOPE)
     set(${GENTEST_OUT_OUTPUT_DIR} "${_gentest_output_dir}" PARENT_SCOPE)
@@ -1149,13 +1170,22 @@ function(_gentest_select_codegen_inputs target)
     set(_gentest_skipped_genex_sources "")
     set(_gentest_seen_scan_source_keys "")
     set(_gentest_seen_header_source_keys "")
+    set(_gentest_module_extensions cppm ccm cxxm ixx mxx)
     foreach(_gentest_src IN LISTS _gentest_scan_sources)
         if("${_gentest_src}" MATCHES "\\$<")
             list(APPEND _gentest_skipped_genex_sources "${_gentest_src}")
             continue()
         endif()
+
+        # An explicit language makes even a .hpp a compiled source. Otherwise
+        # only header matching ignores case, since .C and .c differ.
+        get_source_file_property(_gentest_language "${_gentest_src}" TARGET_DIRECTORY ${target} LANGUAGE)
         get_filename_component(_gentest_ext "${_gentest_src}" LAST_EXT)
-        if(_gentest_ext MATCHES "^\\.(h|hh|hpp|hxx|inl|ipp|tpp)$")
+        string(REGEX REPLACE "^[.]" "" _gentest_suffix "${_gentest_ext}")
+        string(TOLOWER "${_gentest_suffix}" _gentest_header_ext)
+        if(_gentest_language AND NOT _gentest_language STREQUAL "CXX")
+            continue()
+        elseif(NOT _gentest_language AND _gentest_header_ext MATCHES "^(h|hh|hpp|hxx|inl|ipp|tpp)$")
             _gentest_normalize_path_and_key("${_gentest_src}" "${CMAKE_CURRENT_SOURCE_DIR}" _gentest_src_abs _gentest_src_key)
             if(NOT _gentest_src_key IN_LIST _gentest_seen_header_source_keys)
                 list(APPEND _gentest_seen_header_source_keys "${_gentest_src_key}")
@@ -1163,8 +1193,8 @@ function(_gentest_select_codegen_inputs target)
                 list(APPEND _gentest_header_sources "${_gentest_src_abs}")
             endif()
             continue()
-        endif()
-        if(NOT _gentest_ext MATCHES "^\\.(cc|cpp|cxx|cppm|ccm|cxxm|ixx|mxx)$")
+        elseif(NOT _gentest_language AND NOT _gentest_suffix IN_LIST CMAKE_CXX_SOURCE_FILE_EXTENSIONS
+               AND NOT _gentest_suffix IN_LIST _gentest_module_extensions)
             continue()
         endif()
         _gentest_normalize_path_and_key("${_gentest_src}" "${CMAKE_CURRENT_SOURCE_DIR}" _gentest_src_abs _gentest_src_key)
@@ -1190,7 +1220,7 @@ function(_gentest_select_codegen_inputs target)
             set(_gentest_module_name "${_gentest_declared_module_name}")
         elseif(_gentest_src_key IN_LIST _gentest_cxx_module_source_keys)
             set(_gentest_is_module TRUE)
-        elseif(_gentest_ext MATCHES "^\\.(cppm|ccm|cxxm|ixx|mxx)$")
+        elseif(_gentest_suffix IN_LIST _gentest_module_extensions)
             set(_gentest_is_module TRUE)
         endif()
         list(APPEND _gentest_tu_source_entries "${_gentest_src}")
