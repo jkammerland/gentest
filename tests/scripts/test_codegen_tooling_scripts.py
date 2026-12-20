@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import shutil
 import subprocess
@@ -544,6 +545,46 @@ class ParallelOutputTests(unittest.TestCase):
                     bench_compile.main()
                 self.assertEqual(error.exception.code, 2)
                 build.assert_not_called()
+
+    def test_compile_benchmark_runs_the_selected_ninja_configuration(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            build = root / "build"
+            (root / "CMakeLists.txt").write_text("""
+cmake_minimum_required(VERSION 3.31)
+project(bench NONE)
+add_custom_target(gentest_codegen)
+add_custom_command(OUTPUT $<CONFIG>/mock COMMAND ${CMAKE_COMMAND} -E touch $<CONFIG>/mock)
+add_custom_command(OUTPUT $<CONFIG>/cases DEPENDS $<CONFIG>/mock
+    COMMAND ${CMAKE_COMMAND} -E copy $<CONFIG>/mock $<CONFIG>/cases
+    COMMENT "Running gentest_codegen for target gentest_unit_tests")
+foreach(target IN ITEMS gentest_unit_tests gentest_unit-tests)
+    string(MAKE_C_IDENTIFIER "${target}" identifier)
+    string(SHA256 hash "${target}")
+    string(SUBSTRING "${hash}" 0 12 suffix)
+    add_custom_target(gentest_codegen_${identifier}_${suffix} DEPENDS $<CONFIG>/cases)
+    add_custom_target(${target} DEPENDS $<CONFIG>/cases)
+endforeach()
+""")
+            subprocess.run(["cmake", "-S", tmp, "-B", str(build), "-G", "Ninja Multi-Config"], check=True)
+            mapping = bench_compile.generation_targets(build, "Debug")
+            self.assertNotEqual(mapping["gentest_unit_tests"], mapping["gentest_unit-tests"])
+            args = ["bench_compile.py", "--build-dir", str(build), "--config", "Debug", "--codegen-only", "--targets"]
+            with patch.object(sys, "argv", [*args, "gentest_unit_tests"]):
+                self.assertEqual(bench_compile.main(), 0)
+            self.assertTrue((build / "Debug/cases").exists())
+            self.assertFalse((build / "Release/cases").exists())
+            results = json.loads((build / "compile_bench.json").read_text())
+            self.assertEqual([entry["target"] for entry in results["generation"]["targets"]], ["gentest_unit_tests"])
+            dry_run = subprocess.check_output(["cmake", "--build", str(build), "--config", "Debug",
+                                               "--target", "gentest_unit_tests", "--", "-n"], text=True)
+            self.assertNotIn("Running gentest_codegen", dry_run)
+
+            for selection in ("gentest_unit_tests,missing", ""):
+                with patch.object(sys, "argv", [*args, selection]), self.assertRaises(SystemExit) as error:
+                    bench_compile.main()
+                self.assertEqual(error.exception.code, 2)
+                self.assertTrue((build / "Debug/cases").exists())
 
     def test_benchmark_checks_cache_before_clean_build(self) -> None:
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, GENTEST_CODEGEN_FORCE_SERIAL_PARSE="0"):

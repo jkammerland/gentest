@@ -470,7 +470,7 @@ compilation.
 
 | Script | What it measures |
 | --- | --- |
-| `scripts/bench_compile.py` | In an existing build tree: the `gentest_codegen` build, each codegen command and each test target build; writes `compile_bench.json` |
+| `scripts/bench_compile.py` | In an existing build tree: the `gentest_codegen` build, each generation target with its prerequisites and each test target build; writes `compile_bench.json` |
 | `scripts/bench_compare.py` | Compares the `bench_compile.py` results of two build directories or presets side by side, running it where needed |
 | `scripts/bench_clean.py` | Configures a clean build directory and runs `bench_compile.py` |
 | `scripts/bench_case_scale.py` | Rebuild time of a one-file test project as the number of cases grows, against GoogleTest and doctest |
