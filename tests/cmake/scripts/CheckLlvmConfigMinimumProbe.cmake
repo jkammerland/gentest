@@ -58,6 +58,8 @@ file(CHMOD
 
 set(ENV{GENTEST_FAKE_LLVM_ROOT} "${BUILD_ROOT}")
 set(ENV{PATH} "${BUILD_ROOT}/bin")
+# Restrict find_program to the fixture even when the host exports LLVM prefixes.
+set(CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH FALSE)
 include("${SHIMS_MODULE}")
 
 gentest_seed_llvm_prefix_from_config()

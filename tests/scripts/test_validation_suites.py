@@ -68,7 +68,7 @@ class SuiteContracts(unittest.TestCase):
             self.assertEqual(command.env["GENTEST_CODEGEN"], str(self.codegen))
             self.assertEqual(command.env["GENTEST_CODEGEN_HOST_CLANG"], "selected-clang++")
         for target in ("unit", "integration", "fixtures", "skiponly"):
-            self.assertIn(["xmake", "r", "-y", f"gentest_{target}_xmake"], [c.args for c in commands])
+            self.assertIn(["xmake", "r", "-y", f"gentest_{target}_xmake", "--fail-on-empty"], [c.args for c in commands])
         self.assertIn(["xmake", "test", "-y", "gentest_death/death"], [c.args for c in commands])
         for target in ("gentest_process_smoke", "gentest_notifications_native_smoke"):
             self.assertIn(["xmake", "r", "-y", target], [c.args for c in commands])

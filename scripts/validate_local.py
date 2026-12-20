@@ -135,6 +135,8 @@ def make_plan(host: str, source: Path, output: Path, base: Path, jobs: int) -> l
         commands = [Command(args, origin, env), Command([cmake, "--build", str(build), "--parallel", str(jobs),
                     *(["--config", configuration] if configuration else []),
                     *(["--target", *targets] if targets else [])], origin, env)]
+        if name == "coverage":
+            commands.append(Command([sys.executable, str(source / "scripts/reset_coverage.py"), str(build)], source, env))
         if tests:
             commands.append(Command([ctest, "--preset=" + (test_preset or preset), "--test-dir", str(build), "--output-on-failure",
                 *(["-C", configuration] if configuration else []),
