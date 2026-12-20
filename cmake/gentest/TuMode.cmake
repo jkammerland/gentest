@@ -77,31 +77,40 @@ file(WRITE "${OUTPUT}" "${_gentest_filtered_json}")
     set(${out_script} "${_gentest_script}" PARENT_SCOPE)
 endfunction()
 
-function(_gentest_multi_config_compdb codegen_target executable out_path)
-    set(_output_dir "${CMAKE_BINARY_DIR}/CMakeFiles/gentest/compdb/$<CONFIG>")
+function(_gentest_shared_compdb codegen_target executable out_path)
+    set(_output_dir "${CMAKE_BINARY_DIR}/CMakeFiles/gentest/compdb")
+    if(CMAKE_GENERATOR STREQUAL "Ninja Multi-Config")
+        string(APPEND _output_dir "/$<CONFIG>")
+    endif()
     set(_output "${_output_dir}/compile_commands.json")
     set(${out_path} "${_output}" PARENT_SCOPE)
     if(TARGET _gentest_config_compile_commands)
         return()
     endif()
 
-    _gentest_supports_codegen_option(filter-compdb "${codegen_target}" "${executable}" _can_filter)
-    if(_can_filter)
-        set(_command "${executable}" "--filter-compdb=$<CONFIG>" --compdb "${CMAKE_BINARY_DIR}" --output-dir "${_output_dir}")
-        set(_depends "${executable}")
+    set(_input "${CMAKE_BINARY_DIR}/compile_commands.json")
+    set(_depends "${_input}")
+    if(CMAKE_GENERATOR STREQUAL "Ninja Multi-Config")
+        _gentest_supports_codegen_option(filter-compdb "${codegen_target}" "${executable}" _can_filter)
+        if(_can_filter)
+            set(_command "${executable}" "--filter-compdb=$<CONFIG>" --compdb "${CMAKE_BINARY_DIR}" --output-dir "${_output_dir}")
+            list(APPEND _depends "${executable}")
+        else()
+            _gentest_write_multi_config_compdb_filter_script(_script)
+            set(_command "${CMAKE_COMMAND}" "-DINPUT=${_input}" "-DOUTPUT=${_output}" "-DCONFIG=$<CONFIG>" -P "${_script}")
+            list(APPEND _depends "${_script}")
+        endif()
     else()
-        _gentest_write_multi_config_compdb_filter_script(_script)
-        set(_command "${CMAKE_COMMAND}" "-DINPUT=${CMAKE_BINARY_DIR}/compile_commands.json"
-            "-DOUTPUT=${_output}" "-DCONFIG=$<CONFIG>" -P "${_script}")
-        set(_depends "${_script}")
+        set(_command "${CMAKE_COMMAND}" -E copy_if_different "${_input}" "${_output}")
     endif()
 
     # Publish one rule to sibling directories. Consumers also depend on the
     # file so Ninja can suppress codegen when the selected commands are identical.
     add_custom_command(
         OUTPUT "${_output}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${_output_dir}"
         COMMAND ${_command}
-        DEPENDS "${CMAKE_BINARY_DIR}/compile_commands.json" "${_depends}"
+        DEPENDS ${_depends}
         COMMENT "Selecting $<CONFIG> compile commands for gentest"
         VERBATIM)
     add_custom_target(_gentest_config_compile_commands DEPENDS "${_output}")
@@ -1388,11 +1397,8 @@ function(_gentest_define_codegen_rules target)
     _gentest_collect_external_module_source_mappings(_gentest_external_module_source_mappings ${_gentest_linked_codegen_dep_targets})
     set_property(TARGET ${target} PROPERTY GENTEST_CODEGEN_EXTERNAL_MODULE_SOURCE_ARGS "")
     _gentest_append_external_module_source_args_property(${target} ${_gentest_external_module_source_mappings})
-    if(CMAKE_GENERATOR STREQUAL "Ninja Multi-Config")
-        list(APPEND _gentest_codegen_deps _gentest_config_compile_commands)
-    endif()
     if(_gentest_config_compdb)
-        list(APPEND _gentest_codegen_deps "${_gentest_config_compdb}")
+        list(APPEND _gentest_codegen_deps _gentest_config_compile_commands "${_gentest_config_compdb}")
     endif()
 
     _gentest_make_codegen_command_launcher("${_gentest_codegen_executable}" _command_launcher)
@@ -1904,21 +1910,8 @@ function(gentest_attach_codegen target)
         # Do not rely on the consumer setting CMAKE_EXPORT_COMPILE_COMMANDS.
         set_property(TARGET ${target} PROPERTY EXPORT_COMPILE_COMMANDS ON)
     endif()
-    if(CMAKE_GENERATOR STREQUAL "Ninja Multi-Config")
-        _gentest_multi_config_compdb("${_gentest_codegen_target}" "${_gentest_codegen_executable}" _gentest_config_compdb)
-        get_filename_component(_gentest_codegen_compdb_dir "${_gentest_config_compdb}" DIRECTORY)
-    elseif(CMAKE_GENERATOR MATCHES "Ninja|Makefiles" OR EXISTS "${CMAKE_BINARY_DIR}/compile_commands.json")
-        # Depend on command contents, not CMake's configure-time timestamp.
-        # Native restat handling suppresses downstream codegen when the copy is unchanged.
-        set(_gentest_config_compdb "${_gentest_output_dir}/compdb/compile_commands.json")
-        add_custom_command(
-            OUTPUT "${_gentest_config_compdb}"
-            COMMAND "${CMAKE_COMMAND}" -E make_directory "${_gentest_output_dir}/compdb"
-            COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-                "${CMAKE_BINARY_DIR}/compile_commands.json" "${_gentest_config_compdb}"
-            DEPENDS "${CMAKE_BINARY_DIR}/compile_commands.json"
-            COMMENT "Updating compile commands for gentest target ${target}"
-            VERBATIM)
+    if(CMAKE_GENERATOR MATCHES "Ninja|Makefiles" OR EXISTS "${CMAKE_BINARY_DIR}/compile_commands.json")
+        _gentest_shared_compdb("${_gentest_codegen_target}" "${_gentest_codegen_executable}" _gentest_config_compdb)
         get_filename_component(_gentest_codegen_compdb_dir "${_gentest_config_compdb}" DIRECTORY)
     else()
         _gentest_append_synthetic_compile_context_args(_gentest_source_inspection_clang_args ${target})

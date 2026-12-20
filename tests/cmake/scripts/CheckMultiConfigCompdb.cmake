@@ -63,9 +63,10 @@ void check_mode() {}
 endforeach()
 file(WRITE "${_src}/first/extra.cpp" "void extra() {}\n")
 
+set(_generator "Ninja Multi-Config")
 function(_configure release_mode with_extra)
   gentest_check_run_or_fail(
-    COMMAND "${CMAKE_COMMAND}" -G "Ninja Multi-Config" -S "${_src}" -B "${_build}"
+    COMMAND "${CMAKE_COMMAND}" -G "${_generator}" -S "${_src}" -B "${_build}"
       ${_strategy}
       "-DCMAKE_MAKE_PROGRAM=${_ninja}" "-DCMAKE_CXX_COMPILER=${CXX_COMPILER}"
       "-DCMAKE_TOOLCHAIN_FILE=${TOOLCHAIN_FILE}" "-DGENTEST_SOURCE_DIR=${GENTEST_SOURCE_DIR}"
@@ -160,3 +161,36 @@ endfunction()
 _reject("[" "failed to parse")
 _reject("{}" "expected an array")
 _reject("[]" "no compile commands for configuration 'Debug'")
+
+# Single-config siblings must also share one producer across reconfigures.
+set(_generator Ninja)
+set(_strategy "-DCMAKE_BUILD_TYPE=Release")
+set(_build "${BUILD_ROOT}/single")
+gentest_remove_fixture_path("${_build}")
+set(_shared "${_build}/CMakeFiles/gentest/compdb/compile_commands.json")
+function(_check_single copies generations mode)
+  gentest_check_run_or_fail(COMMAND "${_ninja}" -j2 -v generate_both WORKING_DIRECTORY "${_build}" OUTPUT_VARIABLE _out)
+  string(REGEX MATCHALL "copy_if_different [^
+]*compile_commands.json" _copies "${_out}")
+  string(REGEX MATCHALL "--require-benchmark-api-version=1" _generations "${_out}")
+  list(LENGTH _copies _copy_count)
+  list(LENGTH _generations _generation_count)
+  if(NOT _copy_count EQUAL copies OR NOT _generation_count EQUAL generations OR NOT EXISTS "${_shared}")
+    message(FATAL_ERROR "Expected ${copies} shared copies and ${generations} generations: ${_out}")
+  endif()
+  foreach(_name IN ITEMS first second)
+    file(READ "${_build}/${_name}/generated/tu_0000_cases.header_registration.gentest.cpp" _text)
+    if(NOT _text MATCHES "mode/${mode}")
+      message(FATAL_ERROR "Expected mode/${mode} in ${_name}: ${_text}")
+    endif()
+  endforeach()
+endfunction()
+_configure(2 OFF)
+_check_single(1 2 2)
+_check_single(0 0 2)
+file(TOUCH_NOCREATE "${_build}/compile_commands.json")
+_check_single(1 0 2)
+_configure(3 OFF)
+_check_single(1 2 3)
+file(REMOVE "${_shared}")
+_check_single(1 2 3)
