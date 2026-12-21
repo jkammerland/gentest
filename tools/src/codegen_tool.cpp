@@ -1790,7 +1790,9 @@ bool has_explicit_cxx_standard_arg(std::span<const std::string> args) {
         if (arg == "-std" || arg == "/std") {
             return i + 1 < args.size();
         }
-        if (arg.starts_with("-std=") || arg.starts_with("/std:")) {
+        // CMake forwards C++23 through clang-cl, but uses native flags for C++20.
+        if (arg.starts_with("-std=") || arg.starts_with("/std:") || arg.starts_with("-std:") || arg.starts_with("-clang:-std=") ||
+            arg.starts_with("/clang:-std=")) {
             return true;
         }
     }

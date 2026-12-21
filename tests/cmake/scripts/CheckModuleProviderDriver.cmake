@@ -10,7 +10,7 @@ if(NOT _clangxx OR NOT _scan_deps)
 endif()
 
 function(check_driver name guard)
-  cmake_parse_arguments(CASE "GNU_DEPS" "" "DRIVER;FLAGS;FORWARDED_OUTPUT" ${ARGN})
+  cmake_parse_arguments(CASE "GNU_DEPS" "EXPECT_STANDARD" "DRIVER;FLAGS;FORWARDED_OUTPUT" ${ARGN})
   set(_dir "${BUILD_ROOT}/provider_driver/${name}")
   set(_provider "${_dir}/linked/api.cppm")
   set(_consumer "${_dir}/consumer.cppm")
@@ -72,6 +72,15 @@ export namespace driver {
     message(FATAL_ERROR "${name} did not register the authored case")
   endif()
 
+  # A forwarded dialect takes precedence even if clang-cl warns about an extra /std: flag.
+  if(CASE_EXPECT_STANDARD)
+    string(FIND "${_log}" "  ${CASE_EXPECT_STANDARD}\n" _dialect)
+    string(FIND "${_log}" "  /std:c++20\n" _fallback)
+    if(_dialect EQUAL -1 OR NOT _fallback EQUAL -1)
+      message(FATAL_ERROR "${name} did not preserve the provider's explicit dialect alone:\n${_log}")
+    endif()
+  endif()
+
   if(CASE_FORWARDED_OUTPUT)
     file(SHA256 "${_original}" _after)
     if(NOT _after STREQUAL _before)
@@ -93,6 +102,13 @@ set(_x64_cl --target=x86_64-pc-windows-msvc /std:c++20)
 check_driver(dash_md "defined(_MT) && defined(_DLL)" DRIVER cl.exe FLAGS ${_x64_cl} -MD)
 check_driver(slash_md "defined(_MT) && defined(_DLL)" DRIVER cl.exe FLAGS ${_x64_cl} /MD)
 check_driver(dash_mt "defined(_MT) && !defined(_DLL)" DRIVER cl.exe FLAGS ${_x64_cl} -MD -MT)
+
+check_driver(dash_standard "__cplusplus == 202002L" DRIVER cl.exe FLAGS --target=x86_64-pc-windows-msvc -std:c++20
+  EXPECT_STANDARD -std:c++20)
+check_driver(dash_forwarded "__cplusplus == 202302L" DRIVER cl.exe FLAGS --target=x86_64-pc-windows-msvc -clang:-std=c++23
+  EXPECT_STANDARD -clang:-std=c++23)
+check_driver(slash_forwarded "__cplusplus == 202302L" DRIVER cl.exe FLAGS --target=x86_64-pc-windows-msvc /clang:-std=c++23
+  EXPECT_STANDARD /clang:-std=c++23)
 
 set(_arm "defined(__aarch64__)")
 set(_cl_triple aarch64-pc-windows-msvc)
