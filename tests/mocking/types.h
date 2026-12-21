@@ -15,6 +15,16 @@ struct Calculator {
     virtual void reset()                   = 0;
 };
 
+struct MethodNamedReturn {
+    static constexpr auto method = &Calculator::reset;
+    int                   value  = 0;
+};
+
+struct MethodNamedProvider {
+    virtual ~MethodNamedProvider()            = default;
+    virtual MethodNamedReturn current() const = 0;
+};
+
 struct Processor {
     // These user names must not hide the generated access helpers.
     using GentestOperators = int;

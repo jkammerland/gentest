@@ -811,6 +811,7 @@ template <typename R, typename... Args> class ExpectationHandle<R(Args...)> {
 template <typename T> struct MethodTraits;
 
 template <typename R, typename... Args> struct MethodTraits<R(Args...)> {
+    using Return    = R;
     using Signature = R(Args...);
 };
 
@@ -927,13 +928,26 @@ template <class Mock> void make_strict(Mock &instance, const std::source_locatio
 namespace detail::mocking {
 // Public names yield method pointers directly. A generated protected name
 // holds the pointer selected by the derived access helper.
-template <class Method> constexpr auto method_pointer(Method method) { return method; }
-template <class Method> constexpr auto method_pointer(const Method *method) { return *method; }
+template <auto Method> struct ProtectedOperator {
+    using gentest_protected_operator_tag = void;
+    static constexpr auto method         = Method;
+};
 
-// A generated operator carries the original pointer in its return type.
-template <auto Method> struct ProtectedOperator {};
-template <auto Method, class Owner, class... Args> constexpr auto method_pointer(ProtectedOperator<Method> (Owner::*)(Args...)) {
-    return Method;
+template <auto Method> constexpr auto method_pointer() {
+    using MethodType = decltype(Method);
+    if constexpr (std::is_pointer_v<MethodType> && !std::is_function_v<std::remove_pointer_t<MethodType>>) {
+        return *Method;
+    } else {
+        using Return = typename MethodTraits<MethodType>::Return;
+        if constexpr (requires {
+                          typename Return::gentest_protected_operator_tag;
+                          Return::method;
+                      }) {
+            return Return::method;
+        } else {
+            return Method;
+        }
+    }
 }
 } // namespace detail::mocking
 
@@ -941,7 +955,7 @@ template <auto Method, class Owner, class... Args> constexpr auto method_pointer
 // Usage: EXPECT_CALL(mock, method).times(2)...
 #ifndef GENTEST_NO_EXPECT_CALL_MACROS
 #define EXPECT_CALL(instance, method)                                                                                                      \
-    (::gentest::expect<::gentest::detail::mocking::method_pointer(&std::remove_reference_t<decltype(instance)>::GentestTarget::method)>(   \
+    (::gentest::expect<::gentest::detail::mocking::method_pointer<&std::remove_reference_t<decltype(instance)>::GentestTarget::method>()>( \
         (instance), #method))
 #define ASSERT_CALL(instance, method) EXPECT_CALL(instance, method)
 #endif
