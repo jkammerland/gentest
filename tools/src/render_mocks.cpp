@@ -719,12 +719,18 @@ std::string method_access_declarations(const MockClassInfo &cls, const std::stri
                 operators.append("        struct GentestOperator_{} : ::gentest::detail::mocking::ProtectedOperator<"
                                  "GentestProtected::gentest_method_{}{}> {{}};\n",
                                  i, i, usage);
-                if (!method.template_prefix.empty()) {
-                    operators.append("        {}\n", method.template_prefix);
+                if (method.template_prefix.empty()) {
+                    operators.append("        GentestOperator_{} {}({}) {{ return {{}}; }}\n", i, method.method_name,
+                                     type_parts.parameter_types);
+                    // A direct declaration could override a virtual operator.
+                    names.append("        using ::gentest::mock<{}>::GentestOperators::{};\n", fq_type, method.method_name);
+                } else {
+                    // MSVC cannot deduce the class of a member template named
+                    // through a using-declaration, so declare it directly.
+                    names.append("        {}\n", method.template_prefix);
+                    names.append("        ::gentest::mock<{}>::GentestOperators::GentestOperator_{}{} {}({}) {{ return {{}}; }}\n", fq_type,
+                                 i, usage, method.method_name, type_parts.parameter_types);
                 }
-                operators.append("        GentestOperator_{}{} {}({}) {{ return {{}}; }}\n", i, usage, method.method_name,
-                                 type_parts.parameter_types);
-                names.append("        using ::gentest::mock<{}>::GentestOperators::{};\n", fq_type, method.method_name);
             }
             continue;
         }
