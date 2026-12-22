@@ -34,7 +34,7 @@ static_assert(std::is_nothrow_constructible_v<gentest::mock<NeedsInit>, short, i
 static_assert(std::is_nothrow_constructible_v<gentest::mock<TemplateTemplateCtorTarget>, std::array<int, 2>>);
 
 // A user return type may have a static `method` member of its own.
-static_assert(std::is_same_v<decltype(gentest::detail::mocking::method_pointer<&MethodNamedProvider::current>()),
+static_assert(std::is_same_v<decltype(gentest::detail::mocking::method_pointer(&MethodNamedProvider::current)),
                              decltype(&MethodNamedProvider::current)>);
 
 [[using gentest: test("mocking/interface/returns")]]

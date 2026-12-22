@@ -49,6 +49,9 @@ struct Bus {
         (void)value;
         return false;
     }
+
+  protected:
+    template <class method> method operator[](method key) const { return key; }
 };
 
 // Expressions inside as-written member template signatures.
