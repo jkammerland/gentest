@@ -27,6 +27,8 @@ void interface_returns() {
 namespace mocking {
 
 struct OverloadedGetter {
+    using GentestTarget = OverloadedGetter;
+
     int get();
     int get() const;
 };
@@ -34,6 +36,12 @@ struct OverloadedGetter {
 template <class T>
 concept SingleGetter = requires { gentest::detail::mocking::method_pointer(&T::get); };
 static_assert(!SingleGetter<OverloadedGetter>);
+
+template <class T>
+concept CanExpectGet = requires(T &mock) { EXPECT_CALL(mock, get); };
+static_assert(!CanExpectGet<OverloadedGetter>);
+
+template <auto Method> struct MethodTag {};
 
 template <typename Handle, typename Value>
 concept CanReturnRef = requires(Handle &handle, Value &&value) { handle.returns_ref(std::forward<Value>(value)); };
@@ -112,6 +120,7 @@ void interface_protected_virtual() {
     struct Access : Processor {
         static constexpr auto hook() { return static_cast<int (Processor::*)(int) const noexcept>(&Access::transform); }
         static constexpr auto call() { return static_cast<int (Processor::*)(int) const>(&Access::operator()); }
+        static constexpr auto index() { return &Access::operator[]; }
     };
     gentest::expect(processor, Access::hook()).with(11).returns(12);
 
@@ -124,6 +133,11 @@ void interface_protected_virtual() {
     using Inherited = gentest::mock<DerivedProcessor>::GentestTarget;
     static_assert(std::is_same_v<decltype(gentest::detail::mocking::method_pointer(&Direct::operator[])), Index>);
     static_assert(std::is_same_v<decltype(gentest::detail::mocking::method_pointer(&Inherited::operator[])), Index>);
+
+    // Check the actual template argument too. MSVC deduced the right type
+    // above but passed the wrapper to expect<...>.
+    using ExpectedIndex = MethodTag<Access::index()>;
+    static_assert(std::is_same_v<MethodTag<GENTEST_DETAIL_SELECTED_METHOD(processor, operator[])>, ExpectedIndex>);
 
     // Operators with identical signatures must still select distinct expectations.
     EXPECT_CALL(processor, operator[]).with(5).returns(9);
@@ -139,6 +153,7 @@ void interface_protected_virtual() {
 
     // Inherited operators retain the access restrictions of their declaring class.
     gentest::mock<DerivedProcessor> derived;
+    static_assert(std::is_same_v<MethodTag<GENTEST_DETAIL_SELECTED_METHOD(derived, operator[])>, ExpectedIndex>);
     gentest::expect<Access::call()>(derived, "operator()").with(6).returns(10);
     EXPECT_CALL(derived, operator[]).with(7).returns(11);
 
