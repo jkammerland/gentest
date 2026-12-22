@@ -947,14 +947,15 @@ template <class Owner, class Return, class... Args> constexpr auto method_pointe
     }
 }
 
-template <auto Method> constexpr auto method_pointer() { return method_pointer_value(Method); }
+// Deduce the pointer before unwrapping it so an overloaded name stays ambiguous.
+template <class Method> constexpr auto method_pointer(Method method) { return method_pointer_value(method); }
 } // namespace detail::mocking
 
 // Convenience macros to configure expectations with a terse syntax.
 // Usage: EXPECT_CALL(mock, method).times(2)...
 #ifndef GENTEST_NO_EXPECT_CALL_MACROS
 #define EXPECT_CALL(instance, method)                                                                                                      \
-    (::gentest::expect<::gentest::detail::mocking::method_pointer<&std::remove_reference_t<decltype(instance)>::GentestTarget::method>()>( \
+    (::gentest::expect<::gentest::detail::mocking::method_pointer(&std::remove_reference_t<decltype(instance)>::GentestTarget::method)>(   \
         (instance), #method))
 #define ASSERT_CALL(instance, method) EXPECT_CALL(instance, method)
 #endif

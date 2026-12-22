@@ -714,9 +714,16 @@ std::string method_access_declarations(const MockClassInfo &cls, const std::stri
                 if (!method.template_prefix.empty()) {
                     operators.append("        {}\n", method.template_prefix);
                 }
-                operators.append("        ::gentest::detail::mocking::ProtectedOperator<GentestProtected::gentest_method_{}{}> "
-                                 "{}({}) {{ return {{}}; }}\n",
-                                 i, usage, method.method_name, type_parts.parameter_types);
+                // MSVC fails to deduce a member function pointer when its return
+                // type takes another member pointer as a template argument.
+                operators.append("        struct GentestOperator_{} : ::gentest::detail::mocking::ProtectedOperator<"
+                                 "GentestProtected::gentest_method_{}{}> {{}};\n",
+                                 i, i, usage);
+                if (!method.template_prefix.empty()) {
+                    operators.append("        {}\n", method.template_prefix);
+                }
+                operators.append("        GentestOperator_{}{} {}({}) {{ return {{}}; }}\n", i, usage, method.method_name,
+                                 type_parts.parameter_types);
                 names.append("        using ::gentest::mock<{}>::GentestOperators::{};\n", fq_type, method.method_name);
             }
             continue;

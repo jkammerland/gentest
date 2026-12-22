@@ -47,6 +47,12 @@ void operator_templates() {
     });
     EXPECT_CALL(mock_bus, operator< <int>).times(1).with(3).returns(true);
 
+    // A protected operator template must retain its selected specialization.
+    EXPECT_CALL(mock_bus, operator[]<int>).with(7).returns(12);
+    EXPECT_CALL(mock_bus, operator[]<long>).with(7L).returns(18L);
+    gentest::expect_eq(mock_bus[7L], 18L);
+    gentest::expect_eq(mock_bus[7], 12);
+
     mock_bus << 9;
     gentest::expect_eq(shifted, 9, "operator<< <int> dispatches");
     gentest::expect(mock_bus < 3, "operator< <int> dispatches");

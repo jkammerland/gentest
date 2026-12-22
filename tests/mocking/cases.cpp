@@ -26,6 +26,15 @@ void interface_returns() {
 
 namespace mocking {
 
+struct OverloadedGetter {
+    int get();
+    int get() const;
+};
+
+template <class T>
+concept SingleGetter = requires { gentest::detail::mocking::method_pointer(&T::get); };
+static_assert(!SingleGetter<OverloadedGetter>);
+
 template <typename Handle, typename Value>
 concept CanReturnRef = requires(Handle &handle, Value &&value) { handle.returns_ref(std::forward<Value>(value)); };
 
@@ -108,6 +117,13 @@ void interface_protected_virtual() {
 
     // The private overload requires an explicit pointer for operator().
     gentest::expect(processor, Access::call()).with(4).returns(8);
+
+    // Check the pointer type before the expectation code tries to extract its signature.
+    using Index     = int (Processor::*)(int);
+    using Direct    = gentest::mock<Processor>::GentestTarget;
+    using Inherited = gentest::mock<DerivedProcessor>::GentestTarget;
+    static_assert(std::is_same_v<decltype(gentest::detail::mocking::method_pointer(&Direct::operator[])), Index>);
+    static_assert(std::is_same_v<decltype(gentest::detail::mocking::method_pointer(&Inherited::operator[])), Index>);
 
     // Operators with identical signatures must still select distinct expectations.
     EXPECT_CALL(processor, operator[]).with(5).returns(9);
