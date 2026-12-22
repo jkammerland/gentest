@@ -933,22 +933,21 @@ template <auto Method> struct ProtectedOperator {
     static constexpr auto method         = Method;
 };
 
-template <auto Method> constexpr auto method_pointer() {
-    using MethodType = decltype(Method);
-    if constexpr (std::is_pointer_v<MethodType> && !std::is_function_v<std::remove_pointer_t<MethodType>>) {
-        return *Method;
+template <class Method> constexpr auto method_pointer_value(Method method) { return method; }
+template <class Method> constexpr auto method_pointer_value(const Method *method) { return *method; }
+
+template <class Owner, class Return, class... Args> constexpr auto method_pointer_value(Return (Owner::*method)(Args...)) {
+    if constexpr (requires {
+                      typename Return::gentest_protected_operator_tag;
+                      Return::method;
+                  }) {
+        return Return::method;
     } else {
-        using Return = typename MethodTraits<MethodType>::Return;
-        if constexpr (requires {
-                          typename Return::gentest_protected_operator_tag;
-                          Return::method;
-                      }) {
-            return Return::method;
-        } else {
-            return Method;
-        }
+        return method;
     }
 }
+
+template <auto Method> constexpr auto method_pointer() { return method_pointer_value(Method); }
 } // namespace detail::mocking
 
 // Convenience macros to configure expectations with a terse syntax.
