@@ -28,8 +28,8 @@ if(_script_content MATCHES "wait[ \t]+-n")
     "scripts/check_clang_tidy.sh must stay compatible with the stock macOS Bash 3.2 shell and therefore must not use wait -n.")
 endif()
 
-string(FIND "${_script_content}" "LINE_FILTER_JSON" _line_filter_json_pos)
-if(_line_filter_json_pos EQUAL -1)
+string(FIND "${_script_content}" "--line-filter=" _line_filter_pos)
+if(_line_filter_pos EQUAL -1)
   message(FATAL_ERROR
     "scripts/check_clang_tidy.sh must keep the repo-wide line filter that includes tracked repo C/C++ files.")
 endif()
@@ -52,11 +52,11 @@ foreach(_removed_wrapper_remap IN ITEMS "mapped_repo_rel" "include_re.search" "t
       "scripts/check_clang_tidy.sh must use direct authored compile commands and must not retain wrapper remapping token '${_removed_wrapper_remap}'.")
   endif()
 endforeach()
-string(REGEX MATCHALL "--line-filter=\"\\$\\{LINE_FILTER_JSON\\}\"" _line_filter_usages "${_script_content}")
+string(REGEX MATCHALL "\"@\\$\\{LINE_FILTER_FILE\\}\"" _line_filter_usages "${_script_content}")
 list(LENGTH _line_filter_usages _line_filter_usage_count)
 if(_line_filter_usage_count LESS 3)
   message(FATAL_ERROR
-    "scripts/check_clang_tidy.sh must pass --line-filter=\"${LINE_FILTER_JSON}\" through both normal clang-tidy paths and the module path.")
+    "scripts/check_clang_tidy.sh must pass \"@\${LINE_FILTER_FILE}\" through both normal clang-tidy paths and the module path.")
 endif()
 
 # The docs checks below look for links and commands, not prose. CONTRIBUTING.md

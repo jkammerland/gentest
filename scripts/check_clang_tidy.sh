@@ -157,9 +157,13 @@ if [ "${#tidy_files[@]}" -eq 0 ]; then
     exit 1
 fi
 
-line_filter_json="$(python3 - "${repo_root}" <<'PY'
+# The filter names every tracked file, which can exceed the size limit of one
+# argument, so clang-tidy reads it from a response file.
+line_filter_file="${tidy_compdb_dir}/line_filter.rsp"
+python3 - "${repo_root}" > "${line_filter_file}" <<'PY'
 import json
 import pathlib
+import re
 import subprocess
 import sys
 
@@ -205,9 +209,9 @@ for rel in tracked:
     if not rel.endswith(suffixes):
         continue
     entries.append({"name": str(repo_root / rel), "lines": [[1, 999999]]})
-print(json.dumps(entries, separators = (",", ":")))
+line_filter = json.dumps(entries, separators = (",", ":"))
+print("--line-filter=" + re.sub(r'([\\\'"\s])', r"\\\1", line_filter))
 PY
-)"
 
 normal_files=()
 module_files=()
@@ -239,7 +243,7 @@ export MODE="${mode}"
 export REPO_ROOT="${repo_root}"
 export TIDY_COMPDB_DIR="${tidy_compdb_dir}"
 export HEADER_FILTER_REGEX="^${repo_root}/(src|include|tests|tools|examples/async|experimental/harness)/"
-export LINE_FILTER_JSON="${line_filter_json}"
+export LINE_FILTER_FILE="${line_filter_file}"
 run_normal_tidy_file() {
     local source_file="$1"
     if [ "${MODE}" = "fix" ]; then
@@ -250,7 +254,7 @@ run_normal_tidy_file() {
             --exclude-header-filter='.*/(third_party|tests/generated)/.*' \
             --fix \
             --format-style=file \
-            --line-filter="${LINE_FILTER_JSON}" \
+            "@${LINE_FILTER_FILE}" \
             "${source_file}"
     fi
     exec "${CLANG_TIDY_BIN}" \
@@ -259,7 +263,7 @@ run_normal_tidy_file() {
         --header-filter="${HEADER_FILTER_REGEX}" \
         --exclude-header-filter='.*/(third_party|tests/generated)/.*' \
         --warnings-as-errors=* \
-        --line-filter="${LINE_FILTER_JSON}" \
+        "@${LINE_FILTER_FILE}" \
         "${source_file}"
 }
 if [ "${#normal_files[@]}" -ne 0 ]; then
@@ -333,7 +337,7 @@ PY
     while IFS= read -r module_arg; do
         module_args+=("${module_arg}")
     done < "${module_arg_list}"
-    "${clang_tidy_bin}" "${args[@]}" --line-filter="${LINE_FILTER_JSON}" "${module_file}" -- "${module_args[@]}"
+    "${clang_tidy_bin}" "${args[@]}" "@${LINE_FILTER_FILE}" "${module_file}" -- "${module_args[@]}"
 }
 
 for module_file in "${module_files[@]}"; do

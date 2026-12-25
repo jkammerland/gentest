@@ -52,6 +52,11 @@ gentest_fixture_write_file(
   "  exit 3\n"
   "fi\n"
   "printf '%s\\n' \"$@\" >> '${_tidy_log}'\n"
+  # Linux limits one argument to 128 KiB, so no argument may grow with the repository.
+  "for arg in \"$@\"; do\n"
+  "  if [ \"\${#arg}\" -gt 16384 ]; then echo 'oversized clang-tidy argument' >&2; exit 4; fi\n"
+  "  case \"$arg\" in @*) cat \"\${arg#@}\" >> '${_tidy_log}' ;; esac\n"
+  "done\n"
   "exit 0\n")
 file(CHMOD "${_fake_cmake}" "${_fake_tidy}"
   PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
@@ -122,6 +127,11 @@ if(_authored_repo_source_pos EQUAL -1)
   message(FATAL_ERROR
     "check_clang_tidy.sh did not invoke clang-tidy on the direct authored compile command after materializing the generated target.\n"
     "Captured clang-tidy args:\n${_tidy_log_text}")
+endif()
+string(FIND "${_tidy_log_text}" "--line-filter=" _line_filter_pos)
+string(FIND "${_tidy_log_text}" "${SOURCE_DIR}/include/gentest/test.h" _filtered_header_pos)
+if(_line_filter_pos EQUAL -1 OR _filtered_header_pos EQUAL -1)
+  message(FATAL_ERROR "check_clang_tidy.sh did not pass a line filter that covers the repository headers.")
 endif()
 string(FIND "${_tidy_log_text}" "${_generated_source}" _generated_source_pos)
 if(NOT _generated_source_pos EQUAL -1)
