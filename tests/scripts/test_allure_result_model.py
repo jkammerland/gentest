@@ -68,7 +68,7 @@ def write_run(binary, directory):
 
 def main():
     binary, root = sys.argv[1], Path(sys.argv[2]).resolve()
-    program = Path(binary).stem
+    program = Path(binary).name.removesuffix(".exe")
     if root.exists():
         shutil.rmtree(root)
     root.mkdir(parents=True)
@@ -79,7 +79,8 @@ def main():
     runs = [write_run(binary, directory) for _ in range(2)]
     assert not runs[0][3] & runs[1][3], "the runs share no file name"
     # A renamed copy is another program with the same test names, e.g. a second build variant.
-    copy = Path(binary).with_name(f"{program}_variant{Path(binary).suffix}")
+    # Its name differs only after a dot, which is not an extension.
+    copy = Path(binary).with_name(Path(binary).name.replace(program, f"{program}.variant", 1))
     shutil.copy2(binary, copy)
     try:
         variant = write_run(str(copy), directory)
@@ -129,8 +130,8 @@ def main():
     assert set(variant_results) == expected, sorted(variant_results)
     for name in expected:
         result = variant_results[name]
-        assert result["fullName"] == f"{program}_variant:{name}", result
-        assert labels_of(result)["parentSuite"] == [f"{program}_variant"], result
+        assert result["fullName"] == f"{program}.variant:{name}", result
+        assert labels_of(result)["parentSuite"] == [f"{program}.variant"], result
         assert result["historyId"] != first[name]["historyId"], ("another program's test is not a retry", name)
 
 

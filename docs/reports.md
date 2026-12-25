@@ -142,7 +142,7 @@ run whose report should contain only that run.
 
 Each result's `name` is the case name, and its `fullName` is
 `<program>:<case>`. The program is the executable's file name without
-directory or extension, for example `my_tests:math/add`. A `parentSuite` label
+directory or `.exe`, for example `my_tests:math/add`. A `parentSuite` label
 holds the program, and a `suite` label holds the case's suite.
 
 `historyId` and `testCaseId` are a hash of `fullName`. So same-named cases of

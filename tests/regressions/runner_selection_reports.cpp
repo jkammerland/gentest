@@ -429,7 +429,7 @@ int check_allure_report(const std::filesystem::path &directory) {
     expect(contains(blocked, R"("status":"broken")"), "a blocked case has the failing status 'broken'");
     expect(contains(blocked, R"({"name":"blocked","value":"true"})"), "a blocked case keeps its blocked label");
     expect(contains(blocked, R"("message":"blocked: fixture down")"), "a blocked case keeps its reason");
-    // Named after the program, without directory or extension, so same-named tests of other programs stay apart.
+    // Named after the program, without directory or .exe, so same-named tests of other programs stay apart.
     expect(contains(blocked, R"("fullName":"report-runner:reports/blocked","name":"reports/blocked")"), "the full name has the program");
     expect(contains(blocked, R"({"name":"parentSuite","value":"report-runner"})"), "the program is the parent suite");
     expect(contains(read_file(result_file(5)), R"("fullName":"report-runner:gentest/infra_error/0")"), "infrastructure results too");
@@ -441,6 +441,19 @@ int check_allure_report(const std::filesystem::path &directory) {
     expect(!contains(read_file(result_file(2)), R"("name":"xfail")"), "a skip reason cannot mark an expected failure");
     expect(contains(read_file(result_file(4)), R"({"name":"xfail","value":"reason-bad\uFFFD\uFFFD(bytes"})"),
            "an expected failure keeps its reason");
+
+    // Only .exe is an extension: dotted program names must keep separate histories.
+    const std::array<std::array<const char *, 2>, 4> programs{
+        {{"bin/core.unit", "core.unit"}, {"bin/core.perf", "core.perf"}, {"bin/core.unit.EXE", "core.unit"}, {"tool-2.1", "tool-2.1"}}};
+    for (const auto &[executable, program] : programs) {
+        gentest::runner::RunAccumulator named;
+        named.report_items.push_back(make_item("reports/named", gentest::runner::Outcome::Pass, 0.0));
+        expect(gentest::runner::write_reports(named, {.junit_path = nullptr, .allure_dir = path.c_str(), .executable = executable}),
+               "the named result is written");
+        const auto json = read_file(results / (named.report_token + "-0-result.json"));
+        expect(contains(json, std::string(R"("fullName":")") + program + R"(:reports/named")"),
+               std::string("the program name is complete: ") + executable);
+    }
     return g_failures == 0 ? 0 : 1;
 }
 
