@@ -189,6 +189,7 @@ class Scheduler {
     // Constants that C headers define as numbers converted to pointers.
     // NOLINTNEXTLINE(performance-no-int-to-ptr)
     virtual int pointers(void (*handler)(int) = SIG_IGN, Handle handle = FIXTURE_NO_HANDLE) = 0;
+    virtual int deduced(std::pair<int, int> size = std::pair{640, 480})                     = 0;
 
     // The macro also uses the text of its argument.
     static constexpr int kIdle                                            = 7;

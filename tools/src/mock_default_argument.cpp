@@ -234,7 +234,14 @@ class DefaultArgumentPrinter : public RecursiveASTVisitor<DefaultArgumentPrinter
         }
 
         // `Box{1}` leaves the arguments of the class template to deduction.
-        if (const auto deduced = loc.getAs<DeducedTemplateSpecializationTypeLoc>()) {
+        TypeLoc named = loc;
+#if CLANG_VERSION_MAJOR < 22
+        // A qualified name, as in `std::pair{1, 2}`, is a type around the one it names.
+        if (const auto elaborated = loc.getAs<ElaboratedTypeLoc>()) {
+            named = elaborated.getNamedTypeLoc();
+        }
+#endif
+        if (const auto deduced = named.getAs<DeducedTemplateSpecializationTypeLoc>()) {
             const TemplateDecl *templ = deduced.getTypePtr()->getTemplateName().getAsTemplateDecl();
             if (auto name = templ != nullptr ? print_name(*templ) : std::nullopt) {
                 replace_name(loc.getSourceRange(), *name);

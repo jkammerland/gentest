@@ -138,6 +138,7 @@ void default_arguments() {
     EXPECT_CALL(mock_scheduler, constraints).times(1).with(true, false).returns(6);
     // NOLINTNEXTLINE(performance-no-int-to-ptr)
     EXPECT_CALL(mock_scheduler, pointers).times(1).with(SIG_IGN, FIXTURE_NO_HANDLE).returns(7);
+    EXPECT_CALL(mock_scheduler, deduced).times(1).with(std::pair{640, 480}).returns(8);
     std::string idle;
     EXPECT_CALL(mock_scheduler, named).times(1).invokes([&](detail::Named named) {
         idle = named.text;
@@ -150,6 +151,7 @@ void default_arguments() {
     gentest::expect_eq(mock_scheduler.restricted(), 5, "private and protected constants");
     gentest::expect_eq(mock_scheduler.constraints(), 6, "concepts");
     gentest::expect_eq(mock_scheduler.pointers(), 7, "pointer constants");
+    gentest::expect_eq(mock_scheduler.deduced(), 8, "deduced template arguments");
     gentest::expect_eq(mock_scheduler.named(), 7, "macro that uses the text of its argument");
     gentest::expect_eq(idle, "kIdle", "text of a macro argument");
 
