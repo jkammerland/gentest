@@ -262,6 +262,12 @@ void dependent_return_types() {
     gentest::expect_eq(mock_calculator.twice(2), 7, "auto deduced from the body of an ordinary method");
     gentest::expect_eq(mock_calculator.sum(1, 2L), 8L, "parameter pack");
     gentest::expect_eq(&std::move(mock_calculator).pick(value), &value, "reference from an rvalue-qualified method");
+
+    gentest::mock<Converter> mock_converter;
+    EXPECT_CALL(mock_converter, convert<int>).times(1).with(3).returns(9);
+    EXPECT_CALL(mock_converter, round<int>).times(1).with(4).returns(10);
+    gentest::expect_eq(mock_converter.convert(3), 9, "overload next to a deleted one");
+    gentest::expect_eq(mock_converter.round(4), 10, "overload next to a final one");
 }
 
 void class_template_members() {

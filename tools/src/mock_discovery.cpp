@@ -1454,6 +1454,11 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
         report_missing_default(*method, parameters.without_default);
         if (has_dependent_return) {
             method_info.return_type = print_call_type(method_info, "::" + info.qualified_name);
+
+            // GCC does not see that the mocked template hides the original,
+            // because the return types are spelled differently. After a
+            // using-declaration for a sibling, their calls are ambiguous.
+            inaccessible_method_names.push_back(method_info.method_name);
         }
 
         // Record every declaration that a call to the mocked method can go through.
