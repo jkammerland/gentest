@@ -3,6 +3,7 @@
 #include <array>
 #include <chrono>
 #include <concepts>
+#include <csignal>
 #include <cstdarg>
 #include <cstddef>
 #include <memory>
@@ -29,6 +30,11 @@ template <class T> struct Holder {
 
 struct Slot {
     int index;
+};
+
+struct Named {
+    int         value;
+    const char *text;
 };
 } // namespace detail
 
@@ -133,6 +139,9 @@ struct Tally {
 #define FIXTURE_CLAMPED(value) ((value) > kMaxRetries ? kMaxRetries : (value))
 #define FIXTURE_LAST_MODE      Mode::Slow
 #define FIXTURE_DELAY          5ms
+#define FIXTURE_NO_HANDLE      ((Handle)(-1))
+#define FIXTURE_NAMED(value)                                                                                                               \
+    ::detail::Named { value, #value }
 
 // Default arguments that are looked up in this namespace, not in gentest.
 using namespace std::chrono_literals;
@@ -140,6 +149,10 @@ using namespace std::string_view_literals;
 
 enum class Mode { Fast, Slow };
 using Buffer = int *;
+using Handle = void *;
+
+template <class T>
+concept Number = std::integral<T> || std::floating_point<T>;
 
 namespace limits {
 inline constexpr int kDepth = 2;
@@ -171,6 +184,15 @@ class Scheduler {
     virtual int literals(std::chrono::milliseconds wait = 5ms, std::chrono::milliseconds delay = FIXTURE_DELAY,
                          std::string_view name = "a\"b"sv)                                                         = 0;
     virtual int restricted(int value = kPrivate, int sum = kPrivate + 1, int lane = static_cast<int>(Lane::Right)) = 0;
+    virtual int constraints(bool number = Number<int>, bool other = Number<Mode>)                                  = 0;
+
+    // Constants that C headers define as numbers converted to pointers.
+    // NOLINTNEXTLINE(performance-no-int-to-ptr)
+    virtual int pointers(void (*handler)(int) = SIG_IGN, Handle handle = FIXTURE_NO_HANDLE) = 0;
+
+    // The macro also uses the text of its argument.
+    static constexpr int kIdle                                            = 7;
+    virtual int          named(detail::Named idle = FIXTURE_NAMED(kIdle)) = 0;
 
     int  workers;
     Mode mode;
@@ -178,14 +200,31 @@ class Scheduler {
 
 // The arguments of the class template replace its parameters.
 template <class T, int Size> struct Grid {
+    using value_type = T;
+    enum class Axis { Row, Column };
+    struct Cell {
+        T   value{};
+        int row = 1;
+    };
+    static constexpr int kMargin = 2;
+
+    Grid() = default;
+    template <class U>
+    explicit Grid(U start, Axis axis = Axis::Column, int margin = kMargin)
+        : origin(static_cast<int>(start) + static_cast<int>(axis) * 10 + margin * 100) {}
     virtual ~Grid()                                                                                  = default;
     virtual int cells(T value = T{}, int size = Size, int area = Size * static_cast<int>(sizeof(T))) = 0;
 
     template <class U> int visit(U first, U second = U{2}, int size = 3) { return static_cast<int>(first + second) + size; }
-};
+    template <class U> int members(U, value_type value = value_type{}, Axis axis = Axis::Column, int margin = kMargin, Cell = Cell{}) {
+        return static_cast<int>(value) + static_cast<int>(axis) + margin;
+    }
+    template <class U> int dependent(U, T value = T::Slow, bool wide = (sizeof(U) > sizeof(T)), bool number = Number<U>) {
+        return static_cast<int>(value) + static_cast<int>(wide) + static_cast<int>(number);
+    }
 
-template <class T>
-concept Number = std::integral<T> || std::floating_point<T>;
+    int origin = 0;
+};
 
 // Constraints on member templates. The mock accepts the same arguments.
 struct Meter {
@@ -322,6 +361,99 @@ struct Client : Connection<int> {
 struct PlainClient : Connection<int> {
     using Connection::Connection;
     int ping() { return port; }
+};
+inline PlainClient connect_plain(int port) {
+    PlainClient client(port);
+    return client;
+}
+
+// Every argument of the inherited constructor has a default.
+struct Retry {
+    explicit Retry(int retries = 3) : retries(retries) {}
+    int retries;
+};
+struct RetryClient : Retry {
+    using Retry::Retry;
+    virtual ~RetryClient() = default;
+    virtual int ping()     = 0;
+};
+struct PlainRetryClient : Retry {
+    using Retry::Retry;
+    int ping() { return retries; }
+};
+
+// A member without a default constructor deletes the inherited constructors.
+struct Socket {
+    explicit Socket(int handle) : handle(handle) {}
+    int handle;
+};
+struct SocketClient : Connection<int> {
+    using Connection::Connection;
+    explicit SocketClient(Socket socket) : Connection(1), socket(socket) {}
+    virtual ~SocketClient() = default;
+    virtual int ping()      = 0;
+    Socket      socket;
+};
+
+// `RelayClient(1)` is ambiguous.
+struct Relay {
+    Relay() = default;
+    explicit Relay(int hops) : hops(hops) {}
+    explicit Relay(const char *name) : name(name) {}
+    int         hops = 0;
+    std::string name;
+};
+struct RelayClient : Retry, Relay {
+    using Relay::Relay;
+    using Retry::Retry;
+    virtual ~RelayClient() = default;
+    virtual int ping()     = 0;
+};
+
+// A default argument that only some arguments of the class template allow.
+template <class T> struct Cache {
+    explicit Cache(int size, T first = T{}) : size(size), first(first) {}
+    int size;
+    T   first;
+};
+struct SocketCache : Cache<Socket> {
+    using Cache::Cache;
+    virtual ~SocketCache()   = default;
+    virtual int find() const = 0;
+};
+
+// The constructor stays protected in the class that inherits it.
+class Restricted {
+  protected:
+    explicit Restricted(int level = 1) : level(level) {}
+
+  public:
+    int level;
+};
+struct RestrictedClient : Restricted {
+    using Restricted::Restricted;
+    virtual ~RestrictedClient() = default;
+    virtual int ping()          = 0;
+};
+
+// Standard containers declare constructors with names of the implementation.
+struct Names : std::vector<std::string> {
+    using std::vector<std::string>::vector;
+    virtual ~Names()          = default;
+    virtual int total() const = 0;
+};
+struct PlainNames : std::vector<std::string> {
+    using std::vector<std::string>::vector;
+    int total() const { return static_cast<int>(size()); }
+};
+struct Title : std::string {
+    using std::string::basic_string;
+    virtual ~Title()          = default;
+    virtual int width() const = 0;
+};
+struct PlainTitle : std::string {
+    using std::string::basic_string;
+    int width() const { return static_cast<int>(size()); }
 };
 
 // Nested names that the generated class also uses.

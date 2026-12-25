@@ -434,7 +434,8 @@ struct MockClassInfo {
     bool                                has_virtual_destructor      = false;
     std::vector<std::string>            unhidden_method_names;
     std::vector<MockCtorInfo>           constructors;
-    // The target has public constructors that the mock can only inherit.
+    // The target has public constructors that the mock does not declare: ones
+    // that the target inherits, and ones that the mock can only inherit.
     bool                        inherits_constructors = false;
     std::vector<MockMethodInfo> methods;
     // Methods that the target declares final, which the mock cannot override.

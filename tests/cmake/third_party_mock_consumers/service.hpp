@@ -91,4 +91,20 @@ class Courier : Journal {
     virtual int deliver(int parcel) { return record(parcel); }
 };
 
+// Both mock classes accept the arguments of the inherited constructor. Only
+// the first one derives from its target.
+struct Endpoint {
+    explicit Endpoint(int retries = 3) : retries(retries) {}
+    int retries;
+};
+struct RemoteEndpoint : Endpoint {
+    using Endpoint::Endpoint;
+    virtual ~RemoteEndpoint() = default;
+    virtual int ping()        = 0;
+};
+struct LocalEndpoint : Endpoint {
+    using Endpoint::Endpoint;
+    int ping() { return retries; }
+};
+
 } // namespace fixture::third_party

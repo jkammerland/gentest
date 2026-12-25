@@ -7,6 +7,7 @@
 #include <iostream>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -79,9 +80,47 @@ int check_literal_operators(const std::string &target, const std::vector<std::st
 
     int failures = 0;
     for (unsigned i = 0; i < method->getNumParams(); ++i) {
-        const auto text = gentest::codegen::print_mock_default_argument(*method->getParamDecl(i), ast->getASTContext(), true);
+        const auto text = gentest::codegen::print_mock_default_argument(*method->getParamDecl(i), ast->getASTContext(), true, nullptr);
         if (text != expected[i]) {
             std::cerr << "FAIL: " << target << " literal operator " << i << ": " << text.value_or("(none)") << '\n';
+            ++failures;
+        }
+    }
+    return failures;
+}
+
+// A C constant such as `((HANDLE)-1)` has the width of a pointer.
+int check_pointer_constant(const std::string &target, std::string_view expected) {
+    const auto ast = clang::tooling::buildASTFromCodeWithArgs(R"cpp(
+        #define NO_HANDLE ((Handle)-1)
+        struct Device {
+            using Handle = void *;
+            void method(Handle handle = NO_HANDLE);
+        };
+    )cpp",
+                                                              {"-std=c++20", "--target=" + target});
+    if (!ast || ast->getDiagnostics().hasErrorOccurred()) {
+        std::cerr << "FAIL: cannot parse a pointer constant for " << target << '\n';
+        return 1;
+    }
+
+    const clang::FunctionDecl *method = nullptr;
+    for (const auto *decl : ast->getASTContext().getTranslationUnitDecl()->decls()) {
+        if (const auto *record = llvm::dyn_cast<clang::CXXRecordDecl>(decl); record && record->getName() == "Device") {
+            method = *record->method_begin();
+        }
+    }
+    if (method == nullptr || method->getNumParams() != 1) {
+        std::cerr << "FAIL: missing pointer constant for " << target << '\n';
+        return 1;
+    }
+
+    // Only a mock that derives from the target can keep the macro.
+    int failures = 0;
+    for (const bool derives : {true, false}) {
+        const auto text = gentest::codegen::print_mock_default_argument(*method->getParamDecl(0), ast->getASTContext(), derives, nullptr);
+        if (text != (derives ? "NO_HANDLE" : expected)) {
+            std::cerr << "FAIL: " << target << " pointer constant: " << text.value_or("(none)") << '\n';
             ++failures;
         }
     }
@@ -97,6 +136,20 @@ int check_default_arguments() {
         #define GLOBAL_CALL app::twice(2)
         #define CALL twice(2)
         #define MAKE Box<int>{2}
+        #define HANDLER ((Handler)1)
+        #define NO_POINTER ((app::Pointer)-1)
+        #define ALIASED shortcut::kUsed + 1
+        #define USED kUsed + 1
+        #define SLOT ::detail::Slot{3}
+        #define HIDDEN_SLOT detail::Slot{3}
+        #define NAMED(value) Named{value, #value}
+        typedef void (*Handler)(int);
+        struct Named { int value; const char *text; };
+        namespace detail { struct Slot { int index; }; }
+        namespace gentest { namespace detail {} }
+        namespace app { constexpr int kUsed = 1; }
+        namespace shortcut = app;
+        using app::kUsed;
         namespace app {
         enum class Color { Red, Blue };
         enum Plain { First };
@@ -114,6 +167,7 @@ int check_default_arguments() {
         constexpr int kOne = 1;
         constexpr int twice(int value) { return value * 2; }
         int runtime();
+        template <class T> concept Small = sizeof(T) < 4;
         class Service {
             static constexpr int kPrivate = -3;
             static constexpr double kHalf = 0.5;
@@ -121,7 +175,9 @@ int check_default_arguments() {
             struct Secret {};
           protected:
             static int visible();
+            int field;
           public:
+            static constexpr int kPublic = 5;
             void method(Color p00 = Color::Red, Plain p01 = First, int p02 = inner::value, int p03 = versioned,
                         int p04 = Box<Color>::make(), Color p05 = static_cast<Color>(1), Color p06 = (Color)1, Color p07 = Color{},
                         int p08 = sizeof(Color[2]), Pointer p09 = Pointer(), Unsigned p10 = Unsigned(1), Pointer p11 = (Pointer)0,
@@ -129,7 +185,12 @@ int check_default_arguments() {
                         int p14 = IDENTITY(kOne), int p15 = SUM, int p16 = GLOBAL_CALL, int p17 = CALL, Box<int> p18 = MAKE,
                         Size p19 = 5_bytes, Size p20 = "a\"b"_text, int p21 = 12_digits, int p22 = kPrivate, int p23 = kPrivate + runtime(),
                         double p24 = kHalf, const int *p25 = &kPrivate, int p26 = hidden(), int p27 = sizeof(Secret), int p28 = visible(),
-                        int p29 = __builtin_ffs(4), int p30 = [](Color color) { int local = kOne; return local; }(Color::Red));
+                        int p29 = __builtin_ffs(4), int p30 = [](Color color) { int local = kOne; return local; }(Color::Red),
+                        Handler p31 = HANDLER, Pointer p32 = NO_POINTER, detail::Slot p33 = SLOT, detail::Slot p34 = HIDDEN_SLOT,
+                        Named p35 = NAMED(kOne), Named p36 = NAMED(kPublic), Named p37 = NAMED(4), int Service::*p38 = &Service::field,
+                        int p39 = ALIASED, int p40 = USED,
+                        bool p41 = Small<Color>, bool p42 = requires(Color color) { { color } -> Small; },
+                        int p43 = [](Small auto... values) { return kOne; }('a'));
         };
         } // namespace app
     )cpp",
@@ -190,19 +251,35 @@ int check_default_arguments() {
         "::app::Service::visible()",
         "__builtin_ffs(4)",
         "[](::app::Color color) { int local = ::app::kOne; return local; }(::app::Color::Red)",
+        "HANDLER",
+        "NO_POINTER",
+        "SLOT",
+        std::nullopt,
+        std::nullopt,
+        "NAMED(kPublic)",
+        "NAMED(4)",
+        std::nullopt,
+        "ALIASED",
+        "USED",
+        "::app::Small<::app::Color>",
+        "false",
+        "[](::app::Small auto... values) { return ::app::kOne; }('a')",
     };
     if (method == nullptr || method->getNumParams() != expected.size()) {
         std::cerr << "FAIL: missing parameters with default arguments\n";
         return 1;
     }
 
-    // Only a mock that derives from Service can call a protected function.
+    // Only a mock that derives from Service can call a protected function, or
+    // find a member that a macro does not qualify.
     constexpr unsigned kProtected = 28;
+    constexpr unsigned kMember    = 36;
     int                failures   = 0;
     for (unsigned i = 0; i < method->getNumParams(); ++i) {
         for (const bool derives : {true, false}) {
-            const auto text = gentest::codegen::print_mock_default_argument(*method->getParamDecl(i), ast->getASTContext(), derives);
-            const auto want = i == kProtected && !derives ? std::nullopt : expected[i];
+            const auto text =
+                gentest::codegen::print_mock_default_argument(*method->getParamDecl(i), ast->getASTContext(), derives, nullptr);
+            const auto want = (i == kProtected || i == kMember) && !derives ? std::nullopt : expected[i];
             if (text != want) {
                 std::cerr << "FAIL: default argument " << i << ": " << text.value_or("(none)") << '\n';
                 ++failures;
@@ -390,6 +467,11 @@ int main() {
                                "::std::va_list *value", "void (*value)(::std::va_list)", "::Box<::std::va_list> value"});
     failures += check_va_list("arm64-apple-macosx14", {"char *value", "char *const value", "char *&value", "char *const &value",
                                                        "char **value", "void (*value)(char *)", "::Box<char *> value"});
+    failures +=
+        check_pointer_constant("x86_64-unknown-linux-gnu", "reinterpret_cast<::std::type_identity_t<void *>>(18446744073709551615ULL)");
+    failures +=
+        check_pointer_constant("x86_64-pc-windows-msvc", "reinterpret_cast<::std::type_identity_t<void *>>(18446744073709551615ULL)");
+    failures += check_pointer_constant("i686-pc-windows-msvc", "reinterpret_cast<::std::type_identity_t<void *>>(4294967295U)");
     failures +=
         check_literal_operators("x86_64-unknown-linux-gnu", {R"(::app::operator""_bytes(5ULL))", R"(::app::operator""_text("a", 1UL))",
                                                              R"(::app::operator""_digits<'1', '2'>())"});

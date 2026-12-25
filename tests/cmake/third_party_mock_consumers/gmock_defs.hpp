@@ -24,5 +24,7 @@ using ResourceFactoryMock = gentest::mock<mock_defs::ResourceFactoryTarget>;
 using InheritedMock       = gentest::mock<mock_defs::InheritedTarget>;
 using GatewayMock         = gentest::mock<Gateway>;
 using CourierMock         = gentest::mock<Courier>;
+using RemoteEndpointMock  = gentest::mock<RemoteEndpoint>;
+using LocalEndpointMock   = gentest::mock<LocalEndpoint>;
 
 } // namespace fixture::third_party::mocks

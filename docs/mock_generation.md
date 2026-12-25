@@ -700,11 +700,18 @@ class Session {
 A pure virtual method with a private type in its signature is an error. A
 protected type in a signature works with GCC but not with Clang.
 
-A mock repeats the default arguments of its methods and constructors. It cannot
-call a private function, read a private value that is not a constant, or expand
-a macro whose body needs names from your namespace, unless the result is a
-constant. `gentest_codegen` then prints a warning and the mock has no default
-for that parameter. Pass the argument, or call the method through the base class.
+A mock repeats the default arguments of its methods and constructors.
+`gentest_codegen` prints a warning and leaves out a default argument that
+
+- calls a private function, reads a private value that is not a constant or
+  points to a protected member
+- expands a macro whose body needs names from your namespace, unless the result
+  is a constant
+- passes a name from your namespace to a macro that also uses it as text
+  (`#name`)
+- doesn't compile with the arguments of the mocked class template
+
+Pass the argument, or call the method through the base class.
 
 | Backend | Additional constraints |
 |---|---|

@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 #include <memory>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -98,6 +99,26 @@ TEST(GeneratedGMockConsumer, HandlesRestrictedMembers) {
     fixture::third_party::mocks::CourierMock courier;
     EXPECT_CALL(courier, record(7)).WillOnce(Return(8));
     EXPECT_EQ(courier.Courier::deliver(7), 8);
+}
+
+TEST(GeneratedGMockConsumer, HandlesInheritedConstructors) {
+    using fixture::third_party::mocks::LocalEndpointMock;
+    using fixture::third_party::mocks::RemoteEndpointMock;
+    using ::testing::Return;
+
+    RemoteEndpointMock remote;
+    EXPECT_EQ(remote.retries, 3);
+    EXPECT_EQ(RemoteEndpointMock(5).retries, 5);
+    EXPECT_CALL(remote, ping()).WillOnce(Return(1));
+    EXPECT_EQ(remote.ping(), 1);
+
+    LocalEndpointMock local;
+    LocalEndpointMock with_argument(5);
+    EXPECT_CALL(local, ping()).WillOnce(Return(2));
+    EXPECT_CALL(with_argument, ping()).WillOnce(Return(3));
+    EXPECT_EQ(local.ping(), 2);
+    EXPECT_EQ(with_argument.ping(), 3);
+    static_assert(!std::is_constructible_v<LocalEndpointMock, std::string>);
 }
 
 } // namespace

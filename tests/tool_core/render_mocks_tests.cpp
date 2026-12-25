@@ -229,7 +229,8 @@ int main() {
         }
     }
 
-    // The mock class inherits constructors that it cannot declare.
+    // The mock class inherits constructors that it cannot declare. One that does
+    // not derive from its target checks the arguments instead.
     for (const auto backend : {MockBackend::Gentest, MockBackend::GMock, MockBackend::Trompeloeil}) {
         MockClassInfo cls               = service_mock_without_ref_qualifier();
         cls.inherits_constructors       = true;
@@ -239,6 +240,23 @@ int main() {
         if (header != nullptr) {
             t.contains(header->content, "using GentestConstructors = ::fixture::Service;", "the mock names its target");
             t.contains(header->content, "using GentestConstructors::GentestConstructors;", "the mock inherits the constructors");
+            t.excludes(header->content, "GentestArgs", "the mock inherits the constructors only once");
+        }
+
+        cls.derive_for_virtual                = false;
+        const MockRenderResult   plain_result = gentest::codegen::render::render_mocks(mock_options(backend), {cls});
+        const MockGeneratedFile *plain_header = find_file(plain_result, "public_mocks_registry.hpp");
+        const std::string        mock_name    = backend == MockBackend::Gentest ? "mock" : "ServiceMock";
+        const std::string        condition =
+            backend == MockBackend::Gentest
+                ? "requires ::gentest::detail::mocking::ConstructorArguments<::fixture::Service, mock, GentestArgs...>"
+                : "::std::is_constructible_v<::fixture::Service, GentestArgs...>";
+        t.expect(plain_result.error.empty() && plain_header != nullptr, "backends render constructors without a base class");
+        if (plain_header != nullptr) {
+            t.contains(plain_header->content, "template <class... GentestArgs>", "the mock accepts the arguments of its target");
+            t.contains(plain_header->content, condition, "the mock rejects other arguments");
+            t.contains(plain_header->content, "explicit " + mock_name + "(GentestArgs &&...) {}", "the mock ignores the arguments");
+            t.excludes(plain_header->content, "GentestConstructors", "the mock has no base class to inherit from");
         }
     }
 

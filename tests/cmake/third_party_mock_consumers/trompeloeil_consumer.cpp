@@ -3,6 +3,7 @@
 #include <memory>
 #include <string>
 #include <trompeloeil/mock.hpp>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -103,6 +104,27 @@ int main() {
         if (courier.Courier::deliver(7) != 8) {
             return 1;
         }
+    }
+
+    {
+        fixture::third_party::mocks::RemoteEndpointMock remote;
+        fixture::third_party::mocks::RemoteEndpointMock other(5);
+        if (remote.retries != 3 || other.retries != 5) {
+            return 1;
+        }
+        REQUIRE_CALL(remote, ping()).RETURN(1);
+        if (remote.ping() != 1) {
+            return 1;
+        }
+
+        fixture::third_party::mocks::LocalEndpointMock local;
+        fixture::third_party::mocks::LocalEndpointMock with_argument(5);
+        REQUIRE_CALL(local, ping()).RETURN(2);
+        REQUIRE_CALL(with_argument, ping()).RETURN(3);
+        if (local.ping() != 2 || with_argument.ping() != 3) {
+            return 1;
+        }
+        static_assert(!std::is_constructible_v<fixture::third_party::mocks::LocalEndpointMock, std::string>);
     }
 
     return 0;

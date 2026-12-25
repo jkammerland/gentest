@@ -17,7 +17,8 @@ using ServiceMock = gentest::mock<mixmod::Service>;
 
 export namespace extramod::mocks {
 
-using WorkerMock = gentest::mock<extramod::Worker>;
+using WorkerMock  = gentest::mock<extramod::Worker>;
+using CourierMock = gentest::mock<extramod::Courier>;
 
 } // namespace extramod::mocks
 

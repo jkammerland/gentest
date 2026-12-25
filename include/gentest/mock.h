@@ -204,6 +204,12 @@ template <typename Lhs, typename Rhs> inline constexpr bool same_v = std::is_sam
 // Generated mocks in a named module cannot include <utility>.
 using std::declval;
 
+// Arguments that construct a `Target`. The mock itself is not one, because the
+// check would then ask whether the mock can be copied.
+template <class Target, class Mock, class... Args>
+concept ConstructorArguments = (!std::is_same_v<std::remove_cvref_t<Args>, Mock> && ...) &&
+                               (std::is_constructible_v<Target, Args...> || requires { Target{std::declval<Args>()...}; });
+
 inline void record_mock_failure(std::string message, const std::source_location &location = {}) {
     if (location.line() != 0)
         message += fmt::format(" (expectation at {})", ::gentest::detail::loc_to_string(location));

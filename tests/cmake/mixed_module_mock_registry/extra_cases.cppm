@@ -80,4 +80,14 @@ struct Worker {
     virtual int run(int iterations) = 0;
 };
 
+// The mock has no base class, and accepts the arguments of Retry.
+struct Retry {
+    explicit Retry(int attempts = 3) : attempts(attempts) {}
+    int attempts;
+};
+struct Courier : Retry {
+    using Retry::Retry;
+    int deliver() { return attempts; }
+};
+
 } // namespace extramod

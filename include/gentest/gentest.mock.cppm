@@ -20,6 +20,7 @@ using ::gentest::detail::MockAccess;
 using ::gentest::detail::record_failure;
 
 namespace mocking {
+using ::gentest::detail::mocking::ConstructorArguments;
 using ::gentest::detail::mocking::DeclaredMethod;
 using ::gentest::detail::mocking::declval;
 using ::gentest::detail::mocking::ExpectationHandle;
