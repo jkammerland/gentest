@@ -217,6 +217,7 @@ if(GENTEST_ENABLE_CPS)
     elseif(MSVC)
         target_compile_options(${PROJECT_NAME} PUBLIC /wd5030)
     endif()
+    set(_gentest_unwind_flag -funwind-tables)
 else()
     target_compile_options(${PROJECT_NAME}
         PUBLIC
@@ -224,13 +225,15 @@ else()
             $<$<COMPILE_LANG_AND_ID:CXX,AppleClang>:-Wno-unknown-attributes;-Wno-attributes>
             $<$<COMPILE_LANG_AND_ID:CXX,GNU>:-Wno-attributes>
             $<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/wd5030>)
+    set(_gentest_unwind_flag "$<$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>:-funwind-tables>")
 endif()
 
 # gentest::skip() throws in the runtime library, through the test. With
 # -fno-exceptions, Clang on arm64 macOS omits the unwind tables that this needs.
 if(APPLE)
-    target_compile_options(${PROJECT_NAME} PUBLIC -funwind-tables)
+    target_compile_options(${PROJECT_NAME} PUBLIC "${_gentest_unwind_flag}")
 endif()
+unset(_gentest_unwind_flag)
 
 if(NOT TARGET gentest::gentest)
     add_library(gentest::gentest ALIAS ${PROJECT_NAME})
