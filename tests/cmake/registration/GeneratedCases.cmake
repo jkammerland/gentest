@@ -206,6 +206,15 @@ gentest_add_check_inventory(
     EXPECTED_LIST_FILE ${CMAKE_CURRENT_SOURCE_DIR}/expected/codegen_discovery_render_regressions.list)
 set_property(TEST gentest_codegen_discovery_render_regressions_builds APPEND PROPERTY LABELS "codegen")
 
+# Constants with the names of helper parameters keep their own values.
+_gentest_add_codegen_regression(gentest_cgr_helper_name_constants helper_name_constants
+    TESTS
+    SOURCES cases.hpp)
+gentest_add_check_counts(
+    NAME gentest_codegen_helper_name_constants_run
+    PROG gentest_cgr_helper_name_constants
+    PASS 4 FAIL 0 SKIP 0)
+
 # One target registers more cases than a single constant-evaluated table holds.
 _gentest_add_codegen_regression(gentest_cgr_many_cases many_cases
     TESTS
@@ -216,6 +225,7 @@ gentest_add_check_counts(
     PASS 4000 FAIL 0 SKIP 0)
 
 set_property(TEST
+    gentest_codegen_helper_name_constants_run
     gentest_codegen_many_cases_run
     APPEND PROPERTY LABELS "codegen")
 
