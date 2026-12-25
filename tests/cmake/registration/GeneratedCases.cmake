@@ -164,12 +164,12 @@ gentest_add_check_death(
     REQUIRED_SUBSTRINGS
         "16 issue(s)"
         "argument[0] of byte cannot hold the expected value 300 (expectation at "
-        "argument[0] of byte cannot hold the expected value -1"
+        "argument[0] of byte cannot hold the expected value -129"
+        "argument[0] of byte cannot hold the expected value 4294967295"
         "argument[0] of word cannot hold the expected value 5000000000"
         "argument[0] of word cannot hold the expected value 1.5"
         "argument[0] of word cannot hold the expected value 1e+30"
         "argument[0] of flag cannot hold the expected value 2"
-        "argument[0] of single cannot hold the expected value 16777217"
         "argument[0] mismatch for ::fixture::Scalars::byte: expected 300, got 44"
     ARGS --include-death --run=fixture/mock_argument_shapes/unrepresentable_values_death)
 

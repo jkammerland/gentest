@@ -369,18 +369,22 @@ template <typename To, typename From> bool conversion_is_defined([[maybe_unused]
     }
 }
 
-// Converting an expected number to its parameter type must not change it, or a
-// truncated argument would match. Rounding between floating-point types is
-// exempt: `.with(0.1)` matches a float argument of 0.1F.
+// Converting an expected number to an integral parameter type must not lose
+// bits, or a truncated argument would match. A floating-point parameter rounds
+// the expected number like the argument, so it holds any number.
 template <typename Param, typename Value> bool holds_value([[maybe_unused]] const Value &value) {
     if constexpr (std::is_enum_v<Value>) {
         return holds_value<Param>(static_cast<std::underlying_type_t<Value>>(value));
-    } else if constexpr (std::is_arithmetic_v<Param> && std::is_arithmetic_v<Value> &&
-                         !(std::is_floating_point_v<Param> && std::is_floating_point_v<Value>)) {
+    } else if constexpr (std::is_integral_v<Param> && std::is_arithmetic_v<Value>) {
         if (!conversion_is_defined<Param>(value))
             return false;
-        const auto converted = static_cast<Param>(value);
-        return conversion_is_defined<Value>(converted) && static_cast<Value>(converted) == value;
+        if constexpr (std::is_integral_v<Value> && !std::is_same_v<Param, bool>) {
+            // The same bits can be written signed or unsigned: 0xFF for a signed char, -1 for an unsigned type.
+            return static_cast<Value>(static_cast<std::make_unsigned_t<Param>>(value)) == value ||
+                   (std::is_signed_v<Value> && static_cast<Value>(static_cast<std::make_signed_t<Param>>(value)) == value);
+        } else {
+            return static_cast<Value>(static_cast<Param>(value)) == value;
+        }
     } else {
         return true;
     }
@@ -424,7 +428,7 @@ template <typename Param, typename X> ArgPredicate<Param> expected_argument(X &&
         return out;
     } else if constexpr (ConvertsToParameter<Param, X> && (std::is_same_v<Value, Param> || std::is_scalar_v<Param> ||
                                                            ComparesConvertedText<Param, Value> || !StoresCallerValue<Param, X>)) {
-        if constexpr (std::is_arithmetic_v<Param>) {
+        if constexpr (std::is_integral_v<Param>) {
             if (!holds_value<Param>(value)) {
                 // set_expected() reports the value. No argument can equal it.
                 ArgPredicate<Param> out;
@@ -597,7 +601,7 @@ template <typename... Args> struct ExpectationCommon : ExpectationBase {
     template <typename Param, typename Value>
     void report_unrepresentable([[maybe_unused]] std::string_view method_name, [[maybe_unused]] std::size_t index,
                                 [[maybe_unused]] const Value &value) const {
-        if constexpr (std::is_arithmetic_v<Param>) {
+        if constexpr (std::is_integral_v<Param>) {
             if (!holds_value<Param>(value))
                 record_mock_failure(
                     fmt::format("argument[{}] of {} cannot hold the expected value {}", index, method_name, to_string_fallback(value)),

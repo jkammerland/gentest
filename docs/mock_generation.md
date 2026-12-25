@@ -182,8 +182,11 @@ EXPECT_CALL(store, put)
     any class that is made from a pointer and returns it from `get()`. To compare
     something else, give the class an `==` for the pointer or pass an object of
     the class.
-  - A number that the parameter type can't hold, such as `.with(300)` for a
-    `std::uint8_t`, fails the test at the expectation.
+  - An integer parameter accepts a number whose bits fit, signed or unsigned:
+    `.with(0xFF)` for a `char` and `.with(-1)` for a `std::uint8_t` both expect
+    the byte `0xFF`. A number that would lose bits or a fraction, such as
+    `.with(300)` for a `std::uint8_t` or `.with(1.5)` for an `int`, fails the test
+    at the expectation.
   - The conversion can use an explicit constructor: `.with(3)` for a
     `std::vector<int>` parameter expects three zeros. Pass the vector itself.
   - The copy is only as deep as the type. A `std::optional<std::string_view>`

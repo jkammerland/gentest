@@ -137,22 +137,35 @@ void with_borrows_owned_pointers() {
 
 void with_keeps_representable_values() {
     enum { Limit = 200 };
+    const long long nanoseconds = 1'735'100'000'000'000'001;
 
     gentest::mock<Scalars> mock_scalars;
     EXPECT_CALL(mock_scalars, byte).times(1).with(Limit);
+    EXPECT_CALL(mock_scalars, byte).times(1).with(-1);
     EXPECT_CALL(mock_scalars, word).times(1).with(-1); // the same bits as the largest value
     EXPECT_CALL(mock_scalars, word).times(1).with(3.0);
     EXPECT_CALL(mock_scalars, flag).times(1).with(1);
+    EXPECT_CALL(mock_scalars, letter).times(1).with(0xFF); // also where char is signed
+    EXPECT_CALL(mock_scalars, letter).times(1).with(-1);   // also where it is unsigned
+    EXPECT_CALL(mock_scalars, offset).times(1).with(std::int64_t{0xFFFF'FFFF});
     EXPECT_CALL(mock_scalars, single).times(1).with(0.1); // rounded like the argument
     EXPECT_CALL(mock_scalars, single).times(1).with(2);
+    EXPECT_CALL(mock_scalars, single).times(1).with(16'777'217);
+    EXPECT_CALL(mock_scalars, precise).times(1).with(nanoseconds);
 
     Scalars &scalars = mock_scalars;
     scalars.byte(200);
+    scalars.byte(255);
     scalars.word(std::numeric_limits<std::uint32_t>::max());
     scalars.word(3);
     scalars.flag(true);
+    scalars.letter(static_cast<char>(0xFF));
+    scalars.letter(static_cast<char>(0xFF));
+    scalars.offset(-1);
     scalars.single(0.1F);
     scalars.single(2.0F);
+    scalars.single(16'777'216.0F);
+    scalars.precise(static_cast<double>(nanoseconds));
 }
 
 void owned_pointer_mismatch_death() {
@@ -169,22 +182,22 @@ void unrepresentable_values_death() {
     gentest::mock<Scalars> mock_scalars;
     EXPECT_CALL(mock_scalars, byte).times(1).with(300);
     EXPECT_CALL(mock_scalars, byte).times(1).with(Limit);
-    EXPECT_CALL(mock_scalars, byte).times(1).with(-1);
+    EXPECT_CALL(mock_scalars, byte).times(1).with(-129);
+    EXPECT_CALL(mock_scalars, byte).times(1).with(0xFFFF'FFFFU);
     EXPECT_CALL(mock_scalars, word).times(1).with(std::uint64_t{5'000'000'000});
     EXPECT_CALL(mock_scalars, word).times(1).with(1.5);
     EXPECT_CALL(mock_scalars, word).times(1).with(1e30); // the conversion itself would be undefined
     EXPECT_CALL(mock_scalars, flag).times(1).with(2);
-    EXPECT_CALL(mock_scalars, single).times(1).with(16'777'217);
 
     Scalars &scalars = mock_scalars;
     scalars.byte(static_cast<std::uint8_t>(300U));
     scalars.byte(static_cast<std::uint8_t>(300U));
+    scalars.byte(127);
     scalars.byte(255);
     scalars.word(static_cast<std::uint32_t>(std::uint64_t{5'000'000'000}));
     scalars.word(1);
     scalars.word(0);
     scalars.flag(true);
-    scalars.single(16'777'216.0F);
 }
 
 void text_mismatch_death() {

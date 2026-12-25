@@ -174,7 +174,10 @@ struct Scalars {
     virtual void byte(std::uint8_t value)  = 0;
     virtual void word(std::uint32_t value) = 0;
     virtual void flag(bool value)          = 0;
+    virtual void letter(char value)        = 0;
+    virtual void offset(int value)         = 0;
     virtual void single(float value)       = 0;
+    virtual void precise(double value)     = 0;
 };
 
 } // namespace fixture
