@@ -26,6 +26,19 @@ def check_stream_state(binary):
             assert "Benchmarks\n" in result.stdout, result
 
 
+LISTINGS = ("--list", "--list-tests", "--list-json", "--list-benches", "--list-death", "--list-tags", "--list-selected")
+
+
+def check_redirected_cout(binary):
+    # Test discovery reads stdout, whatever the program does with std::cout.
+    for option in LISTINGS:
+        expected = subprocess.run(target_command(binary, option), capture_output=True, text=True, timeout=30)
+        assert expected.returncode == 0 and (expected.stdout or option in ("--list-death", "--list-tags")), (option, expected)
+        for change in ("--redirect-cout", "--disable-cout"):
+            result = subprocess.run(target_command(binary, change, option), capture_output=True, text=True, timeout=30)
+            assert (result.returncode, result.stdout) == (0, expected.stdout), (change, option, result)
+
+
 def check_full_disk(binary):
     # Only a device that rejects writes can show whether the runner checks them.
     if not os.path.exists("/dev/full"):
@@ -46,6 +59,7 @@ def check_full_disk(binary):
 def main():
     binary = sys.argv[1]
     check_stream_state(binary)
+    check_redirected_cout(binary)
     check_full_disk(binary)
     markers = ("shared setup marker", "local setup marker", "body marker", "worker marker",
                "local teardown marker", "shared teardown marker")

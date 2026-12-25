@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <exception>
 #include <filesystem>
 #include <fmt/format.h>
 #include <functional>
@@ -392,9 +393,19 @@ bool report_stdout_result(bool written, std::string_view what) {
     return written;
 }
 
-// Scripts read listings, so a truncated one must not look complete. fmt::print()
-// cannot tell: depending on the C library, it throws or drops a failed write.
-int print_listing(std::string_view text) { return report_stdout_result(gentest::runner::write_stdout(text), "listing") ? 0 : 1; }
+// Scripts read listings, so a truncated one must not look complete. A main() can
+// redirect std::cout, so this writes to the C stream.
+int print_listing(std::string_view text) {
+    bool written = false;
+    try {
+        fmt::print("{}", text);
+        written = std::fflush(stdout) == 0 && std::ferror(stdout) == 0;
+    } catch (const std::exception &) {
+        // Depending on the C library, fmt::print() throws or drops a failed write.
+        written = false;
+    }
+    return report_stdout_result(written, "listing") ? 0 : 1;
+}
 
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 bool print_empty_machine_measured_report(const CliOptions &opt, bool include_bench_report, bool include_jitter_report) {
