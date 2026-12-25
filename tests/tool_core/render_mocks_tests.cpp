@@ -115,6 +115,42 @@ int main() {
     }
 
     {
+        // Every generated class and definition is inside the lint block, and the
+        // user's headers are not.
+        const auto expect_lint_block = [&](const std::string &text, std::string_view first, std::string_view msg) {
+            const auto begin = text.find("// NOLINTBEGIN\n");
+            const auto end   = text.find("// NOLINTEND\n");
+            const auto code  = text.find(first);
+            t.expect(begin != std::string::npos && end != std::string::npos && begin < code && code < end, msg);
+            if (end != std::string::npos) {
+                t.expect(text.find_first_not_of('\n', end + std::string_view{"// NOLINTEND\n"}.size()) == std::string::npos, msg);
+                t.expect(text.rfind("#include") == std::string::npos || text.rfind("#include") < begin, msg);
+            }
+        };
+
+        const MockRenderResult   native   = gentest::codegen::render::render_mocks(mock_options(), {service_mock()});
+        const MockGeneratedFile *registry = find_file(native, "public_mocks_registry.hpp");
+        const MockGeneratedFile *impl     = find_file(native, "public_mocks_inline.hpp");
+        t.expect(registry != nullptr && impl != nullptr, "gentest backend emits both mock files");
+        if (registry != nullptr && impl != nullptr) {
+            expect_lint_block(registry->content, "namespace gentest", "lint findings are off in a native mock declaration");
+            expect_lint_block(impl->content, "namespace gentest", "lint findings are off in a native mock definition");
+        }
+        expect_lint_block(gentest::codegen::render::render_module_mock_attachment(service_mock()), "namespace gentest",
+                          "lint findings are off in a mock attached to a module");
+
+        for (const auto backend : {MockBackend::GMock, MockBackend::Trompeloeil}) {
+            const MockRenderResult third_party =
+                gentest::codegen::render::render_mocks(mock_options(backend), {service_mock_without_ref_qualifier()});
+            const MockGeneratedFile *header = find_file(third_party, "public_mocks_registry.hpp");
+            t.expect(header != nullptr, "third-party backend emits a registry file");
+            if (header != nullptr) {
+                expect_lint_block(header->content, "namespace fixture", "lint findings are off in a third-party mock");
+            }
+        }
+    }
+
+    {
         // Explicit mock targets pass their public include roots; the closest
         // containing root wins, and files outside every root keep the
         // registry-relative spelling.

@@ -83,13 +83,6 @@ std::string cv_ref_qualifiers_for(const MockMethodQualifiers &qualifiers) {
     return q;
 }
 
-std::string_view tidy_exception_escape_suppression(const MockMethodQualifiers &qualifiers) {
-    if (qualifiers.is_noexcept) {
-        return " // NOLINT(bugprone-exception-escape)";
-    }
-    return {};
-}
-
 struct MethodTypeRenderParts {
     std::string return_type;
     std::string parameter_list;
@@ -647,7 +640,6 @@ std::string build_method_declaration(const MockClassInfo &cls, std::size_t index
             decl.append(" requires requires {{ {}; }}", declaration_reference(cls, index, 0, tpl_use));
         }
         decl.append_raw(" {");
-        decl.append_raw(tidy_exception_escape_suppression(method.qualifiers));
         decl.append_raw("\n");
         decl.append_raw(dispatch_block("        ", cls, index, tpl_use));
         decl.append_raw("    }");
@@ -1096,7 +1088,6 @@ std::string method_definition(const MockClassInfo &cls, std::size_t index) {
         def.append("{}\n", method.template_prefix);
     }
     def.append("{} {{", render_method_declaration(fmt::format("gentest::mock<{}>::", fq_type), type_parts));
-    def.append_raw(tidy_exception_escape_suppression(method.qualifiers));
     def.append_raw("\n");
     const std::string tpl_usage = template_usage_suffix(method);
     def.append_raw(dispatch_block("    ", cls, index, tpl_usage));
@@ -1745,7 +1736,6 @@ std::string third_party_default_overloads(std::size_t method_index, std::string_
                    third_party_default_overload_param_list(method_index, method, arity),
                    third_party_default_overload_qualifiers(mock_class_name, method, arity));
         out.append_raw(" {");
-        out.append_raw(tidy_exception_escape_suppression(method.qualifiers));
         out.append_raw("\n        ");
         if (method.return_type != "void") {
             out.append_raw("return ");
@@ -1854,9 +1844,11 @@ std::string generate_third_party_registry_header(const ThirdPartyBackendSpec &ba
         return {};
     }
     header.append_raw(include_block.text);
+    header.append_raw(tpl::mocks::lint_off);
     for (const auto *cls : classes) {
         header.append_raw(build_third_party_class_declaration(backend, *cls));
     }
+    header.append_raw(tpl::mocks::lint_on);
     return header.str();
 }
 
@@ -2023,6 +2015,7 @@ MockRenderResult render_gentest_mocks(const CollectorOptions &options, const std
             header.reserve(domain_classes.size() * 256);
             header.append_raw(tpl::mocks::registry_preamble);
             header.append_raw(include_block.text);
+            header.append_raw(tpl::mocks::lint_off);
             header.append_raw("namespace gentest {\n\n");
             for (const auto *cls : domain_classes) {
                 header.append_raw(build_class_declaration(*cls));
@@ -2033,6 +2026,7 @@ MockRenderResult render_gentest_mocks(const CollectorOptions &options, const std
             }
             header.append_raw("} // namespace detail\n");
             header.append_raw("} // namespace gentest\n");
+            header.append_raw(tpl::mocks::lint_on);
             registry_content = header.str();
         }
 
@@ -2072,6 +2066,7 @@ MockRenderResult render_mocks(const CollectorOptions &options, const std::vector
 std::string render_module_mock_attachment(const MockClassInfo &mock) {
     RenderBuffer out;
     out.append_raw("\n// gentest_codegen: injected mock attachment.\n");
+    out.append_raw(tpl::mocks::lint_off);
     out.append_raw("\n");
     out.append_raw("namespace gentest {\n\n");
     out.append_raw(build_class_declaration(mock));
@@ -2080,6 +2075,7 @@ std::string render_module_mock_attachment(const MockClassInfo &mock) {
     out.append_raw("} // namespace detail\n\n");
     append_mock_implementation(out, mock);
     out.append_raw("} // namespace gentest\n");
+    out.append_raw(tpl::mocks::lint_on);
 
     // The module may name va_list through <stdarg.h>, which does not declare
     // these names.
