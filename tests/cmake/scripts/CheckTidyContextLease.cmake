@@ -238,8 +238,12 @@ execute_process(
 set(_list_tidy_text "${_list_tidy_out}\n${_list_tidy_err}")
 string(FIND "${_list_tidy_text}" "gentest-context-lease" _loaded_check_pos)
 if(NOT _list_tidy_rc EQUAL 0 OR _loaded_check_pos EQUAL -1)
-  gentest_skip_test("tidy context lease regression: clang-tidy did not expose loaded gentest plugin checks")
-  return()
+  # On Windows, plugins need an LLVM built with LLVM_EXPORT_SYMBOLS_FOR_PLUGINS.
+  if(CMAKE_HOST_WIN32)
+    gentest_skip_test("tidy context lease regression: clang-tidy on Windows does not load check plugins")
+    return()
+  endif()
+  message(FATAL_ERROR "clang-tidy ${_clang_tidy_major} did not load the gentest plugin built for it:\n${_list_tidy_text}")
 endif()
 
 message(STATUS "Run tidy context lease negative fixture...")

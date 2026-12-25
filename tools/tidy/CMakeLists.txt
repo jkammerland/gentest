@@ -185,6 +185,15 @@ endforeach()
 unset(_gentest_tidy_link_candidates)
 unset(_gentest_tidy_target_ok)
 
+# A clang-tidy that does not use the shared libclang-cpp contains Clang itself and
+# exports it to plugins. Another copy in the plugin has its own check registry.
+# The package can still provide that shared library, as LLVM's release archives do.
+set(_gentest_tidy_uses_host_symbols FALSE)
+if(NOT WIN32 AND DEFINED CLANG_LINK_CLANG_DYLIB AND NOT CLANG_LINK_CLANG_DYLIB)
+    set(_gentest_tidy_uses_host_symbols TRUE)
+    set(_gentest_tidy_link_targets fmt::fmt)
+endif()
+
 add_library(gentest_tidy MODULE
     GentestTidyModule.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/parse.cpp
@@ -205,6 +214,19 @@ target_include_directories(gentest_tidy PRIVATE "${PROJECT_SOURCE_DIR}/include")
 target_link_libraries(gentest_tidy
     PRIVATE
         ${_gentest_tidy_link_targets})
+if(APPLE AND _gentest_tidy_uses_host_symbols)
+    target_link_options(gentest_tidy PRIVATE "LINKER:-undefined,dynamic_lookup")
+endif()
+
+# A class that derives from an LLVM class needs its type information, which an
+# LLVM built without RTTI does not have.
+if(NOT LLVM_ENABLE_RTTI)
+    if(MSVC)
+        target_compile_options(gentest_tidy PRIVATE /GR-)
+    else()
+        target_compile_options(gentest_tidy PRIVATE -fno-rtti)
+    endif()
+endif()
 
 set_target_properties(gentest_tidy PROPERTIES
     OUTPUT_NAME "GentestTidyModule"
