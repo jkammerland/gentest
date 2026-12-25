@@ -868,7 +868,10 @@ template <typename T> class [[nodiscard]] awaitable final : public detail::Async
             return async::make_continuation(std::coroutine_handle<promise_type>::from_promise(*this), "custom asynchronous operation", loc);
         }
 
-        [[nodiscard]] auto get_return_object() -> awaitable { return awaitable{std::coroutine_handle<promise_type>::from_promise(*this)}; }
+        // The coroutine itself evaluates the default argument, so a program can mix both kinds of builds.
+        [[nodiscard]] auto get_return_object(bool catches_exceptions = GENTEST_EXCEPTIONS_ENABLED != 0) -> awaitable {
+            return awaitable{std::coroutine_handle<promise_type>::from_promise(*this), catches_exceptions};
+        }
 
         [[nodiscard]] constexpr auto initial_suspend() const noexcept -> std::suspend_always { return {}; }
         [[nodiscard]] constexpr auto final_suspend() const noexcept -> detail::final_resume_awaiter { return {}; }
@@ -876,7 +879,8 @@ template <typename T> class [[nodiscard]] awaitable final : public detail::Async
     };
 
     awaitable() = default;
-    explicit awaitable(std::coroutine_handle<promise_type> handle) : frame_(std::make_shared<detail::AsyncFrame>(handle)) {
+    explicit awaitable(std::coroutine_handle<promise_type> handle, bool catches_exceptions = GENTEST_EXCEPTIONS_ENABLED != 0)
+        : frame_(std::make_shared<detail::AsyncFrame>(handle, catches_exceptions)) {
         handle.promise().frame = frame_.get();
     }
     awaitable(awaitable &&other) noexcept : frame_(std::move(other.frame_)) {}

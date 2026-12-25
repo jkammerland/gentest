@@ -89,6 +89,8 @@ gentest::awaitable<void> skip_in_child(LocalFx &);
 gentest::awaitable<void> skip_after_child(LocalFx &);
 [[using gentest: test("regressions/async_local_fixture_teardown_noexceptions/skip/in_when_all")]]
 gentest::awaitable<void> skip_in_when_all(LocalFx &);
+[[using gentest: test("regressions/async_local_fixture_teardown_noexceptions/skip/in_foreign_task")]]
+gentest::awaitable<void> skip_in_foreign_task(LocalFx &);
 [[using gentest: test("regressions/async_local_fixture_teardown_noexceptions/skip/in_async_setup")]]
 gentest::awaitable<void> skip_in_async_setup(SkipsInAsyncSetup &);
 [[using gentest: test("regressions/async_local_fixture_teardown_noexceptions/skip/in_setup")]]
@@ -97,6 +99,8 @@ gentest::awaitable<void> skip_in_setup(SkipsInSetup &);
 gentest::awaitable<void> escaping_std_exception(LocalFx &);
 [[using gentest: test("regressions/async_local_fixture_teardown_noexceptions/escape/unknown_exception")]]
 gentest::awaitable<void> escaping_unknown_exception(LocalFx &);
+[[using gentest: test("regressions/async_local_fixture_teardown_noexceptions/escape/foreign_task")]]
+gentest::awaitable<void> escaping_foreign_task(LocalFx &);
 [[using gentest: test("regressions/async_local_fixture_teardown_noexceptions/shared_skip/in_async_setup")]]
 void shared_skip_in_async_setup(SharedSkipsInAsyncSetup &);
 

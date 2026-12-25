@@ -17,7 +17,6 @@
 #include <stop_token>
 #include <string>
 #include <string_view>
-#include <thread>
 #include <utility>
 #include <vector>
 
@@ -104,6 +103,7 @@ struct TestContextInfo {
     std::stop_source                    stop_source{};
     std::atomic<ContextState>           state{ContextState::Closed};
     std::atomic<bool>                   has_failures{false};
+    std::atomic<bool>                   handed_out          = false; // A worker may hold a guard, or may still take its first.
     bool                                admits_first_guards = false; // Guarded by adopted_mtx.
     std::atomic<std::size_t>            adopted_contexts{0};
     std::size_t                         log_count           = 0;
@@ -114,8 +114,8 @@ struct TestContextInfo {
     TestLogObserverFn                   log_observer        = nullptr;
     std::size_t                         log_observer_id     = 0;
 
-    // Threads that gave their guard back while admits_first_guards was set.
-    std::vector<std::thread::id> released_after_cancel;
+    // Numbers of the threads that gave their guard back while admits_first_guards was set.
+    std::vector<std::uint64_t> released_after_cancel;
 
     std::atomic<bool> runtime_skip_requested{false};
     bool              preserve_skip_reason = false;

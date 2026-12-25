@@ -79,6 +79,7 @@ inline gentest::async::manual_event live_direct_done;
 inline gentest::async::future<int>  released_future;
 inline gentest::async::manual_event released_event;
 inline bool                         fail_fast_yield_poll_flag = false;
+inline std::vector<std::string>     foreign_rethrow_events;
 
 inline gentest::async::manual_event                          group_fence_release;
 inline std::vector<std::string>                              group_fence_order;
@@ -654,6 +655,17 @@ struct UsesFixtureUntilDestroyed {
     }
 };
 
+// Its tearDown() is what stops a worker that the body joins.
+struct StopsWorkerFixture : gentest::FixtureTearDown {
+    std::atomic<bool> stopped{false};
+
+    void tearDown() override { stopped.store(true, std::memory_order_release); }
+};
+
+struct ForeignRethrowFixture : gentest::FixtureTearDown {
+    void tearDown() override { foreign_rethrow_events.emplace_back("fixture torn down"); }
+};
+
 [[using gentest: test("batch/server")]]
 gentest::awaitable<void> server();
 
@@ -731,6 +743,12 @@ gentest::awaitable<void> fail_fast_cancel_late_worker_pending();
 
 [[using gentest: test("fail_fast_cancel_late_worker/01_sync_failure")]]
 void fail_fast_cancel_late_worker_sync_failure();
+
+[[using gentest: test("fail_fast_cancel_unguarded_worker/00_pending")]]
+gentest::awaitable<void> fail_fast_cancel_unguarded_worker_pending(StopsWorkerFixture &fixture);
+
+[[using gentest: test("fail_fast_cancel_unguarded_worker/01_sync_failure")]]
+void fail_fast_cancel_unguarded_worker_sync_failure();
 
 [[using gentest: test("fail_fast_cancel_slow_adopted/00_pending_needs_resume")]]
 gentest::awaitable<void> fail_fast_cancel_slow_adopted_pending_needs_resume();
@@ -902,6 +920,9 @@ void late_worker_setup(LateWorkerSetupFixture &);
 [[using gentest: test("fixture/unresumable_order/00_never")]]
 gentest::awaitable<void> fixture_unresumable_order(CancelOrderFixture &fixture);
 
+[[using gentest: test("fixture/unresumable_unguarded_worker")]]
+gentest::awaitable<void> fixture_unresumable_unguarded_worker(StopsWorkerFixture &fixture);
+
 [[using gentest: test("fixture/shared_suite/00_async_wait")]]
 gentest::awaitable<void> shared_suite_async_wait(SharedSuiteAsyncFixture &fixture);
 
@@ -1004,6 +1025,12 @@ gentest::awaitable<void> outcome_skip_after_failure_is_fail_after_suspend();
 [[using gentest: test("waiter_lifetime/process_exit_unresumable")]]
 gentest::awaitable<void> waiter_lifetime_process_exit_unresumable();
 
+[[using gentest: test("foreign_coroutine/00_rethrows")]]
+gentest::awaitable<void> foreign_coroutine_rethrows(ForeignRethrowFixture &);
+
+[[using gentest: test("foreign_coroutine/01_locals_released_before_teardown")]]
+void foreign_coroutine_locals_released_before_teardown();
+
 [[using gentest: test("live_direct/00_async_waits")]]
 gentest::awaitable<void> live_direct_async_waits();
 
@@ -1012,6 +1039,9 @@ void live_direct_sync_prints();
 
 [[using gentest: test("blocked/never_with_late_worker")]]
 gentest::awaitable<void> blocked_never_with_late_worker();
+
+[[using gentest: test("blocked/never_with_sequential_workers")]]
+gentest::awaitable<void> blocked_never_with_sequential_workers();
 
 [[using gentest: test("blocked/released_by_destruction/00_owner")]]
 gentest::awaitable<void> blocked_owner_releases_others();

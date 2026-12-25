@@ -248,6 +248,35 @@ gentest_add_cmake_script_test(
         "FORBID_SUBSTRING=without an active test context")
 
 gentest_add_cmake_script_test(
+    NAME async_fail_fast_cancel_stops_unguarded_worker_in_teardown
+    PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
+    SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckNoSubstring.cmake"
+    ARGS --filter=async/fail_fast_cancel_unguarded_worker/* --kind=test --fail-fast --no-color
+    DEFINES
+        "EXPECT_RC=1"
+        "REQUIRED_SUBSTRINGS=[ FAIL ] async/fail_fast_cancel_unguarded_worker/01_sync_failure|unguarded worker was stopped by its fixture"
+        "FORBID_SUBSTRING=without an active test context")
+
+gentest_add_cmake_script_test(
+    NAME async_unresumable_stops_unguarded_worker_in_teardown
+    PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
+    SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckNoSubstring.cmake"
+    ARGS --run=async/fixture/unresumable_unguarded_worker --kind=test --no-color
+    DEFINES
+        "EXPECT_RC=1"
+        "REQUIRED_SUBSTRINGS=[ FAIL ] async/fixture/unresumable_unguarded_worker|cannot resume async test|unguarded worker was stopped by its fixture"
+        "FORBID_SUBSTRING=without an active test context")
+
+gentest_add_cmake_script_test(
+    NAME async_foreign_coroutine_rethrow_releases_locals
+    PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
+    SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckNoSubstring.cmake"
+    ARGS --filter=async/foreign_coroutine/* --kind=test --no-color
+    DEFINES
+        "EXPECT_RC=1"
+        "REQUIRED_SUBSTRINGS=Summary: passed 1/2; failed 1|[ FAIL ] async/foreign_coroutine/00_rethrows|unexpected std::exception: failure in a foreign coroutine")
+
+gentest_add_cmake_script_test(
     NAME async_unresumable_destruction_resumes_waiting_cases
     PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
     SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckNoSubstring.cmake"
@@ -292,7 +321,10 @@ gentest_add_cmake_script_test(
     DEFINES
         "EXPECT_RC=1"
         "REQUIRED_SUBSTRINGS=blocked 4|check before the assertion|assertion after the check|check before the exception|std::exception: exception after the check|check before the wait|'wait after the check' was not set|check before the skip"
-        "FORBID_SUBSTRINGS=skip after the check|a case ran without its shared fixture")
+        "FORBID_SUBSTRINGS=skip after the check|a case ran without its shared fixture"
+        # The run lists each of the four failed checks twice. Two blocked cases name their check.
+        "EXPECT_COUNT_SUBSTRING=check before the"
+        "EXPECT_COUNT=10")
 
 gentest_add_cmake_script_test(
     NAME async_unresumable_admits_late_worker
@@ -302,6 +334,16 @@ gentest_add_cmake_script_test(
     DEFINES
         "EXPECT_RC=1"
         "REQUIRED_SUBSTRINGS=[ FAIL ] async/blocked/never_with_late_worker|cannot resume async test|late worker logged after its case could not resume"
+        "FORBID_SUBSTRING=without an active test context")
+
+gentest_add_cmake_script_test(
+    NAME async_unresumable_admits_sequential_workers
+    PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
+    SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckNoSubstring.cmake"
+    ARGS --run=async/blocked/never_with_sequential_workers --kind=test --no-color
+    DEFINES
+        "EXPECT_RC=1"
+        "REQUIRED_SUBSTRINGS=[ FAIL ] async/blocked/never_with_sequential_workers|first job after the cancellation|second job after the cancellation"
         "FORBID_SUBSTRING=without an active test context")
 
 gentest_add_cmake_script_test(
@@ -600,7 +642,7 @@ gentest_add_check_counts(
     NAME async_inventory
     PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
     LIST
-    CASES 127
+    CASES 133
     ARGS --kind=test)
 
 gentest_add_cmake_script_test(

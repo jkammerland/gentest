@@ -31,7 +31,7 @@ GENTEST_RUNTIME_API auto set_current_async_frame(AsyncFrame *frame) noexcept -> 
 GENTEST_RUNTIME_API auto current_async_frame_scope() noexcept -> AsyncFrameScope *;
 GENTEST_RUNTIME_API auto set_current_async_frame_scope(AsyncFrameScope *scope) noexcept -> AsyncFrameScope *;
 
-// Resumes a claimed frame. If an exception escapes, abandons the frame that threw it.
+// Resumes a claimed frame. If an exception escapes a coroutine built without exceptions, abandons its frame.
 GENTEST_RUNTIME_API void resume_async_frame(AsyncFrame &frame);
 
 class AsyncFrameContextScope {
@@ -105,7 +105,8 @@ struct AsyncSuspension {
 
 class AsyncFrame {
   public:
-    explicit AsyncFrame(std::coroutine_handle<> coroutine) noexcept : handle(coroutine) {}
+    AsyncFrame(std::coroutine_handle<> coroutine, bool catches_exceptions) noexcept
+        : handle(coroutine), catches_exceptions_(catches_exceptions) {}
     AsyncFrame(const AsyncFrame &)                     = delete;
     auto operator=(const AsyncFrame &) -> AsyncFrame & = delete;
 
@@ -118,9 +119,12 @@ class AsyncFrame {
         }
     }
 
-    // An exception can leave a coroutine only when it was built without exceptions.
-    // Its recorded suspension point is then stale, and destroying the frame there
-    // would run the wrong destructors. Its locals stay alive instead.
+    // Built with exceptions, the coroutine stores whatever its body throws.
+    [[nodiscard]] auto catches_exceptions() const noexcept -> bool { return catches_exceptions_; }
+
+    // An exception that leaves a coroutine built without exceptions makes its recorded
+    // suspension point stale. Destroying the frame there would run the wrong destructors.
+    // Its locals stay alive instead.
     void abandon() noexcept {
         invalidate();
         abandoned_ = true;
@@ -250,6 +254,7 @@ class AsyncFrame {
     std::stop_source                                           stop_;
     std::unique_ptr<std::stop_callback<std::function<void()>>> parent_stop_;
     CompletionObserver                                         completion_observer_;
+    const bool                                                 catches_exceptions_;
 };
 
 using AsyncFramePtr = std::shared_ptr<AsyncFrame>;

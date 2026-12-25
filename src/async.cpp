@@ -106,7 +106,7 @@ class BlockingAsyncScheduler final : public AsyncScheduler {
                     core_.clear_suspend_state(frame);
                     (void)ready.resume();
                 } catch (...) {
-                    // Only a coroutine built without exceptions lets one escape.
+                    // A coroutine built without exceptions, or a foreign one, can let one escape.
                     escaped = std::current_exception();
                     return BlockingAsyncStatus::Completed;
                 }
@@ -242,10 +242,14 @@ void resume_async_frame(AsyncFrame &frame) {
         frame.resume_claimed();
     } catch (...) {
         // Native calls and returns switch coroutines without returning here, so
-        // the frame that threw may be a child or the parent of the resumed one.
-        auto *thrower = current_async_frame();
-        thrower->abandon();
-        keep_reachable(thrower->address());
+        // the frame that ran last may be a child or the parent of the resumed one.
+        // If it catches its own exceptions, a foreign coroutine that it awaits threw,
+        // and it can be destroyed where it is suspended. Otherwise it may have thrown
+        // itself, or own a foreign coroutine whose suspension point is stale.
+        if (auto *last = current_async_frame(); !last->catches_exceptions()) {
+            last->abandon();
+            keep_reachable(last->address());
+        }
         throw;
     }
 }

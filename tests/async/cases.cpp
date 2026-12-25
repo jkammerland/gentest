@@ -1,5 +1,7 @@
 #include "cases.hpp"
 
+#include "support/foreign_task.hpp"
+
 namespace async {
 
 gentest::awaitable<void> wait_for_child_pass() {
@@ -441,6 +443,41 @@ gentest::awaitable<void> fail_fast_cancel_late_worker_pending() {
 namespace async {
 
 void fail_fast_cancel_late_worker_sync_failure() { EXPECT_TRUE(false, "fail-fast sync failure should cancel the pending case"); }
+
+} // namespace async
+
+namespace async {
+
+// The worker takes its first guard while the runner destroys the body, so the
+// runner has already chosen whether the body or its fixture goes first. A worker
+// that runs until tearDown() must find that it has run.
+static gentest::awaitable<void> wait_with_unguarded_worker(const StopsWorkerFixture &fixture) {
+    struct ReportDestruction {
+        std::promise<void> &destroyed;
+        ~ReportDestruction() { destroyed.set_value(); }
+    };
+
+    std::promise<void> destroyed;
+    JoiningThread      worker(std::thread([&fixture, context = gentest::get_current_context(), body_ends = destroyed.get_future()] {
+        body_ends.wait();
+        auto lease = gentest::set_current_context(context);
+        gentest::log(fixture.stopped.load(std::memory_order_acquire) ? "unguarded worker was stopped by its fixture"
+                                                                     : "unguarded worker would wait forever for its fixture");
+    }));
+
+    const ReportDestruction report{destroyed};
+    co_await cancel_never.wait("nothing sets this event");
+}
+
+gentest::awaitable<void> fail_fast_cancel_unguarded_worker_pending(StopsWorkerFixture &fixture) {
+    return wait_with_unguarded_worker(fixture);
+}
+
+} // namespace async
+
+namespace async {
+
+void fail_fast_cancel_unguarded_worker_sync_failure() { EXPECT_TRUE(false, "fail-fast sync failure should cancel the pending case"); }
 
 } // namespace async
 
@@ -1140,6 +1177,12 @@ gentest::awaitable<void> fixture_unresumable_order(CancelOrderFixture &fixture) 
 
 namespace async {
 
+gentest::awaitable<void> fixture_unresumable_unguarded_worker(StopsWorkerFixture &fixture) { return wait_with_unguarded_worker(fixture); }
+
+} // namespace async
+
+namespace async {
+
 gentest::awaitable<void> shared_suite_async_wait(SharedSuiteAsyncFixture &fixture) {
     if (!SharedSuiteAsyncFixture::first) {
         SharedSuiteAsyncFixture::first = &fixture;
@@ -1582,6 +1625,37 @@ gentest::awaitable<void> waiter_lifetime_process_exit_unresumable() {
 
 namespace async {
 
+struct RecordForeignRelease {
+    const char *name;
+    ~RecordForeignRelease() { foreign_rethrow_events.emplace_back(name); }
+};
+
+static test_support::ForeignTask finished_foreign_task() { co_return; }
+
+static test_support::ForeignTask failing_foreign_task() {
+    co_await finished_foreign_task();
+    throw std::runtime_error("failure in a foreign coroutine");
+}
+
+static gentest::awaitable<void> await_failing_foreign_task() {
+    const RecordForeignRelease local{"child local released"};
+    co_await failing_foreign_task();
+}
+
+gentest::awaitable<void> foreign_coroutine_rethrows(ForeignRethrowFixture &) {
+    foreign_rethrow_events.clear();
+    const RecordForeignRelease local{"body local released"};
+    co_await await_failing_foreign_task();
+}
+
+void foreign_coroutine_locals_released_before_teardown() {
+    EXPECT_EQ(foreign_rethrow_events, (std::vector<std::string>{"child local released", "body local released", "fixture torn down"}));
+}
+
+} // namespace async
+
+namespace async {
+
 gentest::awaitable<void> live_direct_async_waits() { co_await live_direct_done.wait("sync case printed"); }
 
 } // namespace async
@@ -1607,6 +1681,27 @@ gentest::awaitable<void> blocked_never_with_late_worker() {
         }
         auto lease = gentest::set_current_context(context);
         gentest::log("late worker logged after its case could not resume");
+    }));
+    co_await cancel_never.wait("nothing sets this event");
+}
+
+} // namespace async
+
+namespace async {
+
+// Each job is a new thread. The system usually gives it the id of the job before it.
+gentest::awaitable<void> blocked_never_with_sequential_workers() {
+    const auto    context = gentest::get_current_context();
+    JoiningThread supervisor(std::thread([context] {
+        while (!context.stop_requested()) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        for (const auto *message : {"first job after the cancellation", "second job after the cancellation"}) {
+            const JoiningThread job(std::thread([&context, message] {
+                auto lease = gentest::set_current_context(context);
+                gentest::log(message);
+            }));
+        }
     }));
     co_await cancel_never.wait("nothing sets this event");
 }

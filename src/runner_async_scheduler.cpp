@@ -185,6 +185,7 @@ auto BatchAsyncScheduler::fail_unresumable(const StopCallback &should_stop, cons
             }
         }
         complete(i);
+        gentest::runner::detail::run_cancel_hooks_for_workers(run.ctxinfo);
         if (after_progress && after_progress()) {
             return true;
         }
@@ -317,7 +318,7 @@ auto BatchAsyncScheduler::resume_one_ready() -> bool {
                 }
                 (void)ready.resume();
             } catch (...) {
-                // Only a coroutine built without exceptions lets one escape.
+                // A coroutine built without exceptions, or a foreign one, can let one escape.
                 escaped = std::current_exception();
             }
             classify_async_exception(run, escaped);
