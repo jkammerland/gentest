@@ -63,6 +63,24 @@ class AsyncStatusRenderer {
         Terminal,
     };
 
+    enum class FinalRedraw {
+        Now,
+        WithResultLine, // The caller passes the returned line to result_line() next.
+    };
+
+    // Removes the rows while other code may write to the terminal directly.
+    // The next redraw after the scope puts them below that output.
+    class DirectOutputScope {
+      public:
+        explicit DirectOutputScope(AsyncStatusRenderer &renderer) : renderer_(renderer) { renderer_.set_rows_hidden(true); }
+        ~DirectOutputScope() { renderer_.set_rows_hidden(false); }
+        DirectOutputScope(const DirectOutputScope &)            = delete;
+        DirectOutputScope &operator=(const DirectOutputScope &) = delete;
+
+      private:
+        AsyncStatusRenderer &renderer_;
+    };
+
     AsyncStatusRenderer(std::ostream &out, Mode mode, bool color_output, AsyncTerminalSizeOverride size_override = {},
                         std::size_t log_tail_limit = 5, MonotonicNow monotonic_now = {});
     AsyncStatusRenderer(const AsyncStatusRenderer &)            = delete;
@@ -78,7 +96,8 @@ class AsyncStatusRenderer {
                                     unsigned line = 0); // NOLINT(bugprone-easily-swappable-parameters)
     void               mark_suspended(std::size_t id, std::string_view detail, std::string_view file = {},
                                       unsigned line = 0); // NOLINT(bugprone-easily-swappable-parameters)
-    auto               mark_final(std::size_t id, AsyncLiveStatus status, std::string_view detail, long long duration_ms) -> std::string;
+    auto               mark_final(std::size_t id, AsyncLiveStatus status, std::string_view detail, long long duration_ms,
+                                  FinalRedraw redraw = FinalRedraw::Now) -> std::string;
     void               update_logs(std::size_t id, std::span<const std::string> recent_logs, std::size_t log_count);
     void               log(std::string_view message);
     void               result_line(std::string_view message);
@@ -104,6 +123,7 @@ class AsyncStatusRenderer {
     MonotonicClock::time_point        last_terminal_refresh_{};
     bool                              has_terminal_refresh_     = false;
     bool                              terminal_refresh_pending_ = false;
+    bool                              rows_hidden_              = false;
     mutable std::mutex                mtx_;
     std::vector<AsyncLiveRowSnapshot> rows_;
     std::vector<std::string>          completed_lines_;
@@ -118,6 +138,7 @@ class AsyncStatusRenderer {
     [[nodiscard]] auto location_parts(std::string_view file, unsigned line) -> LocationParts;
     [[nodiscard]] auto ordered_rows_unlocked() const -> std::vector<AsyncLiveRowSnapshot>;
     [[nodiscard]] auto active_lines_for_render(bool hyperlink_locations) const -> std::vector<std::string>;
+    void               set_rows_hidden(bool hidden);
     void               render(bool force_refresh = false);
     void               erase_terminal_block();
     void               draw_terminal_block(const std::vector<std::string> &lines);

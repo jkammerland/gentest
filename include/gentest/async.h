@@ -407,7 +407,7 @@ class yield_awaitable {
         scheduler->yield_at(handle, loc_);
     }
 
-    void await_resume() const { cancellation_.check(); }
+    void await_resume() { cancellation_.finish(); }
 
   private:
     std::source_location          loc_;
@@ -449,7 +449,7 @@ class sleep_awaitable {
         scheduler->schedule_timer(deadline_, token_);
     }
 
-    void await_resume() const { cancellation_.check(); }
+    void await_resume() { cancellation_.finish(); }
 
     ~sleep_awaitable() {
         if (token_) {
@@ -675,7 +675,7 @@ template <typename T = std::any> class event {
 
         auto await_resume() -> T & {
             unregister();
-            cancellation_.check();
+            cancellation_.finish();
             if (!state_ || state_->value == nullptr) {
 #if GENTEST_EXCEPTIONS_ENABLED
                 throw std::runtime_error("gentest::async::event resumed without payload slot");
@@ -833,8 +833,11 @@ struct final_resume_awaiter {
 };
 
 template <typename T> struct AsyncTaskResult {
-    std::optional<T>           value;
-    template <typename U> void return_value(U &&result) { value.emplace(std::forward<U>(result)); }
+    std::optional<T> value;
+    bool             consumed = false;
+
+    // The default argument lets a braced list initialize T, as it does in return.
+    template <typename U = T> void return_value(U &&result) { value.emplace(std::forward<U>(result)); }
 };
 
 template <> struct AsyncTaskResult<void> {
@@ -852,7 +855,7 @@ template <> struct AsyncTaskResult<void> {
 
 } // namespace detail
 
-template <typename T> class awaitable final : public detail::AsyncTask {
+template <typename T> class [[nodiscard]] awaitable final : public detail::AsyncTask {
   public:
     struct promise_type : detail::AsyncTaskResult<T> {
         detail::AsyncFrame               *frame     = nullptr;
@@ -947,6 +950,10 @@ template <typename T> class awaitable final : public detail::AsyncTask {
         if constexpr (!std::is_void_v<T>) {
             if (!handle.promise().value) {
                 detail::async_task_error("gentest::awaitable resumed without return value");
+            }
+            // Moving a trivially copyable value leaves it intact for the next reader.
+            if (std::exchange(handle.promise().consumed, true) && !std::is_trivially_copyable_v<T>) {
+                detail::async_task_error("gentest::awaitable value was already consumed");
             }
             return std::move(*handle.promise().value);
         }

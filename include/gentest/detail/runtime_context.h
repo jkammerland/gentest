@@ -17,6 +17,7 @@
 #include <stop_token>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -101,6 +102,7 @@ struct TestContextInfo {
     std::stop_source                    stop_source{};
     std::atomic<ContextState>           state{ContextState::Closed};
     std::atomic<bool>                   has_failures{false};
+    bool                                admits_first_guards = false; // Guarded by adopted_mtx.
     std::atomic<std::size_t>            adopted_contexts{0};
     std::size_t                         log_count           = 0;
     std::size_t                         recent_log_limit    = 0;
@@ -109,6 +111,9 @@ struct TestContextInfo {
     void                               *log_observer_state  = nullptr;
     TestLogObserverFn                   log_observer        = nullptr;
     std::size_t                         log_observer_id     = 0;
+
+    // Threads that gave their guard back while admits_first_guards was set.
+    std::vector<std::thread::id> released_after_cancel;
 
     std::atomic<bool> runtime_skip_requested{false};
     bool              preserve_skip_reason = false;
@@ -250,6 +255,15 @@ inline void request_context_stop(TestContextInfo &ctx) noexcept {
     notify_context_progress(ctx);
 }
 
+// Call before the stop request that cancels a suspended case. While its frame
+// exists, a worker may still take its first guard, but none after giving one back.
+inline void admit_first_guards(TestContextInfo &ctx) {
+    std::lock_guard<std::mutex> lk(ctx.adopted_mtx);
+    if (ctx.state.load(std::memory_order_acquire) == ContextState::Running) {
+        ctx.admits_first_guards = true;
+    }
+}
+
 inline bool accepts_late_test_operation(const std::shared_ptr<TestContextInfo> &ctx) {
     if (!ctx) {
         return false;
@@ -354,6 +368,27 @@ inline std::string first_recorded_failure(const std::shared_ptr<TestContextInfo>
         return {};
     }
     return ctx->failures.front();
+}
+
+// Every recorded failure in order, then what ended the phase. A failed assertion
+// is already recorded, so its caller passes no cause.
+inline std::string join_recorded_failures(const std::shared_ptr<TestContextInfo> &ctx, std::string_view cause = {}) {
+    std::string text;
+    const auto  append = [&](std::string_view part) {
+        if (part.empty())
+            return;
+        if (!text.empty())
+            text.append("; ");
+        text.append(part);
+    };
+
+    if (ctx) {
+        std::lock_guard<std::mutex> lk(ctx->mtx);
+        for (const auto &failure : ctx->failures)
+            append(failure);
+    }
+    append(cause);
+    return text;
 }
 
 inline void request_runtime_skip(std::string_view reason, TestContextInfo::RuntimeSkipKind kind) {

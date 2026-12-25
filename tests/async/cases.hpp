@@ -73,6 +73,11 @@ inline std::atomic<bool>            fail_fast_cancel_slow_adopted_worker_done{tr
 inline std::atomic<bool>            fail_fast_cancel_slow_adopted_frame_destroyed{true};
 inline std::atomic<bool>            fail_fast_cancel_adopted_skip_worker_started{false};
 inline std::atomic<bool>            fail_fast_cancel_adopted_skip_worker_done{true};
+inline gentest::async::manual_event cancel_never;
+
+inline gentest::async::manual_event live_direct_done;
+inline gentest::async::future<int>  released_future;
+inline gentest::async::manual_event released_event;
 inline bool                         fail_fast_yield_poll_flag = false;
 
 inline gentest::async::manual_event                          group_fence_release;
@@ -487,6 +492,43 @@ struct [[using gentest: fixture(suite)]] BlockingSchedulerAdoptedFixture : gente
     }
 };
 
+// setUp joins an operation that throws with one that never finishes.
+struct [[using gentest: fixture(suite)]] JoinedSetupFixture : gentest::AsyncFixtureSetup {
+    gentest::awaitable<void> setUp() override;
+};
+
+// Each setUp records a failed check before it ends in another way.
+struct [[using gentest: fixture(suite)]] CheckedThenAssertedSetupFixture : gentest::AsyncFixtureSetup {
+    gentest::awaitable<void> setUp() override;
+};
+
+struct [[using gentest: fixture(suite)]] CheckedThenThrownSetupFixture : gentest::AsyncFixtureSetup {
+    gentest::awaitable<void> setUp() override;
+};
+
+struct [[using gentest: fixture(suite)]] CheckedThenStuckSetupFixture : gentest::AsyncFixtureSetup {
+    gentest::awaitable<void> setUp() override;
+};
+
+struct [[using gentest: fixture(suite)]] CheckedThenSkippedSetupFixture : gentest::AsyncFixtureSetup {
+    gentest::awaitable<void> setUp() override;
+};
+
+// setUp can never resume, and the worker it joins asks for a guard only then.
+struct [[using gentest: fixture(suite)]] LateWorkerSetupFixture : gentest::AsyncFixtureSetup {
+    gentest::awaitable<void> setUp() override {
+        const auto    context = gentest::get_current_context();
+        JoiningThread worker(std::thread([context] {
+            while (!context.stop_requested()) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+            auto lease = gentest::set_current_context(context);
+            gentest::log("late worker logged after setUp could not resume");
+        }));
+        co_await cancel_never.wait("nothing sets this event");
+    }
+};
+
 using SharedGlobalAsyncHandle   = std::shared_ptr<SharedGlobalAsyncFixture>;
 using SharedGlobalAsyncRawAlias = SharedGlobalAsyncFixture *;
 
@@ -597,6 +639,21 @@ struct LocalAsyncFailingUnresumableTeardownFixture : gentest::AsyncFixtureTearDo
     }
 };
 
+struct CancelOrderFixture : gentest::FixtureTearDown {
+    bool torn_down = false;
+
+    void tearDown() override { torn_down = true; }
+};
+
+// A body local, such as a subscription, that still uses its fixture when destroyed.
+struct UsesFixtureUntilDestroyed {
+    CancelOrderFixture &fixture;
+
+    ~UsesFixtureUntilDestroyed() {
+        (void)std::fputs(fixture.torn_down ? "canceled body local outlived its fixture\n" : "canceled body local released first\n", stderr);
+    }
+};
+
 [[using gentest: test("batch/server")]]
 gentest::awaitable<void> server();
 
@@ -662,6 +719,18 @@ gentest::awaitable<void> fail_fast_cancel_adopted_local_fixture_pending(FailFast
 
 [[using gentest: test("fail_fast_cancel_adopted_local_fixture/01_sync_failure")]]
 void fail_fast_cancel_adopted_local_fixture_sync_failure();
+
+[[using gentest: test("fail_fast_cancel_order/00_pending")]]
+gentest::awaitable<void> fail_fast_cancel_order_pending(CancelOrderFixture &fixture);
+
+[[using gentest: test("fail_fast_cancel_order/01_sync_failure")]]
+void fail_fast_cancel_order_sync_failure();
+
+[[using gentest: test("fail_fast_cancel_late_worker/00_pending")]]
+gentest::awaitable<void> fail_fast_cancel_late_worker_pending();
+
+[[using gentest: test("fail_fast_cancel_late_worker/01_sync_failure")]]
+void fail_fast_cancel_late_worker_sync_failure();
 
 [[using gentest: test("fail_fast_cancel_slow_adopted/00_pending_needs_resume")]]
 gentest::awaitable<void> fail_fast_cancel_slow_adopted_pending_needs_resume();
@@ -812,6 +881,27 @@ gentest::awaitable<void> local_async_teardown_preserves_primary_failure(LocalAsy
 gentest::awaitable<void> local_async_unresumable_reports_teardown(LocalAsyncFailingUnresumableTeardownFixture &,
                                                                   const DefaultProbe &arg = DefaultProbe{17});
 
+[[using gentest: test("fixture/joined_setup")]]
+void joined_setup(JoinedSetupFixture &);
+
+[[using gentest: test("fixture/checked_setup/00_asserted")]]
+void checked_then_asserted_setup(CheckedThenAssertedSetupFixture &);
+
+[[using gentest: test("fixture/checked_setup/01_thrown")]]
+void checked_then_thrown_setup(CheckedThenThrownSetupFixture &);
+
+[[using gentest: test("fixture/checked_setup/02_stuck")]]
+void checked_then_stuck_setup(CheckedThenStuckSetupFixture &);
+
+[[using gentest: test("fixture/checked_setup/03_skipped")]]
+void checked_then_skipped_setup(CheckedThenSkippedSetupFixture &);
+
+[[using gentest: test("fixture/late_worker_setup")]]
+void late_worker_setup(LateWorkerSetupFixture &);
+
+[[using gentest: test("fixture/unresumable_order/00_never")]]
+gentest::awaitable<void> fixture_unresumable_order(CancelOrderFixture &fixture);
+
 [[using gentest: test("fixture/shared_suite/00_async_wait")]]
 gentest::awaitable<void> shared_suite_async_wait(SharedSuiteAsyncFixture &fixture);
 
@@ -913,6 +1003,36 @@ gentest::awaitable<void> outcome_skip_after_failure_is_fail_after_suspend();
 
 [[using gentest: test("waiter_lifetime/process_exit_unresumable")]]
 gentest::awaitable<void> waiter_lifetime_process_exit_unresumable();
+
+[[using gentest: test("live_direct/00_async_waits")]]
+gentest::awaitable<void> live_direct_async_waits();
+
+[[using gentest: test("live_direct/01_sync_prints")]]
+void live_direct_sync_prints();
+
+[[using gentest: test("blocked/never_with_late_worker")]]
+gentest::awaitable<void> blocked_never_with_late_worker();
+
+[[using gentest: test("blocked/released_by_destruction/00_owner")]]
+gentest::awaitable<void> blocked_owner_releases_others();
+
+[[using gentest: test("blocked/released_by_destruction/01_promise_waiter")]]
+gentest::awaitable<void> blocked_released_promise_waiter();
+
+[[using gentest: test("blocked/released_by_destruction/02_event_waiter")]]
+gentest::awaitable<void> blocked_released_event_waiter();
+
+[[using gentest: test("blocked/released_by_destruction/03_never")]]
+gentest::awaitable<void> blocked_after_released_cases();
+
+[[using gentest: test("blocked/joined/00_when_all")]]
+gentest::awaitable<void> blocked_when_all_after_exceptions();
+
+[[using gentest: test("blocked/joined/01_when_any")]]
+gentest::awaitable<void> blocked_when_any_after_failure();
+
+[[using gentest: test("blocked/joined/02_already_caught")]]
+gentest::awaitable<void> blocked_after_caught_join_exception();
 
 [[using gentest: test("blocked/never")]]
 gentest::awaitable<void> blocked_never();

@@ -3,6 +3,8 @@
 #include "gentest/runner.h"
 
 #include <cstdio>
+#include <memory>
+#include <string>
 
 namespace regressions::async_local_teardown_noexceptions {
 
@@ -48,5 +50,54 @@ gentest::awaitable<void> interleaved_second_holds_hook(SecondInterleavedFx &);
 gentest::awaitable<void> plain_interleaved_fatal();
 [[using gentest: test("regressions/async_local_fixture_teardown_noexceptions/plain_interleaved/01_fixture_holds_hook")]]
 gentest::awaitable<void> plain_interleaved_fixture_holds_hook(SecondInterleavedFx &);
+
+// Destroyed with its coroutine unless that coroutine is the one that skipped.
+struct NoteDestruction {
+    ~NoteDestruction() {
+        (void)std::fputs("async-noexc-caller-local-destroyed\n", stderr);
+        (void)std::fflush(stderr);
+    }
+};
+struct SkipsInAsyncSetup : gentest::AsyncFixtureSetup {
+    gentest::awaitable<void> setUp() override {
+        const auto reason = std::make_unique<std::string>("skip reason from an async local setUp");
+        co_await gentest::async::yield();
+        gentest::skip(*reason);
+    }
+};
+struct SkipsInSetup : gentest::FixtureSetup {
+    void setUp() override { gentest::skip("skip reason from a synchronous local setUp"); }
+};
+struct [[using gentest: fixture(suite)]] SharedSkipsInAsyncSetup : gentest::AsyncFixtureSetup {
+    gentest::awaitable<void> setUp() override {
+        const auto reason = std::make_unique<std::string>("skip reason from an async shared setUp");
+        co_await gentest::async::yield();
+        gentest::skip(*reason);
+    }
+};
+
+// An exception that leaves a coroutine built without exceptions.
+[[using gentest: test("regressions/async_local_fixture_teardown_noexceptions/skip/before_suspension")]]
+gentest::awaitable<void> skip_before_suspension(LocalFx &);
+[[using gentest: test("regressions/async_local_fixture_teardown_noexceptions/skip/after_yield")]]
+gentest::awaitable<void> skip_after_yield(LocalFx &);
+[[using gentest: test("regressions/async_local_fixture_teardown_noexceptions/skip/after_timer")]]
+gentest::awaitable<void> skip_after_timer(LocalFx &);
+[[using gentest: test("regressions/async_local_fixture_teardown_noexceptions/skip/in_child")]]
+gentest::awaitable<void> skip_in_child(LocalFx &);
+[[using gentest: test("regressions/async_local_fixture_teardown_noexceptions/skip/after_child")]]
+gentest::awaitable<void> skip_after_child(LocalFx &);
+[[using gentest: test("regressions/async_local_fixture_teardown_noexceptions/skip/in_when_all")]]
+gentest::awaitable<void> skip_in_when_all(LocalFx &);
+[[using gentest: test("regressions/async_local_fixture_teardown_noexceptions/skip/in_async_setup")]]
+gentest::awaitable<void> skip_in_async_setup(SkipsInAsyncSetup &);
+[[using gentest: test("regressions/async_local_fixture_teardown_noexceptions/skip/in_setup")]]
+gentest::awaitable<void> skip_in_setup(SkipsInSetup &);
+[[using gentest: test("regressions/async_local_fixture_teardown_noexceptions/escape/std_exception")]]
+gentest::awaitable<void> escaping_std_exception(LocalFx &);
+[[using gentest: test("regressions/async_local_fixture_teardown_noexceptions/escape/unknown_exception")]]
+gentest::awaitable<void> escaping_unknown_exception(LocalFx &);
+[[using gentest: test("regressions/async_local_fixture_teardown_noexceptions/shared_skip/in_async_setup")]]
+void shared_skip_in_async_setup(SharedSkipsInAsyncSetup &);
 
 } // namespace regressions::async_local_teardown_noexceptions

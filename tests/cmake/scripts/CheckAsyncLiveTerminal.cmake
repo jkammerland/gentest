@@ -2,6 +2,7 @@
 #  -DPROG=<path to async live test binary>
 # Optional:
 #  -DARGS=<optional CLI args>
+#  -DEXPECT_SYNC_OUTPUT=1 checks only that a synchronous case's own output survives
 
 if(NOT DEFINED PROG)
   message(FATAL_ERROR "CheckAsyncLiveTerminal.cmake: PROG not set")
@@ -86,6 +87,17 @@ endif()
 
 if(NOT _rc EQUAL 0)
   message(FATAL_ERROR "async live terminal command failed with rc=${_rc}. Output:\n${_all}")
+endif()
+
+# The rows are erased before the case prints, and the next redraw moves nothing up.
+if(DEFINED EXPECT_SYNC_OUTPUT)
+  set(_direct "${_esc}[2Kdirect line 1\ndirect line 2\n${_esc}[?25l[   PASS    ] async/live_direct/01_sync_prints")
+  string(FIND "${_all}" "[ SUSPENDED ] async/live_direct/00_async_waits" _row)
+  string(FIND "${_all}" "${_direct}" _output)
+  if(_row EQUAL -1 OR _output LESS _row)
+    message(FATAL_ERROR "Expected a synchronous case's output to stay above the live rows. Output:\n${_all}")
+  endif()
+  return()
 endif()
 
 foreach(_required IN ITEMS "SUSPENDED" "YIELDED" "RUNNING" "async_live_slow/panel/00_async_waits_for_sync" "async_live_slow/panel/05_waiting_on_driver")

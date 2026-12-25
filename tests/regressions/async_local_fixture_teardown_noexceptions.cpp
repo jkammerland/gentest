@@ -1,5 +1,9 @@
 #include "async_local_fixture_teardown_noexceptions.hpp"
 
+#include "throw_with_exceptions.hpp"
+
+#include <chrono>
+
 using namespace gentest::asserts;
 
 namespace regressions::async_local_teardown_noexceptions {
@@ -43,5 +47,73 @@ gentest::awaitable<void> plain_interleaved_fixture_holds_hook(SecondInterleavedF
     release_plain.set("fixture case released plain fatal case");
     co_await keep_fixture_suspended.wait("fixture case intentionally stays suspended");
 }
+
+gentest::awaitable<void> skip_before_suspension(LocalFx &) {
+    gentest::skip("skip reason before suspension");
+    co_return;
+}
+
+gentest::awaitable<void> skip_after_yield(LocalFx &) {
+    const auto reason = std::make_unique<std::string>("skip reason after a yield");
+    co_await gentest::async::yield();
+    gentest::skip(*reason);
+}
+
+gentest::awaitable<void> skip_after_timer(LocalFx &) {
+    const auto reason = std::make_unique<std::string>("skip reason after a timer");
+    co_await gentest::async::sleep_for(std::chrono::milliseconds(1));
+    gentest::skip(*reason);
+}
+
+namespace {
+gentest::awaitable<void> skipping_child(std::string reason) {
+    co_await gentest::async::yield();
+    gentest::skip(reason);
+}
+
+gentest::awaitable<void> yielding_child() { co_await gentest::async::yield(); }
+} // namespace
+
+gentest::awaitable<void> skip_in_child(LocalFx &) {
+    const NoteDestruction caller;
+    co_await skipping_child("skip reason from a child coroutine that is too long to store inline");
+    gentest::fail("a skipped child returned to its caller");
+}
+
+gentest::awaitable<void> skip_after_child(LocalFx &) {
+    const auto reason = std::make_unique<std::string>("skip reason after a finished child");
+    co_await yielding_child();
+    gentest::skip(*reason);
+}
+
+gentest::awaitable<void> skip_in_when_all(LocalFx &) {
+    const NoteDestruction caller;
+    (void)co_await gentest::async::when_all(skipping_child("skip reason from a joined child that is too long to store inline"),
+                                            yielding_child());
+    gentest::fail("a join returned after a skipped child");
+}
+
+gentest::awaitable<void> skip_in_async_setup(SkipsInAsyncSetup &) {
+    gentest::fail("a skipped async setUp entered the body");
+    co_return;
+}
+
+gentest::awaitable<void> skip_in_setup(SkipsInSetup &) {
+    gentest::fail("a skipped setUp entered the body");
+    co_return;
+}
+
+gentest::awaitable<void> escaping_std_exception(LocalFx &) {
+    const auto message = std::make_unique<std::string>("exception from code built with exceptions");
+    co_await gentest::async::yield();
+    throw_runtime_error(*message);
+}
+
+gentest::awaitable<void> escaping_unknown_exception(LocalFx &) {
+    co_await gentest::async::yield();
+    throw_int(42);
+}
+
+void shared_skip_in_async_setup(SharedSkipsInAsyncSetup &) { gentest::fail("a skipped shared setUp entered the case"); }
 
 } // namespace regressions::async_local_teardown_noexceptions

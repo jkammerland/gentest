@@ -461,17 +461,23 @@ gentest_add_cmake_script_test(
         "EXPECT_RC=0"
         "FORBID_SUBSTRING=stale-bench-error-marker")
 
-gentest_add_check_death(
-    NAME regression_shared_fixture_manual_create_expect_throw_reports_throw
+gentest_add_cmake_script_test(
+    NAME regression_shared_fixture_manual_create_expect_throw_reports_both
     PROG $<TARGET_FILE:gentest_regression_shared_fixture_manual_create_expect_throw>
-    REQUIRED_SUBSTRING "manual-create-throw-after-expect"
-    ARGS --run=regressions/shared_fixture_manual_create_expect_throw/member_case --kind=test)
+    SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckNoSubstring.cmake"
+    ARGS --run=regressions/shared_fixture_manual_create_expect_throw/member_case --kind=test
+    DEFINES
+        "EXPECT_RC=1"
+        "REQUIRED_SUBSTRINGS=manual-create-expect-before-throw|std::exception: manual-create-throw-after-expect")
 
-gentest_add_check_death(
-    NAME regression_shared_fixture_manual_setup_expect_throw_reports_throw
+gentest_add_cmake_script_test(
+    NAME regression_shared_fixture_manual_setup_expect_throw_reports_both
     PROG $<TARGET_FILE:gentest_regression_shared_fixture_manual_setup_expect_throw>
-    REQUIRED_SUBSTRING "manual-setup-throw-after-expect"
-    ARGS --run=regressions/shared_fixture_manual_setup_expect_throw/member_case --kind=test)
+    SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckNoSubstring.cmake"
+    ARGS --run=regressions/shared_fixture_manual_setup_expect_throw/member_case --kind=test
+    DEFINES
+        "EXPECT_RC=1"
+        "REQUIRED_SUBSTRINGS=manual-setup-expect-before-throw|std::exception: manual-setup-throw-after-expect")
 
 gentest_add_check_counts(
     NAME regression_shared_fixture_manual_create_expect_skip_precedence_blocked
@@ -669,11 +675,14 @@ gentest_add_check_death(
     REQUIRED_SUBSTRING "manual-teardown-assert"
     ARGS --run=regressions/shared_fixture_manual_teardown_assert_exit/smoke --kind=test)
 
-gentest_add_check_death(
-    NAME regression_shared_fixture_manual_teardown_expect_throw_reports_throw
+gentest_add_cmake_script_test(
+    NAME regression_shared_fixture_manual_teardown_expect_throw_reports_both
     PROG $<TARGET_FILE:gentest_regression_shared_fixture_manual_teardown_expect_throw_exit>
-    REQUIRED_SUBSTRING "manual-teardown-throw-after-expect"
-    ARGS --run=regressions/shared_fixture_manual_teardown_expect_throw_exit/smoke --kind=test)
+    SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckNoSubstring.cmake"
+    ARGS --run=regressions/shared_fixture_manual_teardown_expect_throw_exit/smoke --kind=test
+    DEFINES
+        "EXPECT_RC=1"
+        "REQUIRED_SUBSTRINGS=manual-teardown-expect-before-throw|std::exception: manual-teardown-throw-after-expect")
 
 gentest_add_check_death(
     NAME regression_shared_fixture_manual_teardown_skip_exits_nonzero

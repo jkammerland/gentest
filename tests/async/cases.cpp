@@ -391,6 +391,61 @@ void fail_fast_cancel_adopted_local_fixture_sync_failure() {
 
 namespace async {
 
+gentest::awaitable<void> fail_fast_cancel_order_pending(CancelOrderFixture &fixture) {
+    const UsesFixtureUntilDestroyed local{fixture};
+    co_await cancel_never.wait("fail-fast cancels this case");
+}
+
+} // namespace async
+
+namespace async {
+
+void fail_fast_cancel_order_sync_failure() { EXPECT_TRUE(false, "fail-fast sync failure should cancel the pending case"); }
+
+} // namespace async
+
+namespace async {
+
+gentest::awaitable<void> fail_fast_cancel_late_worker_pending() {
+    std::atomic<bool>  first_released{false};
+    std::promise<void> first_started;
+
+    // The first worker's guard is the last one held when the runner cancels.
+    const auto    context = gentest::get_current_context();
+    JoiningThread first(std::thread([&] {
+        {
+            auto lease = gentest::set_current_context(context);
+            first_started.set_value();
+            while (!context.stop_requested()) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+        }
+        first_released.store(true, std::memory_order_release);
+    }));
+
+    // This one asks for its first guard only after that. The body joins it.
+    JoiningThread second(std::thread([&] {
+        while (!first_released.load(std::memory_order_acquire)) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        auto lease = gentest::set_current_context(context);
+        gentest::log("late worker logged during fail-fast cancellation");
+    }));
+
+    first_started.get_future().wait();
+    co_await cancel_never.wait("fail-fast cancels this case");
+}
+
+} // namespace async
+
+namespace async {
+
+void fail_fast_cancel_late_worker_sync_failure() { EXPECT_TRUE(false, "fail-fast sync failure should cancel the pending case"); }
+
+} // namespace async
+
+namespace async {
+
 gentest::awaitable<void> fail_fast_cancel_slow_adopted_pending_needs_resume() {
     fail_fast_cancel_slow_adopted_resume.reset_all();
     fail_fast_cancel_slow_adopted_worker_started.store(false, std::memory_order_release);
@@ -1000,6 +1055,91 @@ gentest::awaitable<void> local_async_unresumable_reports_teardown(LocalAsyncFail
 
 namespace async {
 
+static gentest::awaitable<void> throw_joined(std::string message) {
+    co_await gentest::async::yield();
+    throw std::runtime_error(message);
+}
+
+gentest::awaitable<void> JoinedSetupFixture::setUp() {
+    co_await gentest::async::when_all(throw_joined("joined setup root cause"), cancel_never.wait("nothing finishes setUp"));
+}
+
+} // namespace async
+
+namespace async {
+
+void joined_setup(JoinedSetupFixture &) { gentest::fail("a case ran without its shared fixture"); }
+
+} // namespace async
+
+namespace async {
+
+gentest::awaitable<void> CheckedThenAssertedSetupFixture::setUp() {
+    EXPECT_TRUE(false, "check before the assertion");
+    co_await gentest::async::yield();
+    ASSERT_TRUE(false, "assertion after the check");
+}
+
+gentest::awaitable<void> CheckedThenThrownSetupFixture::setUp() {
+    EXPECT_TRUE(false, "check before the exception");
+    co_await gentest::async::yield();
+    throw std::runtime_error("exception after the check");
+}
+
+gentest::awaitable<void> CheckedThenStuckSetupFixture::setUp() {
+    EXPECT_TRUE(false, "check before the wait");
+    co_await cancel_never.wait("wait after the check");
+}
+
+gentest::awaitable<void> CheckedThenSkippedSetupFixture::setUp() {
+    EXPECT_TRUE(false, "check before the skip");
+    co_await gentest::async::yield();
+    gentest::skip("skip after the check");
+}
+
+} // namespace async
+
+namespace async {
+
+void checked_then_asserted_setup(CheckedThenAssertedSetupFixture &) { gentest::fail("a case ran without its shared fixture"); }
+
+} // namespace async
+
+namespace async {
+
+void checked_then_thrown_setup(CheckedThenThrownSetupFixture &) { gentest::fail("a case ran without its shared fixture"); }
+
+} // namespace async
+
+namespace async {
+
+void checked_then_stuck_setup(CheckedThenStuckSetupFixture &) { gentest::fail("a case ran without its shared fixture"); }
+
+} // namespace async
+
+namespace async {
+
+void checked_then_skipped_setup(CheckedThenSkippedSetupFixture &) { gentest::fail("a case ran without its shared fixture"); }
+
+} // namespace async
+
+namespace async {
+
+void late_worker_setup(LateWorkerSetupFixture &) { gentest::fail("a case ran without its shared fixture"); }
+
+} // namespace async
+
+namespace async {
+
+gentest::awaitable<void> fixture_unresumable_order(CancelOrderFixture &fixture) {
+    const UsesFixtureUntilDestroyed local{fixture};
+    co_await cancel_never.wait("nothing sets this event");
+}
+
+} // namespace async
+
+namespace async {
+
 gentest::awaitable<void> shared_suite_async_wait(SharedSuiteAsyncFixture &fixture) {
     if (!SharedSuiteAsyncFixture::first) {
         SharedSuiteAsyncFixture::first = &fixture;
@@ -1436,6 +1576,108 @@ namespace async {
 gentest::awaitable<void> waiter_lifetime_process_exit_unresumable() {
     process_exit_event.reset_all();
     co_await process_exit_event.wait("exit");
+}
+
+} // namespace async
+
+namespace async {
+
+gentest::awaitable<void> live_direct_async_waits() { co_await live_direct_done.wait("sync case printed"); }
+
+} // namespace async
+
+namespace async {
+
+void live_direct_sync_prints() {
+    (void)std::puts("direct line 1");
+    (void)std::puts("direct line 2");
+    (void)std::fflush(stdout);
+    live_direct_done.set("sync case printed");
+}
+
+} // namespace async
+
+namespace async {
+
+gentest::awaitable<void> blocked_never_with_late_worker() {
+    const auto    context = gentest::get_current_context();
+    JoiningThread worker(std::thread([context] {
+        while (!context.stop_requested()) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        auto lease = gentest::set_current_context(context);
+        gentest::log("late worker logged after its case could not resume");
+    }));
+    co_await cancel_never.wait("nothing sets this event");
+}
+
+} // namespace async
+
+namespace async {
+
+// Destroying this case drops a promise and sets an event that later cases await.
+gentest::awaitable<void> blocked_owner_releases_others() {
+    struct SetOnDestroy {
+        ~SetOnDestroy() { released_event.set("released"); }
+    };
+
+    gentest::async::promise<int> dropped;
+    released_future = dropped.get_future();
+    const SetOnDestroy setter;
+    co_await cancel_never.wait("nothing sets this event");
+}
+
+} // namespace async
+
+namespace async {
+
+gentest::awaitable<void> blocked_released_promise_waiter() { (void)co_await released_future; }
+
+} // namespace async
+
+namespace async {
+
+gentest::awaitable<void> blocked_released_event_waiter() {
+    co_await released_event.wait("released");
+    gentest::log("event waiter resumed after the owner was destroyed");
+}
+
+} // namespace async
+
+namespace async {
+
+gentest::awaitable<void> blocked_after_released_cases() { co_await cancel_never.wait("still never set"); }
+
+} // namespace async
+
+namespace async {
+
+gentest::awaitable<void> blocked_when_all_after_exceptions() {
+    co_await gentest::async::when_all(
+        throw_joined("outer root cause"),
+        gentest::async::when_all(cancel_never.wait("nothing finishes the join"), throw_joined("inner root cause")));
+}
+
+} // namespace async
+
+namespace async {
+
+static gentest::awaitable<void> fail_joined() {
+    gentest::fail("winning failure");
+    co_return;
+}
+
+gentest::awaitable<void> blocked_when_any_after_failure() { co_await gentest::async::when_any(fail_joined(), UnsupportedSuspend{}); }
+
+} // namespace async
+
+namespace async {
+
+gentest::awaitable<void> blocked_after_caught_join_exception() {
+    try {
+        co_await gentest::async::when_all(throw_joined("caught root cause"), gentest::async::yield());
+    } catch (const std::runtime_error &) { gentest::log("the join rethrew"); }
+    co_await cancel_never.wait("nothing sets this event");
 }
 
 } // namespace async

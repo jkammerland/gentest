@@ -11,6 +11,7 @@
 #include <coroutine>
 #include <cstdint>
 #include <cstdlib>
+#include <exception>
 #include <functional>
 #include <memory>
 #include <stop_token>
@@ -29,6 +30,9 @@ GENTEST_RUNTIME_API auto current_async_frame() noexcept -> AsyncFrame *;
 GENTEST_RUNTIME_API auto set_current_async_frame(AsyncFrame *frame) noexcept -> AsyncFrame *;
 GENTEST_RUNTIME_API auto current_async_frame_scope() noexcept -> AsyncFrameScope *;
 GENTEST_RUNTIME_API auto set_current_async_frame_scope(AsyncFrameScope *scope) noexcept -> AsyncFrameScope *;
+
+// Resumes a claimed frame. If an exception escapes, abandons the frame that threw it.
+GENTEST_RUNTIME_API void resume_async_frame(AsyncFrame &frame);
 
 class AsyncFrameContextScope {
   public:
@@ -109,15 +113,25 @@ class AsyncFrame {
         // Suspended locals and stop callbacks still belong to this frame.
         AsyncFrameContextScope context(this);
         cancel();
-        if (handle) {
+        if (handle && !abandoned_) {
             handle.destroy();
         }
+    }
+
+    // An exception can leave a coroutine only when it was built without exceptions.
+    // Its recorded suspension point is then stale, and destroying the frame there
+    // would run the wrong destructors. Its locals stay alive instead.
+    void abandon() noexcept {
+        invalidate();
+        abandoned_ = true;
     }
 
     // Bound by the scheduler, never borrowed from whichever producer thread resumes.
     std::weak_ptr<TestContextInfo> framework_context;
     // Inherited snapshots isolate lexical scopes in concurrently running children.
     std::shared_ptr<DiagnosticContextState> diagnostic_context;
+    // Set when a joined operation threw. A join that never finishes cannot rethrow it.
+    std::exception_ptr held_exception;
 
     [[nodiscard]] auto address() const noexcept -> void * { return handle.address(); }
     [[nodiscard]] auto done() const noexcept -> bool { return !handle || completed_; }
@@ -230,6 +244,7 @@ class AsyncFrame {
     std::uint64_t                                              generation_     = 0;
     bool                                                       canceled_       = false;
     bool                                                       completed_      = false;
+    bool                                                       abandoned_      = false;
     bool                                                       waiter_claimed_ = false;
     bool                                                       stop_bound_     = false;
     std::stop_source                                           stop_;
@@ -340,7 +355,7 @@ struct AsyncReadyEntry {
         if (frame->is_canceled() || frame->done()) {
             return false;
         }
-        frame->resume_claimed();
+        resume_async_frame(*frame);
         return true;
     }
 };

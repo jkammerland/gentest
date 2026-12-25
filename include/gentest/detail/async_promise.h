@@ -406,7 +406,7 @@ template <typename T> class future {
 
         awaitable(awaitable &&other) noexcept
             : state_(std::move(other.state_)), reason_(std::move(other.reason_)), loc_(other.loc_),
-              wait_state_(std::move(other.wait_state_)), registered_(std::exchange(other.registered_, false)),
+              wait_state_(std::move(other.wait_state_)), registered_(std::exchange(other.registered_, false)), direct_(other.direct_),
               cancellation_(std::move(other.cancellation_)) {}
 
         awaitable &operator=(awaitable &&) noexcept = delete;
@@ -420,10 +420,15 @@ template <typename T> class future {
             return state_->is_ready();
         }
 
-        void await_suspend(std::coroutine_handle<> handle) {
+        // co_await on the future itself has no wait() call to record a location.
+        // The awaiting expression supplies it here, or the enclosing composition.
+        void await_suspend(std::coroutine_handle<> handle, const std::source_location &loc = std::source_location::current()) {
             auto *scheduler = detail::current_async_scheduler();
             if (!scheduler) {
                 std::abort();
+            }
+            if (direct_) {
+                loc_ = loc;
             }
             scheduler->suspension_point(handle, SuspensionKind::future, loc_);
             scheduler->begin_wait(handle);
@@ -439,7 +444,7 @@ template <typename T> class future {
 
         [[nodiscard]] auto await_resume() -> T {
             unregister();
-            cancellation_.check();
+            cancellation_.finish();
             return state_->take_value();
         }
 
@@ -452,11 +457,14 @@ template <typename T> class future {
             registered_ = false;
         }
 
+        friend class future<T>;
+
         std::shared_ptr<detail::AsyncPromiseSharedState<T>> state_;
         std::string                                         reason_;
         std::source_location                                loc_;
         std::shared_ptr<detail::AsyncPromiseWaitState>      wait_state_;
         bool                                                registered_ = false;
+        bool                                                direct_     = false;
         detail::AsyncWaitCancellation                       cancellation_;
     };
 
@@ -473,13 +481,19 @@ template <typename T> class future {
         return awaitable{state_, std::move(reason), loc, stop};
     }
 
-    [[nodiscard]] auto operator co_await() & -> awaitable { return wait(); }
-    [[nodiscard]] auto operator co_await() && -> awaitable { return wait(); }
+    [[nodiscard]] auto operator co_await() & -> awaitable { return wait_directly(); }
+    [[nodiscard]] auto operator co_await() && -> awaitable { return wait_directly(); }
 
   private:
     friend class promise<T>;
 
     explicit future(std::shared_ptr<detail::AsyncPromiseSharedState<T>> state) : state_(std::move(state)) {}
+
+    auto wait_directly() -> awaitable {
+        auto result    = wait();
+        result.direct_ = true;
+        return result;
+    }
 
     void ensure_state() const {
         if (!state_) {
@@ -604,7 +618,7 @@ template <> class future<void> {
 
         awaitable(awaitable &&other) noexcept
             : state_(std::move(other.state_)), reason_(std::move(other.reason_)), loc_(other.loc_),
-              wait_state_(std::move(other.wait_state_)), registered_(std::exchange(other.registered_, false)),
+              wait_state_(std::move(other.wait_state_)), registered_(std::exchange(other.registered_, false)), direct_(other.direct_),
               cancellation_(std::move(other.cancellation_)) {}
 
         awaitable &operator=(awaitable &&) noexcept = delete;
@@ -618,10 +632,15 @@ template <> class future<void> {
             return state_->is_ready();
         }
 
-        void await_suspend(std::coroutine_handle<> handle) {
+        // co_await on the future itself has no wait() call to record a location.
+        // The awaiting expression supplies it here, or the enclosing composition.
+        void await_suspend(std::coroutine_handle<> handle, const std::source_location &loc = std::source_location::current()) {
             auto *scheduler = detail::current_async_scheduler();
             if (!scheduler) {
                 std::abort();
+            }
+            if (direct_) {
+                loc_ = loc;
             }
             scheduler->suspension_point(handle, SuspensionKind::future, loc_);
             scheduler->begin_wait(handle);
@@ -637,7 +656,7 @@ template <> class future<void> {
 
         void await_resume() {
             unregister();
-            cancellation_.check();
+            cancellation_.finish();
             state_->take_value();
         }
 
@@ -650,11 +669,14 @@ template <> class future<void> {
             registered_ = false;
         }
 
+        friend class future<void>;
+
         std::shared_ptr<detail::AsyncPromiseSharedState<void>> state_;
         std::string                                            reason_;
         std::source_location                                   loc_;
         std::shared_ptr<detail::AsyncPromiseWaitState>         wait_state_;
         bool                                                   registered_ = false;
+        bool                                                   direct_     = false;
         detail::AsyncWaitCancellation                          cancellation_;
     };
 
@@ -673,13 +695,19 @@ template <> class future<void> {
         return awaitable{state_, std::move(reason), loc, stop};
     }
 
-    [[nodiscard]] auto operator co_await() & -> awaitable { return wait(); }
-    [[nodiscard]] auto operator co_await() && -> awaitable { return wait(); }
+    [[nodiscard]] auto operator co_await() & -> awaitable { return wait_directly(); }
+    [[nodiscard]] auto operator co_await() && -> awaitable { return wait_directly(); }
 
   private:
     friend class promise<void>;
 
     explicit future(std::shared_ptr<detail::AsyncPromiseSharedState<void>> state) : state_(std::move(state)) {}
+
+    auto wait_directly() -> awaitable {
+        auto result    = wait();
+        result.direct_ = true;
+        return result;
+    }
 
     void ensure_state() const {
         if (!state_) {

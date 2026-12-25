@@ -218,6 +218,103 @@ gentest_add_cmake_script_test(
         "FORBID_SUBSTRINGS=fail-fast canceled adopted async local fixture without teardown|fail-fast canceled adopted async local fixture destroyed without teardown|fail-fast canceled adopted async frame was not destroyed after adopted release|fail-fast cancellation resumed adopted local fixture case")
 
 gentest_add_cmake_script_test(
+    NAME async_fail_fast_cancel_releases_body_before_teardown
+    PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
+    SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckNoSubstring.cmake"
+    ARGS --filter=async/fail_fast_cancel_order/* --kind=test --fail-fast --no-color
+    DEFINES
+        "EXPECT_RC=1"
+        "REQUIRED_SUBSTRINGS=[ FAIL ] async/fail_fast_cancel_order/01_sync_failure|canceled body local released first"
+        "FORBID_SUBSTRING=canceled body local outlived its fixture")
+
+gentest_add_cmake_script_test(
+    NAME async_unresumable_releases_body_before_teardown
+    PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
+    SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckNoSubstring.cmake"
+    ARGS --filter=async/fixture/unresumable_order/* --kind=test --no-color
+    DEFINES
+        "EXPECT_RC=1"
+        "REQUIRED_SUBSTRINGS=[ FAIL ] async/fixture/unresumable_order/00_never|cannot resume async test|canceled body local released first"
+        "FORBID_SUBSTRING=canceled body local outlived its fixture")
+
+gentest_add_cmake_script_test(
+    NAME async_fail_fast_cancel_admits_late_worker
+    PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
+    SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckNoSubstring.cmake"
+    ARGS --filter=async/fail_fast_cancel_late_worker/* --kind=test --fail-fast --no-color
+    DEFINES
+        "EXPECT_RC=1"
+        "REQUIRED_SUBSTRINGS=[ FAIL ] async/fail_fast_cancel_late_worker/01_sync_failure|late worker logged during fail-fast cancellation"
+        "FORBID_SUBSTRING=without an active test context")
+
+gentest_add_cmake_script_test(
+    NAME async_unresumable_destruction_resumes_waiting_cases
+    PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
+    SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckNoSubstring.cmake"
+    ARGS --filter=async/blocked/released_by_destruction/* --kind=test --no-color
+    DEFINES
+        "EXPECT_RC=1"
+        "REQUIRED_SUBSTRINGS=Summary: passed 1/4; failed 2; skipped 0; blocked 1|[ BLOCKED ] async/blocked/released_by_destruction/01_promise_waiter|event waiter resumed after the owner was destroyed|async event key 'still never set' was not set")
+
+gentest_add_cmake_script_test(
+    NAME async_unresumable_join_reports_held_exceptions
+    PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
+    SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckNoSubstring.cmake"
+    ARGS --filter=async/blocked/joined/0*_when_* --kind=test --no-color
+    DEFINES
+        "EXPECT_RC=1"
+        "REQUIRED_SUBSTRINGS='nothing finishes the join' was not set; another operation already threw std::exception: outer root cause; another operation already threw std::exception: inner root cause|cannot resume async test|another operation already failed: winning failure")
+
+gentest_add_cmake_script_test(
+    NAME async_unresumable_wait_omits_caught_join_exception
+    PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
+    SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckNoSubstring.cmake"
+    ARGS --run=async/blocked/joined/02_already_caught --kind=test --no-color
+    DEFINES
+        "EXPECT_RC=1"
+        "REQUIRED_SUBSTRINGS=the join rethrew|async event key 'nothing sets this event' was not set"
+        "FORBID_SUBSTRINGS=another operation|caught root cause")
+
+gentest_add_cmake_script_test(
+    NAME async_unresumable_setup_reports_held_exception
+    PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
+    SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckNoSubstring.cmake"
+    ARGS --run=async/fixture/joined_setup --kind=test --no-color
+    DEFINES
+        "EXPECT_RC=1"
+        "REQUIRED_SUBSTRING='nothing finishes setUp' was not set; another operation already threw std::exception: joined setup root cause")
+
+gentest_add_cmake_script_test(
+    NAME async_shared_setup_reports_every_failure
+    PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
+    SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckNoSubstring.cmake"
+    ARGS --filter=async/fixture/checked_setup/* --kind=test --no-color
+    DEFINES
+        "EXPECT_RC=1"
+        "REQUIRED_SUBSTRINGS=blocked 4|check before the assertion|assertion after the check|check before the exception|std::exception: exception after the check|check before the wait|'wait after the check' was not set|check before the skip"
+        "FORBID_SUBSTRINGS=skip after the check|a case ran without its shared fixture")
+
+gentest_add_cmake_script_test(
+    NAME async_unresumable_admits_late_worker
+    PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
+    SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckNoSubstring.cmake"
+    ARGS --run=async/blocked/never_with_late_worker --kind=test --no-color
+    DEFINES
+        "EXPECT_RC=1"
+        "REQUIRED_SUBSTRINGS=[ FAIL ] async/blocked/never_with_late_worker|cannot resume async test|late worker logged after its case could not resume"
+        "FORBID_SUBSTRING=without an active test context")
+
+gentest_add_cmake_script_test(
+    NAME async_unresumable_setup_admits_late_worker
+    PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
+    SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckNoSubstring.cmake"
+    ARGS --run=async/fixture/late_worker_setup --kind=test --no-color
+    DEFINES
+        "EXPECT_RC=1"
+        "REQUIRED_SUBSTRINGS=[ BLOCKED ] async/fixture/late_worker_setup|late worker logged after setUp could not resume"
+        "FORBID_SUBSTRING=without an active test context")
+
+gentest_add_cmake_script_test(
     NAME async_fail_fast_cancel_slow_adopted_waits_for_release
     PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
     SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckNoSubstring.cmake"
@@ -375,6 +472,13 @@ gentest_add_cmake_script_test(
     DEFINES "EXPECT_TEARDOWN_LOG=unresumable teardown log")
 
 gentest_add_cmake_script_test(
+    NAME async_live_keeps_sync_output
+    PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
+    SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckAsyncLiveTerminal.cmake"
+    ARGS --filter=async/live_direct/* --kind=test --no-color
+    DEFINES "EXPECT_SYNC_OUTPUT=1")
+
+gentest_add_cmake_script_test(
     NAME async_live_slow_terminal_rendering
     PROG $<TARGET_FILE:${PROJECT_NAME}_async_live_slow_tests>
     SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckAsyncLiveTerminal.cmake"
@@ -496,7 +600,7 @@ gentest_add_check_counts(
     NAME async_inventory
     PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
     LIST
-    CASES 106
+    CASES 127
     ARGS --kind=test)
 
 gentest_add_cmake_script_test(

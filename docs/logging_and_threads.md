@@ -94,7 +94,9 @@ the same way.
 Work that can outlive the case body, such as a thread owned by a suite fixture,
 can watch `context.stop_requested()` or `context.stop_token()` and finish
 early. The runner also requests stop when it cancels an async case, for example
-after a failure under `--fail-fast`.
+after a failure under `--fail-fast`. A worker that hasn't taken a guard when its
+suspended case is canceled can still take one until the coroutine is destroyed,
+so join such workers in the case body.
 
 > [!WARNING]
 > If a worker never destroys its guard, for example a detached or stuck thread,
@@ -110,7 +112,37 @@ before the callback returns.
 In an [async case](async.md), gentest sets the context for the case's own
 coroutines and for results delivered through a continuation. Use a guard on
 worker threads that log or publish progress. While a worker holds a guard,
-gentest waits for it instead of reporting that the case can't resume.
+gentest waits for it instead of reporting that the case can't resume. Start
+waiting only once the worker has its guard:
+
+```cpp
+#include "gentest/async.h"
+#include "gentest/test.h"
+
+#include <future>
+#include <latch>
+
+[[gentest::test]]
+inline gentest::awaitable<> reply_arrives() {
+    gentest::async::manual_event replied;
+    std::latch                   has_guard{1};
+
+    // The future joins the worker when the coroutine is destroyed.
+    auto worker = std::async(std::launch::async, [&, context = gentest::current_context()] {
+        auto guard = gentest::use_context(context);
+        has_guard.count_down();
+        gentest::log("sending the reply");
+        replied.set("reply");
+    });
+
+    has_guard.wait();
+    co_await replied.wait("reply");
+}
+```
+
+Without the latch, the case usually fails with `cannot resume async test`,
+because the runner sees no worker when the case suspends. For a single result,
+[`make_continuation()`](async.md#adapt-a-callback) needs no guard or latch.
 
 ## Context API
 
@@ -209,6 +241,11 @@ view. `--async-log-tail=N` sets how many lines a row shows (default 5; `0` shows
 none). A finished row keeps only the count, such as `:: 2 log(s)`. Sinks you add
 receive every message. To keep every message in the terminal, turn the live
 view off.
+
+The view redraws its rows in place. While async cases are waiting, use
+`gentest::log()`: text that an async case, a worker thread or a child process
+writes straight to stdout or stderr can be overwritten. A synchronous case can
+print directly, because the rows are hidden while it runs.
 
 The live view runs only with `--output=full` (the default) and
 `--log-output=all`. These environment variables also control it:

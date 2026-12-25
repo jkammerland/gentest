@@ -41,10 +41,21 @@ class AsyncWaitCancellation {
         });
     }
 
-    void check() const {
+    void check() const { report(false); }
+
+    // Ends one wait and reports its cancellation. The callback goes first, so a
+    // late stop request cannot mark a later wait on the same object.
+    void finish() {
+        callback_.reset();
+        const auto cancelled = std::exchange(cancelled_, {});
+        report(cancelled && cancelled->load(std::memory_order_acquire));
+    }
+
+  private:
+    void report(bool cancelled) const {
         const auto *frame   = current_async_frame();
         const bool  stopped = override_ ? override_->stop_requested() : frame && frame->stop_token().stop_requested();
-        if ((cancelled_ && cancelled_->load(std::memory_order_acquire)) || stopped) {
+        if (cancelled || stopped) {
 #if GENTEST_EXCEPTIONS_ENABLED
             throw async::operation_cancelled{};
 #else
@@ -53,7 +64,6 @@ class AsyncWaitCancellation {
         }
     }
 
-  private:
     std::optional<std::stop_token>                             override_;
     std::shared_ptr<std::atomic_bool>                          cancelled_;
     std::unique_ptr<std::stop_callback<std::function<void()>>> callback_;

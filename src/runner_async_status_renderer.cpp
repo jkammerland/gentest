@@ -13,6 +13,7 @@
 #include <indicators/color.hpp>
 #include <indicators/terminal_size.hpp>
 #include <iterator>
+#include <limits>
 #include <mutex>
 #include <ranges>
 
@@ -505,9 +506,6 @@ AsyncStatusRenderer::AsyncStatusRenderer(std::ostream &out, Mode mode, bool colo
     if (!monotonic_now_) {
         monotonic_now_ = [] { return MonotonicClock::now(); };
     }
-    if (mode_ == Mode::Terminal) {
-        *out_ << "\033[?25l" << std::flush;
-    }
 }
 
 AsyncStatusRenderer::~AsyncStatusRenderer() { finish(); }
@@ -595,8 +593,8 @@ void AsyncStatusRenderer::mark_suspended(std::size_t id, std::string_view detail
     render();
 }
 
-auto AsyncStatusRenderer::mark_final(std::size_t id, AsyncLiveStatus status, std::string_view detail, long long duration_ms)
-    -> std::string {
+auto AsyncStatusRenderer::mark_final(std::size_t id, AsyncLiveStatus status, std::string_view detail, long long duration_ms,
+                                     FinalRedraw redraw) -> std::string {
     std::lock_guard<std::mutex> lk(mtx_);
     if (!enabled() || finished_) {
         return {};
@@ -615,7 +613,9 @@ auto AsyncStatusRenderer::mark_final(std::size_t id, AsyncLiveStatus status, std
     row->final        = true;
     completed_lines_.push_back(format_row(*row, color_output_, false, output_width()));
     auto line = completed_lines_.back();
-    render(true);
+    if (redraw == FinalRedraw::Now) {
+        render(true);
+    }
     return line;
 }
 
@@ -737,77 +737,62 @@ auto AsyncStatusRenderer::location_parts(std::string_view file, unsigned line) -
 }
 
 auto AsyncStatusRenderer::active_lines_for_render(bool hyperlink_locations) const -> std::vector<std::string> {
-    const auto ordered = ordered_rows_unlocked();
-    if (ordered.empty()) {
-        return {};
-    }
-
     const std::size_t width      = output_width();
     const std::size_t line_width = mode_ == Mode::Terminal && width > 1 ? width - 1 : width;
-    const std::size_t max_rows   = mode_ == Mode::Terminal ? std::max<std::size_t>(terminal_rows(), 2) - 1 : 0;
 
+    // Later rows win when the terminal is too short. Walk back from the last one
+    // and stop at the first that cannot be seen: a batch can hold thousands.
+    std::size_t remaining =
+        mode_ == Mode::Terminal ? std::max<std::size_t>(terminal_rows(), 2) - 1 : std::numeric_limits<std::size_t>::max();
     std::vector<std::vector<std::string>> blocks;
-    blocks.reserve(ordered.size());
-    for (const auto &row : ordered) {
+    for (const auto &row : std::ranges::reverse_view(rows_)) {
+        if (remaining == 0) {
+            break;
+        }
+        if (row.final) {
+            continue;
+        }
+
+        const auto               log_lines = std::min({row.recent_logs.size(), log_tail_limit_, remaining - 1});
         std::vector<std::string> block;
-        const auto               tail_capacity = log_tail_limit_ == 0 ? 0 : std::min(row.recent_logs.size(), log_tail_limit_);
-        block.reserve(tail_capacity + 1);
-        auto line = format_row(row, color_output_, hyperlink_locations, line_width);
-        trim_trailing_padding(line);
-        block.push_back(std::move(line));
-        if (log_tail_limit_ != 0 && !row.recent_logs.empty()) {
-            const auto first_log = row.recent_logs.size() > log_tail_limit_ ? row.recent_logs.size() - log_tail_limit_ : 0;
-            for (std::size_t i = first_log; i < row.recent_logs.size(); ++i) {
-                auto log_line = format_log_tail_line(row.recent_logs[i], line_width);
-                trim_trailing_padding(log_line);
-                block.push_back(std::move(log_line));
-            }
+        block.reserve(log_lines + 1);
+        block.push_back(format_row(row, color_output_, hyperlink_locations, line_width));
+        for (std::size_t i = row.recent_logs.size() - log_lines; i < row.recent_logs.size(); ++i) {
+            block.push_back(format_log_tail_line(row.recent_logs[i], line_width));
         }
-        if (mode_ == Mode::Terminal && block.size() > max_rows) {
-            std::vector<std::string> clipped;
-            clipped.reserve(max_rows);
-            clipped.push_back(std::move(block.front()));
-            const auto keep_tail = max_rows - 1;
-            if (keep_tail != 0) {
-                clipped.insert(clipped.end(), std::make_move_iterator(block.end() - static_cast<std::ptrdiff_t>(keep_tail)),
-                               std::make_move_iterator(block.end()));
-            }
-            block = std::move(clipped);
-        }
+        remaining -= block.size();
         blocks.push_back(std::move(block));
     }
 
     std::vector<std::string> lines;
-    if (mode_ != Mode::Terminal) {
-        for (auto &block : blocks) {
-            lines.insert(lines.end(), std::make_move_iterator(block.begin()), std::make_move_iterator(block.end()));
+    for (auto &block : std::ranges::reverse_view(blocks)) {
+        for (auto &line : block) {
+            trim_trailing_padding(line);
+            lines.push_back(std::move(line));
         }
-        return lines;
     }
-
-    std::size_t remaining = max_rows;
-    for (auto block = blocks.rbegin(); block != blocks.rend() && remaining != 0; ++block) {
-        std::vector<std::string> visible_block;
-        if (block->size() <= remaining) {
-            visible_block = std::move(*block);
-        } else {
-            visible_block.reserve(remaining);
-            visible_block.push_back(std::move(block->front()));
-            const auto keep_tail = std::min(remaining - 1, block->size() - 1);
-            if (keep_tail != 0) {
-                visible_block.insert(visible_block.end(), std::make_move_iterator(block->end() - static_cast<std::ptrdiff_t>(keep_tail)),
-                                     std::make_move_iterator(block->end()));
-            }
-        }
-        remaining -= visible_block.size();
-        lines.insert(lines.begin(), std::make_move_iterator(visible_block.begin()), std::make_move_iterator(visible_block.end()));
-    }
-
     return lines;
+}
+
+void AsyncStatusRenderer::set_rows_hidden(bool hidden) {
+    std::lock_guard<std::mutex> lk(mtx_);
+    if (!enabled() || finished_ || mode_ != Mode::Terminal) {
+        return;
+    }
+    rows_hidden_ = hidden;
+    if (hidden && visible_lines_ != 0) {
+        erase_terminal_block();
+        out_->flush();
+        terminal_refresh_pending_ = true;
+    }
 }
 
 void AsyncStatusRenderer::render(bool force_refresh) {
     if (!enabled() || mode_ != Mode::Terminal) {
+        return;
+    }
+    if (rows_hidden_) {
+        terminal_refresh_pending_ = true;
         return;
     }
     if (!force_refresh && has_terminal_refresh_ && monotonic_now_() - last_terminal_refresh_ < kTerminalRefreshInterval) {
@@ -853,7 +838,9 @@ void AsyncStatusRenderer::redraw_terminal(std::string_view message, bool has_mes
         return;
     }
 
-    const auto lines = active_lines_for_render(true);
+    // Hide the cursor only while drawing. An interrupted run has no chance to show it again.
+    const auto lines = rows_hidden_ ? std::vector<std::string>{} : active_lines_for_render(true);
+    *out_ << "\033[?25l";
     erase_terminal_block();
     if (has_message) {
         if (color_output_) {
@@ -866,10 +853,11 @@ void AsyncStatusRenderer::redraw_terminal(std::string_view message, bool has_mes
         *out_ << line << '\n';
     }
     draw_terminal_block(lines);
+    *out_ << "\033[?25h";
     out_->flush();
     last_terminal_refresh_    = monotonic_now_();
     has_terminal_refresh_     = true;
-    terminal_refresh_pending_ = false;
+    terminal_refresh_pending_ = rows_hidden_;
 }
 
 void AsyncStatusRenderer::restore_terminal() {

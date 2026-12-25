@@ -137,6 +137,10 @@ class AsyncCompositionState : public std::enable_shared_from_this<AsyncCompositi
     }
 
     auto ready() -> bool {
+        // An empty join has no input or result to hand over.
+        if (consumed_ && count != 0) {
+            async_contract_violation("gentest::async composition was already awaited; create a new one for each co_await");
+        }
         if constexpr (timed) {
             if (input_ready<0>()) {
                 selection_ = Selection::Ready;
@@ -237,6 +241,7 @@ class AsyncCompositionState : public std::enable_shared_from_this<AsyncCompositi
                 if (!preserve_reference) {
                     state.release_inputs();
                 }
+                state.consumed_ |= state.started_;
             }
         } release{*this};
 
@@ -303,17 +308,25 @@ class AsyncCompositionState : public std::enable_shared_from_this<AsyncCompositi
                     });
             }
             auto &awaiter = std::get<Index>(state_.inputs_)->awaiter();
-            using Suspend = decltype(awaiter.await_suspend(handle));
+            auto  suspend = [&]() -> decltype(auto) {
+                // Without this location a directly joined future would report this file.
+                if constexpr (requires { awaiter.await_suspend(handle, state_.loc_); }) {
+                    return awaiter.await_suspend(handle, state_.loc_);
+                } else {
+                    return awaiter.await_suspend(handle);
+                }
+            };
+            using Suspend = decltype(suspend());
             if constexpr (std::is_void_v<Suspend>) {
-                awaiter.await_suspend(handle);
+                suspend();
                 return std::noop_coroutine();
             } else if constexpr (std::same_as<Suspend, bool>) {
-                if (awaiter.await_suspend(handle)) {
+                if (suspend()) {
                     return std::noop_coroutine();
                 }
                 return handle;
             } else {
-                return awaiter.await_suspend(handle);
+                return suspend();
             }
         }
 
@@ -405,7 +418,7 @@ class AsyncCompositionState : public std::enable_shared_from_this<AsyncCompositi
             if (selection_ == Selection::None) {
                 selection_ = Selection::Ready;
                 winner_    = Index;
-                exception_ = errors_[Index];
+                hold_exception(Index);
                 stop_.request_stop();
             }
         } else if constexpr (timed) {
@@ -419,11 +432,17 @@ class AsyncCompositionState : public std::enable_shared_from_this<AsyncCompositi
             // deadline. A second queued timer receipt cannot claim its frame.
             timer_->post();
         } else if (errors_[Index] && !exception_) {
-            exception_ = errors_[Index];
+            hold_exception(Index);
         }
 
         --remaining_;
         publish_join();
+    }
+
+    // Rethrown after the join. Until then the runner can only find it on the frame.
+    void hold_exception(std::size_t index) noexcept {
+        exception_                               = errors_[index];
+        adapters_[index].frame()->held_exception = exception_;
     }
 
     void observe_completion(AsyncResumeReason reason, AsyncTimePoint admitted) noexcept {
@@ -513,6 +532,7 @@ class AsyncCompositionState : public std::enable_shared_from_this<AsyncCompositi
 
     void release_inputs() noexcept {
         std::apply([](auto &...input) { (input.reset(), ...); }, inputs_);
+        consumed_ = true;
     }
 
     std::tuple<std::unique_ptr<AsyncCompositionInput<Input>>...> inputs_;
@@ -531,6 +551,7 @@ class AsyncCompositionState : public std::enable_shared_from_this<AsyncCompositi
     std::size_t                                                  winner_    = 0;
     Selection                                                    selection_ = Selection::None;
     bool                                                         started_   = false;
+    bool                                                         consumed_  = false;
 };
 
 template <AsyncCompositionKind Kind, typename Clock, typename... Input> class AsyncCompositionAwaitable {

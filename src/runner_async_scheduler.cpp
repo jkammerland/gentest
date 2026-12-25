@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <exception>
 #include <filesystem>
 #include <fmt/format.h>
 #include <iterator>
@@ -148,10 +149,15 @@ void BatchAsyncScheduler::cancel_owner(std::size_t owner) {
 }
 
 auto BatchAsyncScheduler::finish_unresumable(const StopCallback &should_stop, const ProgressCallback &after_progress) -> bool {
-    if (drain_ready_and_adopted_work(should_stop, after_progress)) {
-        return true;
-    }
+    do {
+        if (drain_ready_and_adopted_work(should_stop, after_progress) || fail_unresumable(should_stop, after_progress)) {
+            return true;
+        }
+    } while (core_.has_ready());
+    return false;
+}
 
+auto BatchAsyncScheduler::fail_unresumable(const StopCallback &should_stop, const ProgressCallback &after_progress) -> bool {
     // Completing a suspended run can mutate the active set during this pass.
     const std::vector<std::size_t> remaining(active_.begin(), active_.end());
     for (const auto i : remaining) {
@@ -168,6 +174,7 @@ auto BatchAsyncScheduler::finish_unresumable(const StopCallback &should_stop, co
         run.exception        = InvokeException::Failure;
         const auto suspended = core_.suspended_state_for(i);
         run.message          = format_cannot_resume_message(suspended);
+        append_held_exceptions(run.message, core_.held_exceptions_for(i));
         {
             gentest::runner::detail::CurrentTestContextScope current_scope(run.ctxinfo);
             finish_manual_body(run);
@@ -176,7 +183,6 @@ auto BatchAsyncScheduler::finish_unresumable(const StopCallback &should_stop, co
             } else {
                 gentest::detail::record_failure(run.message);
             }
-            gentest::detail::run_context_cancel_hooks(run.ctxinfo);
         }
         complete(i);
         if (after_progress && after_progress()) {
@@ -184,6 +190,9 @@ auto BatchAsyncScheduler::finish_unresumable(const StopCallback &should_stop, co
         }
         if (should_stop && should_stop()) {
             return true;
+        }
+        if (core_.has_ready()) {
+            return false;
         }
     }
     return false;
@@ -230,6 +239,10 @@ void BatchAsyncScheduler::complete(std::size_t owner) {
     }
     cancel_owner(owner);
     if (runs_[owner].ctxinfo) {
+        const auto &task = runs_[owner].task;
+        if (task && task->handle() && !task->handle().done()) {
+            gentest::detail::admit_first_guards(*runs_[owner].ctxinfo);
+        }
         gentest::runner::detail::request_active_test_context_stop(runs_[owner].ctxinfo);
     }
     runs_[owner].ready_to_finalize = true;
@@ -296,19 +309,18 @@ auto BatchAsyncScheduler::resume_one_ready() -> bool {
                 renderer_->mark_running(owner);
             }
             core_.clear_suspend_state(frame);
+            std::exception_ptr escaped;
             try {
                 if (run.manual_body == ManualBodyState::Pending) {
                     gentest::detail::notify_case_body_start();
                     run.manual_body = ManualBodyState::Active;
                 }
                 (void)ready.resume();
-            } catch (const std::exception &e) {
-                run.exception = InvokeException::StdException;
-                run.message   = fmt::format("std::exception: {}", e.what());
             } catch (...) {
-                run.exception = InvokeException::Unknown;
-                run.message   = "unknown exception";
+                // Only a coroutine built without exceptions lets one escape.
+                escaped = std::current_exception();
             }
+            classify_async_exception(run, escaped);
         }
 
         if (run_is_complete(owner)) {

@@ -27,7 +27,9 @@ namespace {
 
 // Fail-fast can retire a suspended frame without reporting a case result.
 // Its own failures still decide retention after the last fixture is gone.
-void finish_canceled_directories(gentest::detail::TestContextInfo &ctx) {
+void finish_canceled_directories(AsyncStatusRenderer &renderer, gentest::detail::TestContextInfo &ctx) {
+    const AsyncStatusRenderer::DirectOutputScope direct_output(renderer);
+
     const bool failed = ctx.has_failures.load(std::memory_order_acquire);
     for (const auto &issue : gentest::detail::finishTemporaryDirectories(ctx.temporary_directories, failed, ctx.display_name))
         fmt::print(stderr, "gentest: {}: {}\n", ctx.display_name, issue);
@@ -185,7 +187,8 @@ bool run_tests_async_batch(TestRunContext &state, std::span<const gentest::Case>
         auto      &run = async_runs[run_index];
         CaseResult rr  = finish_invoke_result(final_state, cases[run.case_index], inv, counters);
         if (renderer.enabled()) {
-            auto line = renderer.mark_final(run_index, async_live_status_for(rr), async_live_detail_for(rr), duration_ms(rr.time_s));
+            auto line = renderer.mark_final(run_index, async_live_status_for(rr), async_live_detail_for(rr), duration_ms(rr.time_s),
+                                            AsyncStatusRenderer::FinalRedraw::WithResultLine);
             if (line.empty()) {
                 line = deferred_case_line(cases[run.case_index].name, rr, final_state.color_output);
             }
@@ -270,11 +273,7 @@ bool run_tests_async_batch(TestRunContext &state, std::span<const gentest::Case>
             if (!deferred.task) {
                 continue;
             }
-            gentest::detail::wait_for_adopted_contexts(deferred.ctx);
-            {
-                gentest::runner::detail::CurrentTestContextScope current_scope(deferred.ctx);
-                deferred.task.reset();
-            }
+            gentest::runner::detail::retire_async_task(deferred.ctx, deferred.task);
             if (deferred.ctx) {
                 gentest::detail::close_context_to_late_operations(*deferred.ctx);
                 gentest::detail::finish_framework_case(*deferred.ctx);
@@ -282,7 +281,7 @@ bool run_tests_async_batch(TestRunContext &state, std::span<const gentest::Case>
             if (deferred.record_result_on_cleanup) {
                 record_canceled_completed_result(deferred);
             } else if (deferred.ctx) {
-                finish_canceled_directories(*deferred.ctx);
+                finish_canceled_directories(renderer, *deferred.ctx);
             }
         }
         deferred_canceled_tasks.clear();
@@ -297,6 +296,7 @@ bool run_tests_async_batch(TestRunContext &state, std::span<const gentest::Case>
                 continue;
             }
             if (has_adopted_work(run)) {
+                gentest::runner::detail::run_cancel_hooks_for_workers(run.ctxinfo);
                 if (!fail_fast || !async_run_needs_fail_fast_cleanup(run)) {
                     continue;
                 }
@@ -423,13 +423,10 @@ bool run_tests_async_batch(TestRunContext &state, std::span<const gentest::Case>
                                                                        .run_index                = run_index,
                                                                        .record_result_on_cleanup = run.ready_to_finalize});
             } else {
-                {
-                    gentest::runner::detail::CurrentTestContextScope current_scope(run.ctxinfo);
-                    run.task.reset();
-                }
+                gentest::runner::detail::retire_async_task(run.ctxinfo, run.task);
                 gentest::detail::close_context_to_late_operations(*run.ctxinfo);
                 gentest::detail::finish_framework_case(*run.ctxinfo);
-                finish_canceled_directories(*run.ctxinfo);
+                finish_canceled_directories(renderer, *run.ctxinfo);
             }
             run.finalized = true;
         }
@@ -477,7 +474,11 @@ bool run_tests_async_batch(TestRunContext &state, std::span<const gentest::Case>
             return pump_async();
         }
         if (renderer.enabled()) {
-            CaseResult rr = execute_one(final_state, test, ctx, counters);
+            // This case runs to completion here and may print, so no live row can stay below its output.
+            CaseResult rr = [&] {
+                const AsyncStatusRenderer::DirectOutputScope direct_output(renderer);
+                return execute_one(final_state, test, ctx, counters);
+            }();
             renderer.result_line(deferred_case_line(test.name, rr, final_state.color_output));
             log_async_details(renderer, rr);
             if (state.acc) {

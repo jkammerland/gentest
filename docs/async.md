@@ -38,13 +38,21 @@ inline auto yield_and_return() -> awaitable<> {
 
 In [this example](../examples/async/01_awaitables.hpp), `yield()` gives
 other ready tests a turn. Awaiting `answer()` starts it and returns its
-value or rethrows its exception. Gentest discards the test's own return value.
+value or rethrows its exception. Without `co_await` it never runs, which
+compilers report as a discarded result. Gentest discards the test's own return value.
+
+`co_return` accepts a braced list. Unlike `return`, it also calls explicit
+constructors: `co_return 5;` in an `awaitable<std::vector<int>>` returns five zeros.
 
 To pause without blocking other tests, use `sleep_for()` for a duration or
 `sleep_until()` for a deadline on `std::chrono::steady_clock`.
 
-Await a result from one coroutine at a time, within the same test. For a
-library that delivers results through callbacks, [adapt the callback](#adapt-a-callback).
+Await a result from one coroutine at a time, within the same test. An operation
+hands over its result once, so call `answer()`, `wait_for()` or `when_all()` again
+for each `co_await`. Awaiting the same object again throws `std::logic_error` once
+its value has moved out.
+
+For a library that delivers results through callbacks, [adapt the callback](#adapt-a-callback).
 
 ## Run operations concurrently
 
@@ -58,7 +66,9 @@ EXPECT_EQ(left + right, 84);
 `when_all()` starts its operations and waits for every one to finish. The result
 is an owning `std::tuple` in input order, even if completion order differs. A
 void operation contributes `std::monostate`. If an operation throws, the others
-run to completion before the first exception is rethrown.
+run to completion before the first exception is rethrown. If one of them never
+finishes, the case can't resume and its failure names that exception too. A
+`wait_for()` around the join returns only its timeout and drops the exception.
 
 `when_any()` selects the first value or exception, requests stop for the other
 operations, and waits for all of them to finish. It then returns an owning
@@ -120,6 +130,10 @@ wait begins wins even if the deadline has passed.
 The deadline requests cancellation. Gentest still waits for the operation
 to finish, so a slow or unresponsive operation can delay the test.
 
+Canceling destroys nested coroutines recursively. In a Debug build with an 8 MiB
+stack, a suspended chain of about 10,000 of them can overflow it; use a loop for
+work that nests this deeply.
+
 ### Cancel a wait
 
 Cancellation flows through nested coroutines and compositions. Event, future,
@@ -139,7 +153,8 @@ co_await yield(std::stop_token{}); // Cleanup may need an uncancelled wait.
 ```
 
 Use an empty token only for cleanup that must finish after cancellation.
-A cancelled wait leaves the event or future usable.
+A cancelled wait leaves the event or future usable, and you can await the same
+wait again.
 
 In builds without exceptions, use `when_all()` and waits without explicit
 stop tokens. Racing operations, deadlines and token overloads require exceptions.
@@ -223,6 +238,10 @@ workers holding context guards can never resume. It fails with `cannot resume as
 followed by where it is suspended and what it waits for. For example, an event
 that nothing will set fails this way. Use `promise::set_blocked()` when the case
 should end as blocked instead.
+
+These cases fail one at a time, in registration order. If destroying one completes
+another case's wait, for example by dropping a promise, that case resumes. A case
+registered before the one it depends on fails first, so don't rely on this.
 
 Assertions, failures, skips and mock configuration belong to the case's own
 coroutines. A worker thread needs a [test context](logging_and_threads.md)
