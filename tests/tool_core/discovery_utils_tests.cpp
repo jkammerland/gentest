@@ -156,6 +156,16 @@ int main() {
                  "build_binding_rows keeps the literal for a string parameter");
     }
     {
+        const auto set   = make_set("Ts", {R"((int, "std::map<int, long>"))", R"_((R"(raw)"))_"});
+        auto       param = make_param(TemplateParamKind::Type, "Ts", true);
+        t.expect(build_binding_rows(set, param) == std::vector<std::vector<std::string>>{{"int", "std::map<int, long>"}, {R"_(R"(raw)")_"}},
+                 "build_binding_rows uses the text in the quotes in a pack row");
+        param.takes_string_literal = true;
+        t.expect(build_binding_rows(set, param) ==
+                     std::vector<std::vector<std::string>>{{"int", R"("std::map<int, long>")"}, {R"_(R"(raw)")_"}},
+                 "build_binding_rows keeps the literals in a row for a string pack");
+    }
+    {
         const auto rows = build_binding_rows_attr_order(make_set("Attr", {"(int, double)", " value "}));
         t.expect(rows.size() == 2, "build_binding_rows_attr_order keeps row count");
         if (t.expect_size_at_least(rows.size(), 2, "build_binding_rows_attr_order exposes both rows")) {

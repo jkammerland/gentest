@@ -5,6 +5,10 @@
 [PASS] discovery_render_regressions/fixtures/const_local
 [PASS] discovery_render_regressions/fixtures/const_shared
 [PASS] discovery_render_regressions/fixtures/global_type
+[PASS] discovery_render_regressions/macros/compiler_value(DRR_COMPILER + 0)
+[PASS] discovery_render_regressions/macros/compiler_value(DRR_COMPILER)
+[PASS] discovery_render_regressions/macros/local(5)
+[PASS] discovery_render_regressions/macros/negated(- -1, DRR_LABEL)
 [PASS] discovery_render_regressions/macros/stringized
 [PASS] discovery_render_regressions/members/inline_specifier
 [PASS] discovery_render_regressions/members/typed<std::pair<std::string, int>>
@@ -36,6 +40,7 @@
 [PASS] discovery_render_regressions/values/positive_half(-2)
 [PASS] discovery_render_regressions/values/positive_half(1)
 [PASS] discovery_render_regressions/values/positive_half(3)
+[PASS] discovery_render_regressions/values/quoted_pack<int,std::pair<int, long>>
 [PASS] discovery_render_regressions/values/raw_wide(L"a" "\\n")
 [PASS] discovery_render_regressions/values/raw_wide(LR"(a\n)")
 [PASS] discovery_render_regressions/values/wide(-1)

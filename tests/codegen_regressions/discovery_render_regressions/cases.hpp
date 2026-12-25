@@ -9,6 +9,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -160,6 +161,51 @@ DRR_UNIT_TEST inline void annotated_by_macro(SharedByMacro &shared) {
 }
 
 DRR_NAMED_TEST(stringized) {}
+
+// The target compiler expands the macros in a list that a macro writes. Codegen
+// always uses Clang and would see another value.
+#if defined(__clang__)
+#define DRR_COMPILER 1
+#else
+#define DRR_COMPILER 2
+#endif
+#define DRR_LABEL "label"
+struct Label {
+    std::string_view text;
+    Label(const char *value) : text(value) {}
+};
+
+#define DRR_COMPILER_TEST(name, argument)                                                                                                  \
+    [[using gentest: test("macros/" #name), parameters(value, DRR_COMPILER, argument + 0)]] inline void name(int value)
+DRR_COMPILER_TEST(compiler_value, DRR_COMPILER) {
+    if (value != DRR_COMPILER) {
+        throw std::runtime_error("codegen expanded a macro for another compiler");
+    }
+}
+
+#define DRR_ROW_TEST(name, number)                                                                                                         \
+    [[using gentest: test("macros/" #name), parameters_pack((value, label), (-number, DRR_LABEL))]] inline void name(int value, Label label)
+DRR_ROW_TEST(negated, -1) {
+    if (value != 1 || label.text != "label") {
+        throw std::runtime_error("unexpected value from a macro");
+    }
+}
+
+// No such macro exists after this header.
+#define DRR_LOCAL            5
+#define DRR_LOCAL_TEST(name) [[using gentest: test("macros/" #name), parameters(value, DRR_LOCAL)]] inline void name(int value)
+DRR_LOCAL_TEST(local) {
+    if (value != 5) {
+        throw std::runtime_error("unexpected value from a macro");
+    }
+}
+#undef DRR_LOCAL
+
+template <class... Ts>
+[[using gentest: test("values/quoted_pack"), template(Ts, (int, "std::pair<int, long>"))]]
+void quoted_pack() {
+    static_assert(std::is_same_v<std::tuple<Ts...>, std::tuple<int, std::pair<int, long>>>);
+}
 
 // The target's warnings apply to the generated call.
 [[using gentest: test("values/float_axis"), linspace(value, 0.0, 0.2, 3)]]

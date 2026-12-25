@@ -7,6 +7,7 @@ foreach(_gentest_cdr_scenario IN ITEMS
         shell_operator_arguments
         attribute_text_scan
         attribute_macros
+        macro_arguments
         listed_system_header
         global_fixture_type
         numeric_axes
