@@ -306,6 +306,14 @@ gentest_add_cmake_script_test(
     DEFINES
         "SCHEMA=${PROJECT_SOURCE_DIR}/docs/schemas/gentest.artifact_manifest.v1.schema.json")
 
+# Check a manifest that this build wrote, not only the schema text.
+get_target_property(_gentest_schema_manifest gentest_integration_tests GENTEST_CODEGEN_OUTPUTS)
+list(FILTER _gentest_schema_manifest INCLUDE REGEX "\\.artifact_manifest\\.json$")
+add_test(NAME regression_artifact_manifest_schema_accepts_codegen_output
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_artifact_manifest_schema.py"
+        "${PROJECT_SOURCE_DIR}/docs/schemas/gentest.artifact_manifest.v1.schema.json" "${_gentest_schema_manifest}")
+unset(_gentest_schema_manifest)
+
 gentest_add_cmake_script_test(
     NAME regression_mock_manifest_schema_matches_serializer_contract
     NO_EMULATOR

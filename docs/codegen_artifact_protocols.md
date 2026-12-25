@@ -32,6 +32,11 @@ these protocols; to use one of those, see
 The `schema` value is part of the protocol. Codegen rejects a manifest that
 carries any other value.
 
+With `--prune-registrations`, codegen also deletes registration files that it
+wrote earlier and no longer needs. It finds them through `registration_hashes`
+in the previous artifact manifest, which maps each registration file beside the
+manifest to a hash. The CMake integration passes this option.
+
 ## Header registration
 
 For tests declared in headers, generate one registration source per input

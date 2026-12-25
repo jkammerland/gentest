@@ -9,6 +9,13 @@
     "schema": {
       "const": "gentest.artifact_manifest.v1"
     },
+    "registration_hashes": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^[0-9A-F]{64}$"
+      }
+    },
     "sources": {
       "type": "array",
       "items": {
