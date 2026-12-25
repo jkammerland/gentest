@@ -20,22 +20,29 @@
 
 These changes can alter the result of an existing suite:
 
-- A test that ends the process with `std::exit()` fails the run with status 1.
-  `std::exit(0)` used to hide recorded failures and the tests that never ran.
+- A test that ends the process with `std::exit()` fails the run with status 1,
+  and the runner names the test and lists its recorded failures. `std::exit(0)`
+  used to hide those failures and the tests that never ran.
 - [Expectations on methods that a mock does not intercept](docs/mock_generation.md#select-the-method),
   such as inherited non-virtual methods, are errors: `EXPECT_CALL` does not
   compile and `gentest::expect()` fails the test. They used to have no effect.
-- `.with(value)` fails when the parameter type cannot hold the number, such as
-  300 for a `std::uint8_t`.
+- `.with(number)` fails when an integral parameter type would lose bits or a
+  fraction, such as 300 for a `std::uint8_t` or 1.9 for an `int`. A truncated
+  argument used to match.
 - Attributes supplied by a macro register their tests and shared fixtures, and
   so do tests in listed headers that are precompiled or on a system include
   path. These tests were left out without a message.
 - `gentest::awaitable` is `[[nodiscard]]`, so a forgotten `co_await` gives a
   compiler warning.
 - Local objects of a canceled or stuck async test are destroyed before its
-  fixtures are torn down.
+  fixtures are torn down, unless the test has called `gentest::current_context()`.
+  If the test body joins a thread, the body must also stop it. A `tearDown()`
+  that stops the thread now runs too late, and the run hangs.
 - Some test names change: adjacent and raw string literals in names are joined
-  and decoded, and floating-point ranges end at exactly the written value.
+  and decoded, and floating-point ranges end at exactly the written value. In an
+  attribute list written by a macro, a macro for a string or character literal
+  now gives the literal, not the macro's name. Macros that expand to nothing no
+  longer appear in names.
 - Allure keeps dots in program names, so the history of `core.unit` starts
   again and no longer mixes with `core.perf`.
 
@@ -75,7 +82,8 @@ Async tests, processes and watchdogs:
 - Failed shared fixture construction can log during destruction without
   aborting the test binary.
 - In builds without exceptions, `gentest::skip()` in an async test reports its
-  reason. A skip after a suspension no longer uses freed memory.
+  reason. A skip after a suspension no longer uses freed memory, and a skip no
+  longer ends optimized test programs on macOS.
 - A worker that has started but has not yet called `use_context()` no longer
   aborts the run when its test is canceled. Awaiting a consumed operation again
   reports the mistake instead of crashing.
@@ -90,6 +98,12 @@ Async tests, processes and watchdogs:
 - A child stops when its supervisor is killed, also with an unlimited
   descriptor limit. Native notification sinks report a lost monitor and can be
   destroyed after `fork()`.
+- When a Linux watchdog fails, the notification sink in the watched process
+  reports `transport_error` at once. A run that handles the stop request is no
+  longer killed while it waits for the failed monitor.
+- A `NotificationObserver` that falls behind slows the producer down instead of
+  failing the watchdog, so large suites of short tests also pass with an observer
+  attached. The Linux watchdog names the cause when observation fails.
 - The Linux watchdog preserves progress labels when a subject returns to a
   previous label. Process supervision bounds waits by the earliest deadline.
 
@@ -101,8 +115,10 @@ Assertions and mocks:
 - Mocks reject temporary values in `returns_ref()`, support protected virtual
   methods and leave ordinary boolean assertions available.
 - `.with(pointer)` on a smart-pointer parameter compares the pointer instead of
-  taking ownership, which caused a double free. `.returns(text)` copies the text
-  into an owning result right away.
+  taking ownership, which caused a double free. A class with its own `==` for the
+  pointer still uses that comparison.
+- `.with(text)` and `.returns(text)` keep their own copy of the text, so later
+  changes to the caller's buffer have no effect.
 - A test that calls `gentest::skip()` is reported as skipped even if a mock
   still expects calls.
 - Mocks compile for many more classes: `const` by-value parameters, defaults
@@ -117,6 +133,11 @@ Code generation and builds:
 - Integer parameter ranges accept zero with a suffix and preserve numeric
   character values. Integer linspace keeps adjacent large values distinct, and
   integer `geom` and `logspace` are exact for whole-number arguments.
+- In an attribute list written by a macro, a value whose macro is redefined later
+  in the same header uses the definition in effect at the test.
+- Quoted entries in a template parameter pack row, such as
+  `template(Ts, (int, "std::pair<int, long>"))`, name the type or value. They
+  used to generate code that did not compile.
 - `target_precompile_headers()` works on targets with attached codegen.
   Codegen waits for linked libraries, so they can generate headers that the
   tests include.
@@ -132,7 +153,9 @@ Code generation and builds:
 - Suite and global fixtures on class templates, and fixture types without a
   usable name, are reported at the declaration.
 - Bazel keeps repeated two-token flags and finds workspace-relative mock
-  headers. The clang-tidy plugin loads in LLVM release archives.
+  headers.
+- The clang-tidy plugin loads in LLVM release archives and in optimized builds
+  with Homebrew's LLVM. clang-tidy no longer reports findings in generated mocks.
 
 ## 2.5.0 - 2026-12-19
 
