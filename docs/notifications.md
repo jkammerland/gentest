@@ -68,6 +68,10 @@ call `(void)events.allowSilenceFor(8s, "waiting for transfer")` before it
 with `using namespace std::chrono_literals;` in scope. The next progress
 report, including automatic progress, restores the normal timeout.
 
+A `co_await` that suspends reports automatic progress, so it can end an
+allowance requested just before it. To await through a quiet period, use a
+[visitor that skips those suspensions](#framework-events).
+
 An allowance **replaces** the current deadline. If the monitor receives a
 request for eight seconds with two seconds left, the subject has eight
 seconds left. A record received exactly at the deadline is too late.
