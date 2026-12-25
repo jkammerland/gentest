@@ -155,9 +155,14 @@ void restricted_bases() {
     gentest::mock<VaultDoor> mock_vault;
     EXPECT_CALL(mock_vault, open).times(1).returns(4);
     gentest::expect(mock_vault, &Alarm::trigger).times(1).returns(6);
+    EXPECT_CALL(mock_vault, silence).times(1).returns(7);
+    EXPECT_CALL(mock_vault, check).times(1).with(1).returns(8);
+    gentest::expect(mock_vault, &Keypad::operator()).times(1).with(2).returns(9);
     gentest::expect_eq(mock_vault.open(), 4, "public method");
     gentest::expect_eq(alarm_of(mock_vault).trigger(), 6, "pure virtual method of a private base");
-    gentest::expect_eq(alarm_of(mock_vault).silence(), 5, "virtual method of a private base runs the original");
+    gentest::expect_eq(alarm_of(mock_vault).silence(), 7, "virtual method of a private base");
+    gentest::expect_eq(keypad_of(mock_vault).enter(1), 8, "protected method of a private base");
+    gentest::expect_eq(keypad_of(mock_vault)(2), 9, "operator of a private base");
 }
 
 void using_declared_overload() {

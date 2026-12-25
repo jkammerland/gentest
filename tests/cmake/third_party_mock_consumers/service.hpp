@@ -80,4 +80,15 @@ class Gateway : protected Cancellable {
     int                  hops;
 };
 
+struct Journal {
+    virtual ~Journal() = default;
+    virtual int record(int entry) { return entry; }
+};
+
+// The mock overrides the method that Courier inherits privately.
+class Courier : Journal {
+  public:
+    virtual int deliver(int parcel) { return record(parcel); }
+};
+
 } // namespace fixture::third_party

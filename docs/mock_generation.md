@@ -259,7 +259,8 @@ mode; add `.allow_more()` to accept them.
 
 ### Select the method
 
-Use `EXPECT_CALL` for an unambiguous method name, including a protected method.
+Use `EXPECT_CALL` for an unambiguous method name, including a protected method
+or a virtual method of a private base class.
 For example, if `Processor::process()` calls the protected virtual `transform()`,
 set `EXPECT_CALL(processor, transform)` and call `process()` through a
 `Processor &` bound to the mock.
@@ -274,7 +275,8 @@ gentest::expect(logger, static_cast<WriteInt>(&app::Logger::write));
 The cast may omit `noexcept`.
 
 A pointer to a base-class method selects its override in the mock:
-`gentest::expect(logger, &app::Sink::flush)`.
+`gentest::expect(logger, &app::Sink::flush)`. An operator of a private base
+class needs this form.
 
 The mock intercepts virtual methods that are not `final`, including inherited
 ones, and every method that the mocked class itself declares. Other calls run

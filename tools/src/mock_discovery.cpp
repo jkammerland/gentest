@@ -1334,12 +1334,13 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
             return;
         }
 
-        // The mock has to override a pure virtual method even when the target
-        // inherits it privately.
+        // The mock overrides a virtual method that the target inherits privately,
+        // and names it through the base class. A using-declaration for the
+        // target's name does not compile.
         auto access = access_through_target(*definition_record, *method, sema_);
-        if (access == AS_private && method->getAccess() != AS_private && method->isPureVirtual() &&
-            can_name_in_mock(*method->getParent(), ctx, false)) {
+        if (access == AS_private && method->getAccess() != AS_private && can_name_in_mock(*method->getParent(), ctx, false)) {
             access = AS_protected;
+            inaccessible_method_names.push_back(method->getNameAsString());
         }
         if (!is_supported_access(access)) {
             if (method->isPureVirtual()) {

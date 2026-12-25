@@ -94,6 +94,10 @@ TEST(GeneratedGMockConsumer, HandlesRestrictedMembers) {
 
     EXPECT_CALL(mock, cancel(1)).WillOnce(Return(6));
     EXPECT_EQ(cancel_all(mock), 6);
+
+    fixture::third_party::mocks::CourierMock courier;
+    EXPECT_CALL(courier, record(7)).WillOnce(Return(8));
+    EXPECT_EQ(courier.Courier::deliver(7), 8);
 }
 
 } // namespace
