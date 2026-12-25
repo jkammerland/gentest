@@ -855,6 +855,55 @@ void pendingFutureTimeoutPreservesValue() {
     require(second.await_resume() == 71, "canceled future waiter consumed a later producer value");
 }
 
+// A wait object that a deadline cancelled is not spent: awaiting it again waits again.
+void cancelledWaitsCanBeAwaitedAgain() {
+    using Timeout = gentest::async::wait_status;
+    gentest::async::event<int>                 events;
+    gentest::async::promise<int>               producer;
+    std::vector<Timeout>                       statuses;
+    std::vector<int>                           values;
+    std::optional<gentest::async::future<int>> future = producer.get_future();
+
+    const auto bounded = [](auto &wait, std::chrono::milliseconds deadline) {
+        return gentest::async::timeout_detail::timeout_awaitable<decltype(wait), ManualClock>{wait, TimePoint{deadline},
+                                                                                              std::source_location::current()};
+    };
+    auto operation = [&]() -> gentest::awaitable<> {
+        auto event_wait  = events.wait("reply");
+        auto future_wait = future->wait();
+        auto sleep_wait  = gentest::async::sleep_until(TimePoint::max());
+        statuses.push_back((co_await bounded(event_wait, 100ms)).status());
+        statuses.push_back((co_await bounded(future_wait, 200ms)).status());
+        statuses.push_back((co_await bounded(sleep_wait, 300ms)).status());
+
+        values.push_back(co_await event_wait);
+        values.push_back(co_await future_wait);
+        co_await sleep_wait;
+    };
+    auto      task = operation();
+    Scheduler scheduler;
+    scheduler.start(task);
+    for (const auto deadline : {100ms, 200ms, 300ms}) {
+        scheduler.pump();
+        scheduler.advance(deadline);
+    }
+    scheduler.pump();
+    require(statuses == std::vector<Timeout>(3, Timeout::timeout), "bounded waits did not time out");
+
+    events.set("reply", 5);
+    scheduler.pump();
+    producer.set_value(7);
+    scheduler.pump();
+    if (task.exception()) {
+        std::rethrow_exception(task.exception());
+    }
+    require(!task.handle().done(), "a retried sleep did not wait again");
+    scheduler.timer_at(TimePoint::max())->post();
+    scheduler.pump();
+    requireDone(task);
+    require(values == std::vector<int>{5, 7}, "a retried wait lost its value");
+}
+
 void bracedResultsConvertLikeReturn() {
     struct Aggregate {
         int first  = 0;
@@ -955,6 +1004,7 @@ int main() {
         {.name = "empty composition is immediately ready", .run = &emptyCompositionIsImmediatelyReady},
         {.name = "ready forms and owning results", .run = &readyFormsAndOwningResults},
         {.name = "compositions capture caller location", .run = &compositionsCaptureCallerLocation},
+        {.name = "cancelled waits can be awaited again", .run = &cancelledWaitsCanBeAwaitedAgain},
         {.name = "braced results convert like return", .run = &bracedResultsConvertLikeReturn},
         {.name = "named composition releases inputs", .run = &namedCompositionReleasesInputs},
         {.name = "ordinary suspension forms and ordered join", .run = &suspensionFormsAndOrderedJoin},

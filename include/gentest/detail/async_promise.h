@@ -439,7 +439,7 @@ template <typename T> class future {
 
         [[nodiscard]] auto await_resume() -> T {
             unregister();
-            cancellation_.check();
+            cancellation_.finish();
             return state_->take_value();
         }
 
@@ -637,7 +637,7 @@ template <> class future<void> {
 
         void await_resume() {
             unregister();
-            cancellation_.check();
+            cancellation_.finish();
             state_->take_value();
         }
 

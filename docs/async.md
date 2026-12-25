@@ -143,7 +143,8 @@ co_await yield(std::stop_token{}); // Cleanup may need an uncancelled wait.
 ```
 
 Use an empty token only for cleanup that must finish after cancellation.
-A cancelled wait leaves the event or future usable.
+A cancelled wait leaves the event or future usable, and you can await the same
+wait again.
 
 In builds without exceptions, use `when_all()` and waits without explicit
 stop tokens. Racing operations, deadlines and token overloads require exceptions.

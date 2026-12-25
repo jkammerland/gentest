@@ -407,7 +407,7 @@ class yield_awaitable {
         scheduler->yield_at(handle, loc_);
     }
 
-    void await_resume() const { cancellation_.check(); }
+    void await_resume() { cancellation_.finish(); }
 
   private:
     std::source_location          loc_;
@@ -449,7 +449,7 @@ class sleep_awaitable {
         scheduler->schedule_timer(deadline_, token_);
     }
 
-    void await_resume() const { cancellation_.check(); }
+    void await_resume() { cancellation_.finish(); }
 
     ~sleep_awaitable() {
         if (token_) {
@@ -675,7 +675,7 @@ template <typename T = std::any> class event {
 
         auto await_resume() -> T & {
             unregister();
-            cancellation_.check();
+            cancellation_.finish();
             if (!state_ || state_->value == nullptr) {
 #if GENTEST_EXCEPTIONS_ENABLED
                 throw std::runtime_error("gentest::async::event resumed without payload slot");
