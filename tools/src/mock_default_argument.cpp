@@ -10,12 +10,12 @@
 #include <clang/AST/PrettyPrinter.h>
 #include <clang/AST/RecursiveASTVisitor.h>
 #include <clang/AST/TypeLoc.h>
-#include <clang/Basic/CharInfo.h>
 #include <clang/Basic/SourceManager.h>
 #include <clang/Basic/TargetInfo.h>
 #include <clang/Basic/Version.h>
 #include <clang/Lex/Lexer.h>
 #include <cstddef>
+#include <cstdint>
 #include <fmt/format.h>
 #include <llvm/ADT/SmallString.h>
 #include <llvm/ADT/StringRef.h>
@@ -34,6 +34,31 @@ struct TextReplacement {
     std::size_t offset = 0;
     std::size_t length = 0;
     std::string text;
+};
+
+// Collects the string literals that `#x` in a macro makes of its arguments.
+class StringizedTextFinder : public RecursiveASTVisitor<StringizedTextFinder> {
+  public:
+    explicit StringizedTextFinder(const ASTContext &ctx) : sm_(ctx.getSourceManager()), lang_opts_(ctx.getLangOpts()) {}
+
+    // RecursiveASTVisitor dispatch requires this exact callback name.
+    // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method)
+    bool VisitStringLiteral(StringLiteral *literal) {
+        for (unsigned i = 0; i < literal->getNumConcatenated(); ++i) {
+            const SourceLocation token = sm_.getSpellingLoc(literal->getStrTokenLoc(i));
+            if (sm_.isWrittenInScratchSpace(token)) {
+                text += Lexer::getSpelling(token, buffer_, sm_, lang_opts_);
+            }
+        }
+        return true;
+    }
+
+    std::string text;
+
+  private:
+    const SourceManager  &sm_;
+    const LangOptions    &lang_opts_;
+    llvm::SmallString<64> buffer_;
 };
 
 // Rewrites the source text of one default argument.
@@ -75,7 +100,7 @@ class DefaultArgumentPrinter : public RecursiveASTVisitor<DefaultArgumentPrinter
         if (expr->getNumDecls() != 0) {
             const NamedDecl &decl = *(*expr->decls_begin())->getUnderlyingDecl();
             if (auto name = print_name(decl)) {
-                replace(name_range(expr->getQualifierLoc(), expr->getNameInfo()), std::move(*name));
+                replace_name(name_range(expr->getQualifierLoc(), expr->getNameInfo()), *name);
             } else {
                 failed_ = true;
             }
@@ -99,7 +124,7 @@ class DefaultArgumentPrinter : public RecursiveASTVisitor<DefaultArgumentPrinter
             return true;
         }
         if (auto type = print_type(scope.getType())) {
-            replace(qualifier.getSourceRange(), *type + "::");
+            replace(qualifier.getSourceRange(), *type + "::", *type);
         } else {
             failed_ = true;
         }
@@ -166,7 +191,7 @@ class DefaultArgumentPrinter : public RecursiveASTVisitor<DefaultArgumentPrinter
         if (const auto deduced = loc.getAs<DeducedTemplateSpecializationTypeLoc>()) {
             const TemplateDecl *templ = deduced.getTypePtr()->getTemplateName().getAsTemplateDecl();
             if (auto name = templ != nullptr ? print_name(*templ) : std::nullopt) {
-                replace(loc.getSourceRange(), std::move(*name));
+                replace_name(loc.getSourceRange(), *name);
             } else {
                 failed_ = true;
             }
@@ -184,7 +209,8 @@ class DefaultArgumentPrinter : public RecursiveASTVisitor<DefaultArgumentPrinter
             return true;
         }
         if (auto text = print_type(type, needs_simple_type)) {
-            replace(loc.getSourceRange(), std::move(*text));
+            const std::string name = print_written_name(*type).value_or(*text);
+            replace(loc.getSourceRange(), std::move(*text), name);
         } else {
             failed_ = true;
         }
@@ -225,6 +251,9 @@ class DefaultArgumentPrinter : public RecursiveASTVisitor<DefaultArgumentPrinter
         if (raw.consume_front("=")) {
             text_begin_ += 1;
         }
+        StringizedTextFinder stringized(ctx_);
+        stringized.TraverseStmt(const_cast<Expr *>(&expr));
+        stringized_ = std::move(stringized.text);
         TraverseStmt(const_cast<Expr *>(&expr));
         if (failed_ || raw.empty()) {
             return std::nullopt;
@@ -256,10 +285,14 @@ class DefaultArgumentPrinter : public RecursiveASTVisitor<DefaultArgumentPrinter
         return Lexer::makeFileCharRange(CharSourceRange::getTokenRange(range), sm_, lang_opts_);
     }
 
-    void replace(SourceRange range, std::string text) {
+    void replace_name(SourceRange range, const std::string &name) { replace(range, name, name); }
+
+    // `name` is the global spelling of the name in `range`. It is empty when the
+    // text stands for a value.
+    void replace(SourceRange range, std::string text, llvm::StringRef name = {}) {
         const CharSourceRange written = file_range(range);
         if (written.isInvalid()) {
-            failed_ = failed_ || !is_written_globally(range.getBegin(), text);
+            failed_ = failed_ || !is_found_as_written(range.getBegin(), name);
             return;
         }
         const std::size_t begin = sm_.getFileOffset(written.getBegin());
@@ -269,26 +302,59 @@ class DefaultArgumentPrinter : public RecursiveASTVisitor<DefaultArgumentPrinter
             return;
         }
 
-        // A comma would split the argument of a macro.
-        if (range.getBegin().isMacroID() && text.find(',') != std::string::npos) {
+        // A comma would split the argument of a macro, and a macro that turns
+        // its argument into a string would see the new text.
+        const llvm::StringRef original = Lexer::getSourceText(written, sm_, lang_opts_);
+        if (range.getBegin().isMacroID() && text != original && (text.find(',') != std::string::npos || is_stringized(range.getBegin()))) {
             const SourceLocation expansion = sm_.getExpansionLoc(range.getBegin());
             if (sm_.getFileID(expansion) == file_ && sm_.getFileOffset(expansion) >= text_begin_ && sm_.getFileOffset(expansion) < begin) {
-                failed_ = true;
+                failed_ = failed_ || !is_found_as_written(range.getBegin(), name);
                 return;
             }
         }
         replacements_.push_back({.offset = begin - text_begin_, .length = end - begin, .text = std::move(text)});
     }
 
-    // A macro body can stay as it is when its first name is found from the
-    // global namespace.
-    [[nodiscard]] bool is_written_globally(SourceLocation begin, llvm::StringRef name) const {
+    [[nodiscard]] llvm::StringRef spelling(SourceLocation begin, llvm::SmallVectorImpl<char> &buffer) const {
+        return Lexer::getSpelling(sm_.getSpellingLoc(begin), buffer, sm_, lang_opts_);
+    }
+
+    [[nodiscard]] bool is_stringized(SourceLocation begin) const {
         llvm::SmallString<32> buffer;
-        const llvm::StringRef token = Lexer::getSpelling(sm_.getSpellingLoc(begin), buffer, sm_, lang_opts_);
-        if (token == "::") {
-            return true;
+        return llvm::StringRef(stringized_).contains(spelling(begin, buffer));
+    }
+
+    // A macro can keep the name that starts at `begin` when code in the mock
+    // finds the same declaration: a member of the target, or one from the global
+    // namespace that no name in `namespace gentest` hides.
+    [[nodiscard]] bool is_found_as_written(SourceLocation begin, llvm::StringRef name) const {
+        llvm::SmallString<32> buffer;
+        const llvm::StringRef token = spelling(begin, buffer);
+        if (name.empty() || token == "::") {
+            return !name.empty();
         }
-        return name.consume_front("::") && name.take_while([](char c) { return isAsciiIdentifierContinue(c); }) == token;
+        const DeclarationName first = &ctx_.Idents.get(token);
+        const auto            finds = [&](const DeclContext &scope) {
+            return std::ranges::any_of(scope.lookup(first), [&](const NamedDecl *found) {
+                const auto     *alias    = llvm::dyn_cast<NamespaceAliasDecl>(found);
+                const auto      resolved = print_name(alias != nullptr ? *alias->getNamespace() : *found->getUnderlyingDecl());
+                llvm::StringRef rest     = name;
+                return resolved && rest.consume_front(*resolved) && (rest.empty() || rest.starts_with("::") || rest.starts_with("<"));
+            });
+        };
+
+        if (const auto *method = llvm::dyn_cast<CXXMethodDecl>(param_.getDeclContext()); method != nullptr && derives_from_target_) {
+            const CXXRecordDecl &owner = *method->getParent();
+            if (finds(owner) || !owner.forallBases([&](const CXXRecordDecl *base) { return !finds(*base); })) {
+                return true;
+            }
+        }
+        const auto &global  = *ctx_.getTranslationUnitDecl();
+        const auto  gentest = global.lookup(&ctx_.Idents.get("gentest"));
+        return finds(global) && std::ranges::none_of(gentest, [&](const NamedDecl *found) {
+                   const auto *hiding = llvm::dyn_cast<NamespaceDecl>(found);
+                   return hiding != nullptr && !hiding->lookup(first).empty();
+               });
     }
 
     [[nodiscard]] static SourceRange name_range(NestedNameSpecifierLoc qualifier, const DeclarationNameInfo &name) {
@@ -308,9 +374,15 @@ class DefaultArgumentPrinter : public RecursiveASTVisitor<DefaultArgumentPrinter
             return;
         }
 
+        // A pointer to a protected member must name the class of the mock.
+        if (&expr == address_operand_ && decl.isCXXInstanceMember() && decl.getAccess() == AS_protected) {
+            failed_ = true;
+            return;
+        }
+
         const SourceRange range = name_range(expr.getQualifierLoc(), expr.getNameInfo());
         if (auto name = print_name(decl)) {
-            replace(range, std::move(*name));
+            replace_name(range, *name);
             return;
         }
         auto value = &expr != address_operand_ && !expr.hasExplicitTemplateArgs() ? print_value(expr) : std::nullopt;
@@ -363,6 +435,16 @@ class DefaultArgumentPrinter : public RecursiveASTVisitor<DefaultArgumentPrinter
         return is_name && !type.hasQualifiers() ? text : "::std::type_identity_t<" + text + ">";
     }
 
+    // The name of the alias or template that `type` is written with.
+    [[nodiscard]] std::optional<std::string> print_written_name(const Type &type) const {
+        if (const auto *alias = type.getAs<TypedefType>()) {
+            return print_name(*alias->getDecl());
+        }
+        const auto *specialization = type.getAs<TemplateSpecializationType>();
+        const auto *templ          = specialization != nullptr ? specialization->getTemplateName().getAsTemplateDecl() : nullptr;
+        return templ != nullptr ? print_name(*templ) : std::nullopt;
+    }
+
     [[nodiscard]] bool is_accessible(const NamedDecl &decl) const { return can_name_in_mock(decl, ctx_, derives_from_target_); }
 
     [[nodiscard]] bool is_accessible(QualType type) const {
@@ -385,6 +467,17 @@ class DefaultArgumentPrinter : public RecursiveASTVisitor<DefaultArgumentPrinter
         if ((result.Val.isLValue() && result.Val.isNullPointer()) || type->isNullPtrType()) {
             return "nullptr";
         }
+        const auto name = print_type(type);
+        if (!name) {
+            return std::nullopt;
+        }
+
+        // C headers convert numbers to pointers, as in `((HANDLE)-1)`.
+        if (result.Val.isLValue() && result.Val.getLValueBase().isNull() && type->isPointerType()) {
+            const auto address = static_cast<std::uint64_t>(result.Val.getLValueOffset().getQuantity());
+            return ctx_.getTypeSize(type) > 32 ? fmt::format("reinterpret_cast<{}>({}ULL)", *name, address)
+                                               : fmt::format("reinterpret_cast<{}>({}U)", *name, static_cast<std::uint32_t>(address));
+        }
 
         std::optional<std::string> literal;
         if (result.Val.isInt()) {
@@ -396,8 +489,7 @@ class DefaultArgumentPrinter : public RecursiveASTVisitor<DefaultArgumentPrinter
         } else if (result.Val.isFloat()) {
             literal = print_mock_floating(result.Val.getFloat(), type);
         }
-        const auto name = print_type(type);
-        if (!literal || !name) {
+        if (!literal) {
             return std::nullopt;
         }
         return fmt::format("static_cast<{}>({})", *name, *literal);
@@ -472,8 +564,9 @@ class DefaultArgumentPrinter : public RecursiveASTVisitor<DefaultArgumentPrinter
     const LangOptions           &lang_opts_;
     bool                         derives_from_target_;
     FileID                       file_;
-    std::size_t                  text_begin_        = 0;
-    std::size_t                  text_end_          = 0;
+    std::size_t                  text_begin_ = 0;
+    std::size_t                  text_end_   = 0;
+    std::string                  stringized_;
     const Expr                  *address_operand_   = nullptr;
     bool                         needs_simple_type_ = false;
     bool                         failed_            = false;

@@ -3,6 +3,7 @@
 #include <array>
 #include <chrono>
 #include <concepts>
+#include <csignal>
 #include <cstdarg>
 #include <cstddef>
 #include <memory>
@@ -29,6 +30,11 @@ template <class T> struct Holder {
 
 struct Slot {
     int index;
+};
+
+struct Named {
+    int         value;
+    const char *text;
 };
 } // namespace detail
 
@@ -133,6 +139,9 @@ struct Tally {
 #define FIXTURE_CLAMPED(value) ((value) > kMaxRetries ? kMaxRetries : (value))
 #define FIXTURE_LAST_MODE      Mode::Slow
 #define FIXTURE_DELAY          5ms
+#define FIXTURE_NO_HANDLE      ((Handle)(-1))
+#define FIXTURE_NAMED(value)                                                                                                               \
+    ::detail::Named { value, #value }
 
 // Default arguments that are looked up in this namespace, not in gentest.
 using namespace std::chrono_literals;
@@ -140,6 +149,7 @@ using namespace std::string_view_literals;
 
 enum class Mode { Fast, Slow };
 using Buffer = int *;
+using Handle = void *;
 
 namespace limits {
 inline constexpr int kDepth = 2;
@@ -171,6 +181,14 @@ class Scheduler {
     virtual int literals(std::chrono::milliseconds wait = 5ms, std::chrono::milliseconds delay = FIXTURE_DELAY,
                          std::string_view name = "a\"b"sv)                                                         = 0;
     virtual int restricted(int value = kPrivate, int sum = kPrivate + 1, int lane = static_cast<int>(Lane::Right)) = 0;
+
+    // Constants that C headers define as numbers converted to pointers.
+    // NOLINTNEXTLINE(performance-no-int-to-ptr)
+    virtual int pointers(void (*handler)(int) = SIG_IGN, Handle handle = FIXTURE_NO_HANDLE) = 0;
+
+    // The macro also uses the text of its argument.
+    static constexpr int kIdle                                            = 7;
+    virtual int          named(detail::Named idle = FIXTURE_NAMED(kIdle)) = 0;
 
     int  workers;
     Mode mode;

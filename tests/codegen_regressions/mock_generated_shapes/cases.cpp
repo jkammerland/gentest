@@ -5,6 +5,7 @@
 #include "public/mock_generated_shapes_mocks.hpp"
 
 #include <array>
+#include <csignal>
 #include <cstdarg>
 #include <memory>
 #include <string>
@@ -134,11 +135,21 @@ void default_arguments() {
     EXPECT_CALL(mock_scheduler, macros).times(1).with(4, Mode::Slow).returns(3);
     EXPECT_CALL(mock_scheduler, literals).times(1).with(5ms, 5ms, "a\"b").returns(4);
     EXPECT_CALL(mock_scheduler, restricted).times(1).with(3, 4, 1).returns(5);
+    // NOLINTNEXTLINE(performance-no-int-to-ptr)
+    EXPECT_CALL(mock_scheduler, pointers).times(1).with(SIG_IGN, FIXTURE_NO_HANDLE).returns(7);
+    std::string idle;
+    EXPECT_CALL(mock_scheduler, named).times(1).invokes([&](detail::Named named) {
+        idle = named.text;
+        return named.value;
+    });
     gentest::expect_eq(mock_scheduler.names(), 1, "qualified names");
     gentest::expect_eq(mock_scheduler.types(), 2, "types");
     gentest::expect_eq(mock_scheduler.macros(), 3, "macros");
     gentest::expect_eq(mock_scheduler.literals(), 4, "user-defined literals");
     gentest::expect_eq(mock_scheduler.restricted(), 5, "private and protected constants");
+    gentest::expect_eq(mock_scheduler.pointers(), 7, "pointer constants");
+    gentest::expect_eq(mock_scheduler.named(), 7, "macro that uses the text of its argument");
+    gentest::expect_eq(idle, "kIdle", "text of a macro argument");
 
     gentest::mock<Grid<Mode, 6>> mock_grid;
     EXPECT_CALL(mock_grid, cells).times(1).with(Mode::Fast, 6, 6 * static_cast<int>(sizeof(Mode))).returns(6);

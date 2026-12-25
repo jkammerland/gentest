@@ -1190,7 +1190,7 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
     auto report_missing_default = [&](const FunctionDecl &function, const ParmVarDecl *param) {
         if (param != nullptr) {
             report(sm, param->getLocation(),
-                   fmt::format("warning: the mock of {} has no default argument for '{}', because the generated code cannot name it",
+                   fmt::format("warning: the mock of {} has no default argument for '{}', because the generated code cannot repeat it",
                                function.getQualifiedNameAsString(), param->getNameAsString()));
         }
     };
