@@ -121,6 +121,44 @@ template <auto Method> inline MethodIdentity method_constant_identity() noexcept
 #endif
 }
 
+#if defined(_MSC_VER)
+template <auto Method> constexpr std::string_view method_constant_text() noexcept { return __FUNCSIG__; }
+#endif
+
+template <auto Lhs, auto Rhs> inline constexpr bool is_same_constant                 = false;
+template <auto Method> inline constexpr bool        is_same_constant<Method, Method> = true;
+
+// True when two constants name the same member. A pointer to a virtual member
+// cannot be compared with `==` in a constant expression.
+template <auto Lhs, auto Rhs> consteval bool same_method() {
+#if defined(_MSC_VER)
+    // Compare the token that method_constant_identity() uses.
+    return is_same_constant<Lhs, Rhs> ||
+           (std::is_same_v<decltype(Lhs), decltype(Rhs)> && method_constant_text<Lhs>() == method_constant_text<Rhs>());
+#else
+    // GCC treats two pointers to a function with a default argument as
+    // different constants.
+    if constexpr (std::is_pointer_v<decltype(Lhs)> && std::is_same_v<decltype(Lhs), decltype(Rhs)>) {
+        return Lhs == Rhs;
+    }
+    return is_same_constant<Lhs, Rhs>;
+#endif
+}
+
+// True when `method` points to `declaration`, also after a conversion from the
+// declaring class to a class derived from it.
+template <class MethodPtr, class Declaration> bool names_method(MethodPtr method, Declaration declaration) {
+    if constexpr (std::is_convertible_v<Declaration, MethodPtr>) {
+        return method == static_cast<MethodPtr>(declaration);
+    } else {
+        return false;
+    }
+}
+
+template <class MethodPtr, class Class> inline constexpr bool is_member_of                         = false;
+template <class Method, class Class> inline constexpr bool    is_member_of<Method Class::*, Class> = true;
+template <class MethodPtr> inline constexpr bool              is_function_pointer                  = std::is_pointer_v<MethodPtr>;
+
 // Selects the member of an overload set by its function type and yields the
 // pointer typed on the class that declares it. Generated mocks name inherited
 // methods this way: a base-to-derived member-pointer conversion is not
@@ -135,10 +173,35 @@ struct MethodIdentityHash {
 
 template <typename Lhs, typename Rhs> inline constexpr bool same_v = std::is_same_v<Lhs, Rhs>;
 
+// Generated mocks in a named module cannot include <utility>.
+using std::declval;
+
 inline void record_mock_failure(std::string message, const std::source_location &location = {}) {
     if (location.line() != 0)
         message += fmt::format(" (expectation at {})", ::gentest::detail::loc_to_string(location));
     ::gentest::detail::record_failure(std::move(message), location);
+}
+
+template <auto Method> consteval void reject_method() {
+    static_assert(is_same_constant<Method, nullptr>,
+                  "gentest::mock<T> does not intercept this method. A mock intercepts virtual methods that are not final and the methods "
+                  "that T itself declares.");
+}
+
+inline void reject_method_pointer(std::string_view target) {
+    record_mock_failure(fmt::format("gentest::mock<{}> does not intercept this method. A mock intercepts virtual methods that are not "
+                                    "final and the methods that {} itself declares.",
+                                    target, target),
+                        ::gentest::detail::mock_configuration_location_storage());
+}
+
+// The expectation handle has the signature of the pointer, so it cannot
+// configure an override that returns a derived class.
+inline void reject_covariant_method_pointer(std::string_view target) {
+    record_mock_failure(fmt::format("gentest::mock<{}> overrides this method with a different return type. Configure it with "
+                                    "EXPECT_CALL(...) or gentest::expect<&T::method>(mock, \"name\").",
+                                    target),
+                        ::gentest::detail::mock_configuration_location_storage());
 }
 
 struct ExpectationBase {
@@ -1026,7 +1089,14 @@ template <auto Method> struct ProtectedOperator {
     static constexpr auto method         = Method;
 };
 
-template <class Method> constexpr auto method_pointer_value(Method method) { return method; }
+template <class Method> constexpr auto method_pointer_value(Method method) {
+    // Unwrap const and reference-qualified operators.
+    if constexpr (requires { typename MethodTraits<Method>::Return::gentest_protected_operator_tag; }) {
+        return MethodTraits<Method>::Return::method;
+    } else {
+        return method;
+    }
+}
 template <class Method> constexpr auto method_pointer_value(const Method *method) { return *method; }
 
 template <class Owner, class Return, class... Args> constexpr auto method_pointer_value(Return (Owner::*method)(Args...)) {

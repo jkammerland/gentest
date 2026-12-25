@@ -65,6 +65,7 @@ add_executable(gentest_codegen
     src/discovery_cache.cpp
     src/import_scan.cpp
     src/module_cache.cpp
+    src/mock_default_argument.cpp
     src/mock_discovery.cpp
     src/mock_manifest.cpp
     src/mock_type_printer.cpp

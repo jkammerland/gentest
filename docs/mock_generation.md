@@ -271,6 +271,14 @@ using WriteInt = void (app::Logger::*)(int);
 gentest::expect(logger, static_cast<WriteInt>(&app::Logger::write));
 ```
 
+A pointer to a base-class method selects its override in the mock:
+`gentest::expect(logger, &app::Sink::flush)`.
+
+The mock intercepts virtual methods that are not `final`, including inherited
+ones, and every method that the mocked class itself declares. Other calls run
+the real method, so an expectation on one is an error: `EXPECT_CALL` does not
+compile, and `gentest::expect(mock, pointer)` fails the test.
+
 For a method template, select the instantiation your code calls. Use the
 function form when a comma would split a macro argument.
 
@@ -311,7 +319,7 @@ mutable state that concurrent actions share.
 | Code under test | How to pass the mock |
 |---|---|
 | Calls a virtual method | Pass the mock through a base reference or pointer. A `final` method still runs the real implementation. |
-| Calls a non-virtual method | Accept the mock type directly, for example through a template parameter. |
+| Calls a non-virtual method | Accept the mock type directly, for example through a template parameter. A method inherited from a base class still runs the real implementation, or is [missing](#choosing-methods) when the type has no virtual functions. |
 | Calls a static method | Call it through the object (`sink.scale(7)`). A qualified call (`Sink::scale(7)`) runs the real function. |
 
 `sink.hpp` has a type without virtual functions and a template that uses it:
@@ -642,6 +650,46 @@ A polymorphic type needs an accessible constructor beyond copy or move.
 Mock public and protected methods. Private and deleted methods are omitted.
 Avoid private or `final` pure virtuals, conversion operators, C-style variadics,
 `volatile` methods and pure virtual assignment operators.
+
+The mock of a type without virtual functions has only the methods that the type
+itself declares:
+
+```cpp
+struct Base {
+    int id() const;
+};
+
+struct Device : Base {
+    int read(); // gentest::mock<Device> has read(), but not id()
+};
+```
+
+Declare `id()` in `Device` as well when the code under test calls it on the mock.
+
+`gentest_codegen` prints a warning and omits a method that it cannot declare:
+
+```cpp
+class Session {
+    struct Key {};
+
+  public:
+    void unlock(const Key &key); // names a private type
+
+    // The return type is deduced from the body.
+    template <class T> auto doubled(T value) {
+        return value + value;
+    }
+};
+```
+
+A pure virtual method with a private type in its signature is an error. A
+protected type in a signature works with GCC but not with Clang.
+
+A mock repeats the default arguments of its methods and constructors. It cannot
+call a private function, read a private value that is not a constant, or expand
+a macro whose body needs names from your namespace, unless the result is a
+constant. `gentest_codegen` then prints a warning and the mock has no default
+for that parameter. Pass the argument, or call the method through the base class.
 
 | Backend | Additional constraints |
 |---|---|

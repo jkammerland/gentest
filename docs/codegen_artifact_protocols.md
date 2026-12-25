@@ -220,8 +220,9 @@ gentest_codegen emit-mocks \
   --depfile gen/service_mocks.d
 ```
 
-`emit-mocks` rejects a manifest with another `schema` value, and a named-module
-mock from a module missing from the manifest.
+`emit-mocks` rejects a manifest with another `schema` value, a field of the
+wrong type or an unknown field, and a named-module mock from a module missing
+from the manifest.
 
 ### Mock headers
 

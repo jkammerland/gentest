@@ -47,11 +47,37 @@ struct WorkflowBase {
     virtual ~WorkflowBase()                              = default;
     virtual int                      inherited(int seed) = 0;
     virtual DeepAlias<aliases::Text> label() const       = 0;
+    virtual int                      cancel(const int)   = 0;
 };
 
-struct InheritedWorkflow : WorkflowBase {
+struct Cancellable {
+    virtual ~Cancellable()                 = default;
+    virtual int cancel(const int) noexcept = 0;
+};
+
+// One member of the mock overrides cancel() in both bases.
+struct InheritedWorkflow : WorkflowBase, Cancellable {
     virtual ~InheritedWorkflow()                         = default;
     virtual int finish(DeepAlias<aliases::IntPair> pair) = 0;
+};
+
+// The mock class inherits the constructor that takes a Key.
+class Gateway : protected Cancellable {
+    struct Key {};
+
+  public:
+    struct Target {
+        int port;
+    };
+
+    Gateway(Key, int hops) : hops(hops) {}
+    explicit Gateway(int hops) : hops(hops * 10) {}
+    virtual ~Gateway()                           = default;
+    virtual int route(const Target &target, int) = 0;
+    friend int  cancel_all(Gateway &gateway) { return gateway.cancel(1); }
+
+    static constexpr Key key{};
+    int                  hops;
 };
 
 } // namespace fixture::third_party

@@ -75,6 +75,17 @@
         "is_noexcept": { "type": "boolean" }
       }
     },
+    "method_declaration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["declaring_class", "return_type"],
+      "properties": {
+        "declaring_class": { "type": "string" },
+        "return_type": { "type": "string" },
+        "is_protected": { "type": "boolean" },
+        "is_noexcept": { "type": "boolean" }
+      }
+    },
     "method": {
       "type": "object",
       "additionalProperties": false,
@@ -105,7 +116,13 @@
         "is_variadic": { "type": "boolean" },
         "is_overloaded_operator": { "type": "boolean" },
         "is_conversion_operator": { "type": "boolean" },
-        "qualifiers": { "$ref": "#/$defs/qualifiers" }
+        "is_constrained": { "type": "boolean" },
+        "has_ambiguous_name": { "type": "boolean" },
+        "qualifiers": { "$ref": "#/$defs/qualifiers" },
+        "declarations": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/method_declaration" }
+        }
       }
     },
     "namespace_scope": {
@@ -159,7 +176,12 @@
           "type": "array",
           "items": { "$ref": "#/$defs/constructor" }
         },
+        "inherits_constructors": { "type": "boolean" },
         "methods": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/method" }
+        },
+        "final_methods": {
           "type": "array",
           "items": { "$ref": "#/$defs/method" }
         },

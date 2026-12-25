@@ -73,6 +73,27 @@ TEST(GeneratedGMockConsumer, HandlesInheritedVirtualAliases) {
 
     EXPECT_CALL(mock, finish(IntPair{21, 34})).WillOnce(Return(55));
     EXPECT_EQ(workflow->finish(IntPair{21, 34}), 55);
+
+    EXPECT_CALL(mock, cancel(89)).WillOnce(Return(1)).WillOnce(Return(2));
+    EXPECT_EQ(static_cast<fixture::third_party::WorkflowBase *>(workflow)->cancel(89), 1);
+    EXPECT_EQ(static_cast<fixture::third_party::Cancellable *>(workflow)->cancel(89), 2);
+}
+
+TEST(GeneratedGMockConsumer, HandlesRestrictedMembers) {
+    using fixture::third_party::Gateway;
+    using fixture::third_party::mocks::GatewayMock;
+    using ::testing::Field;
+    using ::testing::Return;
+
+    GatewayMock mock(2);
+    EXPECT_EQ(mock.hops, 20);
+    EXPECT_EQ(GatewayMock(Gateway::key, 3).hops, 3);
+
+    EXPECT_CALL(mock, route(Field(&Gateway::Target::port, 80), 4)).WillOnce(Return(5));
+    EXPECT_EQ(mock.route({80}, 4), 5);
+
+    EXPECT_CALL(mock, cancel(1)).WillOnce(Return(6));
+    EXPECT_EQ(cancel_all(mock), 6);
 }
 
 } // namespace

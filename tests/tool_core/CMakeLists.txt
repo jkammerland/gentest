@@ -111,6 +111,7 @@ endif()
 if(TARGET gentest_codegen_support)
     add_executable(gentest_core_mock_type_printer_tests
         mock_type_printer_tests.cpp
+        ${_gentest_tool_core_src_dir}/mock_default_argument.cpp
         ${_gentest_tool_core_src_dir}/mock_type_printer.cpp)
 
     target_compile_features(gentest_core_mock_type_printer_tests PRIVATE cxx_std_20)

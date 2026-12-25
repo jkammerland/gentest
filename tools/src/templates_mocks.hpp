@@ -9,6 +9,7 @@ inline constexpr std::string_view registry_preamble = R"CPP(// This file is auto
 
 #pragma once
 
+#include <cstdarg>
 #include <type_traits>
 
 // This header is included at global scope.

@@ -43,6 +43,7 @@ using ::gentest::codegen::CollectorOptions;
 using ::gentest::codegen::MockBackend;
 using ::gentest::codegen::MockClassInfo;
 using ::gentest::codegen::MockMethodCvQualifier;
+using ::gentest::codegen::MockMethodDeclarationInfo;
 using ::gentest::codegen::MockMethodInfo;
 using ::gentest::codegen::MockMethodQualifiers;
 using ::gentest::codegen::MockMethodRefQualifier;
@@ -107,6 +108,7 @@ std::string           argument_list(const MockMethodInfo &method);
 std::string           generate_dispatcher_header(const std::filesystem::path &included_file);
 MethodTypeRenderParts render_method_type_parts(const MockClassInfo &cls, const MockMethodInfo &method);
 std::size_t           first_trailing_default_arg(const MockMethodInfo &method);
+std::string join_rendered_parameter_list(const std::vector<MockParamInfo> &params, bool include_names, bool include_defaults = false);
 
 std::string_view trim_ascii(std::string_view text) {
     while (!text.empty() && std::isspace(static_cast<unsigned char>(text.front()))) {
@@ -244,7 +246,7 @@ bool contains_identifier_token(std::string_view text, std::string_view token) {
     return false;
 }
 
-bool supports_runtime_template_method_ptr_match(const MockMethodInfo &method, std::string_view pointer_type) {
+bool supports_runtime_template_method_ptr_match(const MockMethodInfo &method) {
     if (method.template_prefix.empty()) {
         return false;
     }
@@ -267,8 +269,13 @@ bool supports_runtime_template_method_ptr_match(const MockMethodInfo &method, st
         }
     }
 
+    // A partial specialization cannot deduce a parameter from these types.
+    const auto is_deduced_from = [](std::string_view type, std::string_view param) {
+        return !type.starts_with("decltype(") && !type.starts_with("typename ") && contains_identifier_token(type, param);
+    };
     for (const auto &param : method.template_params) {
-        if (!contains_identifier_token(pointer_type, param.name)) {
+        if (!is_deduced_from(method.return_type, param.name) &&
+            std::ranges::none_of(method.parameters, [&](const MockParamInfo &arg) { return is_deduced_from(arg.type, param.name); })) {
             return false;
         }
     }
@@ -303,81 +310,102 @@ std::string template_usage_suffix(const MockMethodInfo &method) {
     return out;
 }
 
-// `&Target::name<Args>`. An operator name must not run into the template
+// `&Class::name<Args>`. An operator name must not run into the template
 // argument list: `operator<<T>` would lex as `operator<<`.
-std::string raw_method_reference(const MockMethodInfo &method, const std::string &fq_type, const std::string &tpl_usage) {
+std::string raw_method_reference(const MockMethodInfo &method, std::string_view class_name, const std::string &tpl_usage) {
     const bool separate = !tpl_usage.empty() && method.method_name.starts_with("operator");
-    return fmt::format("&{0}::{1}{2}{3}", fq_type, method.method_name, separate ? " " : "", tpl_usage);
+    return fmt::format("&{0}::{1}{2}{3}", class_name, method.method_name, separate ? " " : "", tpl_usage);
 }
 
-bool is_declared_by_target(const MockClassInfo &cls, const MockMethodInfo &method) {
-    return method.qualified_name == fmt::format("{}::{}", cls.qualified_name, method.method_name);
+// The declarations that a call to `method` reaches, the captured one first.
+std::vector<MockMethodDeclarationInfo> declarations_of(const MockClassInfo &cls, const MockMethodInfo &method) {
+    if (!method.declarations.empty()) {
+        return method.declarations;
+    }
+    const bool declared_by_target = method.qualified_name == fmt::format("{}::{}", cls.qualified_name, method.method_name);
+    return {MockMethodDeclarationInfo{
+        .declaring_class = declared_by_target ? "::" + cls.qualified_name : std::string{},
+        .return_type     = method.return_type,
+        .is_protected    = method.is_protected,
+        .is_noexcept     = method.qualifiers.is_noexcept,
+    }};
 }
 
-// Constant expression that names exactly `method`, usable as a template
-// argument. A method the target inherits is selected by its function type and
-// keeps the pointer type of its declaring class: converting it to a pointer
-// to member of the target is not a valid template argument for GCC.
-std::string method_constant_reference(const MockClassInfo &cls, const MockMethodInfo &method, const MethodTypeRenderParts &type_parts,
-                                      const std::string &fq_type, const std::string &tpl_usage) {
-    const std::string raw = raw_method_reference(method, fq_type, tpl_usage);
-    if (!method.is_static && method.template_prefix.empty() && !is_declared_by_target(cls, method)) {
-        return fmt::format("::gentest::detail::mocking::DeclaredMethod<{0}{1}>::select({2})", type_parts.signature, type_parts.qualifiers,
-                           raw);
-    }
-    return fmt::format("static_cast<{0}>({1})", type_parts.pointer_type, raw);
+bool is_declared_by_target(const MockClassInfo &cls, const MockMethodDeclarationInfo &declaration) {
+    return declaration.declaring_class.empty() || declaration.declaring_class == "::" + cls.qualified_name;
 }
 
-// A protected pointer is selected inside a derived class before dispatch.
-std::string selected_method_reference(const MockClassInfo &cls, std::size_t index, const MethodTypeRenderParts &type_parts,
-                                      const std::string &fq_type, const std::string &tpl_usage) {
-    const auto &method = cls.methods[index];
-    if (!method.is_protected) {
-        return method_constant_reference(cls, method, type_parts, fq_type, tpl_usage);
+// Constant expression that names exactly one declaration of `method`, usable as
+// a template argument. `naming_class` is the class that the name is looked up
+// in: the declaring class, whose members the target may hide, or a class
+// derived from it that may access a protected member. The cast selects one
+// overload, also from a set that contains member templates. The pointer keeps
+// the type of its declaring class, because GCC rejects a base-to-derived
+// conversion in a template argument.
+std::string named_declaration(const MockMethodInfo &method, const MockMethodDeclarationInfo &declaration, std::string_view naming_class,
+                              const std::string &tpl_usage) {
+    const std::string    raw        = raw_method_reference(method, naming_class, tpl_usage);
+    const std::string    parameters = join_rendered_parameter_list(method.parameters, false);
+    MockMethodQualifiers qualifiers = method.qualifiers;
+    qualifiers.is_noexcept          = declaration.is_noexcept;
+    if (declaration.declaring_class.empty()) {
+        return fmt::format("::gentest::detail::mocking::DeclaredMethod<{}({}){}>::select({})", declaration.return_type, parameters,
+                           qualifiers_for(qualifiers), raw);
     }
-    return fmt::format("::gentest::mock<{}>::GentestProtected::gentest_method_{}{}", fq_type, index, tpl_usage);
+    const std::string scope = method.is_static ? std::string{} : declaration.declaring_class + "::";
+    return fmt::format("static_cast<{} ({}*)({}){}>({})", declaration.return_type, scope, parameters, qualifiers_for(qualifiers), raw);
 }
 
-// The method as `EXPECT_CALL(mock, name)` names it: `&Target::name`, typed on
-// the declaring class. Selecting it by function type keeps the expression
-// valid when the name is overloaded.
-std::string fallback_method_reference(const MockMethodInfo &method, const MethodTypeRenderParts &type_parts, const std::string &fq_type,
-                                      const std::string &tpl_usage) {
-    std::string raw = raw_method_reference(method, fq_type, tpl_usage);
-    if (!method.template_prefix.empty()) {
-        return raw;
+// Class nested in the mock that selects a protected declaration. It derives
+// from the class that declares the method, or from the target.
+std::string protected_access_class(const MockClassInfo &cls, const MockMethodDeclarationInfo &declaration, std::size_t index,
+                                   std::size_t declaration_index) {
+    return is_declared_by_target(cls, declaration) ? "GentestProtected" : fmt::format("GentestInherited_{}_{}", index, declaration_index);
+}
+
+// The pointer that a declaration of the mocked method is known by outside the
+// mock.
+std::string declaration_reference(const MockClassInfo &cls, std::size_t index, std::size_t declaration_index,
+                                  const std::string &tpl_usage) {
+    const auto       &method      = cls.methods[index];
+    const std::string fq_type     = "::" + cls.qualified_name;
+    const auto        declaration = declarations_of(cls, method)[declaration_index];
+    if (declaration.is_protected) {
+        return fmt::format("::gentest::mock<{}>::{}::gentest_method_{}{}", fq_type,
+                           protected_access_class(cls, declaration, index, declaration_index), index, tpl_usage);
     }
-    if (method.is_static) {
-        return fmt::format("static_cast<{0}>({1})", type_parts.pointer_type, raw);
-    }
-    return fmt::format("::gentest::detail::mocking::DeclaredMethod<{0}{1}>::select({2})", type_parts.signature, type_parts.qualifiers, raw);
+    return named_declaration(method, declaration, declaration.declaring_class.empty() ? fq_type : declaration.declaring_class, tpl_usage);
 }
 
 // The dispatch is a single expression: generated locals would collide with
 // user parameter names such as `token`.
-std::string dispatch_block(const std::string &indent, const MockClassInfo &cls, std::size_t index, const std::string &fq_type,
-                           const std::string &tpl_usage) {
+std::string dispatch_block(const std::string &indent, const MockClassInfo &cls, std::size_t index, const std::string &tpl_usage) {
     const auto       &method = cls.methods[index];
     RenderBuffer      block;
-    const auto        type_parts          = render_method_type_parts(cls, method);
-    const std::string args                = argument_list(method);
-    const bool        returns_value       = method.return_type != "void";
-    const std::string fq_method           = fmt::format("::{}", method.qualified_name);
-    const std::string fq_method_escaped   = escape_string(fq_method);
-    const std::string dispatch_args       = args.empty() ? std::string{} : fmt::format(", {}", args);
-    const std::string method_constant_ref = selected_method_reference(cls, index, type_parts, fq_type, tpl_usage);
-    const std::string raw_method_ref =
-        method.is_protected ? method_constant_ref : fallback_method_reference(method, type_parts, fq_type, tpl_usage);
-    const auto dispatch = method.qualifiers.is_noexcept ? "dispatch_deferred" : "dispatch_with_fallback";
+    const auto        type_parts        = render_method_type_parts(cls, method);
+    const std::string args              = argument_list(method);
+    const bool        returns_value     = method.return_type != "void";
+    const std::string fq_method         = fmt::format("::{}", method.qualified_name);
+    const std::string fq_method_escaped = escape_string(fq_method);
+    const std::string dispatch_args     = args.empty() ? std::string{} : fmt::format(", {}", args);
+    const std::string method_ref        = declaration_reference(cls, index, 0, tpl_usage);
+    // The exception specification of a member template can depend on its
+    // arguments. Without the cast the pointer has the type that callers name.
+    const bool is_only_overload =
+        std::ranges::count_if(cls.methods, [&](const auto &other) { return other.method_name == method.method_name; }) == 1;
+    const std::string fallback_ref = !method.template_prefix.empty() && !method.is_protected && is_only_overload
+                                         ? raw_method_reference(method, "::" + cls.qualified_name, tpl_usage)
+                                         : method_ref;
+    const auto        dispatch     = method.qualifiers.is_noexcept ? "dispatch_deferred" : "dispatch_with_fallback";
     block.append("{0}{1}this->gentest_mock_state_.template {3}<{2}>(\n", indent, returns_value ? "return " : "",
                  type_parts.expectation_push_types, dispatch);
-    block.append("{0}    ::gentest::detail::mocking::method_constant_identity<{1}>(),\n", indent, method_constant_ref);
-    block.append("{0}    this->gentest_mock_state_.identify({1}),\n", indent, raw_method_ref);
+    block.append("{0}    ::gentest::detail::mocking::method_constant_identity<{1}>(),\n", indent, method_ref);
+    block.append("{0}    this->gentest_mock_state_.identify({1}),\n", indent, fallback_ref);
     block.append("{0}    \"{1}\"{2});\n", indent, fq_method_escaped, dispatch_args);
     return block.str();
 }
 
-std::string join_rendered_parameter_list(const std::vector<MockParamInfo> &params, bool include_names, bool include_defaults = false) {
+std::string join_rendered_parameter_list(const std::vector<MockParamInfo> &params, bool include_names, bool include_defaults) {
     std::string out;
     out.reserve(params.size() * 16);
     for (std::size_t i = 0; i < params.size(); ++i) {
@@ -601,12 +629,16 @@ std::string build_method_declaration(const MockClassInfo &cls, std::size_t index
     }
     if (!method.template_prefix.empty()) {
         // Inline definition for template methods (must be visible to callers)
-        const std::string fq_type = fmt::format("::{}", cls.qualified_name);
         const std::string tpl_use = template_usage_suffix(method);
+        // The target decides which arguments it accepts. Only the mock itself
+        // can call a protected template, so its constraints are left out.
+        if (method.is_constrained && !method.is_protected) {
+            decl.append(" requires requires {{ {}; }}", declaration_reference(cls, index, 0, tpl_use));
+        }
         decl.append_raw(" {");
         decl.append_raw(tidy_exception_escape_suppression(method.qualifiers));
         decl.append_raw("\n");
-        decl.append_raw(dispatch_block("        ", cls, index, fq_type, tpl_use));
+        decl.append_raw(dispatch_block("        ", cls, index, tpl_use));
         decl.append_raw("    }");
     } else {
         decl.append_raw(";");
@@ -663,6 +695,14 @@ std::string base_method_using_declarations(const std::string &fq_type, const std
     return block.str();
 }
 
+// Constructors with a parameter type or a constraint that the mock cannot
+// repeat. The declared constructors hide the others that this names.
+std::string inherited_constructors_block(const MockClassInfo &cls, const std::string &fq_type) {
+    return cls.inherits_constructors
+               ? fmt::format("    using GentestConstructors = {};\n    using GentestConstructors::GentestConstructors;\n", fq_type)
+               : std::string{};
+}
+
 std::string method_declarations_block(const MockClassInfo &cls) {
     RenderBuffer block;
     for (std::size_t index = 0; index < cls.methods.size(); ++index) {
@@ -674,38 +714,46 @@ std::string method_declarations_block(const MockClassInfo &cls) {
 }
 
 std::string method_access_declarations(const MockClassInfo &cls, const std::string &fq_type) {
-    if (std::ranges::none_of(cls.methods, &MockMethodInfo::is_protected)) {
-        return fmt::format("    using GentestTarget = {};\n", fq_type);
-    }
-
-    // Name each original member through the derived type. A using-declaration
+    // Name each original member through a derived type. A using-declaration
     // would import every overload, including inaccessible private siblings.
     RenderBuffer access;
+    RenderBuffer own;
     RenderBuffer names;
     RenderBuffer operators;
-    access.append("    struct GentestProtected : {} {{\n", fq_type);
+
     std::unordered_map<std::string, std::size_t> name_counts;
     for (const auto &method : cls.methods) {
         ++name_counts[method.method_name];
     }
 
     for (std::size_t i = 0; i < cls.methods.size(); ++i) {
-        const auto &method = cls.methods[i];
-        if (!method.is_protected) {
+        const auto &method       = cls.methods[i];
+        const auto  declarations = declarations_of(cls, method);
+        const auto  usage        = template_usage_suffix(method);
+        for (std::size_t j = 0; j < declarations.size(); ++j) {
+            if (!declarations[j].is_protected) {
+                continue;
+            }
+            const auto helper = protected_access_class(cls, declarations[j], i, j);
+            const auto ref    = named_declaration(method, declarations[j], helper, usage);
+            if (!is_declared_by_target(cls, declarations[j])) {
+                const auto prefix = method.template_prefix.empty() ? std::string{} : fmt::format("        {}\n", method.template_prefix);
+                access.append("    struct {} : {} {{\n{}        static constexpr auto gentest_method_{} = {};\n    }};\n", helper,
+                              declarations[j].declaring_class, prefix, i, ref);
+                continue;
+            }
+            if (!method.template_prefix.empty()) {
+                own.append("        {}\n", method.template_prefix);
+            }
+            own.append("        static constexpr auto gentest_method_{} = {};\n", i, ref);
+        }
+
+        // EXPECT_CALL needs only a name that selects a single mock method. The
+        // target itself provides it, unless the name is protected or ambiguous.
+        if (name_counts[method.method_name] != 1 || (!method.is_protected && !method.has_ambiguous_name)) {
             continue;
         }
         const auto type_parts = render_method_type_parts(cls, method);
-        const auto usage      = template_usage_suffix(method);
-        const auto ref        = method_constant_reference(cls, method, type_parts, "GentestProtected", usage);
-        if (!method.template_prefix.empty()) {
-            access.append("        {}\n", method.template_prefix);
-        }
-        access.append("        static constexpr auto gentest_method_{} = {};\n", i, ref);
-
-        // EXPECT_CALL needs only a name that selects a single mock method.
-        if (name_counts[method.method_name] != 1) {
-            continue;
-        }
         if (method.is_overloaded_operator) {
             // MSVC rejects taking the protected operator's address through a
             // public using-declaration. Give EXPECT_CALL a public name whose
@@ -717,11 +765,13 @@ std::string method_access_declarations(const MockClassInfo &cls, const std::stri
                 // MSVC fails to deduce a member function pointer when its return
                 // type takes another member pointer as a template argument.
                 operators.append("        struct GentestOperator_{} : ::gentest::detail::mocking::ProtectedOperator<"
-                                 "GentestProtected::gentest_method_{}{}> {{}};\n",
-                                 i, i, usage);
+                                 "{}::gentest_method_{}{}> {{}};\n",
+                                 i, protected_access_class(cls, declarations.front(), i, 0), i, usage);
                 if (method.template_prefix.empty()) {
-                    operators.append("        GentestOperator_{} {}({}) {{ return {{}}; }}\n", i, method.method_name,
-                                     type_parts.parameter_types);
+                    // GCC reports a virtual operator as hidden unless the
+                    // qualifiers match as well.
+                    operators.append("        GentestOperator_{} {}({}){} {{ return {{}}; }}\n", i, method.method_name,
+                                     type_parts.parameter_types, cv_ref_qualifiers_for(method.qualifiers));
                     // A direct declaration could override a virtual operator.
                     names.append("        using ::gentest::mock<{}>::GentestOperators::{};\n", fq_type, method.method_name);
                 } else {
@@ -737,16 +787,24 @@ std::string method_access_declarations(const MockClassInfo &cls, const std::stri
         if (!method.template_prefix.empty()) {
             names.append("        {}\n", method.template_prefix);
         }
-        names.append("        static constexpr auto {} = ::gentest::mock<{}>::GentestProtected::gentest_method_{}{};\n", method.method_name,
-                     fq_type, i, usage);
+        names.append("        static constexpr auto {} = {};\n", method.method_name, declaration_reference(cls, i, 0, usage));
     }
-    access.append_raw("    };\n");
+
+    const auto own_members = own.str();
+    if (!own_members.empty()) {
+        access.append("    struct GentestProtected : {} {{\n{}    }};\n", fq_type, own_members);
+    }
     const auto operator_names = operators.str();
     if (!operator_names.empty()) {
         access.append("    struct GentestOperators {{\n{}    }};\n", operator_names);
     }
-    access.append("    struct GentestTarget : {}{} {{\n{}    }};\n", fq_type, operator_names.empty() ? "" : ", GentestOperators",
-                  names.str());
+    const auto target_names = names.str();
+    if (target_names.empty()) {
+        access.append("    using GentestTarget = {};\n", fq_type);
+    } else {
+        access.append("    struct GentestTarget : {}{} {{\n{}    }};\n", fq_type, operator_names.empty() ? "" : ", GentestOperators",
+                      target_names);
+    }
     return access.str();
 }
 
@@ -763,6 +821,7 @@ std::string build_class_declaration(const MockClassInfo &cls) {
 
     if (cls.derive_for_virtual) {
         header.append_raw(base_method_using_declarations(fq_type, cls.unhidden_method_names));
+        header.append_raw(inherited_constructors_block(cls, fq_type));
     }
     header.append_raw(constructors_block(cls));
     if (!cls.methods.empty()) {
@@ -770,10 +829,53 @@ std::string build_class_declaration(const MockClassInfo &cls) {
     }
     header.append_raw("\n");
     header.append_raw("  private:\n");
-    header.append("    friend struct detail::MockAccess<mock<{}>>;\n", fq_type);
-    header.append_raw("    mutable detail::mocking::InstanceState gentest_mock_state_;\n");
+    header.append("    friend struct ::gentest::detail::MockAccess<mock<{}>>;\n", fq_type);
+    header.append_raw("    mutable ::gentest::detail::mocking::InstanceState gentest_mock_state_;\n");
     header.append_raw("};\n\n");
     return header.str();
+}
+
+// Joins one condition per declaration of a method.
+template <class Render> std::string any_declaration(const std::vector<MockMethodDeclarationInfo> &declarations, Render render) {
+    std::string condition;
+    for (std::size_t i = 0; i < declarations.size(); ++i) {
+        const std::string term = render(i);
+        if (term.empty()) {
+            continue;
+        }
+        condition += condition.empty() ? "" : " ||\n                      ";
+        condition += term;
+    }
+    return condition;
+}
+
+// Condition for a pointer that can name an instantiation of a member template
+// of the target, empty when there are none. The instantiation itself cannot be
+// recovered: the type of `&T::take<int &>` does not determine the argument of
+// `template <class U> void take(U &&)`.
+std::string names_member_template(const MockClassInfo &cls, std::string_view pointer_type) {
+    const auto has_template = [&](bool is_static) {
+        return std::ranges::any_of(
+            cls.methods, [&](const MockMethodInfo &method) { return !method.template_prefix.empty() && method.is_static == is_static; });
+    };
+    std::string condition;
+    if (has_template(false)) {
+        condition = fmt::format("::gentest::detail::mocking::is_member_of<{}, ::{}>", pointer_type, cls.qualified_name);
+    }
+    if (has_template(true)) {
+        condition += fmt::format("{}::gentest::detail::mocking::is_function_pointer<{}>", condition.empty() ? "" : " || ", pointer_type);
+    }
+    return condition.empty() ? condition : fmt::format("({})", condition);
+}
+
+// Excludes the final methods of the target, which have the same pointer types.
+template <class Render> std::string excludes_final_methods(const MockClassInfo &cls, Render render) {
+    std::string condition;
+    for (const auto &method : cls.final_methods) {
+        condition += fmt::format(" &&\n            !{}",
+                                 render(named_declaration(method, method.declarations.front(), "::" + cls.qualified_name, {})));
+    }
+    return condition;
 }
 
 std::string build_mock_access(const MockClassInfo &cls, bool module_mode = false) {
@@ -790,7 +892,7 @@ std::string build_mock_access(const MockClassInfo &cls, bool module_mode = false
         const auto        &method       = cls.methods[i];
         const auto         type_parts   = render_method_type_parts(cls, method);
         const std::string &pointer_type = type_parts.pointer_type;
-        if (method.template_prefix.empty() || !supports_runtime_template_method_ptr_match(method, pointer_type)) {
+        if (method.template_prefix.empty() || !supports_runtime_template_method_ptr_match(method)) {
             continue;
         }
         const std::string matcher_name = fmt::format("method_ptr_matches_template_{}", i);
@@ -799,35 +901,71 @@ std::string build_mock_access(const MockClassInfo &cls, bool module_mode = false
         body.append("    struct {}<{}> : {} {{}};\n\n", matcher_name, pointer_type, true_type_name);
         template_pointer_matchers.emplace_back(matcher_name, pointer_type);
     }
+
+    // Expectations are stored under the identity and the signature of the
+    // method that the mock overrides or declares, whichever declaration of it
+    // the caller names.
     body.append_raw("    template <auto Method>\n");
-    body.append("    static auto expect_constant(mock<{0}> &instance, {1} method_name) {{\n", fq_type, string_view_name);
+    body.append("    static auto expect_constant([[maybe_unused]] mock<{0}> &instance, [[maybe_unused]] {1} method_name) {{\n", fq_type,
+                string_view_name);
     body.append_raw("        using ::gentest::detail::mocking::ExpectationHandle;\n");
     body.append_raw("        using ::gentest::detail::mocking::MethodTraits;\n");
     body.append_raw("        using Signature = typename MethodTraits<decltype(Method)>::Signature;\n");
-    body.append_raw("        auto token = ::gentest::detail::mocking::method_constant_identity<Method>();\n");
-    body.append("        auto expectation = ::gentest::detail::mocking::ExpectationPusher<Signature>::push(instance.gentest_mock_state_, "
-                "token, {0}(method_name));\n",
-                string_name);
-    body.append("        return ExpectationHandle<Signature>{{expectation, {0}(method_name)}};\n", string_name);
+    std::string branch = "if constexpr";
+    for (std::size_t index = 0; index < cls.methods.size(); ++index) {
+        const auto &method = cls.methods[index];
+        if (!method.template_prefix.empty()) {
+            continue;
+        }
+        const auto type_parts   = render_method_type_parts(cls, method);
+        const auto declarations = declarations_of(cls, method);
+        body.append("        {} ({}) {{\n", branch, any_declaration(declarations, [&](std::size_t i) {
+                        return fmt::format("::gentest::detail::mocking::same_method<Method, {}>()",
+                                           declaration_reference(cls, index, i, {}));
+                    }));
+        body.append("            auto token = ::gentest::detail::mocking::method_constant_identity<{}>();\n",
+                    declaration_reference(cls, index, 0, {}));
+        body.append("            auto expectation = instance.gentest_mock_state_.template push_expectation<{}>(token, {}(method_name));\n",
+                    type_parts.expectation_push_types, string_name);
+        body.append("            return ExpectationHandle<{}>{{expectation, {}(method_name)}};\n", type_parts.signature, string_name);
+        body.append_raw("        }\n");
+        branch = "else if constexpr";
+    }
+    if (const std::string condition = names_member_template(cls, "decltype(Method)"); !condition.empty()) {
+        body.append("        {} ({}{}) {{\n", branch, condition, excludes_final_methods(cls, [](const std::string &reference) {
+                        return fmt::format("::gentest::detail::mocking::same_method<Method, {}>()", reference);
+                    }));
+        body.append_raw("            auto token = ::gentest::detail::mocking::method_constant_identity<Method>();\n");
+        body.append("            auto expectation = ::gentest::detail::mocking::ExpectationPusher<Signature>::push("
+                    "instance.gentest_mock_state_, token, {}(method_name));\n",
+                    string_name);
+        body.append("            return ExpectationHandle<Signature>{{expectation, {}(method_name)}};\n", string_name);
+        body.append_raw("        }\n");
+        branch = "else if constexpr";
+    }
+    if (branch == "if constexpr") {
+        body.append_raw("        ::gentest::detail::mocking::reject_method<Method>();\n");
+        body.append_raw("        return ExpectationHandle<Signature>{};\n");
+    } else {
+        body.append_raw("        else {\n");
+        body.append_raw("            ::gentest::detail::mocking::reject_method<Method>();\n");
+        body.append_raw("            return ExpectationHandle<Signature>{};\n");
+        body.append_raw("        }\n");
+    }
     body.append_raw("    }\n");
     body.append_raw("\n");
     body.append_raw("    template <class MethodPtr>\n");
-    body.append("    static auto expect(mock<{0}> &instance, MethodPtr method) {{\n", fq_type);
+    body.append("    static auto expect([[maybe_unused]] mock<{0}> &instance, [[maybe_unused]] MethodPtr method) {{\n", fq_type);
     body.append_raw("        using ::gentest::detail::mocking::ExpectationHandle;\n");
     body.append_raw("        using ::gentest::detail::mocking::MethodTraits;\n");
     body.append_raw("        using Signature = typename MethodTraits<MethodPtr>::Signature;\n");
-    std::unordered_map<std::string, std::size_t> pointer_type_counts;
-    for (const auto &method : cls.methods) {
-        ++pointer_type_counts[render_method_type_parts(cls, method).pointer_type];
-    }
     std::vector<std::string> compatibility_checks;
     compatibility_checks.reserve(cls.methods.size() + template_pointer_matchers.size());
     for (const auto &method : cls.methods) {
         const auto         type_parts   = render_method_type_parts(cls, method);
         const std::string &pointer_type = type_parts.pointer_type;
         if (!method.template_prefix.empty()) {
-            if (!supports_runtime_template_method_ptr_match(method, pointer_type) &&
-                !pointer_type_depends_on_template_params(method, pointer_type)) {
+            if (!supports_runtime_template_method_ptr_match(method) && !pointer_type_depends_on_template_params(method, pointer_type)) {
                 compatibility_checks.push_back(fmt::format("(::gentest::detail::mocking::same_v<MethodPtr, {}> ? 1u : 0u)", pointer_type));
             }
             continue;
@@ -855,38 +993,60 @@ std::string build_mock_access(const MockClassInfo &cls, bool module_mode = false
         body.append_raw("        }\n");
         body.append_raw("#endif\n");
     }
-    bool first_branch = true;
     for (std::size_t index = 0; index < cls.methods.size(); ++index) {
         const auto &method = cls.methods[index];
         if (!method.template_prefix.empty()) {
-            continue; // rely on generic fallback for template member functions
+            continue;
         }
-        const auto         type_parts   = render_method_type_parts(cls, method);
-        const std::string &pointer_type = type_parts.pointer_type;
-        if (pointer_type_counts[pointer_type] != 1) {
-            continue; // avoid ambiguous runtime member-pointer equality matches
-        }
-        const std::string fq_method           = fmt::format("::{}", method.qualified_name);
-        const std::string fq_method_escaped   = escape_string(fq_method);
-        const std::string method_constant_ref = selected_method_reference(cls, index, type_parts, fq_type, {});
-        const std::string branch_intro        = first_branch ? "        if constexpr" : "        else if constexpr";
-        first_branch                          = false;
-        body.append("{0} (::gentest::detail::mocking::same_v<MethodPtr, {1}>) {{\n", branch_intro, pointer_type);
-        const auto reference = method.is_protected ? method_constant_ref : raw_method_reference(method, fq_type, {});
-        body.append("            if (method == static_cast<MethodPtr>({})) {{\n", reference);
-        body.append("                auto token = ::gentest::detail::mocking::method_constant_identity<{3}>();\n"
-                    "                auto expectation = instance.gentest_mock_state_.template push_expectation<{2}>(token, \"{4}\");\n"
-                    "                return ExpectationHandle<{5}>{{expectation, \"{4}\"}};\n",
-                    fq_type, method.method_name, type_parts.expectation_push_types, method_constant_ref, fq_method_escaped,
-                    type_parts.signature);
+        const auto        type_parts   = render_method_type_parts(cls, method);
+        const auto        declarations = declarations_of(cls, method);
+        const std::string name         = escape_string(fmt::format("::{}", method.qualified_name));
+        const auto        names_method = [&](std::size_t i) {
+            return fmt::format("::gentest::detail::mocking::names_method(method, {})", declaration_reference(cls, index, i, {}));
+        };
+        body.append("        if constexpr (::gentest::detail::mocking::same_v<Signature, {}>) {{\n", type_parts.signature);
+        body.append("            if ({}) {{\n", any_declaration(declarations, [&](std::size_t i) {
+                        return declarations[i].return_type == method.return_type ? names_method(i) : std::string{};
+                    }));
+        body.append("                auto token = ::gentest::detail::mocking::method_constant_identity<{}>();\n",
+                    declaration_reference(cls, index, 0, {}));
+        body.append("                auto expectation = instance.gentest_mock_state_.template push_expectation<{}>(token, \"{}\");\n",
+                    type_parts.expectation_push_types, name);
+        body.append("                return ExpectationHandle<{}>{{expectation, \"{}\"}};\n", type_parts.signature, name);
         body.append_raw("            }\n");
         body.append_raw("        }\n");
     }
-    body.append_raw("        auto token = instance.gentest_mock_state_.identify(method);\n");
-    body.append_raw(
-        "        auto expectation = ::gentest::detail::mocking::ExpectationPusher<Signature>::push(instance.gentest_mock_state_, "
-        "token, \"(mock method)\");\n");
-    body.append_raw("        return ExpectationHandle<Signature>{expectation, \"(mock method)\"};\n");
+    for (std::size_t index = 0; index < cls.methods.size(); ++index) {
+        const auto &method       = cls.methods[index];
+        const auto  declarations = declarations_of(cls, method);
+        for (std::size_t i = 0; i < declarations.size(); ++i) {
+            if (!method.template_prefix.empty() || declarations[i].return_type == method.return_type) {
+                continue;
+            }
+            body.append("        if constexpr (::gentest::detail::mocking::same_v<Signature, {}({})>) {{\n", declarations[i].return_type,
+                        join_rendered_parameter_list(method.parameters, false));
+            body.append("            if (::gentest::detail::mocking::names_method(method, {})) {{\n",
+                        declaration_reference(cls, index, i, {}));
+            body.append("                ::gentest::detail::mocking::reject_covariant_method_pointer(\"{}\");\n", escape_string(fq_type));
+            body.append_raw("                return ExpectationHandle<Signature>{};\n");
+            body.append_raw("            }\n");
+            body.append_raw("        }\n");
+        }
+    }
+    if (const std::string condition = names_member_template(cls, "MethodPtr"); !condition.empty()) {
+        body.append("        if constexpr ({}) {{\n", condition);
+        body.append("            if (true{}) {{\n", excludes_final_methods(cls, [](const std::string &reference) {
+                        return fmt::format("::gentest::detail::mocking::names_method(method, {})", reference);
+                    }));
+        body.append_raw("                auto token = instance.gentest_mock_state_.identify(method);\n");
+        body.append_raw("                auto expectation = ::gentest::detail::mocking::ExpectationPusher<Signature>::push("
+                        "instance.gentest_mock_state_, token, \"(mock method)\");\n");
+        body.append_raw("                return ExpectationHandle<Signature>{expectation, \"(mock method)\"};\n");
+        body.append_raw("            }\n");
+        body.append_raw("        }\n");
+    }
+    body.append("        ::gentest::detail::mocking::reject_method_pointer(\"{}\");\n", escape_string(fq_type));
+    body.append_raw("        return ExpectationHandle<Signature>{};\n");
     body.append_raw("    }\n");
     body.append_raw("\n");
     body.append("    static void set_nice(mock<{0}> &instance, bool v) {{ instance.gentest_mock_state_.set_nice(v); }}\n", fq_type);
@@ -906,7 +1066,7 @@ std::string method_definition(const MockClassInfo &cls, std::size_t index) {
     def.append_raw(tidy_exception_escape_suppression(method.qualifiers));
     def.append_raw("\n");
     const std::string tpl_usage = template_usage_suffix(method);
-    def.append_raw(dispatch_block("    ", cls, index, fq_type, tpl_usage));
+    def.append_raw(dispatch_block("    ", cls, index, tpl_usage));
     def.append_raw("}\n");
     return def.str();
 }
@@ -1619,9 +1779,10 @@ std::string build_third_party_class_declaration(const ThirdPartyBackendSpec &bac
         header.append(" final : public {}", fq_type);
     }
     header.append_raw(" {\n");
-    header.append("    using Target = {};\n", fq_type);
+    header.append("    using GentestTarget = {};\n", fq_type);
     if (cls.derive_for_virtual) {
         header.append_raw(base_method_using_declarations(fq_type, cls.unhidden_method_names));
+        header.append_raw(inherited_constructors_block(cls, fq_type));
     }
     header.append_raw(third_party_constructors_block(cls, fq_type, mock_name));
     if (!cls.methods.empty()) {
@@ -1653,8 +1814,8 @@ std::string generate_third_party_registry_header(const ThirdPartyBackendSpec &ba
     header.append_raw("// Do not edit manually.\n\n");
     header.append_raw("#pragma once\n\n");
     header.append("#include <{}>\n", backend.include);
-    // Return types may be spelled through ::std::type_identity_t.
-    header.append_raw("#include <type_traits>\n\n");
+    // Types may be spelled through ::std::type_identity_t or ::std::va_list.
+    header.append_raw("#include <cstdarg>\n#include <type_traits>\n\n");
     const DefinitionIncludeBlock include_block = build_definition_include_block(options, classes, source_aliases);
     if (!include_block.error.empty()) {
         return {};
@@ -1886,7 +2047,21 @@ std::string render_module_mock_attachment(const MockClassInfo &mock) {
     out.append_raw("} // namespace detail\n\n");
     append_mock_implementation(out, mock);
     out.append_raw("} // namespace gentest\n");
-    return out.str();
+
+    // The module may name va_list through <stdarg.h>, which does not declare
+    // these names.
+    static constexpr std::pair<std::string_view, std::string_view> kVaListNames[] = {
+        {"::std::decay_t<::std::va_list>", "::gentest::detail::mocking::VaListPointer"},
+        {"::std::decay_t<const ::std::va_list>", "::gentest::detail::mocking::ConstVaListPointer"},
+        {"::std::va_list", "::gentest::detail::mocking::VaList"},
+    };
+    std::string text = out.str();
+    for (const auto &[name, exported] : kVaListNames) {
+        for (auto pos = text.find(name); pos != std::string::npos; pos = text.find(name, pos + exported.size())) {
+            text.replace(pos, name.size(), exported);
+        }
+    }
+    return text;
 }
 
 } // namespace gentest::codegen::render
