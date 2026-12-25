@@ -3,6 +3,7 @@
 #include "death_watchdog.h"
 #include "notification_forward.h"
 
+#include <atomic>
 #include <chrono>
 #include <exception>
 #include <filesystem>
@@ -157,14 +158,17 @@ void checkLateExit(const std::filesystem::path &path) {
 
 // Publish while the supervisor reads, so both sides contend for one record.
 void checkContention(const std::filesystem::path &path) {
-    Channel     channel(path);
-    std::thread worker([&] {
+    Channel           channel(path);
+    std::atomic<bool> finished{false};
+    std::thread       worker([&] {
         for (int i = 0; i < 20; ++i)
             report(channel.events, std::string(static_cast<std::size_t>(i * 50), 'x'));
         admitted(channel.events.finish());
+        finished = true;
     });
+    // Stop with the worker. An idle channel expires, and rightly so.
     std::string reason;
-    for (int i = 0; i < 200 && reason.empty(); ++i) {
+    while (!finished && reason.empty()) {
         reason = failure(channel.watchdog);
         std::this_thread::yield();
     }
