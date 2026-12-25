@@ -160,6 +160,7 @@ def main(supervisor, probe, noexceptions_probe, *emulator):
             raise AssertionError("supervisor left its temporary files behind")
     check("probe/stall", ["--timeout-ms", "1000"], 1, "timed out", real)
     check("probe/stall", ["--inactivity-ms", "1000"], 1, "waiting for input", real)
+    check("probe/burst", ["--inactivity-ms", "5000"], 0, "Death test passed", real)
     check("probe/silence", ["--inactivity-ms", "1000"], 0, "Death test passed", real)
     check("probe/malformed", ["--inactivity-ms", "5000"], 1, "watchdog notification failed", real)
     check("probe/invalid", ["--inactivity-ms", "5000"], 1, "watchdog", real)

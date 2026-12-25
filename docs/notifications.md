@@ -336,6 +336,10 @@ half of the queue to be free before it publishes its own records, so a run
 of very short cases does not overflow it. If the monitor stays stuck, the
 run fails with an infrastructure failure.
 
+`gentest_supervise --inactivity-ms` reads a separate queue of 256 records
+every few milliseconds. When it is half full, a progress report replaces the
+subject's previous one instead of taking another slot.
+
 For a custom transport, include `<gentest/notification.h>` and link
 `gentest::notifications`. `import gentest;` exports the portable and
 framework APIs. Include platform transport headers separately.
