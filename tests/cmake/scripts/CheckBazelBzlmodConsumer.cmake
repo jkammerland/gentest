@@ -418,6 +418,17 @@ if(NOT GENTEST_BAZEL_HELPER_CONTRACT)
     endif()
   endforeach()
 
+  # The macros must load in projects that turn off Bazel's deprecated label APIs.
+  set(_query_args --output_user_root=${_output_root} query --repo_contents_cache=${_repo_cache})
+  execute_process(
+    COMMAND "${CMAKE_COMMAND}" -E env ${_bazel_env} ${_bazel_command} ${_query_args}
+            --noincompatible_enable_deprecated_label_apis "//clock:all + @widget_checks//gauge:all"
+    WORKING_DIRECTORY "${_workspace_dir}"
+    RESULT_VARIABLE _query_rc OUTPUT_VARIABLE _query_out ERROR_VARIABLE _query_err)
+  if(NOT _query_rc EQUAL 0 OR NOT _query_out MATCHES "//clock:suite" OR NOT _query_out MATCHES "//gauge:suite")
+    message(FATAL_ERROR "The macros did not load without deprecated label APIs.\n${_query_out}\n${_query_err}")
+  endif()
+
   foreach(_suite IN ITEMS //clock:suite @widget_checks//gauge:suite)
     execute_process(
       COMMAND "${CMAKE_COMMAND}" -E env ${_bazel_env} ${_bazel_command}

@@ -2899,46 +2899,62 @@ bool is_gcc_compiler(std::string_view path);
     std::set<std::size_t> indices;
     const bool            cl_driver_mode = uses_cl_driver_mode(std::span{command_line}.subspan(compiler_index));
 
-    // Codegen runs before the target's precompiled header is built, and another
-    // Clang could not read it. CMake also force-includes the header as text.
-    std::string precompiled_text;
+    // Finds the forced include of a header, which can be forwarded by -Xclang.
+    const auto forced_include_indices = [&](const std::filesystem::path &header) {
+        std::set<std::size_t> found;
+        const auto            names_header = [&](std::string_view path) {
+            return std::filesystem::path{path}.generic_string() == header.generic_string();
+        };
+        for (std::size_t idx = compiler_index + 1; idx < command_line.size() && command_line[idx] != "--"; ++idx) {
+            const std::string_view argument  = command_line[idx];
+            const bool             forwarded = command_line[idx - 1] == "-Xclang";
+            const std::size_t      value     = idx + (forwarded ? 2U : 1U);
+            if (argument == "-include" && value < command_line.size() && names_header(command_line[value])) {
+                for (std::size_t part = forwarded ? idx - 1 : idx; part <= value; ++part) {
+                    found.insert(part);
+                }
+            } else if (cl_driver_mode && (argument.starts_with("/FI") || argument.starts_with("-FI")) && names_header(argument.substr(3))) {
+                found.insert(idx);
+            }
+        }
+        return found;
+    };
+
+    // Codegen runs before CMake builds the target's precompiled header, and
+    // another Clang could not read it. CMake also force-includes the header as
+    // text. Without that text the project built the file itself, and only the
+    // file has the declarations.
+    std::set<std::size_t> precompiled_text;
     for (std::size_t idx = compiler_index + 1; idx < command_line.size() && command_line[idx] != "--"; ++idx) {
         const std::string_view argument = command_line[idx];
         if (argument == "-include-pch") {
             const bool        forwarded = command_line[idx - 1] == "-Xclang";
             const std::size_t value     = idx + (forwarded ? 2U : 1U);
-            for (std::size_t part = forwarded ? idx - 1 : idx; part <= value && part < command_line.size(); ++part) {
+            if (value >= command_line.size()) {
+                continue;
+            }
+            auto text = forced_include_indices(std::filesystem::path{command_line[value]}.replace_extension());
+            if (text.empty()) {
+                continue;
+            }
+            for (std::size_t part = forwarded ? idx - 1 : idx; part <= value; ++part) {
                 indices.insert(part);
             }
-            if (value < command_line.size()) {
-                precompiled_text = std::filesystem::path{command_line[value]}.replace_extension().generic_string();
-            }
+            precompiled_text.merge(text);
         } else if (cl_driver_mode && (argument.starts_with('/') || argument.starts_with('-'))) {
             const std::string_view option = argument.substr(1);
             if (option.starts_with("Yu") || option.starts_with("Yc") || option.starts_with("Fp")) {
                 indices.insert(idx);
             }
             if (option.starts_with("Yu") && option.size() > 2) {
-                precompiled_text = std::filesystem::path{option.substr(2)}.generic_string();
+                precompiled_text.merge(forced_include_indices(option.substr(2)));
             }
         }
     }
 
     // Text may not precede the declarations of a module unit, a precompiled header may.
     if (!precompiled_text.empty() && named_module_name_from_source_file(source_file).has_value()) {
-        const auto names_text = [&](std::string_view path) { return std::filesystem::path{path}.generic_string() == precompiled_text; };
-        for (std::size_t idx = compiler_index + 1; idx < command_line.size() && command_line[idx] != "--"; ++idx) {
-            const std::string_view argument  = command_line[idx];
-            const bool             forwarded = command_line[idx - 1] == "-Xclang";
-            const std::size_t      value     = idx + (forwarded ? 2U : 1U);
-            if (argument == "-include" && value < command_line.size() && names_text(command_line[value])) {
-                for (std::size_t part = forwarded ? idx - 1 : idx; part <= value; ++part) {
-                    indices.insert(part);
-                }
-            } else if (cl_driver_mode && (argument.starts_with("/FI") || argument.starts_with("-FI")) && names_text(argument.substr(3))) {
-                indices.insert(idx);
-            }
-        }
+        indices.merge(precompiled_text);
     }
 
     // A GCC build can use options that Clang does not have. A Clang build

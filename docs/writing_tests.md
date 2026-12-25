@@ -121,19 +121,34 @@ You can also call `target_precompile_headers()` on the attached target. The
 generator reads the header as text. To share one precompiled header with
 `REUSE_FROM`, build it in a target that has no attached codegen.
 
+A file that you build yourself and pass with `-include-pch` is read as it is.
+Build it with the Clang version of the generator and list it in `DEPENDS`.
+
 ### Generated headers
 
 Code generation waits for the targets that `my_tests` links, so a linked
-library can generate a header that your tests include. List any other
-producer in `DEPENDS`:
+library can generate a header that your tests include. For an imported
+library, name the target that builds it:
+
+```cmake
+add_library(ext::service INTERFACE IMPORTED)
+add_dependencies(ext::service service_build)
+target_link_libraries(my_tests PRIVATE ext::service)
+```
+
+List any other producer in `DEPENDS`:
 
 ```cmake
 add_custom_target(generate_tables COMMAND make_tables tables.hpp)
 gentest_attach_codegen(my_tests DEPENDS generate_tables)
 ```
 
-A library linked through a generator expression, such as
-`$<BUILD_INTERFACE:tables>`, also belongs in `DEPENDS`.
+A linked library still needs an entry in `DEPENDS` in two cases:
+
+- You link it through a generator expression, such as `$<BUILD_INTERFACE:tables>`.
+- The directory that calls `gentest_attach_codegen()` cannot see the imported
+  library. Name its producer, such as `service_build`. Only the directory that
+  imports a library and those below it see it, unless it is `GLOBAL`.
 
 ### Tests in a library
 
