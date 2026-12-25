@@ -226,6 +226,12 @@ else()
             $<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/wd5030>)
 endif()
 
+# gentest::skip() throws in the runtime library, through the test. With
+# -fno-exceptions, Clang on arm64 macOS omits the unwind tables that this needs.
+if(APPLE)
+    target_compile_options(${PROJECT_NAME} PUBLIC -funwind-tables)
+endif()
+
 if(NOT TARGET gentest::gentest)
     add_library(gentest::gentest ALIAS ${PROJECT_NAME})
 endif()
