@@ -7,8 +7,39 @@
 - [CMake’s built-in discovery](docs/discover_tests.md#use-cmakes-built-in-discovery)
   can register ordinary tests with CMake 4.4 or newer. Use
   `gentest_discover_tests()` for automatic labels and supervised death tests.
+- [`LINKED_WHOLE_ARCHIVE`](docs/writing_tests.md#tests-in-a-library) in
+  `gentest_attach_codegen()` states that a static library with tests is linked
+  whole. CMake warns about static libraries whose tests the linker drops.
+- [`gentest::xfail()`](docs/benchmarks.md#when-a-measurement-fails) works in benchmarks and jitter
+  tests. An unexpected pass fails the run, as in ordinary tests.
+- `.invokes()` accepts member function and data member pointers, `co_return`
+  accepts a braced list, and tests can take a fixture as
+  `std::shared_ptr<const T>`.
 
 ### Changed
+
+These changes can alter the result of an existing suite:
+
+- A test that ends the process with `std::exit()` fails the run with status 1.
+  `std::exit(0)` used to hide recorded failures and the tests that never ran.
+- [Expectations on methods that a mock does not intercept](docs/mock_generation.md#select-the-method),
+  such as inherited non-virtual methods, are errors: `EXPECT_CALL` does not
+  compile and `gentest::expect()` fails the test. They used to have no effect.
+- `.with(value)` fails when the parameter type cannot hold the number, such as
+  300 for a `std::uint8_t`.
+- Attributes supplied by a macro register their tests and shared fixtures, and
+  so do tests in listed headers that are precompiled or on a system include
+  path. These tests were left out without a message.
+- `gentest::awaitable` is `[[nodiscard]]`, so a forgotten `co_await` gives a
+  compiler warning.
+- Local objects of a canceled or stuck async test are destroyed before its
+  fixtures are torn down.
+- Some test names change: adjacent and raw string literals in names are joined
+  and decoded, and floating-point ranges end at exactly the written value.
+- Allure keeps dots in program names, so the history of `core.unit` starts
+  again and no longer mixes with `core.perf`.
+
+Other changes:
 
 - CTest discovery reads large inventories faster, especially with CMake 4.5.
   Single-config builds share one compilation database across test targets.
@@ -19,17 +50,89 @@
 
 - A failed CTest discovery can no longer leave a partial test list for the
   next run. Installed tools are found when the data directory is absolute.
+
+Runner and reports:
+
+- Results and log messages from before a crash or hang reach redirected
+  output. Relative report paths refer to the directory in which the run
+  started, and a report or listing that cannot be written fails the run.
+- Shared fixtures, benchmarks and jitter tests report every recorded failure
+  instead of one. `EXPECT_EQ` and similar checks with a formatted message
+  compare their operands once.
+- A slow first call no longer ends benchmark calibration early, and per-call
+  jitter overhead counts one clock read instead of two.
+- Markdown, CSV, SVG and Allure output stay readable when names contain
+  markup, control characters or malformed UTF-8.
+- An executable and a shared library with hidden visibility can use the same
+  shared fixture. `?` in `--filter` matches one UTF-8 character.
+- With libassert, an `ASSERT` that fails in a function called by an `EXPECT`
+  operand stops the test. Messages no longer contain colour codes.
+
+Async tests, processes and watchdogs:
+
 - Async tests keep temporary arguments alive through suspension. Canceled
   tests honor `keepOnFailure()` for temporary directories.
 - Failed shared fixture construction can log during destruction without
   aborting the test binary.
-- Integer parameter ranges accept zero with a suffix and preserve numeric
-  character values. Integer linspace keeps adjacent large values distinct.
-- Relative comparisons with `Approx` include decimal tolerance boundaries.
-- Mocks reject temporary values in `returns_ref()`, support protected virtual
-  methods and leave ordinary boolean assertions available.
+- In builds without exceptions, `gentest::skip()` in an async test reports its
+  reason. A skip after a suspension no longer uses freed memory.
+- A worker that has started but has not yet called `use_context()` no longer
+  aborts the run when its test is canceled. Awaiting a consumed operation again
+  reports the mistake instead of crashing.
+- `when_all()` and `when_any()` name the exception that a stuck wait was
+  hiding. The live view leaves the output of synchronous tests and the terminal
+  cursor intact.
+- Large suites of very short tests no longer overflow the notification queue
+  under a watchdog, and progress in a tight loop no longer fails a death test.
+- `gentest::Process` launches the child before its constructor returns.
+  Timed-out death tests print the end of the child's output, and capturing it
+  no longer limits the child to about 30 MiB/s.
+- A child stops when its supervisor is killed, also with an unlimited
+  descriptor limit. Native notification sinks report a lost monitor and can be
+  destroyed after `fork()`.
 - The Linux watchdog preserves progress labels when a subject returns to a
   previous label. Process supervision bounds waits by the earliest deadline.
+
+Assertions and mocks:
+
+- Relative comparisons with `Approx` include decimal tolerance boundaries.
+  `Near` accepts equal infinities, comparison checks accept bit-fields, and
+  volatile and member pointers no longer print as `true`.
+- Mocks reject temporary values in `returns_ref()`, support protected virtual
+  methods and leave ordinary boolean assertions available.
+- `.with(pointer)` on a smart-pointer parameter compares the pointer instead of
+  taking ownership, which caused a double free. `.returns(text)` copies the text
+  into an owning result right away.
+- A test that calls `gentest::skip()` is reported as skipped even if a mock
+  still expects calls.
+- Mocks compile for many more classes: `const` by-value parameters, defaults
+  such as `Color::Red` and `5ms`, partly overridden overloads, methods shared by
+  two bases, concepts, inherited and passkey constructors, `va_list` on Linux,
+  class-specific `operator new` and more kinds of template arguments. Codegen
+  warns when it has to omit a member. See the
+  [limitations](docs/mock_generation.md#limitations).
+
+Code generation and builds:
+
+- Integer parameter ranges accept zero with a suffix and preserve numeric
+  character values. Integer linspace keeps adjacent large values distinct, and
+  integer `geom` and `logspace` are exact for whole-number arguments.
+- `target_precompile_headers()` works on targets with attached codegen.
+  Codegen waits for linked libraries, so they can generate headers that the
+  tests include.
+- Test files with thousands of cases compile with Clang, and Windows builds
+  with many test files stay below the command-line limit.
+- CMake warns about sources added after `gentest_attach_codegen()` and about
+  unknown arguments. The function can be called from another directory than the
+  one that created the target.
+- A package installed in one configuration works in projects that use others.
+- Builds stay up to date through symlinks and after a header is replaced.
+  GCC-only options no longer stop codegen, and generated code compiles with
+  `-Wconversion` and `-Wuseless-cast`.
+- Suite and global fixtures on class templates, and fixture types without a
+  usable name, are reported at the declaration.
+- Bazel keeps repeated two-token flags and finds workspace-relative mock
+  headers. The clang-tidy plugin loads in LLVM release archives.
 
 ## 2.5.0 - 2026-12-19
 
