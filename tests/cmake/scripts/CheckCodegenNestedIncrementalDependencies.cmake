@@ -51,17 +51,56 @@ function(_gentest_expect_noop)
   # Output timestamps are insufficient: codegen can run without changing bytes.
   string(STRIP "${_out}" _out)
   if(NOT _out STREQUAL "ninja: no work to do.")
-    message(FATAL_ERROR "${_generator}: an unchanged build scheduled work.\n${_out}")
+    message(FATAL_ERROR "${_layout}: an unchanged build scheduled work.\n${_out}")
   endif()
 endfunction()
 
-foreach(_generator IN ITEMS "Ninja" "Ninja Multi-Config")
-  string(MAKE_C_IDENTIFIER "${_generator}" _variant)
+# Compilers resolve ".." through symlinks, Ninja removes it from the text. A
+# generated include must name the header under both rules.
+function(_gentest_expect_openable_includes)
+  get_filename_component(_registration_dir "${_registration_cpp}" DIRECTORY)
+  file(STRINGS "${_registration_cpp}" _includes REGEX "^#include \".*cases_detail\\.hpp\"$")
+  if(NOT _includes)
+    message(FATAL_ERROR "${_layout}: '${_registration_cpp}' does not include the declaring header.")
+  endif()
+  foreach(_include IN LISTS _includes)
+    string(REGEX REPLACE "^#include \"(.*)\"$" "\\1" _include "${_include}")
+    cmake_path(ABSOLUTE_PATH _include BASE_DIRECTORY "${_registration_dir}" NORMALIZE OUTPUT_VARIABLE _textual)
+    file(REAL_PATH "${_registration_dir}" _physical_dir)
+    cmake_path(ABSOLUTE_PATH _include BASE_DIRECTORY "${_physical_dir}" NORMALIZE OUTPUT_VARIABLE _physical)
+    if(NOT EXISTS "${_textual}" OR NOT EXISTS "${_physical}")
+      message(FATAL_ERROR "${_layout}: include '${_include}' in '${_registration_cpp}' does not name an existing header.")
+    endif()
+  endforeach()
+endfunction()
+
+# The links lead to directories at another depth than the link itself.
+set(_layouts "Ninja|direct" "Ninja Multi-Config|direct")
+if(NOT CMAKE_HOST_WIN32)
+  list(APPEND _layouts "Ninja|linked_project" "Ninja|linked_build")
+endif()
+foreach(_layout IN LISTS _layouts)
+  string(REGEX REPLACE "\\|.*" "" _generator "${_layout}")
+  string(MAKE_C_IDENTIFIER "${_layout}" _variant)
   set(_src_dir "${_work_dir}/${_variant}/src")
   set(_build_dir "${_work_dir}/${_variant}/build")
+  if(_layout MATCHES "linked_project")
+    file(MAKE_DIRECTORY "${_work_dir}/storage/deep/down/project")
+    file(CREATE_LINK "${_work_dir}/storage/deep/down/project" "${_work_dir}/${_variant}" SYMBOLIC)
+  elseif(_layout MATCHES "linked_build")
+    file(MAKE_DIRECTORY "${_work_dir}/storage/deep/down/build" "${_work_dir}/${_variant}")
+    file(CREATE_LINK "${_work_dir}/storage/deep/down/build" "${_build_dir}" SYMBOLIC)
+  endif()
   file(COPY "${SOURCE_DIR}/" DESTINATION "${_src_dir}")
+  if(_layout MATCHES "linked_project")
+    # This ".." starts from the directory the link leads to.
+    gentest_fixture_write_file("${_work_dir}/storage/common/shared.hpp" "#pragma once\n")
+    gentest_fixture_write_file("${_work_dir}/storage/parts/part.hpp" "#pragma once\n#include \"../common/shared.hpp\"\n")
+    file(CREATE_LINK "${_work_dir}/storage/parts" "${_src_dir}/nested/parts" SYMBOLIC)
+    file(APPEND "${_src_dir}/nested/cases.cpp" "#include \"parts/part.hpp\"\n")
+  endif()
 
-  message(STATUS "Configure nested incremental dependency fixture with ${_generator}...")
+  message(STATUS "Configure nested incremental dependency fixture with ${_layout}...")
   gentest_check_run_or_fail(
     COMMAND "${CMAKE_COMMAND}" -G "${_generator}" -S "${_src_dir}" -B "${_build_dir}" ${_cache_args}
     WORKING_DIRECTORY "${_work_dir}"
@@ -86,6 +125,7 @@ foreach(_generator IN ITEMS "Ninja" "Ninja Multi-Config")
     WORKING_DIRECTORY "${_work_dir}"
     STRIP_TRAILING_WHITESPACE)
   _gentest_expect_registration("nested/header/before" "nested/header/after")
+  _gentest_expect_openable_includes()
   _gentest_expect_noop()
 
   # Only the discovered header changes; nested DEPFILE paths must resolve correctly.
@@ -147,6 +187,7 @@ file(WRITE "${_build_dir}/build.ninja"
   "build registration$$.cpp manifest$$.json: codegen\n")
 
 set(_generator "native Ninja")
+set(_layout "native Ninja")
 set(_ninja_config_args)
 set(CODEGEN_TARGET registration$.cpp)
 set(_registration_cpp "${_build_dir}/registration$.cpp")

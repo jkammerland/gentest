@@ -555,12 +555,20 @@ std::string include_literal_for_path(fs::path path) {
     return literal;
 }
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 std::string include_literal_relative_to(const fs::path &including_file, const fs::path &included_file) {
     if (including_file.has_parent_path()) {
         std::error_code ec;
-        fs::path        relative = fs::relative(included_file, including_file.parent_path(), ec);
+        const fs::path  directory = including_file.parent_path();
+        fs::path        relative  = fs::relative(included_file, directory, ec);
         if (!ec && !relative.empty()) {
-            return include_literal_for_path(relative);
+            // The compiler resolves ".." through symlinks, but Ninja removes it
+            // from the text of a dependency. Name the file directly when the two
+            // disagree.
+            const fs::path lexical = included_file.lexically_normal().lexically_relative(fs::absolute(directory, ec).lexically_normal());
+            if (!included_file.is_absolute() || relative == lexical) {
+                return include_literal_for_path(relative);
+            }
         }
     }
     return include_literal_for_path(included_file);
@@ -592,10 +600,11 @@ bool is_include_root(const std::vector<std::string> &clang_args, const fs::path 
 // `context_source`. Another directory of the same name can hold a different
 // file, so extend the suffix until it names the header below the root that the
 // context's path starts from. Returns an empty string when no suffix does.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 std::string checked_context_include(const CollectorOptions &opts, const fs::path &scan_source, const fs::path &context_source,
                                     const std::string &header, std::size_t suffix) {
     std::error_code   ec;
-    const std::string shortened   = header.substr(suffix);
+    std::string       shortened   = header.substr(suffix);
     const std::string source_path = fs::absolute(scan_source, ec).lexically_normal().generic_string();
     const std::string source_tail = "/" + context_source.lexically_normal().generic_string();
     if (ec || !source_path.ends_with(source_tail)) {

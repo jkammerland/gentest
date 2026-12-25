@@ -408,7 +408,16 @@ bool validate_manifest_mock_domain_modules(std::span<const gentest::codegen::Moc
             path = abs;
         }
     }
-    return path.lexically_normal().generic_string();
+
+    // ".." after a symlink leaves the directory the link points to.
+    std::filesystem::path normalized = path.lexically_normal();
+    if (std::ranges::find(path, std::filesystem::path{".."}) != path.end() && !std::filesystem::equivalent(path, normalized, ec)) {
+        const std::filesystem::path canonical = std::filesystem::canonical(path, ec);
+        if (!ec) {
+            normalized = canonical;
+        }
+    }
+    return normalized.generic_string();
 }
 
 ModuleSourceShape inspect_module_source_shape(const std::filesystem::path              &path,
@@ -495,11 +504,34 @@ ModuleSourceShape inspect_module_source_shape(const std::filesystem::path       
     }
     base = base.lexically_normal();
 
+    // The working directory is a physical path, but callers may name files
+    // through a symlink. A relative path that climbs out of it can then name
+    // nothing, and the build would never be up to date.
     const std::filesystem::path rel = normalized.lexically_relative(base);
-    if (!rel.empty() && !rel.is_absolute()) {
+    if (!rel.empty() && !rel.is_absolute() && *rel.begin() != "..") {
         return rel.generic_string();
     }
     return normalized.generic_string();
+}
+
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+[[nodiscard]] std::string depfile_target_for_build(const std::filesystem::path &path, const std::filesystem::path &base_dir) {
+    std::string name = depfile_path_for_build(path, base_dir);
+    if (std::filesystem::path{name}.is_relative() || !path.has_parent_path()) {
+        return name;
+    }
+
+    // Ninja matches outputs by the name in the build statement, which is
+    // relative to the working directory even if the caller names it by a symlink.
+    std::error_code             ec;
+    const std::filesystem::path parent = std::filesystem::weakly_canonical(path.parent_path(), ec);
+    if (!ec) {
+        std::string physical_name = depfile_path_for_build(parent / path.filename(), base_dir);
+        if (std::filesystem::path{physical_name}.is_relative()) {
+            return physical_name;
+        }
+    }
+    return name;
 }
 
 void append_depfile_escaped(std::string &out, std::string_view path) {
@@ -1487,7 +1519,7 @@ void prime_llvm_statistics_registry() {
 
     std::string depfile_text;
     for (const auto &target : dep_targets) {
-        append_depfile_escaped(depfile_text, depfile_path_for_build(target, build_dir));
+        append_depfile_escaped(depfile_text, depfile_target_for_build(target, build_dir));
         depfile_text += ' ';
     }
     depfile_text += ':';
