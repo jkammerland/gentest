@@ -287,6 +287,141 @@ inline void unannotated_free() {}
     "\"scan/subscript(kTable[kIndex[0]])\"" "\"scan/inline_member\"" "\"scan/plain_member\"" "\"scan/static_member\""
     "\"scan/const_ref_member\"" "\"scan/constexpr_member\"")
   _gentest_cdr_expect_not_registered("attribute text scan" "unannotated")
+elseif(SCENARIO STREQUAL "attribute_macros")
+  # Attributes are read as the compiler reads them: after macro expansion and
+  # without directives. The macro definitions must not annotate anything.
+  _gentest_cdr_scan(macros CODEGEN_ARGS --quiet-clang CONTENT [=[
+#pragma once
+#define UNIT_TEST [[gentest::test]]
+inline void after_test_macro() {}
+#define FAST_TEST [[using gentest: test, tag("fast")]]
+#define NAMED_TEST(name) [[using gentest: test(name)]]
+#define STRINGIZED_TEST(name) [[using gentest: test("case/" #name)]] inline void name()
+#define EXPORTED __attribute__((visibility("default")))
+#define SUITE_FIXTURE [[gentest::fixture(suite)]]
+#define SHARED_STRUCT(name) struct [[gentest::fixture(global)]] name
+#define DEFINE_FUNCTION(name) inline void name() {}
+#define SKIPPED [[using gentest: skip("why")]]
+inline void after_skip_macro() {}
+#define TAGGED test, tag("expanded")
+#define LIMIT 7
+#define TWICE(value) (2 * (value))
+#define IF_ENABLED(...) __VA_ARGS__
+namespace demo {
+UNIT_TEST inline void same_line() {}
+FAST_TEST
+inline void previous_line() {}
+NAMED_TEST("custom name") inline void named() {}
+STRINGIZED_TEST(stringized) {}
+UNIT_TEST EXPORTED inline void before_attribute_macro() {}
+[[gentest::test]] DEFINE_FUNCTION(generated)
+inline void after_generated() {}
+UNIT_TEST SKIPPED inline void combined() {}
+[[using gentest: TAGGED, owner("team")]] inline void inside_list() {}
+[[using gentest: test, parameters(n, LIMIT, TWICE( /* half */ LIMIT ))]] inline void constant(int n) { (void)n; }
+IF_ENABLED([[using gentest: test, parameters(n, LIMIT)]] inline void wrapped(int n) { (void)n; })
+struct SUITE_FIXTURE ObjectLike {};
+SHARED_STRUCT(FunctionLike) {};
+struct Members {
+    UNIT_TEST void member() {}
+    [[gentest::test]]
+#ifdef NEVER_DEFINED
+    void inactive() {}
+#else
+    void behind_directives() {}
+#endif
+};
+} // namespace demo
+]=])
+  _gentest_cdr_expect_success("attribute macros")
+  _gentest_cdr_expect_registered("attribute macros"
+    "\"demo/same_line\"" "\"demo/previous_line\"" "\"demo/custom name\"" "\"demo/case/stringized\"" "\"demo/before_attribute_macro\""
+    "\"demo/generated\"" "\"demo/combined\"" "\"demo/inside_list\"" "\"expanded\""
+    "\"demo/constant(LIMIT)\"" "\"demo/constant(TWICE( LIMIT ))\"" "\"demo/wrapped(LIMIT)\"" "\"demo/Members/member\"" "\"demo/Members/behind_directives\""
+    "register_shared_fixture<::demo::ObjectLike>(::gentest::detail::SharedFixtureScope::Suite"
+    "register_shared_fixture<::demo::FunctionLike>(::gentest::detail::SharedFixtureScope::Global")
+  _gentest_cdr_expect_not_registered("attribute macros" "after_" "inactive")
+
+  # Specifiers and every declaration of the class can carry the attribute.
+  _gentest_cdr_scan(fixture_forms CODEGEN_ARGS --quiet-clang CONTENT [=[
+#pragma once
+#define EXPORTED __attribute__((visibility("default")))
+namespace forms {
+struct [[gentest::fixture(suite)]] EXPORTED WithMacro {};
+struct [[gentest::fixture(suite)]] alignas(64) Aligned {};
+struct [[gentest::fixture(suite)]] Forward;
+struct Forward {};
+struct [[gentest::fixture(suite)]] Repeated;
+struct [[gentest::fixture(suite)]] Repeated {};
+struct Outer { struct Inner; };
+struct [[gentest::fixture(global)]] Outer::Inner {};
+struct [[gentest::fixture(suite)]] First {} first; struct Second {};
+} // namespace forms
+]=])
+  _gentest_cdr_expect_success("fixture declaration forms")
+  _gentest_cdr_expect_registered("fixture declaration forms"
+    "register_shared_fixture<::forms::WithMacro>" "register_shared_fixture<::forms::Aligned>" "register_shared_fixture<::forms::Forward>"
+    "register_shared_fixture<::forms::Outer::Inner>" "register_shared_fixture<::forms::First>")
+  _gentest_cdr_expect_count("repeated fixture attribute" "register_shared_fixture<::forms::Repeated>" 1)
+  _gentest_cdr_expect_not_registered("fixture declaration forms" "forms::Second")
+
+  _gentest_cdr_scan(conflicting_scopes CODEGEN_ARGS --quiet-clang CONTENT [=[
+#pragma once
+struct [[gentest::fixture(suite)]] Conflicting;
+struct [[gentest::fixture(global)]] Conflicting {};
+]=])
+  _gentest_cdr_expect_failure("conflicting fixture lifetimes" "duplicate gentest attribute 'fixture'")
+
+  _gentest_cdr_scan(namespace_macro CODEGEN_ARGS --quiet-clang CONTENT [=[
+#pragma once
+#define SUITE [[gentest::suite("renamed")]]
+namespace SUITE outer {
+[[gentest::test]] inline void in_suite() {}
+}
+]=])
+  _gentest_cdr_expect_failure("removed namespace attribute in a macro" "namespace attribute 'suite' was removed")
+elseif(SCENARIO STREQUAL "listed_system_header")
+  # A listed header keeps its cases when an include directory or the file that
+  # includes it, such as a precompiled header, makes it a system header. Other
+  # system headers stay ignored.
+  foreach(_reason IN ITEMS pragma directory)
+    set(_work "${_root}/${_reason}")
+    gentest_fixture_write_file("${_work}/vendor/vendor.hpp" "#pragma once\n[[gentest::test]] inline void vendored() {}\n")
+    gentest_fixture_write_file("${_work}/system/cases.hpp" [=[
+#pragma once
+#include <vendor.hpp>
+namespace sys {
+struct [[gentest::fixture(suite)]] Shared {};
+[[gentest::test]] inline void listed(Shared &) {}
+} // namespace sys
+]=])
+    gentest_fixture_write_file("${_work}/wrapper.hpp" "#pragma GCC system_header\n#include \"system/cases.hpp\"\n")
+    gentest_fixture_write_file("${_work}/main.cpp" "#include <vendor.hpp>\nvoid unrelated() {}\n")
+
+    set(_flags -std=c++20 -isystem "${_work}/vendor")
+    if(_reason STREQUAL "pragma")
+      list(APPEND _flags -include "${_work}/wrapper.hpp")
+    else()
+      list(APPEND _flags -isystem "${_work}/system" -include cases.hpp)
+    endif()
+    gentest_fixture_make_compdb_entry(_entry
+      DIRECTORY "${_work}" FILE "${_work}/main.cpp" ARGUMENTS "${_clangxx}" ${_flags} -c "${_work}/main.cpp")
+    gentest_fixture_write_compdb("${_work}/compile_commands.json" "${_entry}")
+
+    file(MAKE_DIRECTORY "${_work}/generated")
+    execute_process(
+      COMMAND "${PROG}" --quiet-clang --compdb "${_work}" --host-clang "${_clangxx}"
+        --tu-out-dir "${_work}/generated" --artifact-manifest "${_work}/generated/manifest.json"
+        --header-registration-output "${_work}/generated/main.cpp" --scan-slot-kind authored-tu
+        --header-registration-output "${_work}/generated/header.cpp" --scan-slot-kind fallback-header
+        "${_work}/main.cpp" "${_work}/system/cases.hpp"
+      RESULT_VARIABLE _rc OUTPUT_VARIABLE _out ERROR_VARIABLE _err)
+    set(_log "${_out}\n${_err}")
+    _gentest_cdr_expect_success("system header by ${_reason}")
+    file(READ "${_work}/generated/main.cpp" _registration)
+    _gentest_cdr_expect_registered("system header by ${_reason}" "\"sys/listed\"" "register_shared_fixture<::sys::Shared>")
+    _gentest_cdr_expect_not_registered("system header by ${_reason}" "vendored")
+  endforeach()
 elseif(SCENARIO STREQUAL "global_fixture_type")
   # A fixture type in the global namespace keeps its canonical spelling and is
   # never bound to a same-named type declared elsewhere.

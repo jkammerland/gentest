@@ -132,6 +132,24 @@ void hex_range(int value);
 [[using gentest: test("values/long_double_range"), range(value, 0.0, 0.25, 0.5)]]
 void long_double_range(long double value);
 
+#define DRR_UNIT_TEST        [[using gentest: test, tag("macro")]]
+#define DRR_NAMED_TEST(name) [[using gentest: test("macros/" #name)]] inline void name()
+#define DRR_SHARED           [[gentest::fixture(suite)]]
+
+inline void not_a_test() { throw std::runtime_error("called an unannotated function"); }
+
+struct DRR_SHARED SharedByMacro {
+    int uses = 0;
+};
+
+DRR_UNIT_TEST inline void annotated_by_macro(SharedByMacro &shared) {
+    if (++shared.uses != 1) {
+        throw std::runtime_error("unexpected fixture state");
+    }
+}
+
+DRR_NAMED_TEST(stringized) {}
+
 // A literal is a better match for the unannotated overload.
 void owned(const char *);
 [[using gentest: test("values/owned"), parameters(text, "a/*literal*/b")]]

@@ -130,9 +130,14 @@ inline void add() {}
 inline void subtract() {}
 ```
 
-Keep the attribute next to the declaration. If you use `#if`, put the
-attribute and the declaration inside the same conditional block. A directive
-between them can silently leave the case out of the test list.
+A macro can stand for the attribute, for a class as well as a function:
+
+```cpp
+#define SLOW_TEST(name) [[using gentest: test(name), tag("slow")]]
+
+SLOW_TEST("divide/large")
+inline void divide_large_numbers() {}
+```
 
 Write names, tags, owners, requirement IDs and skip reasons as string literals.
 Adjacent literals are joined, and `R"(...)"` works too. Prefixes such as `u8` and
@@ -279,8 +284,8 @@ fixture.
 ## If a case is missing
 
 Check `./my_tests --list` after rebuilding. Make sure the target lists or
-includes the header as a project header. Headers on an `-isystem` path are
-ignored. Use concrete source paths in `gentest_attach_codegen()` targets.
+includes the header. If the header is on an `-isystem` path or in a precompiled
+header, list it in the target. Use concrete source paths in `gentest_attach_codegen()` targets.
 
 If multiple source files include the header, keep the same declaration and
 attributes in every build configuration that contributes to the executable.

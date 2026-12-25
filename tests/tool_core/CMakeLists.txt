@@ -146,6 +146,7 @@ if(TARGET gentest_codegen_support)
         ${_gentest_tool_core_src_dir}/parse.cpp
         ${_gentest_tool_core_src_dir}/parse_core.cpp
         ${_gentest_tool_core_src_dir}/render.cpp
+        ${_gentest_tool_core_src_dir}/tooling_support.cpp
         ${_gentest_tool_core_src_dir}/type_kind.cpp
         ${_gentest_tool_core_src_dir}/validate.cpp)
 

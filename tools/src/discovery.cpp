@@ -279,8 +279,8 @@ void report_namespace_diag(const NamespaceDecl &ns, const SourceManager &sm, std
 // declaration once per collector. gentest takes no namespace attributes (a
 // case's suite is always its namespace path), so this only diagnoses. Errors
 // are also reported once per namespace across translation units and collectors.
-void validate_enclosing_namespaces(const DeclContext *ctx, const SourceManager &sm, std::unordered_set<const NamespaceDecl *> &validated,
-                                   bool &had_error) {
+void validate_enclosing_namespaces(const DeclContext *ctx, const SourceManager &sm, const AttributeTokens &tokens,
+                                   std::unordered_set<const NamespaceDecl *> &validated, bool &had_error) {
     for (const DeclContext *current = ctx; current != nullptr; current = current->getParent()) {
         const auto *ns = llvm::dyn_cast<NamespaceDecl>(current);
         if (ns == nullptr || !validated.insert(ns).second) {
@@ -292,7 +292,7 @@ void validate_enclosing_namespaces(const DeclContext *ctx, const SourceManager &
                 report_namespace_diag(*ns, sm, message);
             }
         };
-        const auto ns_attrs = collect_gentest_attributes_for(*ns, sm);
+        const auto ns_attrs = collect_gentest_attributes_for(*ns, tokens);
         for (const auto &attribute : ns_attrs.mis_scoped_gentest) {
             report_error_once(mis_scoped_gentest_message(attribute));
         }
@@ -1172,9 +1172,9 @@ std::optional<BoundFixtureType> resolve_bound_fixture_type(std::string_view bind
 }
 } // namespace
 
-TestCaseCollector::TestCaseCollector(std::vector<TestCaseInfo> &out, bool strict_fixture, bool allow_includes,
-                                     bool header_declaration_registration, bool module_importer_registration)
-    : out_(out), strict_fixture_(strict_fixture), allow_includes_(allow_includes),
+TestCaseCollector::TestCaseCollector(std::vector<TestCaseInfo> &out, const AttributeTokens &tokens, bool strict_fixture,
+                                     bool allow_includes, bool header_declaration_registration, bool module_importer_registration)
+    : out_(out), tokens_(tokens), strict_fixture_(strict_fixture), allow_includes_(allow_includes),
       header_declaration_registration_(header_declaration_registration), module_importer_registration_(module_importer_registration) {}
 
 void TestCaseCollector::run(const MatchFinder::MatchResult &result) {
@@ -1205,12 +1205,12 @@ void TestCaseCollector::run(const MatchFinder::MatchResult &result) {
         }
     }
 
-    if (sm->isInSystemHeader(loc) || sm->isWrittenInBuiltinFile(loc)) {
+    if (tokens_.listed_inputs().excludes(*sm, loc)) {
         return;
     }
 
     // Inline classification to support template/parameter expansion
-    const auto  collected = collect_gentest_attributes_for(*func, *sm);
+    const auto  collected = collect_gentest_attributes_for(*func, tokens_);
     const auto &parsed    = collected.gentest;
     auto        report    = [&](std::string_view message) {
         const SourceLocation  sloc    = sm->getSpellingLoc(func->getBeginLoc());
@@ -1402,7 +1402,7 @@ void TestCaseCollector::run(const MatchFinder::MatchResult &result) {
     std::vector<std::size_t> inline_namespace_indices;
     const auto               namespace_parts = collect_namespace_parts(func->getDeclContext(), &inline_namespace_indices);
 
-    validate_enclosing_namespaces(func->getDeclContext(), *sm, validated_namespaces_, had_error_);
+    validate_enclosing_namespaces(func->getDeclContext(), *sm, tokens_, validated_namespaces_, had_error_);
     const std::string suite_path = derive_namespace_path(func->getDeclContext());
     std::string       base_case_name;
     if (summary.case_name.has_value()) {
@@ -1455,7 +1455,7 @@ void TestCaseCollector::run(const MatchFinder::MatchResult &result) {
     std::optional<FixtureContext> fixture_ctx;
     if (const auto *method = llvm::dyn_cast<CXXMethodDecl>(func)) {
         if (const auto *record = method->getParent()) {
-            const auto class_attrs = collect_gentest_attributes_for(*record, *sm);
+            const auto class_attrs = collect_gentest_attributes_for(*record, tokens_);
             for (const auto &message : class_attrs.mis_scoped_gentest) {
                 had_error_ = true;
                 report(mis_scoped_gentest_message(message));
@@ -2019,9 +2019,9 @@ void TestCaseCollector::run(const MatchFinder::MatchResult &result) {
 
 bool TestCaseCollector::has_errors() const { return had_error_; }
 
-FixtureDeclCollector::FixtureDeclCollector(std::vector<FixtureDeclInfo> &out, bool header_declaration_registration,
-                                           bool module_importer_registration)
-    : out_(out), header_declaration_registration_(header_declaration_registration),
+FixtureDeclCollector::FixtureDeclCollector(std::vector<FixtureDeclInfo> &out, const AttributeTokens &tokens,
+                                           bool header_declaration_registration, bool module_importer_registration)
+    : out_(out), tokens_(tokens), header_declaration_registration_(header_declaration_registration),
       module_importer_registration_(module_importer_registration) {}
 
 void FixtureDeclCollector::report(const clang::CXXRecordDecl &decl, const clang::SourceManager &sm, std::string_view message) const {
@@ -2050,11 +2050,11 @@ void FixtureDeclCollector::run(const MatchFinder::MatchResult &result) {
     if (loc.isMacroID()) {
         loc = sm->getExpansionLoc(loc);
     }
-    if (sm->isInSystemHeader(loc) || sm->isWrittenInBuiltinFile(loc)) {
+    if (tokens_.listed_inputs().excludes(*sm, loc)) {
         return;
     }
 
-    const auto attrs = collect_gentest_attributes_for(*record, *sm);
+    const auto attrs = collect_gentest_attributes_for(*record, tokens_);
     if (header_declaration_registration_ && sm->isWrittenInMainFile(loc) && !is_header_like_path(sm->getFilename(sm->getFileLoc(loc))) &&
         (!attrs.gentest.empty() || !attrs.mis_scoped_gentest.empty())) {
         had_error_ = true;
@@ -2082,7 +2082,7 @@ void FixtureDeclCollector::run(const MatchFinder::MatchResult &result) {
     if (summary.lifetime != FixtureLifetime::MemberSuite && summary.lifetime != FixtureLifetime::MemberGlobal) {
         return; // not a shared fixture declaration
     }
-    validate_enclosing_namespaces(record->getDeclContext(), *sm, validated_namespaces_, had_error_);
+    validate_enclosing_namespaces(record->getDeclContext(), *sm, tokens_, validated_namespaces_, had_error_);
     const std::string suite_path = derive_namespace_path(record->getDeclContext());
     if (summary.lifetime == FixtureLifetime::MemberSuite && suite_path.empty()) {
         had_error_ = true;

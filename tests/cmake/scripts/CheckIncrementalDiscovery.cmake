@@ -145,6 +145,18 @@ _generate(1 1 case_optional stable)
 gentest_check_run_or_fail(COMMAND ${_configure} -DEXTRA=1)
 _generate(0 2 case_extra stable)
 
+# An attribute can come from a macro in another file.
+file(WRITE "${_src}/attributes.hpp" "#define CASE [[gentest::test(\"macro_before\")]]\n")
+file(WRITE "${_src}/detail.hpp" "#include \"attributes.hpp\"\nCASE void changing();\n")
+_generate(1 1 macro_before stable)
+file(WRITE "${_src}/attributes.hpp" "#define CASE [[gentest::test(\"macro_after\")]]\n")
+_generate(1 1 macro_after stable)
+if(_artifacts MATCHES "macro_before")
+  message(FATAL_ERROR "Stale case after an attribute macro changed")
+endif()
+file(WRITE "${_src}/detail.hpp" "[[gentest::test(\"case_after\")]] void changing();\n")
+_generate(1 1 case_after stable)
+
 # Drop the include, activating the previously covered header.
 file(WRITE "${_src}/main.cpp" "// separate declarations\n")
 _generate(1 2 case_after stable case_extra)

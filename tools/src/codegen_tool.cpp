@@ -11,6 +11,7 @@
 #include "model.hpp"
 #include "module_cache.hpp"
 #include "parallel_for.hpp"
+#include "parse.hpp"
 #include "scan_utils.hpp"
 #include "source_inspection.hpp"
 #include "tooling_support.hpp"
@@ -84,9 +85,11 @@
 using namespace clang;
 using namespace clang::tooling;
 using namespace clang::ast_matchers;
+using gentest::codegen::AttributeTokens;
 using gentest::codegen::CollectorOptions;
 using gentest::codegen::FixtureDeclCollector;
 using gentest::codegen::FixtureDeclInfo;
+using gentest::codegen::ListedInputs;
 using gentest::codegen::MockBackend;
 using gentest::codegen::MockUsageCollector;
 using gentest::codegen::parse_imported_named_modules_from_source;
@@ -1593,11 +1596,12 @@ void register_codegen_matchers(MatchFinder &finder, TestCaseCollector &test_coll
 
 class MatchFinderAction final : public clang::ASTFrontendAction {
   public:
-    MatchFinderAction(clang::ast_matchers::MatchFinder &finder, std::vector<std::string> &dependencies, bool allow_includes,
-                      bool allow_mock_includes, bool fallback_header, std::string_view import_error, MockUsageCollector *mock_collector,
-                      gentest::codegen::DiscoveryCache *cache = nullptr)
-        : finder_(finder), dependencies_(dependencies), allow_includes_(allow_includes), allow_mock_includes_(allow_mock_includes),
-          fallback_header_(fallback_header), import_error_(import_error), mock_collector_(mock_collector), cache_(cache) {}
+    MatchFinderAction(clang::ast_matchers::MatchFinder &finder, AttributeTokens &tokens, std::vector<std::string> &dependencies,
+                      bool allow_includes, bool allow_mock_includes, bool fallback_header, std::string_view import_error,
+                      MockUsageCollector *mock_collector, gentest::codegen::DiscoveryCache *cache = nullptr)
+        : finder_(finder), tokens_(tokens), dependencies_(dependencies), allow_includes_(allow_includes),
+          allow_mock_includes_(allow_mock_includes), fallback_header_(fallback_header), import_error_(import_error),
+          mock_collector_(mock_collector), cache_(cache) {}
 
     bool PrepareToExecuteAction(clang::CompilerInstance &compiler) override {
         if (fallback_header_) {
@@ -1615,17 +1619,21 @@ class MatchFinderAction final : public clang::ASTFrontendAction {
         if (!import_error_.empty())
             gentest::codegen::reject_named_imports(compiler.getPreprocessor(), import_error_);
         compiler.getPreprocessor().addPPCallbacks(std::make_unique<DependencyRecorder>(compiler.getSourceManager(), dependencies_));
+        tokens_.attach(compiler.getPreprocessor());
         const std::string normalized = normalize_dependency_path(input_file.str());
         if (!normalized.empty()) {
             dependencies_.push_back(normalized);
         }
-        return std::make_unique<ScopedTraversalASTConsumer>(
-            finder_, SourceTraversalPolicy{.allow_includes = allow_includes_, .allow_mock_includes = allow_mock_includes_},
-            mock_collector_);
+        return std::make_unique<ScopedTraversalASTConsumer>(finder_,
+                                                            SourceTraversalPolicy{.allow_includes      = allow_includes_,
+                                                                                  .allow_mock_includes = allow_mock_includes_,
+                                                                                  .listed_inputs       = &tokens_.listed_inputs()},
+                                                            mock_collector_);
     }
 
   private:
     clang::ast_matchers::MatchFinder &finder_;
+    AttributeTokens                  &tokens_;
     std::vector<std::string>         &dependencies_;
     bool                              allow_includes_      = false;
     bool                              allow_mock_includes_ = false;
@@ -1637,19 +1645,21 @@ class MatchFinderAction final : public clang::ASTFrontendAction {
 
 class MatchFinderActionFactory final : public clang::tooling::FrontendActionFactory {
   public:
-    MatchFinderActionFactory(clang::ast_matchers::MatchFinder &finder, std::vector<std::string> &dependencies, bool allow_includes,
-                             bool allow_mock_includes, bool fallback_header, std::string_view import_error,
+    MatchFinderActionFactory(clang::ast_matchers::MatchFinder &finder, AttributeTokens &tokens, std::vector<std::string> &dependencies,
+                             bool allow_includes, bool allow_mock_includes, bool fallback_header, std::string_view import_error,
                              MockUsageCollector *mock_collector, gentest::codegen::DiscoveryCache *cache = nullptr)
-        : finder_(finder), dependencies_(dependencies), allow_includes_(allow_includes), allow_mock_includes_(allow_mock_includes),
-          fallback_header_(fallback_header), import_error_(import_error), mock_collector_(mock_collector), cache_(cache) {}
+        : finder_(finder), tokens_(tokens), dependencies_(dependencies), allow_includes_(allow_includes),
+          allow_mock_includes_(allow_mock_includes), fallback_header_(fallback_header), import_error_(import_error),
+          mock_collector_(mock_collector), cache_(cache) {}
 
     std::unique_ptr<clang::FrontendAction> create() override {
-        return std::make_unique<MatchFinderAction>(finder_, dependencies_, allow_includes_, allow_mock_includes_, fallback_header_,
+        return std::make_unique<MatchFinderAction>(finder_, tokens_, dependencies_, allow_includes_, allow_mock_includes_, fallback_header_,
                                                    import_error_, mock_collector_, cache_);
     }
 
   private:
     clang::ast_matchers::MatchFinder &finder_;
+    AttributeTokens                  &tokens_;
     std::vector<std::string>         &dependencies_;
     bool                              allow_includes_      = false;
     bool                              allow_mock_includes_ = false;
@@ -1661,6 +1671,7 @@ class MatchFinderActionFactory final : public clang::tooling::FrontendActionFact
 
 struct ScanSettings {
     const CollectorOptions &options;
+    const ListedInputs     &listed_inputs;
     bool                    allow_includes;
     bool                    mock_manifest_discovery_only;
     std::string_view        import_error;
@@ -1678,9 +1689,14 @@ ParseResult scan_declarations(clang::tooling::ClangTool &tool, const ScanSetting
                               gentest::codegen::DiscoveryCache *cache = nullptr) {
     const auto          &options = settings.options;
     ParseResult          result;
-    TestCaseCollector    tests{result.cases, options.strict_fixture, settings.allow_includes, options.header_declaration_registration,
+    AttributeTokens      tokens{settings.listed_inputs};
+    TestCaseCollector    tests{result.cases,
+                               tokens,
+                               options.strict_fixture,
+                               settings.allow_includes,
+                               options.header_declaration_registration,
                                options.module_importer_registration};
-    FixtureDeclCollector fixtures{result.fixtures, options.header_declaration_registration, options.module_importer_registration};
+    FixtureDeclCollector fixtures{result.fixtures, tokens, options.header_declaration_registration, options.module_importer_registration};
     std::optional<MockUsageCollector> mocks;
     if (options.discover_mocks) {
         mocks.emplace(result.mocks);
@@ -1691,8 +1707,9 @@ ParseResult scan_declarations(clang::tooling::ClangTool &tool, const ScanSetting
     const bool  fallback       = slot < options.scan_slot_kinds.size() && options.scan_slot_kinds[slot] == "fallback-header";
     MatchFinder finder;
     register_codegen_matchers(finder, tests, fixtures, mock_collector, collect_tests);
-    MatchFinderActionFactory actions{finder,   result.dependencies,   settings.allow_includes, options.discover_mocks,
-                                     fallback, settings.import_error, mock_collector,          cache};
+    MatchFinderActionFactory actions{
+        finder,         tokens, result.dependencies, settings.allow_includes, options.discover_mocks, fallback, settings.import_error,
+        mock_collector, cache};
     result.status     = tool.run(&actions);
     result.had_errors = (collect_tests && (tests.has_errors() || fixtures.has_errors())) || (mocks && mocks->has_errors());
 
@@ -6084,7 +6101,10 @@ int run_codegen_tool(int argc, const char **argv) {
         };
     }();
 
+    const ListedInputs listed_inputs{options.sources};
+
     const ScanSettings scan_settings{.options                      = options,
+                                     .listed_inputs                = listed_inputs,
                                      .allow_includes               = allow_includes,
                                      .mock_manifest_discovery_only = mock_manifest_discovery_only,
                                      .import_error                 = import_error};
@@ -6235,9 +6255,10 @@ int run_codegen_tool(int argc, const char **argv) {
             const auto &command = scan_command_lines[idx];
             if (overlays.empty() && std::ranges::find(command, "-fmodules") == command.end()) {
                 if (!generator.empty()) {
-                    cache.emplace(options, generator, idx, DiscoveryContext{.fingerprint = compile_context_fingerprints[idx]});
+                    cache.emplace(options, listed_inputs, generator, idx,
+                                  DiscoveryContext{.fingerprint = compile_context_fingerprints[idx]});
                 } else if (!module_inputs.empty() && !module_inputs[idx].module_arg.empty()) {
-                    cache.emplace(options, module_generator, idx, module_inputs[idx]);
+                    cache.emplace(options, listed_inputs, module_generator, idx, module_inputs[idx]);
                 }
             }
             if (cache) {
