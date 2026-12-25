@@ -142,7 +142,8 @@ other parameters. It treats the remaining parameters as fixtures.
 | `T*` | A pointer to the instance. |
 | `std::shared_ptr<T>` | Shared ownership of the instance. |
 
-Type aliases work too.
+Each form also accepts a const fixture, for example `const Catalog&` or
+`std::shared_ptr<const Catalog>`. Type aliases work too.
 An [async case](async.md#share-a-service-between-tests) can take one
 shared fixture at most. Synchronous cases can take several.
 

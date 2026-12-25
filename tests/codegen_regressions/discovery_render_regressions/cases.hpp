@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <functional>
 #include <map>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -66,6 +67,16 @@ void bound_fixture(T &fixture) {
         throw std::runtime_error("unexpected fixture value");
     }
 }
+
+struct [[using gentest: fixture(global)]] GlobalC {
+    int value = 3;
+};
+
+// Every form of parameter can take a const fixture.
+[[using gentest: test("fixtures/const_local")]]
+void const_local(std::shared_ptr<const LocalA> fixture, const LocalA &reference, const LocalA *pointer);
+[[using gentest: test("fixtures/const_shared")]]
+void const_shared(const std::shared_ptr<const SuiteB> &suite, std::shared_ptr<const GlobalC> global);
 
 struct Members {
     template <typename T>

@@ -3,6 +3,7 @@
 #include "gentest/runner.h"
 
 #include <limits>
+#include <utility>
 
 namespace discovery_render_regressions {
 
@@ -27,6 +28,19 @@ const Abstract &abstract_ref() {
 }
 
 void global_fixture_type(DrrGlobalFixture &fixture) { EXPECT_EQ(fixture.value, 11); }
+
+void const_local(std::shared_ptr<const LocalA> fixture, const LocalA &reference, const LocalA *pointer) {
+    const auto owner = std::move(fixture);
+    EXPECT_EQ(owner->value, 1);
+    EXPECT_EQ(reference.value, 1);
+    EXPECT_EQ(pointer->value, 1);
+}
+
+void const_shared(const std::shared_ptr<const SuiteB> &suite, std::shared_ptr<const GlobalC> global) {
+    const auto owner = std::move(global);
+    EXPECT_EQ(suite->value, 2);
+    EXPECT_EQ(owner->value, 3);
+}
 
 void escapes(std::string_view text) {
     // "a\x41" is two characters; "nul\0x" is a C string that ends at the NUL.
