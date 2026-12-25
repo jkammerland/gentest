@@ -321,7 +321,10 @@ gentest_add_cmake_script_test(
     DEFINES
         "EXPECT_RC=1"
         "REQUIRED_SUBSTRINGS=blocked 4|check before the assertion|assertion after the check|check before the exception|std::exception: exception after the check|check before the wait|'wait after the check' was not set|check before the skip"
-        "FORBID_SUBSTRINGS=skip after the check|a case ran without its shared fixture")
+        "FORBID_SUBSTRINGS=skip after the check|a case ran without its shared fixture"
+        # The run lists each of the four failed checks twice. Two blocked cases name their check.
+        "EXPECT_COUNT_SUBSTRING=check before the"
+        "EXPECT_COUNT=10")
 
 gentest_add_cmake_script_test(
     NAME async_unresumable_admits_late_worker
