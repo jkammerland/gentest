@@ -25,6 +25,12 @@ void va_list_parameters();
 [[using gentest: test("mock_generated_shapes/default_arguments")]]
 void default_arguments();
 
+[[using gentest: test("mock_generated_shapes/unnamed_parameters")]]
+void unnamed_parameters();
+
+[[using gentest: test("mock_generated_shapes/class_template_members")]]
+void class_template_members();
+
 [[using gentest: test("mock_generated_shapes/template_argument_values")]]
 void template_argument_values();
 

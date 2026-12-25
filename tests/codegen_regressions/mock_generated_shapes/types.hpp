@@ -2,6 +2,7 @@
 
 #include <array>
 #include <chrono>
+#include <concepts>
 #include <cstdarg>
 #include <cstddef>
 #include <memory>
@@ -41,6 +42,16 @@ struct Authorizer {
     virtual int  internals(int gentest_mock_state_, int method_name, int id, int args) const = 0;
 };
 
+// Parameters without a name of their own. A pack of the class template gives
+// all of its parameters the same name.
+struct Unnamed {
+    virtual ~Unnamed()                    = default;
+    virtual int swap(int arg1, int)       = 0;
+    virtual int shift(int, int arg0, int) = 0;
+};
+template <class... Args> struct Signal {
+    virtual ~Signal()                                = default;
+    virtual int emit(int args0, const Args &...args) = 0;
 };
 
 // Function parameter packs in member templates and template constructors.
@@ -171,6 +182,37 @@ template <class T, int Size> struct Grid {
     virtual int cells(T value = T{}, int size = Size, int area = Size * static_cast<int>(sizeof(T))) = 0;
 
     template <class U> int visit(U first, U second = U{2}, int size = 3) { return static_cast<int>(first + second) + size; }
+};
+
+// Members of a class template that this specialization does not have, and
+// members that a mock does not replace.
+template <class T> struct Pool {
+    Pool()
+        requires std::integral<T>
+    = default;
+    explicit Pool(int)
+        requires std::floating_point<T>
+    {}
+    virtual ~Pool()          = default;
+    virtual int used() const = 0;
+    int         whole()
+        requires std::integral<T>
+    {
+        return 1;
+    }
+    int fraction()
+        requires std::floating_point<T>
+    {
+        return 2;
+    }
+    static void *operator new(std::size_t size) { return ::operator new(size); }
+    static void *operator new[](std::size_t) = delete;
+    static void  operator delete(void *memory) { ::operator delete(memory); }
+
+    struct Entry {
+        virtual ~Entry()        = default;
+        virtual T value() const = 0;
+    };
 };
 
 // Values of class-type template parameters.

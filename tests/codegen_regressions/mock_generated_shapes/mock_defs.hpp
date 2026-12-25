@@ -13,6 +13,10 @@ using PrinterMock    = gentest::mock<fixture::Printer>;
 using TallyMock      = gentest::mock<fixture::Tally>;
 using SchedulerMock  = gentest::mock<fixture::Scheduler>;
 using GridMock       = gentest::mock<fixture::Grid<fixture::Mode, 6>>;
+using UnnamedMock    = gentest::mock<fixture::Unnamed>;
+using SignalMock     = gentest::mock<fixture::Signal<int, char>>;
+using PoolMock       = gentest::mock<fixture::Pool<int>>;
+using EntryMock      = gentest::mock<fixture::Pool<long>::Entry>;
 using TopicMock      = gentest::mock<fixture::TextTopic>;
 using ProbeMock      = gentest::mock<fixture::ValueProbe>;
 } // namespace fixture::mocks

@@ -350,27 +350,51 @@ using MethodRefQual  = MockMethodRefQualifier;
     return type.getUnqualifiedType();
 }
 
-[[nodiscard]] MockParamInfo build_param_info(const ParmVarDecl &param, const ASTContext &ctx, bool is_template, unsigned index) {
+[[nodiscard]] MockParamInfo build_param_info(const ParmVarDecl &param, const ASTContext &ctx, bool is_template, std::string name) {
     MockParamInfo  info;
     const auto     spelling = is_template ? MockTypeSpelling::AsWritten : MockTypeSpelling::Canonical;
     const QualType type     = without_top_level_qualifiers(param.getType(), ctx);
     info.type               = print_mock_type(type, ctx, spelling);
     info.pass_style         = classify_param_pass_style(param);
-    if (!param.getNameAsString().empty()) {
-        info.name = param.getNameAsString();
-    } else {
-        info.name = fmt::format("arg{}", index);
-    }
+    info.name               = std::move(name);
     // The name belongs inside the declarator for pointers and references to
     // functions or arrays: `void (*cb)(int)`, `const int (&values)[3]`.
     info.declaration = print_mock_type(type, ctx, spelling, info.name);
     return info;
 }
 
+// Names for the parameters of the mocked function. Clang gives every parameter
+// that a pack of a class template expands to the name of the pack.
+[[nodiscard]] std::vector<std::string> parameter_names(const FunctionDecl &function) {
+    std::vector<std::string> names;
+    const auto              *templ   = function.getDescribedFunctionTemplate();
+    const auto               is_used = [&](const std::string &name) {
+        const auto has_name = [&](const NamedDecl *decl) { return decl->getNameAsString() == name; };
+        return std::ranges::find(names, name) != names.end() || std::ranges::any_of(function.parameters(), has_name) ||
+               (templ != nullptr && std::ranges::any_of(*templ->getTemplateParameters(), has_name));
+    };
+    for (const auto *param : function.parameters()) {
+        std::string name = param->getNameAsString();
+        if (name.empty() || std::ranges::find(names, name) != names.end()) {
+            const std::string prefix = name.empty() ? "arg" : name;
+            std::size_t       suffix = names.size();
+            do {
+                name = fmt::format("{}{}", prefix, suffix++);
+            } while (is_used(name));
+        }
+        names.push_back(std::move(name));
+    }
+    return names;
+}
+
 struct CallableTemplateInfo {
     std::string                    prefix;
     std::vector<TemplateParamInfo> params;
 };
+
+[[nodiscard]] bool has_trailing_requires_clause(const FunctionDecl &function) {
+    return static_cast<bool>(function.getTrailingRequiresClause());
+}
 
 [[nodiscard]] CallableTemplateInfo capture_callable_template_info(const FunctionDecl &function, const ASTContext &ctx) {
     CallableTemplateInfo info;
@@ -399,10 +423,9 @@ struct CallableParameters {
     parameters.infos.reserve(function.getNumParams());
 
     const bool is_template = function.getDescribedFunctionTemplate() != nullptr;
-    unsigned   arg_index   = 0;
+    auto       names       = parameter_names(function);
     for (const auto *param : function.parameters()) {
-        auto &info = parameters.infos.emplace_back(build_param_info(*param, ctx, is_template, arg_index));
-        ++arg_index;
+        auto &info = parameters.infos.emplace_back(build_param_info(*param, ctx, is_template, std::move(names[parameters.infos.size()])));
         if (!param->hasDefaultArg()) {
             continue;
         }
@@ -480,8 +503,20 @@ struct CallableParameters {
     return type;
 }
 
-[[nodiscard]] bool is_accessible_ctor_callable_without_args(const CXXConstructorDecl &ctor) {
-    if (ctor.isCopyConstructor() || ctor.isMoveConstructor() || ctor.isDeleted() || !is_supported_access(ctor.getAccess())) {
+// False for a member such as `void f() requires std::integral<T>` when the
+// arguments of the class template do not satisfy the constraint. Such a member
+// can be neither called nor named.
+[[nodiscard]] bool satisfies_constraints(const FunctionDecl &function, Sema *sema) {
+    if (!has_trailing_requires_clause(function) || function.getDescribedFunctionTemplate() != nullptr || sema == nullptr) {
+        return true;
+    }
+    ConstraintSatisfaction satisfaction;
+    return !sema->CheckFunctionConstraints(&function, satisfaction, function.getLocation()) && satisfaction.IsSatisfied;
+}
+
+[[nodiscard]] bool is_accessible_ctor_callable_without_args(const CXXConstructorDecl &ctor, Sema *sema) {
+    if (ctor.isCopyConstructor() || ctor.isMoveConstructor() || ctor.isDeleted() || !is_supported_access(ctor.getAccess()) ||
+        !satisfies_constraints(ctor, sema)) {
         return false;
     }
     for (const auto *param : ctor.parameters()) {
@@ -496,19 +531,19 @@ struct CallableParameters {
     return ctor.isDefaultConstructor() && ctor.getNumParams() == 0;
 }
 
-[[nodiscard]] bool has_accessible_non_zero_param_ctor_callable_without_args(const CXXRecordDecl &record) {
+[[nodiscard]] bool has_accessible_non_zero_param_ctor_callable_without_args(const CXXRecordDecl &record, Sema *sema) {
     for (const auto *ctor : record.ctors()) {
-        if (ctor != nullptr && ctor->getNumParams() != 0 && is_accessible_ctor_callable_without_args(*ctor)) {
+        if (ctor != nullptr && ctor->getNumParams() != 0 && is_accessible_ctor_callable_without_args(*ctor, sema)) {
             return true;
         }
     }
     return false;
 }
 
-[[nodiscard]] const CXXConstructorDecl *single_accessible_ctor_callable_without_args(const CXXRecordDecl &record) {
+[[nodiscard]] const CXXConstructorDecl *single_accessible_ctor_callable_without_args(const CXXRecordDecl &record, Sema *sema) {
     const CXXConstructorDecl *match = nullptr;
     for (const auto *ctor : record.ctors()) {
-        if (ctor == nullptr || !is_accessible_ctor_callable_without_args(*ctor)) {
+        if (ctor == nullptr || !is_accessible_ctor_callable_without_args(*ctor, sema)) {
             continue;
         }
         if (match != nullptr) {
@@ -525,6 +560,7 @@ enum class DefaultCtorMode {
 };
 
 struct DefaultCtorVisitState {
+    Sema                                        *sema;
     llvm::SmallPtrSet<const CXXRecordDecl *, 16> default_initializable;
     llvm::SmallPtrSet<const CXXRecordDecl *, 16> const_default_initializable;
 
@@ -586,7 +622,7 @@ struct DefaultCtorVisitState {
     if (!visited.enter(canonical, mode)) {
         return true;
     }
-    if (const auto *ctor = single_accessible_ctor_callable_without_args(*definition)) {
+    if (const auto *ctor = single_accessible_ctor_callable_without_args(*definition, visited.sema)) {
         if (mode == DefaultCtorMode::DefaultInitializable || ctor->isUserProvided()) {
             return true;
         }
@@ -598,15 +634,15 @@ struct DefaultCtorVisitState {
     return false;
 }
 
-[[nodiscard]] bool has_accessible_default_ctor(const CXXRecordDecl &record, const ASTContext &ctx) {
-    DefaultCtorVisitState visited;
+[[nodiscard]] bool has_accessible_default_ctor(const CXXRecordDecl &record, const ASTContext &ctx, Sema *sema) {
+    DefaultCtorVisitState visited{.sema = sema, .default_initializable = {}, .const_default_initializable = {}};
     if (!has_accessible_default_ctor_impl(record, ctx, visited, DefaultCtorMode::DefaultInitializable)) {
         return false;
     }
     const auto *definition = record.getDefinition();
-    return definition != nullptr && !has_accessible_non_zero_param_ctor_callable_without_args(*definition) &&
-           (!definition->hasUserDeclaredConstructor() || std::ranges::any_of(definition->ctors(), [](const CXXConstructorDecl *ctor) {
-               return ctor != nullptr && is_zero_param_default_ctor(*ctor) && is_accessible_ctor_callable_without_args(*ctor);
+    return definition != nullptr && !has_accessible_non_zero_param_ctor_callable_without_args(*definition, sema) &&
+           (!definition->hasUserDeclaredConstructor() || std::ranges::any_of(definition->ctors(), [&](const CXXConstructorDecl *ctor) {
+               return ctor != nullptr && is_zero_param_default_ctor(*ctor) && is_accessible_ctor_callable_without_args(*ctor, sema);
            }));
 }
 
@@ -991,11 +1027,11 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
     }
 
     // `gentest::mock<Tmpl<Args>>` alone does not instantiate the target
-    // specialization. Instantiate it now, as the generated registry will, so
-    // members are read from the specialization rather than from the primary
-    // template's pattern (whose dependent signatures and exception
-    // specifications cannot be reproduced).
-    if (sema_ != nullptr && record->getDefinition() == nullptr && llvm::isa<ClassTemplateSpecializationDecl>(record)) {
+    // specialization, nor does `gentest::mock<Tmpl<Args>::Member>`. Instantiate
+    // it now, as the generated registry will, so members are read from the
+    // specialization rather than from the primary template's pattern (whose
+    // dependent signatures and exception specifications cannot be reproduced).
+    if (sema_ != nullptr && record->getDefinition() == nullptr) {
         (void)sema_->isCompleteType(use_loc.isValid() ? use_loc : record->getLocation(), target_type);
     }
 
@@ -1112,7 +1148,7 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
     } else {
         info.has_virtual_destructor = false;
     }
-    info.has_accessible_default_ctor = has_accessible_default_ctor(*definition_record, ctx);
+    info.has_accessible_default_ctor = has_accessible_default_ctor(*definition_record, ctx, sema_);
 
     const std::string definition_file   = resolve_definition_file(sm, def_loc);
     const auto        definition_module = named_module_name_from_file(definition_file);
@@ -1183,7 +1219,7 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
             return;
         if (ctor->isDeleted())
             return;
-        if (!is_supported_access(ctor->getAccess()))
+        if (!is_supported_access(ctor->getAccess()) || !satisfies_constraints(*ctor, sema_))
             return;
 
         MockCtorInfo ctor_info;
@@ -1263,7 +1299,12 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
         if (llvm::isa<CXXConstructorDecl>(method) || llvm::isa<CXXDestructorDecl>(method)) {
             return;
         }
-        if (!captured_method_decls.insert(method->getCanonicalDecl()).second) {
+        // The mock itself is allocated through these.
+        const auto operator_kind = method->getOverloadedOperator();
+        if (operator_kind == OO_New || operator_kind == OO_Array_New || operator_kind == OO_Delete || operator_kind == OO_Array_Delete) {
+            return;
+        }
+        if (!captured_method_decls.insert(method->getCanonicalDecl()).second || !satisfies_constraints(*method, sema_)) {
             return;
         }
         if (!is_supported_access(method->getAccess())) {

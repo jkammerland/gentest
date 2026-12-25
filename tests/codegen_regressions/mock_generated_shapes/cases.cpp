@@ -177,6 +177,35 @@ void top_level_parameter_qualifiers() {
 #endif
 }
 
+void unnamed_parameters() {
+    gentest::mock<Unnamed> mock_unnamed;
+    EXPECT_CALL(mock_unnamed, swap).times(1).with(1, 2).returns(3);
+    EXPECT_CALL(mock_unnamed, shift).times(1).with(1, 2, 3).returns(4);
+    gentest::expect_eq(mock_unnamed.swap(1, 2), 3, "unnamed parameter after a parameter named arg1");
+    gentest::expect_eq(mock_unnamed.shift(1, 2, 3), 4, "unnamed parameter before a parameter named arg0");
+
+    gentest::mock<Signal<int, char>> mock_signal;
+    EXPECT_CALL(mock_signal, emit).times(1).with(1, 2, 'x').returns(5);
+    gentest::expect_eq(mock_signal.emit(1, 2, 'x'), 5, "parameters from a pack of the class template");
+}
+
+void class_template_members() {
+    gentest::mock<Pool<int>> mock_pool;
+    EXPECT_CALL(mock_pool, used).times(1).returns(3);
+    EXPECT_CALL(mock_pool, whole).times(1).returns(4);
+    gentest::expect_eq(mock_pool.used(), 3, "virtual method");
+    gentest::expect_eq(mock_pool.whole(), 4, "method whose constraint is satisfied");
+
+    // Allocation uses the operators of the target.
+    const auto allocated = std::make_unique<gentest::mock<Pool<int>>>();
+    EXPECT_CALL(*allocated, used).times(1).returns(5);
+    gentest::expect_eq(allocated->used(), 5, "allocated mock");
+
+    gentest::mock<Pool<long>::Entry> mock_entry;
+    EXPECT_CALL(mock_entry, value).times(1).returns(6L);
+    gentest::expect_eq(mock_entry.value(), 6L, "member class of a class template");
+}
+
 void template_argument_values() {
     gentest::mock<TextTopic> mock_topic;
     EXPECT_CALL(mock_topic, publish).times(1).returns(1);
