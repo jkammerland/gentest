@@ -130,6 +130,10 @@ wait begins wins even if the deadline has passed.
 The deadline requests cancellation. Gentest still waits for the operation
 to finish, so a slow or unresponsive operation can delay the test.
 
+Canceling destroys nested coroutines recursively. In a Debug build with an 8 MiB
+stack, a suspended chain of about 10,000 of them can overflow it; use a loop for
+work that nests this deeply.
+
 ### Cancel a wait
 
 Cancellation flows through nested coroutines and compositions. Event, future,
