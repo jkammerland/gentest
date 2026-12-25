@@ -31,6 +31,10 @@ std::string escape_markdown_cell(std::string_view value) {
         switch (ch) {
         case '\\': fmt::format_to(std::back_inserter(out), "\\\\"); break;
         case '|': fmt::format_to(std::back_inserter(out), "\\|"); break;
+        // Markdown passes tags through, so templ<int> would render as templ.
+        case '&': fmt::format_to(std::back_inserter(out), "&amp;"); break;
+        case '<': fmt::format_to(std::back_inserter(out), "&lt;"); break;
+        case '>': fmt::format_to(std::back_inserter(out), "&gt;"); break;
         case '\n': fmt::format_to(std::back_inserter(out), "<br>"); break;
         case '\r': break;
         default: out.push_back(ch); break;

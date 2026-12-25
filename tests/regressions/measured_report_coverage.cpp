@@ -746,6 +746,28 @@ void check_baseline_sampling_compatibility() {
            "baseline selection must retain each compatible sampling population within one suite");
 }
 
+// Markdown renders raw tags, so template arguments must be escaped wherever a name appears.
+void check_markdown_template_names() {
+    const auto bench_int    = make_case("demo/templ<int>", "demo", true, false, false);
+    const auto bench_ref    = make_case("demo/templ<const T&>", "demo", true, false, false);
+    const auto jitter_case  = make_case("demo/jitter<int>", "demo", false, true, false);
+    auto       jitter       = make_jitter_result({10, 30}, 2);
+    jitter.batch_mode       = true;
+    jitter.calls_per_sample = 8;
+
+    const std::vector<BenchReportRow>  bench_rows{{.c = &bench_int, .result = make_bench_result(12.0, 12.0, 0.001, 3)},
+                                                  {.c = &bench_ref, .result = make_bench_result(12.0, 12.0, 0.001, 3)}};
+    const std::vector<JitterReportRow> jitter_rows{{.c = &jitter_case, .result = jitter}};
+    CliOptions                         opt{};
+    opt.measured_report_format = gentest::runner::MeasuredReportFormat::Markdown;
+    const auto markdown        = capture_stdout([&] { gentest::runner::print_measured_report(bench_rows, jitter_rows, opt); });
+    expect(contains(markdown, "| demo/templ&lt;int&gt; |") && contains(markdown, "| demo/templ&lt;const T&amp;&gt; |"),
+           "Markdown cells must show template arguments");
+    expect(contains(markdown, "name=demo/jitter&lt;int&gt;"), "Markdown headings must show template arguments");
+    expect(contains(markdown, "> **Warning:** demo/jitter&lt;int&gt;:"), "Markdown warnings must show template arguments");
+    expect(!contains(markdown, "<int>") && !contains(markdown, "T&>"), "Markdown must not contain raw template arguments");
+}
+
 // Caller-owned text can hold any bytes, but a report with one bad byte must stay readable.
 void check_report_text_repair() {
     const auto valid_utf8 = [](std::string_view text) {
@@ -801,6 +823,7 @@ int main() {
         check_jitter_executor_sample_accounting();
         check_named_measurements_and_runtime_items();
         check_baseline_sampling_compatibility();
+        check_markdown_template_names();
         check_report_text_repair();
     } catch (const std::exception &e) {
         std::cerr << e.what() << '\n';

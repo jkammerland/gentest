@@ -584,6 +584,9 @@ int run_execution(std::span<const gentest::Case> kCases, const CliOptions &opt, 
             (jitter_status.total != 0) || (machine_measured_report && measured_only_selection && !jitter_idxs.empty());
         gentest::runner::print_measured_report(bench_report_rows, jitter_report_rows, opt, issues, include_bench_report,
                                                include_jitter_report);
+        // Without a blank line, Markdown reads the summary as another table row.
+        if (opt.measured_report_format == MeasuredReportFormat::Markdown)
+            fmt::print("\n");
     }
 
     if (!selection.idxs.empty() || !state.acc.failure_items.empty()) {

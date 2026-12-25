@@ -34,6 +34,11 @@ def main():
                 if case == "failure":
                     assert "deliberate teardown failure" in result.stderr, result.stderr
 
+    # A blank line ends the last Markdown table before the run summary.
+    result = subprocess.run(target_command(binary, "--run=report_stream/success", "--report-format=markdown", "--no-color"),
+                            capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0 and "|\n\nSummary: passed 1/1;" in result.stdout, result
+
     for case in ("success", "failure"):
         result = subprocess.run(target_command(binary, "--run=report_stream/" + case, "--report-format=json",
                                  "--verify-restoration", "--no-color"),
