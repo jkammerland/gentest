@@ -185,6 +185,7 @@ std::optional<long long> checked_multiply(long long left, long long right) {
     return static_cast<long long>(negative ? 0ULL - product : product);
 }
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): the usual order of a power
 std::optional<long long> checked_power(long long base, long long exponent) {
     long long result = 1;
     for (;;) {
