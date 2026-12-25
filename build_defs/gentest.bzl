@@ -80,7 +80,7 @@ def _gentest_define_copts(defines):
 def _gentest_execroot_copts():
     # Generated mock headers include the definitions by execroot path. Bazel
     # searches the execroot only for targets of the main repository.
-    if native.repository_name() == "@":
+    if native.repo_name() == "":
         return []
     return select({
         "@bazel_tools//src/conditions:windows": ["/I."],
