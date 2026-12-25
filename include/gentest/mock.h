@@ -36,6 +36,16 @@
 #include <utility>
 #include <vector>
 
+// These helpers take the mocked methods as template arguments. The compiler
+// reports a deprecated one where the test names it, not here.
+#if defined(__clang__) || defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#elif defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(disable : 4996)
+#endif
+
 namespace gentest {
 
 namespace detail::mocking {
@@ -1151,6 +1161,12 @@ template <class Method, auto Select> inline constexpr Method selected_method = S
 #endif
 
 } // namespace gentest
+
+#if defined(__clang__) || defined(__GNUC__)
+#pragma GCC diagnostic pop
+#elif defined(_MSC_VER)
+#pragma warning(pop)
+#endif
 
 #ifndef GENTEST_NO_AUTO_MOCK_INCLUDE
 #include "gentest/mock_codegen.h"

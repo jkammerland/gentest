@@ -519,6 +519,9 @@ _gentest_expect_build_failure("native_unrelated_return_types_rejected"
 _gentest_expect_build_failure("native_unintercepted_method_rejected"
   "gentest::mock<T> does not intercept this method"
   explicit_validation_native_unintercepted_method_consumer)
+_gentest_expect_build_failure("native_deprecated_method_reported"
+  "'append' is deprecated"
+  explicit_validation_native_deprecated_method_consumer)
 _gentest_expect_build_failure("native_const_record_ctor_rejected"
   "target has no accessible constructors")
 endif()

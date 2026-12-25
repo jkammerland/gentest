@@ -116,12 +116,16 @@ int main() {
 
     {
         // Every generated class and definition is inside the lint block, and the
-        // user's headers are not.
+        // user's headers are not. The block ends the compiler settings it makes.
         const auto expect_lint_block = [&](const std::string &text, std::string_view first, std::string_view msg) {
             const auto begin = text.find("// NOLINTBEGIN\n");
             const auto end   = text.find("// NOLINTEND\n");
             const auto code  = text.find(first);
             t.expect(begin != std::string::npos && end != std::string::npos && begin < code && code < end, msg);
+            for (const auto &[push, pop] : {std::pair{"#pragma GCC diagnostic push\n", "#pragma GCC diagnostic pop\n"},
+                                            std::pair{"#pragma warning(push)\n", "#pragma warning(pop)\n"}}) {
+                t.expect(begin < text.find(push) && text.find(push) < code && code < text.find(pop) && text.find(pop) < end, msg);
+            }
             if (end != std::string::npos) {
                 t.expect(text.find_first_not_of('\n', end + std::string_view{"// NOLINTEND\n"}.size()) == std::string::npos, msg);
                 t.expect(text.rfind("#include") == std::string::npos || text.rfind("#include") < begin, msg);

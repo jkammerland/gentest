@@ -1367,11 +1367,13 @@ std::string generate_implementation_header(const std::vector<const MockClassInfo
     // after the test sources (so original types are complete) and after
     // including gentest/mock.h in the including TU.
 
+    impl.append_raw(tpl::mocks::lint_off);
+    impl.append_raw("namespace gentest {\n\n");
     for (const auto *cls : mocks) {
         append_mock_implementation(impl, *cls);
     }
-
-    impl.append_raw(tpl::mocks::impl_footer);
+    impl.append_raw("} // namespace gentest\n");
+    impl.append_raw(tpl::mocks::lint_on);
     return impl.str();
 }
 

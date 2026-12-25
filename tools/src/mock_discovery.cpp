@@ -723,6 +723,13 @@ class ParameterDependentTypeFinder : public RecursiveASTVisitor<ParameterDepende
     return info;
 }
 
+// The compiler rejects a name with the attribute `unavailable`, and warns about
+// one that needs a newer Apple system than the build supports.
+[[nodiscard]] bool is_unavailable(const CXXMethodDecl &method) {
+    const auto availability = method.getAvailability();
+    return availability == AR_Unavailable || availability == AR_NotYetIntroduced;
+}
+
 // True when `derived` is a covariant replacement for the class pointer or
 // reference `base`.
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
@@ -1288,7 +1295,8 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
 
             const auto spec        = resolve_noexcept(*overridden, sema_, use_loc);
             auto       declaration = inherited_declaration(*overridden, ctx, spec.is_noexcept);
-            if (!spec.failed && !declaration.declaring_class.empty() && is_supported_access(overridden->getAccess())) {
+            if (!spec.failed && !declaration.declaring_class.empty() && is_supported_access(overridden->getAccess()) &&
+                !is_unavailable(*overridden)) {
                 method_info.declarations.push_back(std::move(declaration));
             }
         }
@@ -1365,7 +1373,7 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
             }
             unhidden_method_names.push_back(method->getNameAsString());
             const auto spec        = resolve_noexcept(*method, sema_, use_loc);
-            const bool is_nameable = access == AS_public && can_print_mock_signature(*method, ctx, false);
+            const bool is_nameable = access == AS_public && !is_unavailable(*method) && can_print_mock_signature(*method, ctx, false);
             if (method->getParent() == definition_record && is_nameable && !spec.failed) {
                 MockMethodInfo final_method;
                 final_method.qualified_name = method->getQualifiedNameAsString();
