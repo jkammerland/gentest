@@ -210,6 +210,36 @@ void checkLostMonitor() {
     require(!sink->close(), "close hid a lost monitor");
 }
 
+#ifndef _WIN32
+// A forked child has no writer thread. Every operation on the inherited sink
+// must fail at once, including its destruction.
+void checkFork() {
+    auto       channel = NativeNotificationChannel::create();
+    auto       sink    = NativeNotificationSink::attach(std::move(channel.producer), identity);
+    const auto child   = ::fork();
+    require(child >= 0, "fork failed");
+    if (child == 0) {
+        ::alarm(10);
+        const bool rejected = Notifier(sink, identity, 42).start() == NotifyResult::transport_error &&
+                              sink->status() == NotifyResult::transport_error && sink->stopRequested() && !sink->close();
+        sink.reset();
+        ::_exit(rejected ? 0 : 1);
+    }
+
+    int   status{};
+    pid_t reaped{};
+    do {
+        reaped = ::waitpid(child, &status, 0);
+    } while (reaped < 0 && errno == EINTR);
+    require(reaped == child && WIFEXITED(status) && WEXITSTATUS(status) == 0, "forked child used or could not destroy the inherited sink");
+
+    Notifier producer(sink, identity, 42);
+    admitted(producer.start());
+    admitted(producer.finish());
+    require(sink->close(), "fork broke the parent's sink");
+}
+#endif
+
 void checkIdentity() {
     auto channel = NativeNotificationChannel::create();
 #ifdef _WIN32
@@ -236,6 +266,9 @@ void checkWatchdog(std::span<char *> executable) {
     require(!interruptRead, "interrupted drain path was not exercised");
 #endif
     checkLostMonitor();
+#ifndef _WIN32
+    checkFork();
+#endif
     checkOverflow(executable);
     (void)watch(executable, "complete");
 

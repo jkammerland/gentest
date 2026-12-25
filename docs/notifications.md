@@ -193,6 +193,9 @@ process handle with query, synchronize and terminate access. The monitor
 supervises only that process. The launcher must still clean up if setup
 throws or shutdown reaches its cutoff.
 
+A child created with `fork()` alone cannot use the parent's sink. Attach
+a new one to the endpoint of another channel.
+
 ### Choose timeouts
 
 Both transports use `gentest::WatchdogConfig`. Set a positive

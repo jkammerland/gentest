@@ -268,6 +268,15 @@ struct NativeNotificationSink::State {
     State(NativeNotificationEndpoint input, ProducerIdentity identity, std::size_t limit)
         : endpoint(std::move(input)), producer(identity), pending(limit) {}
 
+    // fork() copies this state without its writer, and possibly with the mutex
+    // locked by it. Check this before taking the lock.
+#ifdef _WIN32
+    bool forked() const noexcept { return false; }
+#else
+    const pid_t creator = ::getpid();
+    bool        forked() const noexcept { return creator != ::getpid(); }
+#endif
+
     void fail(NotifyResult error) noexcept {
         auto expected = NotifyResult::accepted;
         result.compare_exchange_strong(expected, error);
@@ -319,7 +328,16 @@ struct NativeNotificationSink::State {
 };
 
 NativeNotificationSink::NativeNotificationSink(std::unique_ptr<State> state) : state_(std::move(state)) {}
-NativeNotificationSink::~NativeNotificationSink() { (void)close(); }
+NativeNotificationSink::~NativeNotificationSink() {
+    if (state_->forked()) {
+        // The thread cannot be joined and its mutex and condition variable cannot
+        // be destroyed. Close this copy of the endpoint and abandon the rest.
+        state_->endpoint                = {};
+        [[maybe_unused]] auto *orphaned = state_.release();
+        return;
+    }
+    (void)close();
+}
 
 std::shared_ptr<NativeNotificationSink> NativeNotificationSink::attach(NativeNotificationEndpoint endpoint, ProducerIdentity producer,
                                                                        std::size_t queueCapacity) {
@@ -331,7 +349,9 @@ std::shared_ptr<NativeNotificationSink> NativeNotificationSink::attach(NativeNot
 }
 
 NotifyResult NativeNotificationSink::submit(const Notification &notification) noexcept {
-    auto           &state = *state_;
+    auto &state = *state_;
+    if (state.forked())
+        return NotifyResult::transport_error;
     std::lock_guard lock(state.mutex);
     if (state.closing || state.done)
         return NotifyResult::closed;
@@ -355,6 +375,8 @@ NotifyResult NativeNotificationSink::submit(const Notification &notification) no
 }
 
 void NativeNotificationSink::onError(NotifyResult result) noexcept {
+    if (state_->forked())
+        return;
     std::lock_guard lock(state_->mutex);
     if (!state_->closing && !state_->done) {
         state_->fail(result);
@@ -362,10 +384,14 @@ void NativeNotificationSink::onError(NotifyResult result) noexcept {
     }
 }
 
-NotifyResult NativeNotificationSink::status() const noexcept { return state_->result; }
+NotifyResult NativeNotificationSink::status() const noexcept {
+    return state_->forked() ? NotifyResult::transport_error : state_->result.load();
+}
 
 bool NativeNotificationSink::stopRequested() const noexcept {
-    auto           &state = *state_;
+    auto &state = *state_;
+    if (state.forked())
+        return true;
     std::lock_guard lock(state.mutex);
     if (!state.done && !state.stop) {
         std::array<std::byte, 1> byte{};
@@ -383,6 +409,8 @@ bool NativeNotificationSink::stopRequested() const noexcept {
 
 bool NativeNotificationSink::close(std::chrono::milliseconds timeout) noexcept {
     auto &state = *state_;
+    if (state.forked())
+        return false;
     if (state.writer.joinable()) {
         std::unique_lock lock(state.mutex);
         state.closing = true;
