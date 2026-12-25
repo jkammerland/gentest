@@ -184,6 +184,66 @@ template <class T, int Size> struct Grid {
     template <class U> int visit(U first, U second = U{2}, int size = 3) { return static_cast<int>(first + second) + size; }
 };
 
+template <class T>
+concept Number = std::integral<T> || std::floating_point<T>;
+
+// Constraints on member templates. The mock accepts the same arguments.
+struct Meter {
+    template <Number T> int                   typed(T value) { return static_cast<int>(value); }
+    int                                       abbreviated(const Number auto &value) { return static_cast<int>(value); }
+    template <std::convertible_to<int> T> int converted(T value) { return value; }
+    template <Number... Ts> int               all(Ts... values) { return static_cast<int>((values + ... + 0)); }
+    template <Number auto Value> int          constant() { return static_cast<int>(Value); }
+    template <class T>
+    int trailing(T value)
+        requires Number<T>
+    {
+        return static_cast<int>(value);
+    }
+    template <class T>
+        requires Number<T>
+    int leading(T value) const {
+        return static_cast<int>(value);
+    }
+    // These overloads differ only in their constraints.
+    template <class T>
+        requires std::integral<T>
+    int kind(T) {
+        return 1;
+    }
+    template <class T>
+        requires std::floating_point<T>
+    int kind(T) {
+        return 2;
+    }
+};
+
+// The constraint of a member template can name a parameter of its class template.
+template <class U> struct Limited {
+    virtual ~Limited()                             = default;
+    virtual int                      limit() const = 0;
+    template <detail::Fits<U> T> int store(T value) { return static_cast<int>(value); }
+};
+
+// Default template arguments that are looked up in the global namespace.
+struct Defaults {
+    template <class T = detail::Slot> int                        type() { return static_cast<int>(sizeof(T)); }
+    template <template <class> class Outer = detail::Holder> int outer() { return static_cast<int>(sizeof(Outer<int>)); }
+    template <std::size_t Count = detail::kSlots> int            count() { return static_cast<int>(Count); }
+};
+
+// Return types that only the method itself can spell.
+struct Calculator {
+    long factor = 2;
+
+    template <class T> auto            scale(T value) const -> decltype(value + factor) { return value + factor; }
+    template <class T> auto            pick(T &value)            &&-> decltype((value)) { return value; }
+    template <class... Ts> static auto sum(Ts... values) -> decltype((values + ...)) { return (values + ...); }
+    template <class T> auto            operator-(T value) -> decltype(value - 1) { return value - 1; }
+    template <class T> auto            deduced(T value) { return value; }
+    auto                               twice(int value) { return value * 2; }
+};
+
 // Members of a class template that this specialization does not have, and
 // members that a mock does not replace.
 template <class T> struct Pool {

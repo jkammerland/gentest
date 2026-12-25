@@ -377,6 +377,8 @@ struct MockMethodInfo {
     bool                           is_variadic            = false;
     bool                           is_overloaded_operator = false;
     bool                           is_conversion_operator = false;
+    // A member template has constraints that `template_prefix` does not repeat.
+    bool is_constrained = false;
     // Lookup of the name in the target is ambiguous, as when two bases declare it.
     bool                 has_ambiguous_name = false;
     MockMethodQualifiers qualifiers;

@@ -170,6 +170,9 @@ struct MethodIdentityHash {
 
 template <typename Lhs, typename Rhs> inline constexpr bool same_v = std::is_same_v<Lhs, Rhs>;
 
+// Generated mocks in a named module cannot include <utility>.
+using std::declval;
+
 inline void record_mock_failure(std::string message, const std::source_location &location = {}) {
     if (location.line() != 0)
         message += fmt::format(" (expectation at {})", ::gentest::detail::loc_to_string(location));

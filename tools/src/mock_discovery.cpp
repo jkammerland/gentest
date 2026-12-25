@@ -94,90 +94,6 @@ using MethodRefQual  = MockMethodRefQualifier;
     return text;
 }
 
-[[nodiscard]] std::size_t find_top_level_default_argument(std::string_view text) {
-    int angles = 0;
-    int parens = 0;
-    int braces = 0;
-    int square = 0;
-    for (std::size_t i = 0; i < text.size(); ++i) {
-        switch (text[i]) {
-        case '<': ++angles; break;
-        case '>':
-            if (angles > 0) {
-                --angles;
-            }
-            break;
-        case '(': ++parens; break;
-        case ')':
-            if (parens > 0) {
-                --parens;
-            }
-            break;
-        case '{': ++braces; break;
-        case '}':
-            if (braces > 0) {
-                --braces;
-            }
-            break;
-        case '[': ++square; break;
-        case ']':
-            if (square > 0) {
-                --square;
-            }
-            break;
-        case '=':
-            if (angles == 0 && parens == 0 && braces == 0 && square == 0) {
-                return i;
-            }
-            break;
-        default: break;
-        }
-    }
-    return std::string_view::npos;
-}
-
-[[nodiscard]] std::string insert_template_parameter_name(std::string text, std::string_view fallback_name) {
-    if (fallback_name.empty()) {
-        return text;
-    }
-    if (text.empty()) {
-        return std::string(fallback_name);
-    }
-    const auto eq_pos = find_top_level_default_argument(text);
-    if (eq_pos == std::string_view::npos) {
-        text.push_back(' ');
-        text += fallback_name;
-        return text;
-    }
-    std::string out;
-    out.reserve(text.size() + fallback_name.size() + 1);
-    out.append(llvm::StringRef(text).substr(0, eq_pos).rtrim().str());
-    out.push_back(' ');
-    out.append(fallback_name);
-    out.push_back(' ');
-    out.append(llvm::StringRef(text).substr(eq_pos).ltrim().str());
-    return out;
-}
-
-[[nodiscard]] std::string print_template_argument_semantic(const TemplateArgumentLoc &arg_loc, const PrintingPolicy &policy) {
-    if (arg_loc.getArgument().isNull()) {
-        return {};
-    }
-    std::string              text;
-    llvm::raw_string_ostream os(text);
-    arg_loc.getArgument().print(policy, os, true);
-    os.flush();
-    return llvm::StringRef(text).trim().str();
-}
-
-[[nodiscard]] std::string strip_template_parameter_default(std::string text) {
-    const auto eq_pos = find_top_level_default_argument(text);
-    if (eq_pos == std::string_view::npos) {
-        return text;
-    }
-    return llvm::StringRef(text).substr(0, eq_pos).rtrim().str();
-}
-
 [[nodiscard]] std::string print_template_parameter_decl(const NamedDecl &param, std::string_view fallback_name, const ASTContext &ctx);
 
 [[nodiscard]] std::string print_template_parameter_list(const TemplateParameterList &params, const std::vector<TemplateParamInfo> &infos,
@@ -197,12 +113,6 @@ using MethodRefQual  = MockMethodRefQualifier;
 
 [[nodiscard]] std::string print_template_template_parameter_decl(const TemplateTemplateParmDecl &param, std::string_view fallback_name,
                                                                  const ASTContext &ctx) {
-    auto policy = PrintingPolicy(ctx.getLangOpts());
-    policy.adjustForCPlusPlus();
-    policy.SuppressScope          = false;
-    policy.FullyQualifiedName     = true;
-    policy.SuppressUnwrittenScope = false;
-
     std::string text = print_template_parameter_list(*param.getTemplateParameters(), {}, ctx);
     text += ' ';
     text += param.wasDeclaredWithTypename() ? "typename" : "class";
@@ -217,72 +127,74 @@ using MethodRefQual  = MockMethodRefQualifier;
     }
 
     if (param.hasDefaultArgument()) {
-        const std::string default_text = print_template_argument_semantic(param.getDefaultArgument(), policy);
-        if (!default_text.empty()) {
-            text += " = ";
-            text += default_text;
-        }
+        text += " = ";
+        text += print_mock_template_argument(param.getDefaultArgument().getArgument(), ctx);
     }
     return text;
 }
 
-[[nodiscard]] std::string print_template_parameter_decl(const NamedDecl &param, std::string_view fallback_name, const ASTContext &ctx) {
-    auto policy = PrintingPolicy(ctx.getLangOpts());
-    policy.adjustForCPlusPlus();
-    policy.SuppressScope          = false;
-    policy.FullyQualifiedName     = true;
-    policy.SuppressUnwrittenScope = false;
+// The name that generated code uses for `param`.
+[[nodiscard]] std::string template_parameter_name(const NamedDecl &param, std::string_view fallback_name) {
+    // Clang gives the parameter of `void f(auto)` a name such as `auto:1`.
+    return param.getNameAsString().empty() || param.isImplicit() ? std::string(fallback_name) : param.getNameAsString();
+}
 
+// True when the mock can repeat the constraint of `template <Concept<Args> T>`.
+[[nodiscard]] bool can_print_type_constraint(const TemplateTypeParmDecl &param, const ASTContext &ctx) {
+    const auto *constraint = param.getTypeConstraint();
+    const auto *arguments  = constraint != nullptr ? constraint->getTemplateArgsAsWritten() : nullptr;
+    if (arguments == nullptr) {
+        return constraint != nullptr;
+    }
+
+    // Clang does not substitute the arguments together with the class template,
+    // so they can still name its parameters.
+    const auto *function = llvm::dyn_cast<FunctionDecl>(param.getDeclContext());
+    const auto *templ    = function != nullptr ? function->getDescribedFunctionTemplate() : nullptr;
+    return (templ == nullptr || templ->getInstantiatedFromMemberTemplate() == nullptr) &&
+           std::ranges::all_of(arguments->arguments(), [&](const TemplateArgumentLoc &argument) {
+               return argument.getArgument().getKind() != TemplateArgument::Type ||
+                      can_print_mock_type(argument.getArgument().getAsType(), ctx, MockTypeSpelling::AsWritten, false);
+           });
+}
+
+[[nodiscard]] std::string print_template_parameter_decl(const NamedDecl &param, std::string_view fallback_name, const ASTContext &ctx) {
     if (const auto *ttp = llvm::dyn_cast<TemplateTemplateParmDecl>(&param)) {
         return print_template_template_parameter_decl(*ttp, fallback_name, ctx);
     }
 
-    std::string text;
+    const std::string name = template_parameter_name(param, fallback_name);
+    std::string       text;
     if (const auto *nttp = llvm::dyn_cast<NonTypeTemplateParmDecl>(&param)) {
         // Print the parameter type with the shared printer so namespace-scope
         // names are globally qualified, placing the name inside the declarator.
-        std::string declarator = param.getNameAsString().empty() ? std::string(fallback_name) : param.getNameAsString();
-        if (nttp->isParameterPack() && !nttp->getType()->getAs<PackExpansionType>()) {
-            declarator.insert(0, "...");
-        }
-        text = print_mock_type(nttp->getType(), ctx, MockTypeSpelling::AsWritten, declarator);
-    } else {
-        llvm::raw_string_ostream os(text);
-        param.print(os, policy);
-        os.flush();
-
-        text = strip_template_parameter_default(llvm::StringRef(text).trim().str());
-        if (param.getNameAsString().empty() && !fallback_name.empty()) {
-            text = insert_template_parameter_name(std::move(text), fallback_name);
-        }
-    }
-
-    std::string default_text;
-    if (const auto *ttp = llvm::dyn_cast<TemplateTypeParmDecl>(&param)) {
-        if (ttp->hasDefaultArgument()) {
-            const TemplateArgument &default_arg = ttp->getDefaultArgument().getArgument();
-            default_text                        = default_arg.getKind() == TemplateArgument::Type
-                                                      ? print_type_as_written(default_arg.getAsType(), ctx)
-                                                      : print_template_argument_semantic(ttp->getDefaultArgument(), policy);
-        }
-    } else if (const auto *nttp = llvm::dyn_cast<NonTypeTemplateParmDecl>(&param)) {
+        const bool is_pack = nttp->isParameterPack() && !nttp->getType()->getAs<PackExpansionType>();
+        text               = print_mock_type(nttp->getType(), ctx, MockTypeSpelling::AsWritten, (is_pack ? "..." : "") + name);
         if (nttp->hasDefaultArgument()) {
-            default_text = print_template_argument_semantic(nttp->getDefaultArgument(), policy);
+            text += " = ";
+            text += print_mock_template_argument(nttp->getDefaultArgument().getArgument(), ctx);
         }
+        return text;
     }
-    if (!default_text.empty()) {
+
+    const auto &type_param = llvm::cast<TemplateTypeParmDecl>(param);
+    if (can_print_type_constraint(type_param, ctx)) {
+        text = print_mock_type_constraint(*type_param.getTypeConstraint(), ctx);
+    } else {
+        text = type_param.wasDeclaredWithTypename() ? "typename" : "class";
+    }
+    text += type_param.isParameterPack() ? "..." : "";
+    text += name.empty() ? "" : " " + name;
+    if (type_param.hasDefaultArgument()) {
         text += " = ";
-        text += default_text;
+        text += print_mock_template_argument(type_param.getDefaultArgument().getArgument(), ctx);
     }
     return text;
 }
 
-[[nodiscard]] TemplateParamInfo build_template_param_info(const NamedDecl &param, std::string fallback_name = {}) {
+[[nodiscard]] TemplateParamInfo build_template_param_info(const NamedDecl &param, std::string_view fallback_name) {
     TemplateParamInfo info{};
-    info.name = param.getNameAsString();
-    if (info.name.empty()) {
-        info.name = std::move(fallback_name);
-    }
+    info.name = template_parameter_name(param, fallback_name);
     if (const auto *ttp = llvm::dyn_cast<TemplateTypeParmDecl>(&param)) {
         info.kind    = TemplateParamKind::Type;
         info.is_pack = ttp->isParameterPack();
@@ -390,6 +302,8 @@ using MethodRefQual  = MockMethodRefQualifier;
 struct CallableTemplateInfo {
     std::string                    prefix;
     std::vector<TemplateParamInfo> params;
+    // The function has constraints that the prefix does not repeat.
+    bool is_constrained = false;
 };
 
 [[nodiscard]] bool has_trailing_requires_clause(const FunctionDecl &function) {
@@ -403,11 +317,17 @@ struct CallableTemplateInfo {
         return info;
     }
 
-    std::size_t template_index = 0;
-    for (const auto *param : *templ->getTemplateParameters()) {
-        info.params.push_back(build_template_param_info(*param, fmt::format("gentest_tparam_{}_", template_index++)));
+    const auto &template_params = *templ->getTemplateParameters();
+    info.is_constrained         = template_params.getRequiresClause() != nullptr || has_trailing_requires_clause(function);
+    unsigned template_index     = 0;
+    for (const auto *param : template_params) {
+        info.params.push_back(build_template_param_info(*param, mock_template_parameter_name(template_index++)));
+        const auto *type_param = llvm::dyn_cast<TemplateTypeParmDecl>(param);
+        if (type_param != nullptr && type_param->hasTypeConstraint() && !can_print_type_constraint(*type_param, ctx)) {
+            info.is_constrained = true;
+        }
     }
-    info.prefix = print_template_parameter_list(*templ->getTemplateParameters(), info.params, ctx);
+    info.prefix = print_template_parameter_list(template_params, info.params, ctx);
     return info;
 }
 
@@ -706,47 +626,66 @@ struct ExceptionSpecResult {
     };
 }
 
-[[nodiscard]] bool is_publicly_nameable(const TagDecl &tag);
-
-[[nodiscard]] bool is_publicly_nameable(QualType type) {
-    while (!type->getPointeeType().isNull()) {
-        type = type->getPointeeType();
-    }
-    const auto *tag = type->getAsTagDecl();
-    return tag == nullptr || is_publicly_nameable(*tag);
+[[nodiscard]] bool can_print_mock_signature(const FunctionDecl &function, const ASTContext &ctx, bool derives_from_target) {
+    const auto spelling = function.getDescribedFunctionTemplate() != nullptr ? MockTypeSpelling::AsWritten : MockTypeSpelling::Canonical;
+    return can_print_mock_type(function.getReturnType(), ctx, spelling, derives_from_target) &&
+           std::ranges::all_of(function.parameters(), [&](const ParmVarDecl *param) {
+               return can_print_mock_type(param->getType(), ctx, spelling, derives_from_target);
+           });
 }
 
-[[nodiscard]] bool is_publicly_nameable(const TemplateArgument &argument) {
-    if (argument.getKind() == TemplateArgument::Pack) {
-        return std::ranges::all_of(argument.pack_elements(), [](const TemplateArgument &element) { return is_publicly_nameable(element); });
-    }
-    return argument.getKind() != TemplateArgument::Type || is_publicly_nameable(argument.getAsType());
+// Clang treats the dependent `auto` of a template as deduced.
+[[nodiscard]] bool has_undeduced_return_type(const FunctionDecl &function) {
+    const auto *deduced = function.getReturnType()->getContainedDeducedType();
+    return deduced != nullptr && (deduced->getDeducedType().isNull() || deduced->isDependentType());
 }
 
-// True when generated code outside every class can write the name of `tag`.
-[[nodiscard]] bool is_publicly_nameable(const TagDecl &tag) {
-    const NamedDecl *decl = &tag;
-    while (decl != nullptr) {
-        if (const auto *specialization = llvm::dyn_cast<ClassTemplateSpecializationDecl>(decl)) {
-            if (!std::ranges::all_of(specialization->getTemplateArgs().asArray(),
-                                     [](const TemplateArgument &argument) { return is_publicly_nameable(argument); })) {
-                return false;
-            }
-            decl = specialization->getSpecializedTemplate();
-        }
-        if (decl->getAccess() == AS_private || decl->getAccess() == AS_protected) {
-            return false;
-        }
-        decl = llvm::dyn_cast<CXXRecordDecl>(decl->getDeclContext());
+// Finds a return type such as `decltype(value + 1)`, which only the method
+// itself can spell.
+class ParameterDependentTypeFinder : public RecursiveASTVisitor<ParameterDependentTypeFinder> {
+  public:
+    // RecursiveASTVisitor dispatch requires these exact callback names.
+    // NOLINTBEGIN(bugprone-derived-method-shadowing-base-method)
+    bool VisitDecltypeType(DecltypeType *type) { return !(found_ = found_ || type->isDependentType()); }
+    bool VisitDeclRefExpr(DeclRefExpr *expr) { return !(found_ = found_ || llvm::isa<ParmVarDecl>(expr->getDecl())); }
+    bool VisitCXXThisExpr(CXXThisExpr * /*expr*/) { return !(found_ = true); }
+    // NOLINTEND(bugprone-derived-method-shadowing-base-method)
+
+    [[nodiscard]] bool found_in(QualType type) {
+        TraverseType(type);
+        return found_;
     }
-    return true;
+
+  private:
+    bool found_ = false;
+};
+
+// The return type of the member template `method` as the type of a call to the
+// member of the target.
+[[nodiscard]] std::string print_call_type(const MockMethodInfo &method, std::string_view target) {
+    std::string arguments;
+    for (const auto &param : method.parameters) {
+        llvm::StringRef type    = param.type;
+        const bool      is_pack = type.consume_back("...");
+        arguments += fmt::format("{}::gentest::detail::mocking::declval<{}>(){}", arguments.empty() ? "" : ", ", type.rtrim().str(),
+                                 is_pack ? "..." : "");
+    }
+    std::string template_arguments;
+    for (const auto &param : method.template_params) {
+        template_arguments += template_arguments.empty() ? "" : ", ";
+        template_arguments += param.usage_spelling;
+    }
+    return fmt::format("decltype(::gentest::detail::mocking::declval<{}{}{}>().template {}{}<{}>({}))",
+                       method.qualifiers.cv == MethodCvQual::Const ? "const " : "", target,
+                       method.qualifiers.ref == MethodRefQual::RValue ? "" : " &", method.method_name,
+                       method.is_overloaded_operator ? " " : "", template_arguments, arguments);
 }
 
 // Describes a virtual method by the class that declares it. Naming it through
 // the target fails when the target hides the name or inherits it twice.
 [[nodiscard]] MockMethodDeclarationInfo inherited_declaration(const CXXMethodDecl &method, const ASTContext &ctx, bool is_noexcept) {
     MockMethodDeclarationInfo info;
-    if (is_publicly_nameable(*method.getParent())) {
+    if (can_name_in_mock(*method.getParent(), ctx, false)) {
         info.declaring_class = print_type(method.getThisType()->getPointeeType().getUnqualifiedType(), ctx);
     }
     info.return_type  = print_return_type(method.getReturnType(), ctx, false);
@@ -1213,6 +1152,7 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
             return;
         if (!captured_ctors.insert(ctor->getCanonicalDecl()).second)
             return;
+
         if (ctor->getNumParams() == 0)
             return;
         if (ctor->isCopyConstructor() || ctor->isMoveConstructor())
@@ -1243,7 +1183,14 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
         ctor_info.parameters      = std::move(parameters.infos);
         report_missing_default(*ctor, parameters.without_default);
 
-        info.constructors.push_back(std::move(ctor_info));
+        // Constructors that differ only in their constraints become one.
+        const auto is_same = [&](const MockCtorInfo &other) {
+            return other.template_prefix == ctor_info.template_prefix &&
+                   std::ranges::equal(other.parameters, ctor_info.parameters, {}, &MockParamInfo::type, &MockParamInfo::type);
+        };
+        if (std::ranges::none_of(info.constructors, is_same)) {
+            info.constructors.push_back(std::move(ctor_info));
+        }
     };
 
     for (const auto *ctor : definition_record->ctors()) {
@@ -1290,11 +1237,25 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
         }
     };
 
+    std::vector<std::string> unhidden_method_names;
+    std::vector<std::string> inaccessible_method_names;
+
+    // Leaves out a method that the generated code cannot declare.
+    auto omit_method = [&](const CXXMethodDecl &method, std::string_view reason) {
+        const std::string name = method.getQualifiedNameAsString();
+        if (method.isPureVirtual()) {
+            had_error_ = true;
+            report(sm, use_loc,
+                   fmt::format("gentest::mock<{}>: cannot mock the pure virtual method {}, because {}", info.qualified_name, name, reason));
+            return;
+        }
+        unhidden_method_names.push_back(method.getNameAsString());
+        report(sm, method.getLocation(), fmt::format("warning: gentest::mock<{}> omits {}, because {}", info.qualified_name, name, reason));
+    };
+
     llvm::SmallPtrSet<const CXXMethodDecl *, 32> captured_method_decls;
     std::vector<std::string>                     captured_method_signatures;
     std::vector<const CXXMethodDecl *>           captured_methods; // parallel to info.methods until those are sorted
-    std::vector<std::string>                     unhidden_method_names;
-    std::vector<std::string>                     inaccessible_method_names;
     auto                                         capture_method = [&](const CXXMethodDecl *method) {
         if (llvm::isa<CXXConstructorDecl>(method) || llvm::isa<CXXDestructorDecl>(method)) {
             return;
@@ -1307,7 +1268,9 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
         if (!captured_method_decls.insert(method->getCanonicalDecl()).second || !satisfies_constraints(*method, sema_)) {
             return;
         }
-        if (!is_supported_access(method->getAccess())) {
+
+        const auto access = method->getAccess();
+        if (!is_supported_access(access)) {
             inaccessible_method_names.push_back(method->getNameAsString());
             return;
         }
@@ -1333,10 +1296,8 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
                 report(*result.SourceManager, use_loc, message);
             }
             unhidden_method_names.push_back(method->getNameAsString());
-            const auto spec = resolve_noexcept(*method, sema_, use_loc);
-            const bool is_nameable =
-                method->getAccess() == AS_public && is_publicly_nameable(method->getReturnType()) &&
-                std::ranges::all_of(method->parameters(), [](const ParmVarDecl *param) { return is_publicly_nameable(param->getType()); });
+            const auto spec        = resolve_noexcept(*method, sema_, use_loc);
+            const bool is_nameable = access == AS_public && can_print_mock_signature(*method, ctx, false);
             if (method->getParent() == definition_record && is_nameable && !spec.failed) {
                 MockMethodInfo final_method;
                 final_method.qualified_name = method->getQualifiedNameAsString();
@@ -1367,6 +1328,22 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
         if (method->isCopyAssignmentOperator() || method->isMoveAssignmentOperator()) {
             return;
         }
+
+        // Clang deduces the return type of a class template member on demand.
+        const bool is_template = method->getDescribedFunctionTemplate() != nullptr;
+        if (!is_template && method->getReturnType()->isUndeducedType() && sema_ != nullptr) {
+            (void)sema_->DeduceReturnType(const_cast<CXXMethodDecl *>(method), use_loc, /*Diagnose=*/false);
+        }
+        if (has_undeduced_return_type(*method)) {
+            omit_method(*method, "its return type is deduced from its body");
+            return;
+        }
+        const bool has_dependent_return = is_template && ParameterDependentTypeFinder{}.found_in(method->getReturnType());
+        if (has_dependent_return && access != AS_public) {
+            omit_method(*method, "its return type depends on its parameters and the method is protected");
+            return;
+        }
+
         const ExceptionSpecResult method_spec = resolve_noexcept(*method, sema_, use_loc);
         if (method_spec.failed) {
             had_error_ = true;
@@ -1378,9 +1355,8 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
         MockMethodInfo method_info;
         method_info.qualified_name         = method->getQualifiedNameAsString();
         method_info.method_name            = method->getNameAsString();
-        const bool is_template             = method->getDescribedFunctionTemplate() != nullptr;
         method_info.return_type            = print_return_type(method->getReturnType(), ctx, is_template);
-        method_info.is_protected           = method->getAccess() == AS_protected;
+        method_info.is_protected           = access == AS_protected;
         method_info.is_static              = method->isStatic();
         method_info.is_virtual             = method->isVirtual();
         method_info.is_pure_virtual        = method->isPureVirtual();
@@ -1392,9 +1368,13 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
         auto template_info                 = capture_callable_template_info(*method, ctx);
         method_info.template_prefix        = std::move(template_info.prefix);
         method_info.template_params        = std::move(template_info.params);
+        method_info.is_constrained         = template_info.is_constrained;
         auto parameters                    = capture_callable_parameters(*method, ctx, sema_, info.derive_for_virtual);
         method_info.parameters             = std::move(parameters.infos);
         report_missing_default(*method, parameters.without_default);
+        if (has_dependent_return) {
+            method_info.return_type = print_call_type(method_info, "::" + info.qualified_name);
+        }
 
         // Record every declaration that a call to the mocked method can go through.
         if (method->getParent() == definition_record) {
@@ -1417,14 +1397,17 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
             info.methods.push_back(std::move(method_info));
             return;
         }
+        const auto index = static_cast<std::size_t>(existing - captured_method_signatures.begin());
         if (is_template) {
+            // Overloads that differ only in their constraints share one member.
+            // The target selects between them.
+            info.methods[index].is_constrained = info.methods[index].is_constrained || method_info.is_constrained;
             return;
         }
 
         // Two bases declare the method and the target overrides neither. One
         // member of the mock overrides both, so it needs the strictest
         // exception specification and the most derived return type.
-        const auto  index         = static_cast<std::size_t>(existing - captured_method_signatures.begin());
         auto       &merged        = info.methods[index];
         const auto *merged_method = captured_methods[index];
         if (returns_derived_class(method->getReturnType(), merged_method->getReturnType())) {
@@ -1481,12 +1464,13 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
         return;
     }
 
-    // `&Target::name` cannot be formed when the lookup finds two bases.
     if (sema_ != nullptr) {
         for (std::size_t i = 0; i < info.methods.size(); ++i) {
             LookupResult lookup(*sema_, captured_methods[i]->getDeclName(), use_loc, Sema::LookupMemberName);
             lookup.suppressDiagnostics();
             sema_->LookupQualifiedName(lookup, const_cast<CXXRecordDecl *>(definition_record));
+
+            // `&Target::name` cannot be formed when the lookup finds two bases.
             info.methods[i].has_ambiguous_name = lookup.isAmbiguous();
         }
     }
@@ -1495,6 +1479,12 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
     captured_method_names.reserve(info.methods.size());
     for (const auto &method : info.methods) {
         captured_method_names.push_back(method.method_name);
+
+        // The constraints of the mocked template are not equivalent to those of
+        // the original, so a using-declaration would make its calls ambiguous.
+        if (method.is_constrained) {
+            inaccessible_method_names.push_back(method.method_name);
+        }
 
         // EXPECT_CALL can expose an operator by name only when none of its
         // overloads are private. Apply the same access check as for base methods.

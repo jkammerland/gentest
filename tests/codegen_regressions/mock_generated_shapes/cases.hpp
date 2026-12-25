@@ -28,6 +28,15 @@ void default_arguments();
 [[using gentest: test("mock_generated_shapes/unnamed_parameters")]]
 void unnamed_parameters();
 
+[[using gentest: test("mock_generated_shapes/constrained_templates")]]
+void constrained_templates();
+
+[[using gentest: test("mock_generated_shapes/default_template_arguments")]]
+void default_template_arguments();
+
+[[using gentest: test("mock_generated_shapes/dependent_return_types")]]
+void dependent_return_types();
+
 [[using gentest: test("mock_generated_shapes/class_template_members")]]
 void class_template_members();
 

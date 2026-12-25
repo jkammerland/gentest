@@ -244,6 +244,7 @@ json::Object method_object(const MockMethodInfo &method) {
         {.K = "is_variadic", .V = method.is_variadic},
         {.K = "is_overloaded_operator", .V = method.is_overloaded_operator},
         {.K = "is_conversion_operator", .V = method.is_conversion_operator},
+        {.K = "is_constrained", .V = method.is_constrained},
         {.K = "has_ambiguous_name", .V = method.has_ambiguous_name},
         {.K = "qualifiers", .V = qualifiers_object(method.qualifiers)},
         {.K = "declarations", .V = method_declaration_array(method.declarations)},
@@ -504,6 +505,7 @@ bool parse_method(const json::Object &obj, MockMethodInfo &out, std::string &err
         !optional_bool(obj, "is_final", out.is_final, error) || !optional_bool(obj, "is_variadic", out.is_variadic, error) ||
         !optional_bool(obj, "is_overloaded_operator", out.is_overloaded_operator, error) ||
         !optional_bool(obj, "is_conversion_operator", out.is_conversion_operator, error) ||
+        !optional_bool(obj, "is_constrained", out.is_constrained, error) ||
         !optional_bool(obj, "has_ambiguous_name", out.has_ambiguous_name, error) ||
         !parse_method_declarations(obj, out.declarations, error)) {
         return false;

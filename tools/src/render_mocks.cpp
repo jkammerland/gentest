@@ -246,7 +246,7 @@ bool contains_identifier_token(std::string_view text, std::string_view token) {
     return false;
 }
 
-bool supports_runtime_template_method_ptr_match(const MockMethodInfo &method, std::string_view pointer_type) {
+bool supports_runtime_template_method_ptr_match(const MockMethodInfo &method) {
     if (method.template_prefix.empty()) {
         return false;
     }
@@ -269,8 +269,13 @@ bool supports_runtime_template_method_ptr_match(const MockMethodInfo &method, st
         }
     }
 
+    // A partial specialization cannot deduce a parameter from these types.
+    const auto is_deduced_from = [](std::string_view type, std::string_view param) {
+        return !type.starts_with("decltype(") && !type.starts_with("typename ") && contains_identifier_token(type, param);
+    };
     for (const auto &param : method.template_params) {
-        if (!contains_identifier_token(pointer_type, param.name)) {
+        if (!is_deduced_from(method.return_type, param.name) &&
+            std::ranges::none_of(method.parameters, [&](const MockParamInfo &arg) { return is_deduced_from(arg.type, param.name); })) {
             return false;
         }
     }
@@ -625,6 +630,11 @@ std::string build_method_declaration(const MockClassInfo &cls, std::size_t index
     if (!method.template_prefix.empty()) {
         // Inline definition for template methods (must be visible to callers)
         const std::string tpl_use = template_usage_suffix(method);
+        // The target decides which arguments it accepts. Only the mock itself
+        // can call a protected template, so its constraints are left out.
+        if (method.is_constrained && !method.is_protected) {
+            decl.append(" requires requires {{ {}; }}", declaration_reference(cls, index, 0, tpl_use));
+        }
         decl.append_raw(" {");
         decl.append_raw(tidy_exception_escape_suppression(method.qualifiers));
         decl.append_raw("\n");
@@ -873,7 +883,7 @@ std::string build_mock_access(const MockClassInfo &cls, bool module_mode = false
         const auto        &method       = cls.methods[i];
         const auto         type_parts   = render_method_type_parts(cls, method);
         const std::string &pointer_type = type_parts.pointer_type;
-        if (method.template_prefix.empty() || !supports_runtime_template_method_ptr_match(method, pointer_type)) {
+        if (method.template_prefix.empty() || !supports_runtime_template_method_ptr_match(method)) {
             continue;
         }
         const std::string matcher_name = fmt::format("method_ptr_matches_template_{}", i);
@@ -946,8 +956,7 @@ std::string build_mock_access(const MockClassInfo &cls, bool module_mode = false
         const auto         type_parts   = render_method_type_parts(cls, method);
         const std::string &pointer_type = type_parts.pointer_type;
         if (!method.template_prefix.empty()) {
-            if (!supports_runtime_template_method_ptr_match(method, pointer_type) &&
-                !pointer_type_depends_on_template_params(method, pointer_type)) {
+            if (!supports_runtime_template_method_ptr_match(method) && !pointer_type_depends_on_template_params(method, pointer_type)) {
                 compatibility_checks.push_back(fmt::format("(::gentest::detail::mocking::same_v<MethodPtr, {}> ? 1u : 0u)", pointer_type));
             }
             continue;

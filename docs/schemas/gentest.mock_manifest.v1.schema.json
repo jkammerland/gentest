@@ -116,6 +116,7 @@
         "is_variadic": { "type": "boolean" },
         "is_overloaded_operator": { "type": "boolean" },
         "is_conversion_operator": { "type": "boolean" },
+        "is_constrained": { "type": "boolean" },
         "has_ambiguous_name": { "type": "boolean" },
         "qualifiers": { "$ref": "#/$defs/qualifiers" },
         "declarations": {

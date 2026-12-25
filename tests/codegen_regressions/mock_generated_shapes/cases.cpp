@@ -189,6 +189,81 @@ void unnamed_parameters() {
     gentest::expect_eq(mock_signal.emit(1, 2, 'x'), 5, "parameters from a pack of the class template");
 }
 
+namespace {
+
+// True when every constrained member of Meter accepts a T.
+template <class Target, class T>
+concept Measures = requires(Target &target, T value) { target.typed(value); } && requires(Target &target, T value) {
+    target.abbreviated(value);
+} && requires(Target &target, T value) { target.trailing(value); } && requires(Target &target, T value) { target.leading(value); };
+
+template <class Target, class T>
+concept Converts = requires(Target &target, T value) { target.converted(value); };
+
+template <class Target, class T>
+concept Stores = requires(Target &target, T value) { target.store(value); };
+
+} // namespace
+
+void constrained_templates() {
+    static_assert(Measures<Meter, int> && Measures<gentest::mock<Meter>, int>);
+    static_assert(!Measures<Meter, char *> && !Measures<gentest::mock<Meter>, char *>);
+    static_assert(Converts<gentest::mock<Meter>, char> && !Converts<gentest::mock<Meter>, char *>);
+    static_assert(Stores<Limited<int>, int> && Stores<gentest::mock<Limited<int>>, int>);
+    static_assert(!Stores<Limited<int>, long long> && !Stores<gentest::mock<Limited<int>>, long long>);
+
+    gentest::mock<Meter> mock_meter;
+    EXPECT_CALL(mock_meter, typed<int>).times(1).with(1).returns(10);
+    EXPECT_CALL(mock_meter, abbreviated<int>).times(1).with(2).returns(11);
+    EXPECT_CALL(mock_meter, constant<4>).times(1).returns(12);
+    EXPECT_CALL(mock_meter, trailing<int>).times(1).with(3).returns(13);
+    EXPECT_CALL(mock_meter, leading<double>).times(1).with(0.5).returns(14);
+    EXPECT_CALL(mock_meter, kind<int>).times(1).returns(15);
+    EXPECT_CALL(mock_meter, kind<double>).times(1).returns(16);
+    gentest::expect<&Meter::all<int, double>>(mock_meter, "::fixture::Meter::all<int, double>").times(1).with(5, 0.5).returns(17);
+
+    gentest::expect_eq(mock_meter.typed(1), 10, "type constraint");
+    gentest::expect_eq(mock_meter.abbreviated(2), 11, "constrained auto parameter");
+    gentest::expect_eq(mock_meter.constant<4>(), 12, "constrained auto template parameter");
+    gentest::expect_eq(mock_meter.trailing(3), 13, "trailing requires-clause");
+    gentest::expect_eq(mock_meter.leading(0.5), 14, "requires-clause after the template parameters");
+    gentest::expect_eq(mock_meter.kind(1), 15, "overload for integers");
+    gentest::expect_eq(mock_meter.kind(1.0), 16, "overload for floating-point values");
+    gentest::expect_eq(mock_meter.all(5, 0.5), 17, "constrained parameter pack");
+
+    gentest::mock<Limited<int>> mock_limited;
+    EXPECT_CALL(mock_limited, store<char>).times(1).with('a').returns(18);
+    gentest::expect_eq(mock_limited.store('a'), 18, "constraint on a parameter of the class template");
+}
+
+void default_template_arguments() {
+    gentest::mock<Defaults> mock_defaults;
+    EXPECT_CALL(mock_defaults, type<detail::Slot>).times(1).returns(1);
+    EXPECT_CALL(mock_defaults, outer<detail::Holder>).times(1).returns(2);
+    EXPECT_CALL(mock_defaults, count<3>).times(1).returns(4);
+    gentest::expect_eq(mock_defaults.type(), 1, "type");
+    gentest::expect_eq(mock_defaults.outer(), 2, "template");
+    gentest::expect_eq(mock_defaults.count(), 4, "value");
+}
+
+void dependent_return_types() {
+    static_assert(std::is_same_v<decltype(std::declval<const gentest::mock<Calculator> &>().scale(1)), long>);
+
+    gentest::mock<Calculator> mock_calculator;
+    int                       value = 0;
+    EXPECT_CALL(mock_calculator, scale<int>).times(1).with(1).returns(5L);
+    EXPECT_CALL(mock_calculator, pick<int>).times(1).returns_ref(value);
+    EXPECT_CALL(mock_calculator, operator- <int>).times(1).with(4).returns(6);
+    EXPECT_CALL(mock_calculator, twice).times(1).with(2).returns(7);
+    gentest::expect<&Calculator::sum<int, long>>(mock_calculator, "::fixture::Calculator::sum<int, long>").times(1).returns(8L);
+
+    gentest::expect_eq(mock_calculator.scale(1), 5L, "parameter and member of the target");
+    gentest::expect_eq(mock_calculator - 4, 6, "operator template");
+    gentest::expect_eq(mock_calculator.twice(2), 7, "auto deduced from the body of an ordinary method");
+    gentest::expect_eq(mock_calculator.sum(1, 2L), 8L, "parameter pack");
+    gentest::expect_eq(&std::move(mock_calculator).pick(value), &value, "reference from an rvalue-qualified method");
+}
+
 void class_template_members() {
     gentest::mock<Pool<int>> mock_pool;
     EXPECT_CALL(mock_pool, used).times(1).returns(3);
