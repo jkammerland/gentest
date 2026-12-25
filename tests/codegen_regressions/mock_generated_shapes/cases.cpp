@@ -152,15 +152,15 @@ void top_level_parameter_qualifiers() {
     gentest::expect_eq(mock_ledger.account, "cash", "const constructor argument");
     gentest::expect_eq(mock_ledger.balance, 5, "constructor argument whose alias is const");
 
-    char buffer = 'a';
-    EXPECT_CALL(mock_ledger, post).times(1).with(3, "rent", &buffer).returns(4);
+    char buffer[] = "a";
+    EXPECT_CALL(mock_ledger, post).times(1).with(3, "rent", buffer).returns(4);
     EXPECT_CALL(mock_ledger, adopt).times(1).invokes([](std::unique_ptr<int> entry, void (*)(int), int id) { return *entry + id; });
     gentest::mock<Tally> mock_tally;
     EXPECT_CALL(mock_tally, add).times(1).with(6).returns(7);
     EXPECT_CALL(mock_ledger, record<int>).times(1).with(8, nullptr).returns(9);
 
     Ledger &ledger = mock_ledger;
-    gentest::expect_eq(ledger.post(3, "rent", &buffer), 4, "virtual method");
+    gentest::expect_eq(ledger.post(3, "rent", buffer), 4, "virtual method");
     gentest::expect_eq(ledger.adopt(std::make_unique<int>(40), nullptr, 2), 42, "const move-only argument is handed to the action");
     gentest::expect_eq(mock_tally.add(6), 7, "non-virtual method");
     gentest::expect_eq(mock_ledger.record<int>(8, nullptr), 9, "member template");
