@@ -239,6 +239,10 @@ If the case has called `gentest::current_context()`, for example to give a worke
 its [context guard](logging_and_threads.md#when-the-case-ends), teardown runs
 first so that it can stop that worker.
 
+If the body joins a thread, for example through a local `std::jthread` or
+`std::async` future, stop that thread in the body too. `tearDown()` normally runs
+only after the join, and gentest can't see a thread that never uses the context.
+
 If cancellation interrupts a teardown hook, gentest abandons the suspended hook
 and attempts each remaining hook once in reverse order. Those hooks can complete
 immediately ready work. A hook that waits for a timer or external completion, or
