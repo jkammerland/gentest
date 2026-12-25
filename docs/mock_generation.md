@@ -178,13 +178,21 @@ EXPECT_CALL(store, put)
   only `nullptr`. Other values are converted to the parameter type if needed. If
   the parameter type has no usable `==`, `.with(...)` doesn't compile.
   - A raw pointer passed for a smart-pointer parameter is compared with
-    `get()`. The mock doesn't take ownership of the object.
-  - A number that the parameter type can't hold, such as `.with(300)` for a
-    `std::uint8_t`, fails the test at the expectation.
+    `get()`. The mock doesn't take ownership of the object. The same applies to
+    any class that is made from a pointer and returns it from `get()`. To compare
+    something else, give the class an `==` for the pointer or pass an object of
+    the class.
+  - An integer parameter accepts a number whose bits fit, signed or unsigned:
+    `.with(0xFF)` for a `char` and `.with(-1)` for a `std::uint8_t` both expect
+    the byte `0xFF`. A number that would lose bits or a fraction, such as
+    `.with(300)` for a `std::uint8_t` or `.with(1.5)` for an `int`, fails the test
+    at the expectation.
   - The conversion can use an explicit constructor: `.with(3)` for a
     `std::vector<int>` parameter expects three zeros. Pass the vector itself.
-  - The copy is only as deep as the type. For a `std::optional<std::string_view>`
-    parameter, pass a `std::string` or text that outlives the mock.
+  - The copy is only as deep as the type. A `std::optional<std::string_view>`
+    value needs text that outlives the mock, and so does a character pointer for
+    a class that compares with a `const char *` but can't be made from a
+    `std::string`. Other text is copied.
 - `.where(...)` takes one matcher per parameter: a `gentest::match` matcher such
   as `Any()`, `Eq(x)`, `InRange(lo, hi)` or `StartsWith(s)`, or a callable that
   takes the argument and returns `bool`. Assertions use the same matchers;
@@ -204,7 +212,7 @@ Parameter types need nothing unless you check them: they may lack
 
 | Option | Effect |
 |---|---|
-| `.returns(value)` | returns a copy of `value` on each call; text is copied into a `std::string` or `std::filesystem::path` result right away |
+| `.returns(value)` | returns a copy of `value` on each call; for a class such as `std::string`, text is copied right away and each call makes a new result from the copy |
 | `.returns_ref(object)` | returns a reference to `object`, for methods that return an lvalue reference |
 | `.invokes(callable)` | calls `callable` with the arguments and returns its result |
 
@@ -222,6 +230,8 @@ EXPECT_CALL(store, load).invokes([](std::string &out) {
   move-only value such as `std::make_unique<T>()` is moved out by the first
   call, and later calls get the moved-from value; use `.invokes(...)` to make a
   fresh object for each call.
+- A `std::string_view` or pointer result refers to the text that you pass to
+  `.returns(...)`, so keep that text alive.
 - `.returns_ref(...)` borrows an addressable lvalue. Keep the object alive
   while its reference is in use. For a method returning `const std::string &`,
   pass a named `std::string`. A temporary string or a string literal won't compile.

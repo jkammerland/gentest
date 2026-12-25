@@ -2,7 +2,9 @@
 
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace fixture {
@@ -30,6 +32,20 @@ struct Shape {
     void widen() { ++width; }
 };
 
+// Copies share one text, so two results are independent only when each is built from the text.
+struct Document {
+    Document(const char *text) : text(std::make_shared<std::string>(text)) {}
+    std::shared_ptr<std::string> text;
+};
+
+// Holds a view next to an object that is not trivially copyable, like std::expected<std::string_view, std::string>.
+struct Lookup {
+    using value_type = std::string_view;
+    Lookup(std::string_view value) : value(value) {}
+    std::string_view value;
+    std::string      error;
+};
+
 struct Factory {
     virtual ~Factory()                                                                              = default;
     virtual Token                                          make_token()                             = 0; // not default-constructible
@@ -47,6 +63,9 @@ struct Factory {
     virtual std::filesystem::path                          location()                               = 0;
     virtual int                                            measure(const Shape &shape)              = 0;
     virtual void                                           resize(Shape &shape)                     = 0;
+    virtual Document                                       document()                               = 0;
+    virtual std::optional<std::string_view>                nickname()                               = 0;
+    virtual Lookup                                         lookup()                                 = 0;
 };
 
 } // namespace fixture

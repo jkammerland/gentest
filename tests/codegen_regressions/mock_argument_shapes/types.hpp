@@ -9,6 +9,8 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <variant>
 
 namespace fixture {
 
@@ -54,9 +56,82 @@ struct Text {
     virtual void strong(Strong value)              = 0;
     virtual void scaled(double factor, unsigned n) = 0;
 
-    // Neither parameter is a string type, but both compare to a character pointer.
-    virtual void nickname(std::optional<std::string> name) = 0;
-    virtual void open(const std::filesystem::path &path)   = 0;
+    // None of these is a string type, but all compare to a character pointer.
+    virtual void nickname(std::optional<std::string> name)   = 0;
+    virtual void open(const std::filesystem::path &path)     = 0;
+    virtual void alias(std::optional<std::string_view> name) = 0;
+};
+
+// These classes expose their text with get(), like a smart pointer exposes its
+// object, but compare by content.
+struct Name {
+    // The implicit conversion is what makes `name == "text"` valid.
+    Name(const char *text) : text(text) {}
+    const char *get() const { return text.c_str(); }
+    std::string text;
+    friend bool operator==(const Name &, const Name &) = default;
+};
+
+struct Label {
+    explicit Label(const char *text) : text(text) {}
+    const char *get() const { return text.c_str(); }
+    std::string text;
+    friend bool operator==(const Label &label, const char *text) { return label.text == text; }
+};
+
+struct Title {
+    explicit Title(std::string text) : text(std::move(text)) {}
+    const char *get() const { return text.c_str(); }
+    std::string text;
+    friend bool operator==(const Title &, const Title &) = default;
+};
+
+// Tokens compare with text by their text only, and with each other by the line too.
+struct Token {
+    Token(const char *text, int line = 0) : text(text), line(line) {}
+    std::string text;
+    int         line                                     = 0;
+    friend bool operator==(const Token &, const Token &) = default;
+    friend bool operator==(const Token &token, const char *text) { return token.text == text; }
+};
+
+struct Keyword {
+    explicit Keyword(std::string_view text, int line = 0) : text(text), line(line) {}
+    std::string text;
+    int         line                                         = 0;
+    friend bool operator==(const Keyword &, const Keyword &) = default;
+    friend bool operator==(const Keyword &keyword, std::string_view text) { return keyword.text == text; }
+};
+
+// Compares with text but cannot be made from it.
+struct Entry {
+    Entry(int value, std::string_view key) : value(value), key(key) {}
+    int         value = 0;
+    std::string key;
+    friend bool operator==(const Entry &entry, std::string_view key) { return entry.key == key; }
+};
+
+// A character pointer converts to bool, so converting the expected text would lose it.
+struct Json {
+    Json(bool value) : value(value) {}
+    Json(std::string text) : value(std::move(text)) {}
+    std::variant<bool, std::string> value;
+    friend bool                     operator==(const Json &, const Json &) = default;
+    friend bool                     operator==(const Json &json, const char *text) {
+        const auto *stored = std::get_if<std::string>(&json.value);
+        return stored != nullptr && *stored == text;
+    }
+};
+
+struct Words {
+    virtual ~Words()                             = default;
+    virtual void name(const Name &name)          = 0;
+    virtual void label(const Label &label)       = 0;
+    virtual void title(const Title &title)       = 0;
+    virtual void token(const Token &token)       = 0;
+    virtual void keyword(const Keyword &keyword) = 0;
+    virtual void entry(const Entry &entry)       = 0;
+    virtual void json(const Json &json)          = 0;
 };
 
 struct Widget {
@@ -70,11 +145,28 @@ struct Handle {
     friend bool operator==(const Handle &, const Handle &) = default;
 };
 
+// Borrows a widget and compares widgets, not addresses.
+struct WidgetRef {
+    const Widget *widget = nullptr;
+    const Widget *get() const { return widget; }
+    friend bool   operator==(const WidgetRef &ref, const Widget *widget) { return ref.widget->id == widget->id; }
+};
+
+// Takes ownership without an explicit constructor, so `box == pointer` would destroy the widget.
+struct WidgetBox {
+    WidgetBox(Widget *widget) : widget(widget) {}
+    Widget                 *get() const { return widget.get(); }
+    std::unique_ptr<Widget> widget;
+    friend bool             operator==(const WidgetBox &, const WidgetBox &) = default;
+};
+
 struct Pointers {
     virtual ~Pointers()                                       = default;
     virtual void adopt(std::unique_ptr<Widget> widget)        = 0;
     virtual void share(const std::shared_ptr<Widget> &widget) = 0;
     virtual void attach(Handle handle)                        = 0;
+    virtual void inspect(WidgetRef ref)                       = 0;
+    virtual void enclose(const WidgetBox &box)                = 0;
 };
 
 struct Scalars {
@@ -82,7 +174,10 @@ struct Scalars {
     virtual void byte(std::uint8_t value)  = 0;
     virtual void word(std::uint32_t value) = 0;
     virtual void flag(bool value)          = 0;
+    virtual void letter(char value)        = 0;
+    virtual void offset(int value)         = 0;
     virtual void single(float value)       = 0;
+    virtual void precise(double value)     = 0;
 };
 
 } // namespace fixture

@@ -29,7 +29,11 @@ void classify_async_exception(AsyncCaseRun &run, const std::exception_ptr &ex) {
     } catch (const gentest::detail::blocked_exception &e) {
         run.exception = InvokeException::Blocked;
         run.message   = e.reason();
-    } catch (const gentest::detail::skip_exception &) { run.exception = InvokeException::Skip; } catch (const gentest::assertion &e) {
+    } catch (const gentest::detail::skip_exception &) {
+        run.exception = InvokeException::Skip;
+        // A build without exceptions destroys the callers' frames later, when nothing unwinds.
+        gentest::detail::preserve_local_fixture_skip();
+    } catch (const gentest::assertion &e) {
         run.exception = InvokeException::Assertion;
         run.message   = e.message();
     } catch (const gentest::failure &e) {

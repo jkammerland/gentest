@@ -1,6 +1,7 @@
 #pragma once
 
 #include "gentest/runner.h"
+#include "public/gentest_header_suite_mocks.hpp"
 
 #include <cstdio>
 #include <memory>
@@ -68,12 +69,20 @@ struct SkipsInAsyncSetup : gentest::AsyncFixtureSetup {
 struct SkipsInSetup : gentest::FixtureSetup {
     void setUp() override { gentest::skip("skip reason from a synchronous local setUp"); }
 };
+// Expects a call that a skipped body never makes.
+struct ExpectsCall : gentest::FixtureSetup {
+    gentest::mock<mocking::Calculator> calculator;
+    void                               setUp() override { gentest::expect(calculator, &mocking::Calculator::reset).times(1); }
+};
 struct [[using gentest: fixture(suite)]] SharedSkipsInAsyncSetup : gentest::AsyncFixtureSetup {
     gentest::awaitable<void> setUp() override {
         const auto reason = std::make_unique<std::string>("skip reason from an async shared setUp");
         co_await gentest::async::yield();
         gentest::skip(*reason);
     }
+};
+struct [[using gentest: fixture(suite)]] SharedSkipsWithMock : gentest::AsyncFixtureSetup {
+    gentest::awaitable<void> setUp() override;
 };
 
 // An exception that leaves a coroutine built without exceptions.
@@ -95,6 +104,10 @@ gentest::awaitable<void> skip_in_foreign_task(LocalFx &);
 gentest::awaitable<void> skip_in_async_setup(SkipsInAsyncSetup &);
 [[using gentest: test("regressions/async_local_fixture_teardown_noexceptions/skip/in_setup")]]
 gentest::awaitable<void> skip_in_setup(SkipsInSetup &);
+[[using gentest: test("regressions/async_local_fixture_teardown_noexceptions/skip_with_mock/held_by_caller")]]
+gentest::awaitable<void> skip_with_mock_in_caller();
+[[using gentest: test("regressions/async_local_fixture_teardown_noexceptions/skip_with_mock/held_by_fixture")]]
+gentest::awaitable<void> skip_with_mock_in_fixture(ExpectsCall &);
 [[using gentest: test("regressions/async_local_fixture_teardown_noexceptions/escape/std_exception")]]
 gentest::awaitable<void> escaping_std_exception(LocalFx &);
 [[using gentest: test("regressions/async_local_fixture_teardown_noexceptions/escape/unknown_exception")]]
@@ -103,5 +116,7 @@ gentest::awaitable<void> escaping_unknown_exception(LocalFx &);
 gentest::awaitable<void> escaping_foreign_task(LocalFx &);
 [[using gentest: test("regressions/async_local_fixture_teardown_noexceptions/shared_skip/in_async_setup")]]
 void shared_skip_in_async_setup(SharedSkipsInAsyncSetup &);
+[[using gentest: test("regressions/async_local_fixture_teardown_noexceptions/shared_skip_with_mock/held_by_caller")]]
+void shared_skip_with_mock(SharedSkipsWithMock &);
 
 } // namespace regressions::async_local_teardown_noexceptions
