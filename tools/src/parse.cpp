@@ -462,8 +462,8 @@ class MacroUses {
         if (const auto known = known_.find(location); known != known_.end()) {
             return known->second;
         }
-        auto use = look_up(location);
-        return known_.emplace(location, std::move(use)).first->second;
+        const auto use = look_up(location);
+        return known_.emplace(location, use).first->second;
     }
 
   private:
