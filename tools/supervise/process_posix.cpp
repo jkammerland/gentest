@@ -238,9 +238,13 @@ auto killAndReap(pid_t child) noexcept -> int {
 class ChildGroup {
   public:
     explicit ChildGroup(Owner *owner) : owner_(owner) {
-        const auto limit = ::sysconf(_SC_OPEN_MAX);
-        if (limit < 0)
-            throw std::runtime_error("cannot determine descriptor limit");
+        // The guardian may have to close its descriptors one by one. An unlimited
+        // soft limit is reported as -1 or LONG_MAX, and trying them all would never
+        // end. No supported system hands out more than this by default.
+        constexpr long most  = 1'048'576;
+        long           limit = ::sysconf(_SC_OPEN_MAX);
+        if (limit < 0 || limit > most)
+            limit = most;
         std::array<int, 2> pipe{};
 #if defined(__linux__)
         if (::pipe2(pipe.data(), O_CLOEXEC) == -1)

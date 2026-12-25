@@ -7,7 +7,10 @@
 #ifdef GENTEST_WRAP_KILL
 #include <atomic>
 #include <cerrno>
+#include <climits>
 #include <csignal>
+#include <cstdarg>
+#include <sys/syscall.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -40,6 +43,42 @@ extern "C" pid_t GENTEST_WRAP_WAITPID(pid_t pid, int *status, int options) {
     // Reap both real processes before returning distinct failures. A second
     // wait on the child reports ECHILD, invalid guardian options report EINVAL.
     return GENTEST_REAL_WAITPID(pid, status, pid == guardian ? -1 : options);
+}
+
+// Behave like macOS with an unlimited descriptor limit: no close_range(), and
+// no usable end for closing descriptors one by one.
+static bool unlimitedDescriptors = false;
+
+// Clang links its sanitizer runtimes statically, so the linker redirects their
+// calls as well. They call sysconf() before they can handle instrumented code.
+#ifdef __clang__
+#define GENTEST_UNINSTRUMENTED __attribute__((disable_sanitizer_instrumentation))
+#else
+#define GENTEST_UNINSTRUMENTED
+#endif
+
+extern "C" long                        GENTEST_REAL_SYSCONF(int name);
+extern "C" GENTEST_UNINSTRUMENTED long GENTEST_WRAP_SYSCONF(int name) {
+    return name == _SC_OPEN_MAX && unlimitedDescriptors ? LONG_MAX : GENTEST_REAL_SYSCONF(name);
+}
+
+extern "C" long GENTEST_REAL_SYSCALL(long number, ...);
+// NOLINTNEXTLINE(cert-dcl50-cpp): replaces a C function with this signature.
+extern "C" GENTEST_UNINSTRUMENTED long GENTEST_WRAP_SYSCALL(long number, ...) {
+#ifdef SYS_close_range
+    if (number == SYS_close_range && unlimitedDescriptors) {
+        errno = ENOSYS;
+        return -1;
+    }
+#endif
+    // The caller's arguments all travel as registers. Pass on every one of them.
+    long    values[6];
+    va_list arguments;
+    va_start(arguments, number);
+    for (auto &value : values)
+        value = va_arg(arguments, long);
+    va_end(arguments);
+    return GENTEST_REAL_SYSCALL(number, values[0], values[1], values[2], values[3], values[4], values[5]);
 }
 #endif
 
@@ -112,12 +151,32 @@ with socket.create_connection(("127.0.0.1", int(sys.argv[1])), timeout=30) as pe
     checkRetirement(exited);
 #endif
 }
+
+// The controller kills this process. Only the guardian is left to retire the worker.
+void runUntilKilled(const char *port) {
+#ifdef GENTEST_WRAP_KILL
+    unlimitedDescriptors = true;
+#endif
+    Process worker({.command = {PROCESS_PYTHON, "-c", R"py(
+import socket, sys
+with socket.create_connection(("127.0.0.1", int(sys.argv[1])), timeout=30) as peer:
+    peer.settimeout(None)
+    peer.sendall(b"R")
+    while peer.recv(1):
+        pass
+)py",
+                                port}});
+    (void)worker.wait();
+    throw std::runtime_error("the owner outlived its worker");
+}
 } // namespace
 
 int main(int argc, char **argv) {
-    if (argc != 4)
+    if (argc != 4 && argc != 5)
         return 2;
     try {
+        if (argc == 5)
+            runUntilKilled(argv[2]);
         check(argv[1], argv[2]);
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';
