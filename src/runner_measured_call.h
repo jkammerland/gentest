@@ -66,6 +66,7 @@ double run_call_phase_with_context(const gentest::Case &c, std::string_view defa
     using clock     = Clock;
     auto ctxinfo    = gentest::runner::detail::make_active_test_context(c.name);
     had_assert_fail = false;
+    ctxinfo->buffer_stdout_log.store(true, std::memory_order_release);
     std::string assertion_fallback;
     auto        start      = typename clock::time_point{};
     auto        end        = typename clock::time_point{};

@@ -5,6 +5,7 @@
 #include <array>
 #include <chrono>
 #include <csignal>
+#include <cstdlib>
 #include <latch>
 #include <memory>
 #include <semaphore>
@@ -302,6 +303,38 @@ auto blocked_probe(const char *binary) -> int {
     return gentest::run_cases(std::span{&test, 1}, args);
 }
 
+// _Exit skips every flush, as a crash or a killed hanging process does.
+auto crash_probe(const char *binary, const char *order) -> int {
+    const auto crash = +[](void *) {
+        gentest::log("last message before the crash");
+        std::_Exit(7);
+    };
+    auto skipped        = test_case("crash/b_skipped", &pass);
+    skipped.should_skip = true;
+
+    const std::array cases{test_case("crash/a_pass", &pass), skipped, test_case("crash/c_crash", crash)};
+    const char      *args[]{binary, order, "--no-color"};
+    return gentest::run_cases(cases, args);
+}
+
+auto measured_crash_probe(const char *binary) -> int {
+    const auto log_call = +[](void *) {
+        if (gentest::detail::bench_phase() == gentest::detail::BenchPhase::Call) {
+            gentest::log("timed call marker");
+        }
+    };
+    auto first                = test_case("crash/a_logs", log_call);
+    first.is_benchmark        = true;
+    first.benchmark.execution = gentest::BenchmarkExecution::Once;
+    auto second               = first;
+    second.name               = "crash/b_crash";
+    second.fn                 = +[](void *) { std::_Exit(7); };
+
+    const std::array cases{first, second};
+    const char      *args[]{binary, "--no-color"};
+    return gentest::run_cases(cases, args);
+}
+
 // Every message is recorded twice, so the summary must also remove repeats.
 void many_failures(void *) {
     for (int repeat = 0; repeat < 2; ++repeat) {
@@ -343,6 +376,12 @@ int main(int argc, char **argv) {
     }
     if (argc == 2 && std::string_view(argv[1]) == "--probe=blocked") {
         return blocked_probe(argv[0]);
+    }
+    if (argc == 3 && std::string_view(argv[1]) == "--probe=crash") {
+        return crash_probe(argv[0], argv[2]);
+    }
+    if (argc == 2 && std::string_view(argv[1]) == "--probe=measured-crash") {
+        return measured_crash_probe(argv[0]);
     }
     if (argc == 2 && std::string_view(argv[1]) == "--probe=many-failures") {
         return many_failures_probe(argv[0]);

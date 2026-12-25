@@ -768,6 +768,7 @@ TimedRunStatus run_measured_cases(std::span<const gentest::Case> kCases, std::sp
     TimedRunStatus status{};
     for (auto i : idxs) {
         const auto                            &c = kCases[i];
+        const ResultFlushScope                 flush;
         gentest::detail::FrameworkSubjectScope subject(c.name);
         gentest::detail::RecordingTargetScope  recording_scope(gentest::detail::make_case_recording(c));
         Result                                 result{};

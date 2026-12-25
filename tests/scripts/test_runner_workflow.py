@@ -101,6 +101,19 @@ def check_empty_report_on_full_disk(binary):
         assert result.returncode == 1 and "error: failed to write the measured report to stdout" in result.stderr, result
 
 
+def check_crash_output(binary):
+    # stdout is a pipe here, so output that is still buffered when the process dies is lost.
+    crash = run(binary, "--probe=crash", "--repeat=1", expected=7)
+    assert re.sub(r" \(\d+ ms\)", "", crash.stdout).splitlines() == [
+        "passing body marker", "[ PASS ] crash/a_pass", "[ SKIP ] crash/b_skipped", "last message before the crash",
+    ], crash
+    shuffled = run(binary, "--probe=crash", "--shuffle", expected=7)
+    assert shuffled.stdout.startswith("Shuffle seed: ") and "\nReplay iteration: " in shuffled.stdout, shuffled
+
+    measured = run(binary, "--probe=measured-crash", expected=7)
+    assert "timed call marker" in measured.stdout, measured
+
+
 def check_many_failures(binary):
     # The timeout in run() also rejects a summary that compares every pair of failures.
     result = run(binary, "--probe=many-failures", expected=1)
@@ -272,6 +285,7 @@ def check_invalid_options(binary):
 def main():
     binary = sys.argv[1]
     check_output(binary)
+    check_crash_output(binary)
     check_many_failures(binary)
     check_empty_report_on_full_disk(binary)
     check_fixture_logs(binary)

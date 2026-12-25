@@ -497,6 +497,7 @@ int run_execution(std::span<const gentest::Case> kCases, const CliOptions &opt, 
                 if (const auto replay = iteration_replay_command(opt, seed); !replay.empty()) {
                     fmt::print("Replay iteration: {}\n", replay);
                 }
+                (void)std::fflush(stdout);
             }
             tests_stopped = gentest::runner::run_tests_once(test_state, kCases, test_plans, opt.fail_fast, counters);
             if (opt.output_mode == OutputMode::Compact) {
