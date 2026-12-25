@@ -166,10 +166,11 @@ An XFAIL keeps the run successful and prevents the `--skip-return-code` status:
 a run where every case either skipped or failed as expected exits with `0`.
 
 If a case, or code it calls, ends the process with `std::exit()`, the runner
-names that case on stderr and exits with `1`, whatever status the call passed.
-Later cases don't run, and the summary and reports are missing. `std::_Exit()`,
-`_exit()` and `std::quick_exit()` bypass this check: the process ends with their
-status, even `0`. To test code that exits, write a [death test](death_tests.md).
+names that case on stderr, lists its recorded failures and exits with `1`,
+whatever status the call passed. Later cases don't run, and the summary and
+reports are missing. `std::_Exit()`, `_exit()` and `std::quick_exit()` bypass
+this check: the process ends with their status, even `0`. To test code that
+exits, write a [death test](death_tests.md).
 
 [CTest integration](discover_tests.md) registers each case with
 `--skip-return-code=77` and the CTest property `SKIP_RETURN_CODE 77`, so skipped

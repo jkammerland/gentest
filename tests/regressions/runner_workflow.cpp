@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <iostream>
 #include <latch>
 #include <memory>
 #include <semaphore>
@@ -16,6 +17,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #if !defined(_WIN32)
@@ -384,7 +386,7 @@ struct FailingAsyncTeardown : gentest::AsyncFixtureTearDown {
     }
 };
 
-template <typename Fixture> auto shared_failure_case(std::string_view name) -> gentest::Case {
+template <typename Fixture> auto shared_fixture_case(std::string_view name) -> gentest::Case {
     gentest::detail::register_shared_fixture<Fixture>(gentest::detail::SharedFixtureScope::Global, "", name);
     auto test             = test_case(name, &pass);
     test.fixture          = name;
@@ -396,13 +398,66 @@ template <typename Fixture> auto shared_failure_case(std::string_view name) -> g
 auto shared_failures_probe(std::vector<const char *> args) -> int {
     args.erase(args.begin() + 1);
     const std::array cases{
-        shared_failure_case<FailingSetup>("shared/setup"),
-        shared_failure_case<FailingAsyncSetup>("shared/async_setup"),
-        shared_failure_case<FailingCreation>("shared/creation"),
-        shared_failure_case<FailingTeardown>("shared/teardown"),
-        shared_failure_case<FailingAsyncTeardown>("shared/async_teardown"),
+        shared_fixture_case<FailingSetup>("shared/setup"),
+        shared_fixture_case<FailingAsyncSetup>("shared/async_setup"),
+        shared_fixture_case<FailingCreation>("shared/creation"),
+        shared_fixture_case<FailingTeardown>("shared/teardown"),
+        shared_fixture_case<FailingAsyncTeardown>("shared/async_teardown"),
     };
     return gentest::run_cases(cases, args);
+}
+
+void fail_and_exit() {
+    gentest::expect(false, "failure recorded before the exit");
+    exit_successfully(nullptr);
+}
+
+struct ExitingSetup : gentest::FixtureSetup {
+    void setUp() override { fail_and_exit(); }
+};
+
+struct ExitingAsyncSetup : gentest::AsyncFixtureSetup {
+    gentest::awaitable<void> setUp() override {
+        co_await gentest::async::yield();
+        fail_and_exit();
+    }
+};
+
+struct ExitingAsyncTeardown : gentest::AsyncFixtureTearDown {
+    gentest::awaitable<void> tearDown() override {
+        co_await gentest::async::yield();
+        fail_and_exit();
+    }
+};
+
+// Exits in the middle of a log write, while the runner holds its console lock. A signal handler can do the same.
+class ExitingBuffer final : public std::stringbuf {
+    auto sync() -> int override {
+        if (!std::exchange(exited_, true)) {
+            fail_and_exit();
+        }
+        return 0;
+    }
+
+    bool exited_ = false;
+};
+
+void exit_during_log_write(void *) {
+    ExitingBuffer buffer;
+    auto         *previous = std::cout.rdbuf(&buffer);
+    gentest::log("interrupted message");
+    (void)std::cout.rdbuf(previous);
+}
+
+// The runner must not destroy the sinks of an unfinished run, because other threads can still log.
+struct NoisySink final : gentest::LogSink {
+    ~NoisySink() override { (void)std::fputs("log sink destroyed\n", stderr); }
+    void write(std::string_view) noexcept override {}
+};
+
+void exit_with_log_sink(void *) {
+    (void)gentest::add_log_sink(std::make_shared<NoisySink>());
+    fail_and_exit();
 }
 
 // The exit handler of a run must report an exit by code under test, and only that.
@@ -427,6 +482,24 @@ auto exit_probe(const char *binary, std::string_view scenario) -> int {
     }
     if (scenario == "bench") {
         cases[1].is_benchmark = true;
+    }
+    if (scenario == "failed") {
+        cases[1].fn = +[](void *) { fail_and_exit(); };
+    }
+    if (scenario == "log-sink") {
+        cases[1].fn = &exit_with_log_sink;
+    }
+    if (scenario == "log-write") {
+        cases[1].fn = &exit_during_log_write;
+    }
+    if (scenario == "setup") {
+        cases[1] = shared_fixture_case<ExitingSetup>("exit/b_exits");
+    }
+    if (scenario == "async-setup") {
+        cases[1] = shared_fixture_case<ExitingAsyncSetup>("exit/b_exits");
+    }
+    if (scenario == "async-teardown") {
+        cases[1] = shared_fixture_case<ExitingAsyncTeardown>("exit/b_exits");
     }
 #if !defined(_WIN32)
     if (scenario == "forked-child") {

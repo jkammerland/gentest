@@ -10,12 +10,12 @@
 #include "gentest/detail/registration_runtime.h"
 #include "gentest/detail/runtime_support.h"
 
+#include <cstddef>
 #include <exception>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <type_traits>
-#include <typeinfo>
 #include <utility>
 
 namespace gentest::detail {
@@ -28,14 +28,25 @@ enum class SharedFixtureScope {
 using SharedFixtureCreateFn = std::shared_ptr<void> (*)(std::string_view suite, std::string &error);
 using SharedFixturePhaseFn  = void (*)(void *instance, std::string &error);
 
+// Tells fixture types with one name apart. It needs neither RTTI nor a symbol of
+// the type, which the library that defines the type can keep to itself.
+struct SharedFixtureType {
+    std::size_t size      = 0; // Zero if only the callbacks identify the fixture.
+    std::size_t alignment = 0;
+    const void *image     = nullptr; // Differs between the executable and each shared library.
+};
+
 // Runtime registry entry points used by generated shared-fixture bindings.
-// Equal callbacks or an equal type make a repeated registration the same fixture.
+// A repeated registration of a type is the same fixture, also from another image.
 GENTEST_RUNTIME_API void register_shared_fixture(SharedFixtureScope scope, std::string_view suite, std::string_view fixture_name,
                                                  SharedFixtureCreateFn create, SharedFixturePhaseFn setup, SharedFixturePhaseFn teardown,
-                                                 const std::type_info *type = nullptr);
+                                                 SharedFixtureType type = {});
 
 GENTEST_RUNTIME_API std::shared_ptr<void> get_shared_fixture(SharedFixtureScope scope, std::string_view suite,
                                                              std::string_view fixture_name, std::string &error);
+
+// Runs an async hook under the name of the current fixture phase, which includes the fixture.
+GENTEST_RUNTIME_API void run_shared_fixture_hook(awaitable<void> hook, std::string &error);
 
 namespace detail_internal {
 
@@ -75,7 +86,7 @@ template <typename Fixture> inline void shared_fixture_setup(void *instance, std
             error = "instance missing";
             return;
         }
-        (void)gentest::detail::run_async_task_blocking(static_cast<Fixture *>(instance)->setUp(), "fixture async setup", error);
+        run_shared_fixture_hook(static_cast<Fixture *>(instance)->setUp(), error);
     } else if constexpr (std::is_base_of_v<gentest::FixtureSetup, Fixture>) {
         if (!instance) {
             error = "instance missing";
@@ -91,7 +102,7 @@ template <typename Fixture> inline void shared_fixture_teardown(void *instance, 
             error = "instance missing";
             return;
         }
-        (void)gentest::detail::run_async_task_blocking(static_cast<Fixture *>(instance)->tearDown(), "fixture async teardown", error);
+        run_shared_fixture_hook(static_cast<Fixture *>(instance)->tearDown(), error);
     } else if constexpr (std::is_base_of_v<gentest::FixtureTearDown, Fixture>) {
         if (!instance) {
             error = "instance missing";
@@ -101,19 +112,30 @@ template <typename Fixture> inline void shared_fixture_teardown(void *instance, 
     }
 }
 
-// An executable and a shared library can each have their own copy of the callbacks for one fixture type.
-template <typename Fixture> inline const std::type_info *shared_fixture_type() {
-#if defined(__clang__)
-#if __has_feature(cxx_rtti)
-    return &typeid(Fixture);
-#else
-    return nullptr;
+// Each image has its own copy.
+#if !defined(_WIN32)
+__attribute__((visibility("hidden")))
 #endif
-#elif defined(__GXX_RTTI) || defined(_CPPRTTI)
-    return &typeid(Fixture);
+inline constexpr char shared_fixture_image = 0;
+
+template <typename Fixture> constexpr bool is_in_unnamed_namespace() {
+#if defined(_MSC_VER) && !defined(__clang__)
+    constexpr std::string_view signature = __FUNCSIG__;
 #else
-    return nullptr;
+    constexpr std::string_view signature = __PRETTY_FUNCTION__;
 #endif
+    // As spelled by Clang, GCC and MSVC.
+    return signature.find("(anonymous namespace)") != std::string_view::npos || signature.find("{anonymous}") != std::string_view::npos ||
+           signature.find("`anonymous") != std::string_view::npos;
+}
+
+// Two files can each have a type with one name in an unnamed namespace. Only the callbacks tell those apart.
+template <typename Fixture> constexpr SharedFixtureType shared_fixture_type() {
+    if constexpr (is_in_unnamed_namespace<Fixture>()) {
+        return {};
+    } else {
+        return {.size = sizeof(Fixture), .alignment = alignof(Fixture), .image = &shared_fixture_image};
+    }
 }
 
 } // namespace detail_internal

@@ -266,9 +266,8 @@ Conflicting registrations of one shared fixture, for example with two
 different lifetimes, are an error for the whole run.
 
 Cases in an executable and in a shared library can use the same shared fixture
-and get one instance. The runner recognizes the fixture by its type. In a build
-without RTTI, give the fixture default symbol visibility. A Windows DLL always
-needs RTTI for this.
+and get one instance. The runner recognizes the fixture type by its qualified
+name, size and alignment, so give two different fixture types different names.
 
 ## Temporary directories
 

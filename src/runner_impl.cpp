@@ -16,8 +16,12 @@
 #include <cstdlib>
 #include <fmt/format.h>
 #include <fstream>
+#include <iterator>
 #include <mutex>
 #include <span>
+#include <string>
+#include <string_view>
+#include <thread>
 #include <vector>
 
 #if !defined(_WIN32)
@@ -57,10 +61,27 @@ void fail_early_exit() {
     if (guarded_runs.load() <= 0 || guarded_process.load() != process_id())
         return;
 
-    const auto *context = gentest::runner::detail::entered_context;
-    gentest::detail::failProcessExit(fmt::format("gentest: fatal: the process called std::exit() {}.\n"
-                                                 "        Later cases did not run, and no summary or report was written.",
-                                                 context ? fmt::format("in {}", context->display_name) : "during the test run"));
+    // Never wait for the lock of the context. A worker releases it at once, but the exit can also come from a signal
+    // handler that interrupted this thread while it held the lock.
+    auto                        *context = const_cast<gentest::detail::TestContextInfo *>(gentest::runner::detail::entered_context);
+    std::unique_lock<std::mutex> lock;
+    std::span<const std::string> failures;
+    if (context) {
+        lock = std::unique_lock(context->mtx, std::defer_lock);
+        for (int attempt = 0; attempt < 1000 && !lock.try_lock(); ++attempt)
+            std::this_thread::yield();
+        if (lock)
+            failures = context->failures;
+    }
+
+    // Such a handler can also have interrupted the allocator, so a message of the usual size does not allocate.
+    fmt::memory_buffer message;
+    fmt::format_to(std::back_inserter(message),
+                   "gentest: fatal: the process called std::exit() {}{}.\n"
+                   "        Later cases did not run, and no summary or report was written.{}",
+                   context ? "in " : "during the test run", context ? std::string_view(context->display_name) : std::string_view{},
+                   failures.empty() ? "" : "\n        Recorded failures:");
+    gentest::detail::failProcessExit({message.data(), message.size()}, failures);
 }
 
 // A case, or code it calls, can end the process with std::exit(0). That status would hide
