@@ -50,6 +50,14 @@ class GlobalTypePrinter {
         return print(type, std::move(declarator));
     }
 
+    [[nodiscard]] std::optional<std::string> print_declaration_name(const clang::NamedDecl &decl) const {
+        auto scope = print_scope(decl);
+        if (!scope || decl.getDeclName().isEmpty()) {
+            return std::nullopt;
+        }
+        return "::" + *scope + decl.getDeclName().getAsString();
+    }
+
   private:
     [[nodiscard]] std::string print(QualType type, std::string inner) const {
         if (type.isNull()) {
@@ -376,6 +384,11 @@ class GlobalTypePrinter {
             if (context->isTransparentContext()) {
                 continue;
             }
+            if (const auto *enumeration = llvm::dyn_cast<clang::EnumDecl>(context)) {
+                parts.push_back(enumeration->getName().str());
+                name_in_scope = enumeration->getDeclName();
+                continue;
+            }
             return std::nullopt;
         }
 
@@ -575,6 +588,10 @@ class GlobalTypePrinter {
 
 std::string print_mock_type(clang::QualType type, const clang::ASTContext &ctx, MockTypeSpelling spelling, std::string_view declarator) {
     return GlobalTypePrinter(ctx, spelling).print_with_declarator(type, std::string(declarator));
+}
+
+std::optional<std::string> print_mock_declaration_name(const clang::NamedDecl &decl, const clang::ASTContext &ctx) {
+    return GlobalTypePrinter(ctx, MockTypeSpelling::Canonical).print_declaration_name(decl);
 }
 
 } // namespace gentest::codegen

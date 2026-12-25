@@ -1,6 +1,7 @@
 #include "mock_discovery.hpp"
 
 #include "log.hpp"
+#include "mock_default_argument.hpp"
 #include "mock_type_printer.hpp"
 #include "scan_utils.hpp"
 
@@ -338,206 +339,6 @@ using MethodRefQual  = MockMethodRefQualifier;
     return ParamPassStyle::Value;
 }
 
-struct DefaultArgumentReplacement {
-    std::size_t offset = 0;
-    std::size_t length = 0;
-    std::string text;
-};
-
-struct DefaultArgumentTextRange {
-    std::size_t begin_offset = 0;
-    std::size_t text_size    = 0;
-};
-
-[[nodiscard]] bool should_qualify_default_arg_decl(const NamedDecl &decl) {
-    const DeclContext *context = decl.getDeclContext();
-    return llvm::isa_and_nonnull<TranslationUnitDecl>(context) || llvm::isa_and_nonnull<NamespaceDecl>(context) ||
-           llvm::isa_and_nonnull<CXXRecordDecl>(context) || llvm::isa_and_nonnull<EnumDecl>(context);
-}
-
-[[nodiscard]] std::string qualified_default_arg_decl_name(const NamedDecl &decl) {
-    if (!should_qualify_default_arg_decl(decl)) {
-        return {};
-    }
-    std::string qualified = decl.getQualifiedNameAsString();
-    if (qualified.empty()) {
-        return {};
-    }
-    if (!qualified.starts_with("::")) {
-        qualified.insert(0, "::");
-    }
-    return qualified;
-}
-
-class DefaultArgumentDeclRefQualifier : public RecursiveASTVisitor<DefaultArgumentDeclRefQualifier> {
-  public:
-    DefaultArgumentDeclRefQualifier(const ASTContext &ctx, const SourceManager &sm, const LangOptions &lang_opts, FileID file_id,
-                                    DefaultArgumentTextRange range)
-        : ctx_(ctx), sm_(sm), lang_opts_(lang_opts), file_id_(file_id), begin_offset_(range.begin_offset), text_size_(range.text_size) {}
-
-    // RecursiveASTVisitor dispatch requires these exact callback names.
-    // NOLINTBEGIN(bugprone-derived-method-shadowing-base-method)
-    bool VisitDeclRefExpr(DeclRefExpr *expr) {
-        if (expr == nullptr || expr->hasQualifier()) {
-            return true;
-        }
-        const auto *decl = expr->getDecl();
-        if (decl == nullptr) {
-            return true;
-        }
-        const std::string replacement = qualified_default_arg_decl_name(*decl);
-        if (replacement.empty()) {
-            return true;
-        }
-
-        add_token_replacement(expr->getLocation(), replacement);
-        return true;
-    }
-
-    bool VisitCXXFunctionalCastExpr(CXXFunctionalCastExpr *expr) {
-        if (expr == nullptr) {
-            return true;
-        }
-        add_type_replacement(expr->getTypeInfoAsWritten());
-        return true;
-    }
-
-    bool VisitCXXTemporaryObjectExpr(CXXTemporaryObjectExpr *expr) {
-        if (expr == nullptr) {
-            return true;
-        }
-        add_type_replacement(expr->getTypeSourceInfo());
-        return true;
-    }
-
-    bool VisitCXXNamedCastExpr(CXXNamedCastExpr *expr) {
-        if (expr == nullptr) {
-            return true;
-        }
-        add_type_replacement(expr->getTypeInfoAsWritten());
-        return true;
-    }
-
-    bool VisitUnaryExprOrTypeTraitExpr(UnaryExprOrTypeTraitExpr *expr) {
-        if (expr == nullptr || !expr->isArgumentType()) {
-            return true;
-        }
-        add_type_replacement(expr->getArgumentTypeInfo());
-        return true;
-    }
-    // NOLINTEND(bugprone-derived-method-shadowing-base-method)
-
-    [[nodiscard]] const std::vector<DefaultArgumentReplacement> &replacements() const { return replacements_; }
-
-  private:
-    void add_token_replacement(SourceLocation loc, std::string replacement) {
-        loc = sm_.getFileLoc(loc);
-        if (loc.isInvalid() || sm_.getFileID(loc) != file_id_) {
-            return;
-        }
-        const std::size_t absolute_offset = sm_.getFileOffset(loc);
-        if (absolute_offset < begin_offset_) {
-            return;
-        }
-        const std::size_t offset = absolute_offset - begin_offset_;
-        const unsigned    length = Lexer::MeasureTokenLength(loc, sm_, lang_opts_);
-        if (length == 0 || offset + length > text_size_) {
-            return;
-        }
-
-        replacements_.push_back(DefaultArgumentReplacement{.offset = offset, .length = length, .text = std::move(replacement)});
-    }
-
-    void add_range_replacement(SourceRange range, std::string replacement) {
-        SourceLocation begin = sm_.getFileLoc(range.getBegin());
-        SourceLocation end   = sm_.getFileLoc(range.getEnd());
-        if (begin.isInvalid() || end.isInvalid() || sm_.getFileID(begin) != file_id_ || sm_.getFileID(end) != file_id_) {
-            return;
-        }
-        const SourceLocation after_end = Lexer::getLocForEndOfToken(end, 0, sm_, lang_opts_);
-        if (after_end.isInvalid() || sm_.getFileID(after_end) != file_id_) {
-            return;
-        }
-        const std::size_t absolute_begin = sm_.getFileOffset(begin);
-        const std::size_t absolute_end   = sm_.getFileOffset(after_end);
-        if (absolute_begin < begin_offset_ || absolute_end < absolute_begin) {
-            return;
-        }
-        const std::size_t offset = absolute_begin - begin_offset_;
-        const std::size_t length = absolute_end - absolute_begin;
-        if (length == 0 || offset + length > text_size_) {
-            return;
-        }
-        replacements_.push_back(DefaultArgumentReplacement{.offset = offset, .length = length, .text = std::move(replacement)});
-    }
-
-    void add_type_replacement(const TypeSourceInfo *type_info) {
-        if (type_info == nullptr) {
-            return;
-        }
-        const QualType type = type_info->getType();
-        if (type.isNull() || type->isDependentType() || !type->isRecordType()) {
-            return;
-        }
-
-        std::string replacement = print_type(type, ctx_);
-        if (replacement.empty()) {
-            return;
-        }
-        if (!replacement.starts_with("::")) {
-            replacement.insert(0, "::");
-        }
-        add_range_replacement(type_info->getTypeLoc().getSourceRange(), std::move(replacement));
-    }
-
-    const ASTContext                       &ctx_;
-    const SourceManager                    &sm_;
-    const LangOptions                      &lang_opts_;
-    FileID                                  file_id_;
-    std::size_t                             begin_offset_;
-    std::size_t                             text_size_;
-    std::vector<DefaultArgumentReplacement> replacements_;
-};
-
-void apply_default_argument_replacements(std::string &text, std::vector<DefaultArgumentReplacement> replacements) {
-    std::ranges::sort(replacements,
-                      [](const DefaultArgumentReplacement &lhs, const DefaultArgumentReplacement &rhs) { return lhs.offset > rhs.offset; });
-    for (const auto &replacement : replacements) {
-        text.replace(replacement.offset, replacement.length, replacement.text);
-    }
-}
-
-[[nodiscard]] std::string print_default_argument(const ParmVarDecl &param, const ASTContext &ctx) {
-    if (!param.hasDefaultArg()) {
-        return {};
-    }
-
-    const SourceRange range = param.getDefaultArgRange();
-    if (range.isInvalid()) {
-        return {};
-    }
-
-    const SourceManager &sm        = ctx.getSourceManager();
-    const LangOptions   &lang_opts = ctx.getLangOpts();
-    const SourceLocation begin     = sm.getFileLoc(range.getBegin());
-    const SourceLocation end       = sm.getFileLoc(range.getEnd());
-    const auto           raw_text  = Lexer::getSourceText(CharSourceRange::getTokenRange(begin, end), sm, lang_opts);
-    std::string          text      = raw_text.str();
-    if (text.empty()) {
-        return {};
-    }
-
-    if (const Expr *expr = param.getDefaultArg()) {
-        const FileID                    file_id = sm.getFileID(begin);
-        DefaultArgumentDeclRefQualifier qualifier(
-            ctx, sm, lang_opts, file_id, DefaultArgumentTextRange{.begin_offset = sm.getFileOffset(begin), .text_size = text.size()});
-        qualifier.TraverseStmt(const_cast<Expr *>(expr));
-        apply_default_argument_replacements(text, qualifier.replacements());
-    }
-
-    return llvm::StringRef(text).trim().str();
-}
-
 // Top-level qualifiers (`const int`, `int *__restrict`) are not part of the
 // function type. The mock drops them, because dispatch moves by-value arguments
 // into an expectation that is typed on the function's own parameter types.
@@ -555,7 +356,6 @@ void apply_default_argument_replacements(std::string &text, std::vector<DefaultA
     const QualType type     = without_top_level_qualifiers(param.getType(), ctx);
     info.type               = print_mock_type(type, ctx, spelling);
     info.pass_style         = classify_param_pass_style(param);
-    info.default_arg        = print_default_argument(param, ctx);
     if (!param.getNameAsString().empty()) {
         info.name = param.getNameAsString();
     } else {
@@ -587,15 +387,42 @@ struct CallableTemplateInfo {
     return info;
 }
 
-[[nodiscard]] std::vector<MockParamInfo> capture_callable_parameters(const FunctionDecl &function, const ASTContext &ctx) {
-    std::vector<MockParamInfo> parameters;
-    parameters.reserve(function.getNumParams());
+struct CallableParameters {
+    std::vector<MockParamInfo> infos;
+    // The last parameter whose default argument the mock cannot repeat.
+    const ParmVarDecl *without_default = nullptr;
+};
+
+[[nodiscard]] CallableParameters capture_callable_parameters(const FunctionDecl &function, const ASTContext &ctx, Sema *sema,
+                                                             bool derives_from_target) {
+    CallableParameters parameters;
+    parameters.infos.reserve(function.getNumParams());
 
     const bool is_template = function.getDescribedFunctionTemplate() != nullptr;
     unsigned   arg_index   = 0;
     for (const auto *param : function.parameters()) {
-        parameters.push_back(build_param_info(*param, ctx, is_template, arg_index));
+        auto &info = parameters.infos.emplace_back(build_param_info(*param, ctx, is_template, arg_index));
         ++arg_index;
+        if (!param->hasDefaultArg()) {
+            continue;
+        }
+
+        // Clang instantiates the default arguments of a class template member
+        // only when a call uses them.
+        if (param->hasUninstantiatedDefaultArg() && !function.isDependentContext() && sema != nullptr) {
+            (void)sema->InstantiateDefaultArgument(function.getLocation(), const_cast<FunctionDecl *>(&function),
+                                                   const_cast<ParmVarDecl *>(param));
+        }
+        if (auto text = print_mock_default_argument(*param, ctx, derives_from_target)) {
+            info.default_arg = std::move(*text);
+            continue;
+        }
+
+        // A parameter with a default argument cannot precede one without.
+        parameters.without_default = param;
+        for (auto &earlier : parameters.infos) {
+            earlier.default_arg.clear();
+        }
     }
     return parameters;
 }
@@ -1337,6 +1164,13 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
     // has_accessible_default_ctor). For polymorphic targets, this list is used
     // to generate forwarding constructors so mocks don't require default
     // constructibility.
+    auto report_missing_default = [&](const FunctionDecl &function, const ParmVarDecl *param) {
+        if (param != nullptr) {
+            report(sm, param->getLocation(),
+                   fmt::format("warning: the mock of {} has no default argument for '{}', because the generated code cannot name it",
+                               function.getQualifiedNameAsString(), param->getNameAsString()));
+        }
+    };
     llvm::SmallPtrSet<const Decl *, 16> captured_ctors;
     auto                                capture_ctor = [&](const CXXConstructorDecl *ctor) {
         if (ctor == nullptr)
@@ -1369,7 +1203,9 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
         auto template_info        = capture_callable_template_info(*ctor, ctx);
         ctor_info.template_prefix = std::move(template_info.prefix);
         ctor_info.template_params = std::move(template_info.params);
-        ctor_info.parameters      = capture_callable_parameters(*ctor, ctx);
+        auto parameters           = capture_callable_parameters(*ctor, ctx, sema_, info.derive_for_virtual);
+        ctor_info.parameters      = std::move(parameters.infos);
+        report_missing_default(*ctor, parameters.without_default);
 
         info.constructors.push_back(std::move(ctor_info));
     };
@@ -1515,7 +1351,9 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
         auto template_info                 = capture_callable_template_info(*method, ctx);
         method_info.template_prefix        = std::move(template_info.prefix);
         method_info.template_params        = std::move(template_info.params);
-        method_info.parameters             = capture_callable_parameters(*method, ctx);
+        auto parameters                    = capture_callable_parameters(*method, ctx, sema_, info.derive_for_virtual);
+        method_info.parameters             = std::move(parameters.infos);
+        report_missing_default(*method, parameters.without_default);
 
         // Record every declaration that a call to the mocked method can go through.
         if (method->getParent() == definition_record) {

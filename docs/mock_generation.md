@@ -642,6 +642,12 @@ Mock public and protected methods. Private and deleted methods are omitted.
 Avoid private or `final` pure virtuals, conversion operators, C-style variadics,
 `volatile` methods and pure virtual assignment operators.
 
+A mock repeats the default arguments of its methods and constructors. It cannot
+call a private function, read a private value that is not a constant, or expand
+a macro whose body needs names from your namespace, unless the result is a
+constant. `gentest_codegen` then prints a warning and the mock has no default
+for that parameter. Pass the argument, or call the method through the base class.
+
 | Backend | Additional constraints |
 |---|---|
 | gentest | The method name `mock` is reserved. |

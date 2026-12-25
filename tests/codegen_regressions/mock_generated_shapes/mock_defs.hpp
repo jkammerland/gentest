@@ -11,4 +11,6 @@ using SlotsMock      = gentest::mock<fixture::Slots>;
 using LedgerMock     = gentest::mock<fixture::Ledger>;
 using PrinterMock    = gentest::mock<fixture::Printer>;
 using TallyMock      = gentest::mock<fixture::Tally>;
+using SchedulerMock  = gentest::mock<fixture::Scheduler>;
+using GridMock       = gentest::mock<fixture::Grid<fixture::Mode, 6>>;
 } // namespace fixture::mocks

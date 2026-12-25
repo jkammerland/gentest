@@ -1,7 +1,9 @@
 #pragma once
 
 #include <clang/AST/ASTContext.h>
+#include <clang/AST/Decl.h>
 #include <clang/AST/Type.h>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -31,5 +33,9 @@ enum class MockTypeSpelling {
 // C++ declarator syntax requires it: `void (*callback)(int)`, `int (&values)[2]`.
 [[nodiscard]] std::string print_mock_type(clang::QualType type, const clang::ASTContext &ctx, MockTypeSpelling spelling,
                                           std::string_view declarator = {});
+
+// Prints the name of `decl` with a leading `::`. Returns nothing for
+// declarations that have no name outside their scope, such as local variables.
+[[nodiscard]] std::optional<std::string> print_mock_declaration_name(const clang::NamedDecl &decl, const clang::ASTContext &ctx);
 
 } // namespace gentest::codegen

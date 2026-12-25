@@ -257,6 +257,16 @@ function(_gentest_expect_build_success build_dir target_name)
       "Expected build success for target '${target_name}', but build failed.\n"
       "--- stdout ---\n${_build_out}\n--- stderr ---\n${_build_err}")
   endif()
+
+  # A third argument is a warning that the build must print.
+  if(ARGC GREATER 2)
+    string(FIND "${_build_out}\n${_build_err}" "${ARGV2}" _match_pos)
+    if(_match_pos EQUAL -1)
+      message(FATAL_ERROR
+        "Build of target '${target_name}' did not print '${ARGV2}'.\n"
+        "--- stdout ---\n${_build_out}\n--- stderr ---\n${_build_err}")
+    endif()
+  endif()
 endfunction()
 
 function(_gentest_expect_run_success build_dir executable_name)
@@ -523,7 +533,8 @@ _gentest_expect_configure_success("native_default_arg_namespace_surface" _native
 _gentest_expect_build_success("${_native_default_arg_namespace_build_dir}" "explicit_validation_native_default_arg_namespace_consumer")
 _gentest_expect_run_success("${_native_default_arg_namespace_build_dir}" "explicit_validation_native_default_arg_namespace_consumer")
 _gentest_expect_configure_success("native_default_arg_type_surface" _native_default_arg_type_build_dir)
-_gentest_expect_build_success("${_native_default_arg_type_build_dir}" "explicit_validation_native_default_arg_type_consumer")
+_gentest_expect_build_success("${_native_default_arg_type_build_dir}" "explicit_validation_native_default_arg_type_consumer"
+  "warning: the mock of fixture::validation::PrivateDefaultArgService::value has no default argument for 'second'")
 _gentest_expect_run_success("${_native_default_arg_type_build_dir}" "explicit_validation_native_default_arg_type_consumer")
 _gentest_expect_configure_success("native_ambiguous_zero_arg_ctor_surface" _native_ambiguous_zero_arg_ctor_build_dir)
 _gentest_expect_build_success("${_native_ambiguous_zero_arg_ctor_build_dir}" "explicit_validation_native_ambiguous_zero_arg_ctor_consumer")

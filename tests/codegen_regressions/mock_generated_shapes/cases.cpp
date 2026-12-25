@@ -121,6 +121,32 @@ void va_list_parameters() {
     static_cast<Printer &>(mock_printer).set_sink(nullptr);
 }
 
+void default_arguments() {
+    gentest::mock<Scheduler> mock_scheduler(2);
+    gentest::expect_eq(mock_scheduler.mode, Mode::Slow, "constructor");
+
+    EXPECT_CALL(mock_scheduler, names).times(1).with(Mode::Slow, 2, 20).returns(1);
+    EXPECT_CALL(mock_scheduler, types)
+        .times(1)
+        .with(Mode::Slow, Mode::Slow, Mode::Slow, static_cast<int>(sizeof(Options)), nullptr, std::vector<Mode>{Mode::Fast, Mode::Slow},
+              std::vector<int>{})
+        .returns(2);
+    EXPECT_CALL(mock_scheduler, macros).times(1).with(4, Mode::Slow).returns(3);
+    EXPECT_CALL(mock_scheduler, literals).times(1).with(5ms, 5ms, "a\"b").returns(4);
+    EXPECT_CALL(mock_scheduler, restricted).times(1).with(3, 4, 1).returns(5);
+    gentest::expect_eq(mock_scheduler.names(), 1, "qualified names");
+    gentest::expect_eq(mock_scheduler.types(), 2, "types");
+    gentest::expect_eq(mock_scheduler.macros(), 3, "macros");
+    gentest::expect_eq(mock_scheduler.literals(), 4, "user-defined literals");
+    gentest::expect_eq(mock_scheduler.restricted(), 5, "private and protected constants");
+
+    gentest::mock<Grid<Mode, 6>> mock_grid;
+    EXPECT_CALL(mock_grid, cells).times(1).with(Mode::Fast, 6, 6 * static_cast<int>(sizeof(Mode))).returns(6);
+    EXPECT_CALL(mock_grid, visit<int>).times(1).with(1, 2, 3).returns(7);
+    gentest::expect_eq(mock_grid.cells(), 6, "class template");
+    gentest::expect_eq(mock_grid.visit<int>(1), 7, "member template of a class template");
+}
+
 void top_level_parameter_qualifiers() {
     gentest::mock<Ledger> mock_ledger("cash", 5);
     gentest::expect_eq(mock_ledger.account, "cash", "const constructor argument");

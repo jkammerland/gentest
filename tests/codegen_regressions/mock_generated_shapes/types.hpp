@@ -1,12 +1,15 @@
 #pragma once
 
 #include <array>
+#include <chrono>
 #include <cstdarg>
 #include <cstddef>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 // gentest has a namespace of the same name: inside namespace gentest the
 // spelling `detail::kSlots` does not reach these.
@@ -101,6 +104,60 @@ struct Printer {
 struct Tally {
     int add(const int amount) { return amount; }
     int count(int number, va_list args) { return number + va_arg(args, int); }
+};
+
+#define FIXTURE_CLAMPED(value) ((value) > kMaxRetries ? kMaxRetries : (value))
+#define FIXTURE_LAST_MODE      Mode::Slow
+#define FIXTURE_DELAY          5ms
+
+// Default arguments that are looked up in this namespace, not in gentest.
+using namespace std::chrono_literals;
+using namespace std::string_view_literals;
+
+enum class Mode { Fast, Slow };
+using Buffer = int *;
+
+namespace limits {
+inline constexpr int kDepth = 2;
+} // namespace limits
+
+inline constexpr int kMaxRetries = 4;
+
+struct Options {
+    int        depth = 1;
+    static int defaults(int depth) { return depth * 10; }
+};
+
+class Scheduler {
+    static constexpr int kPrivate = 3;
+
+  protected:
+    enum class Lane { Left, Right };
+
+  public:
+    explicit Scheduler(int workers, Mode mode = Mode::Slow) : workers(workers), mode(mode) {}
+    virtual ~Scheduler() = default;
+
+    virtual int names(Mode mode = Mode::Slow, int depth = limits::kDepth, int scaled = Options::defaults(limits::kDepth)) = 0;
+    // NOLINTBEGIN(modernize-avoid-c-style-cast): the mock repeats each form
+    virtual int types(Mode cast = static_cast<Mode>(1), Mode call = Mode(1), Mode old = (Mode)1, int size = int(sizeof(Options)),
+                      Buffer buffer = Buffer(), const std::vector<Mode> &modes = {Mode::Fast, Mode::Slow}, std::vector<int> empty = {}) = 0;
+    // NOLINTEND(modernize-avoid-c-style-cast)
+    virtual int macros(int clamped = FIXTURE_CLAMPED(kMaxRetries + 1), Mode mode = FIXTURE_LAST_MODE)              = 0;
+    virtual int literals(std::chrono::milliseconds wait = 5ms, std::chrono::milliseconds delay = FIXTURE_DELAY,
+                         std::string_view name = "a\"b"sv)                                                         = 0;
+    virtual int restricted(int value = kPrivate, int sum = kPrivate + 1, int lane = static_cast<int>(Lane::Right)) = 0;
+
+    int  workers;
+    Mode mode;
+};
+
+// The arguments of the class template replace its parameters.
+template <class T, int Size> struct Grid {
+    virtual ~Grid()                                                                                  = default;
+    virtual int cells(T value = T{}, int size = Size, int area = Size * static_cast<int>(sizeof(T))) = 0;
+
+    template <class U> int visit(U first, U second = U{2}, int size = 3) { return static_cast<int>(first + second) + size; }
 };
 
 } // namespace fixture
