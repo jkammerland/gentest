@@ -49,8 +49,8 @@ struct Processor {
 struct DerivedProcessor : Processor {};
 
 // GCC enables this warning in -Wall and reports it at the operators below when
-// a generated name hides them.
-#if defined(__GNUC__) && !defined(__clang__) && __GNUC__ >= 13
+// a generated name hides them. GCC 13 and 14 report every such name.
+#if defined(__GNUC__) && !defined(__clang__) && __GNUC__ >= 15
 #pragma GCC diagnostic push
 #pragma GCC diagnostic error "-Woverloaded-virtual=1"
 #endif
@@ -66,7 +66,7 @@ struct QualifiedOperators {
     virtual int operator[](int input) &               = 0;
     virtual int operator+(int input) const & noexcept = 0;
 };
-#if defined(__GNUC__) && !defined(__clang__) && __GNUC__ >= 13
+#if defined(__GNUC__) && !defined(__clang__) && __GNUC__ >= 15
 #pragma GCC diagnostic pop
 #endif
 
