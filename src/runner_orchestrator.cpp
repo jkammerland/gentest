@@ -19,6 +19,7 @@
 #include <filesystem>
 #include <fmt/format.h>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <span>
 #include <string>
@@ -391,8 +392,9 @@ bool report_stdout_result(bool written, std::string_view what) {
     return written;
 }
 
-// Scripts read listings, so a truncated one must not look complete.
-int finish_listing() { return report_stdout_result(std::fflush(stdout) == 0 && std::ferror(stdout) == 0, "listing") ? 0 : 1; }
+// Scripts read listings, so a truncated one must not look complete. fmt::print()
+// cannot tell: depending on the C library, it throws or drops a failed write.
+int print_listing(std::string_view text) { return report_stdout_result(gentest::runner::write_stdout(text), "listing") ? 0 : 1; }
 
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 bool print_empty_machine_measured_report(const CliOptions &opt, bool include_bench_report, bool include_jitter_report) {
@@ -776,40 +778,51 @@ int run_from_options(std::span<const gentest::Case> kCases, const CliOptions &op
         std::ranges::sort(tags);
         const auto duplicates = std::ranges::unique(tags);
         tags.erase(duplicates.begin(), duplicates.end());
+
+        std::string listing;
         for (const auto &tag : tags)
-            fmt::print("{}\n", tag);
-        return finish_listing();
+            fmt::format_to(std::back_inserter(listing), "{}\n", tag);
+        return print_listing(listing);
     }
-    case Mode::ListTests:
+    case Mode::ListTests: {
+        std::string listing;
         for (const auto &t : kCases)
-            fmt::print("{}\n", t.name);
-        return finish_listing();
-    case Mode::ListMeta:
+            fmt::format_to(std::back_inserter(listing), "{}\n", t.name);
+        return print_listing(listing);
+    }
+    case Mode::ListMeta: {
+        std::string listing;
         for (const auto &test : kCases) {
             const std::string sections = format_list_sections(test);
-            fmt::print("{}{} ({}:{})\n", test.name, sections, test.file, test.line);
+            fmt::format_to(std::back_inserter(listing), "{}{} ({}:{})\n", test.name, sections, test.file, test.line);
         }
-        return finish_listing();
-    case Mode::ListJson:
-        fmt::print("[\n");
+        return print_listing(listing);
+    }
+    case Mode::ListJson: {
+        std::string listing = "[\n";
         for (std::size_t i = 0; i < kCases.size(); ++i) {
             const auto json_case = format_inventory_case_json(kCases[i]);
-            fmt::print("  {}{}\n", json_case, i + 1 == kCases.size() ? "" : ",");
+            fmt::format_to(std::back_inserter(listing), "  {}{}\n", json_case, i + 1 == kCases.size() ? "" : ",");
         }
-        fmt::print("]\n");
-        return finish_listing();
-    case Mode::ListDeath:
+        listing += "]\n";
+        return print_listing(listing);
+    }
+    case Mode::ListDeath: {
+        std::string listing;
         for (const auto &test : kCases) {
             if (test.is_death && !test.should_skip) {
-                fmt::print("{}\n", test.name);
+                fmt::format_to(std::back_inserter(listing), "{}\n", test.name);
             }
         }
-        return finish_listing();
-    case Mode::ListBenches:
+        return print_listing(listing);
+    }
+    case Mode::ListBenches: {
+        std::string listing;
         for (const auto &t : kCases)
             if (t.is_benchmark || t.is_jitter)
-                fmt::print("{}\n", t.name);
-        return finish_listing();
+                fmt::format_to(std::back_inserter(listing), "{}\n", t.name);
+        return print_listing(listing);
+    }
     case Mode::ListSelected:
     case Mode::Execute: break;
     }
@@ -909,9 +922,10 @@ int run_from_options(std::span<const gentest::Case> kCases, const CliOptions &op
     // Use the execution selector, but stop before fixture construction, report
     // handling, shuffle or execution-only notices. stdout remains names only.
     if (opt.mode == Mode::ListSelected) {
+        std::string listing;
         for (const auto index : selection.idxs)
-            fmt::print("{}\n", kCases[index].name);
-        return finish_listing();
+            fmt::format_to(std::back_inserter(listing), "{}\n", kCases[index].name);
+        return print_listing(listing);
     }
 
     if (machine_measured_report && !selection.test_idxs.empty()) {
