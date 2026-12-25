@@ -10,6 +10,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <ratio>
 #include <source_location>
 #include <stdexcept>
@@ -69,8 +70,9 @@ class Scheduler final : public gentest::detail::AsyncScheduler {
 
     // The newest timer, so a wait that starts again is found by its deadline too.
     auto timer_at(TimePoint deadline) const -> Token {
-        const auto timer = std::find_if(timers_.rbegin(), timers_.rend(), [&](const auto &entry) { return entry.first == deadline; });
-        return timer == timers_.rend() ? Token{} : timer->second;
+        const auto newest = std::views::reverse(timers_);
+        const auto timer  = std::ranges::find(newest, deadline, [](const auto &entry) { return entry.first; });
+        return timer == newest.end() ? Token{} : timer->second;
     }
 
     void start(gentest::detail::AsyncTask &task) {
