@@ -49,6 +49,45 @@ int check_va_list(const std::string &target, const std::vector<std::string> &exp
     return failures;
 }
 
+// MSVC cannot parse a qualified literal operator inside a class.
+int check_literal_operators(const std::string &target, const std::vector<std::string> &expected) {
+    const auto ast = clang::tooling::buildASTFromCodeWithArgs(R"cpp(
+        namespace app {
+        int operator""_bytes(unsigned long long);
+        int operator""_text(const char *, decltype(sizeof(0)));
+        template <char... Digits> int operator""_digits();
+        }
+        using namespace app;
+        void method(int bytes = 5_bytes, int text = "a"_text, int digits = 12_digits);
+    )cpp",
+                                                              {"-std=c++20", "--target=" + target});
+    if (!ast || ast->getDiagnostics().hasErrorOccurred()) {
+        std::cerr << "FAIL: cannot parse literal operators for " << target << '\n';
+        return 1;
+    }
+
+    const clang::FunctionDecl *method = nullptr;
+    for (const auto *decl : ast->getASTContext().getTranslationUnitDecl()->decls()) {
+        if (const auto *candidate = llvm::dyn_cast<clang::FunctionDecl>(decl); candidate && candidate->getName() == "method") {
+            method = candidate;
+        }
+    }
+    if (method == nullptr || method->getNumParams() != expected.size()) {
+        std::cerr << "FAIL: missing literal operator parameters for " << target << '\n';
+        return 1;
+    }
+
+    int failures = 0;
+    for (unsigned i = 0; i < method->getNumParams(); ++i) {
+        const auto text = gentest::codegen::print_mock_default_argument(*method->getParamDecl(i), ast->getASTContext(), true);
+        if (text != expected[i]) {
+            std::cerr << "FAIL: " << target << " literal operator " << i << ": " << text.value_or("(none)") << '\n';
+            ++failures;
+        }
+    }
+    return failures;
+}
+
 // Every parameter has a default argument. The mock names it from namespace
 // gentest, or has none when the expected text is empty.
 int check_default_arguments() {
@@ -351,6 +390,14 @@ int main() {
                                "::std::va_list *value", "void (*value)(::std::va_list)", "::Box<::std::va_list> value"});
     failures += check_va_list("arm64-apple-macosx14", {"char *value", "char *const value", "char *&value", "char *const &value",
                                                        "char **value", "void (*value)(char *)", "::Box<char *> value"});
+    failures +=
+        check_literal_operators("x86_64-unknown-linux-gnu", {R"(::app::operator""_bytes(5ULL))", R"(::app::operator""_text("a", 1UL))",
+                                                             R"(::app::operator""_digits<'1', '2'>())"});
+    failures +=
+        check_literal_operators("x86_64-pc-windows-msvc",
+                                {R"([]() -> decltype(auto) { using ::app::operator""_bytes; return operator""_bytes(5ULL); }())",
+                                 R"([]() -> decltype(auto) { using ::app::operator""_text; return operator""_text("a", 1ULL); }())",
+                                 R"([]() -> decltype(auto) { using ::app::operator""_digits; return operator""_digits<'1', '2'>(); }())"});
     failures += check_default_arguments();
     failures += check_template_argument_values();
     failures += check_nameable_types();

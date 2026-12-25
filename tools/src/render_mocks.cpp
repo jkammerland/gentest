@@ -363,6 +363,13 @@ std::string protected_access_class(const MockClassInfo &cls, const MockMethodDec
     return is_declared_by_target(cls, declaration) ? "GentestProtected" : fmt::format("GentestInherited_{}_{}", index, declaration_index);
 }
 
+// A protected or private base hides a method that is public in its own class.
+// Inside a class that derives from the target, MSVC then rejects the name even
+// through the declaring class, so InheritedMethods names it outside the mock.
+bool is_hidden_by_base_access(const MockMethodInfo &method, const MockMethodDeclarationInfo &declaration) {
+    return method.is_protected && !declaration.is_protected && !declaration.declaring_class.empty();
+}
+
 // The pointer that a declaration of the mocked method is known by outside the
 // mock.
 std::string declaration_reference(const MockClassInfo &cls, std::size_t index, std::size_t declaration_index,
@@ -373,6 +380,10 @@ std::string declaration_reference(const MockClassInfo &cls, std::size_t index, s
     if (declaration.is_protected) {
         return fmt::format("::gentest::mock<{}>::{}::gentest_method_{}{}", fq_type,
                            protected_access_class(cls, declaration, index, declaration_index), index, tpl_usage);
+    }
+    if (is_hidden_by_base_access(method, declaration)) {
+        return fmt::format("::gentest::detail::mocking::InheritedMethods<{}>::method_{}_{}{}", fq_type, index, declaration_index,
+                           tpl_usage);
     }
     return named_declaration(method, declaration, declaration.declaring_class.empty() ? fq_type : declaration.declaring_class, tpl_usage);
 }
@@ -808,9 +819,31 @@ std::string method_access_declarations(const MockClassInfo &cls, const std::stri
     return access.str();
 }
 
+std::string inherited_methods_declaration(const MockClassInfo &cls, const std::string &fq_type) {
+    RenderBuffer members;
+    for (std::size_t i = 0; i < cls.methods.size(); ++i) {
+        const auto &method       = cls.methods[i];
+        const auto  declarations = declarations_of(cls, method);
+        for (std::size_t j = 0; j < declarations.size(); ++j) {
+            if (!is_hidden_by_base_access(method, declarations[j])) {
+                continue;
+            }
+            if (!method.template_prefix.empty()) {
+                members.append("    {}\n", method.template_prefix);
+            }
+            members.append("    static constexpr auto method_{}_{} = {};\n", i, j,
+                           named_declaration(method, declarations[j], declarations[j].declaring_class, template_usage_suffix(method)));
+        }
+    }
+
+    const auto text = members.str();
+    return text.empty() ? text : fmt::format("template <>\nstruct detail::mocking::InheritedMethods<{}> {{\n{}}};\n\n", fq_type, text);
+}
+
 std::string build_class_declaration(const MockClassInfo &cls) {
     RenderBuffer      header;
     const std::string fq_type = fmt::format("::{}", cls.qualified_name);
+    header.append_raw(inherited_methods_declaration(cls, fq_type));
     header.append("template <>\nstruct mock<{}>", fq_type);
     if (cls.derive_for_virtual) {
         header.append(" final : public {}", fq_type);

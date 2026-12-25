@@ -346,6 +346,14 @@ struct Marker : Point {
     int Point::*axis;
 };
 inline int   slots[3] = {};
+inline int   spare    = 0;
+// MSVC does not accept the address of an array element in a class value that is
+// a template argument.
+#if defined(_MSC_VER)
+inline constexpr int *kMarkerSlot = &spare;
+#else
+inline constexpr int *kMarkerSlot = &slots[2];
+#endif
 inline Point origin{};
 
 template <FixedString Name> struct Topic {
@@ -358,6 +366,6 @@ template <detail::Slot Value, Marker Mark, int *Element, int &Member, double Rat
 };
 using TextTopic = Topic<"a\"b\\\n1">;
 using ValueProbe =
-    Probe<detail::Slot{2}, Marker{{.x = 1, .y = 2}, Mode::Slow, {'a', 'b'}, 1.5F, &slots[2], &Point::y}, &slots[1], origin.y, 0.1>;
+    Probe<detail::Slot{2}, Marker{{.x = 1, .y = 2}, Mode::Slow, {'a', 'b'}, 1.5F, kMarkerSlot, &Point::y}, &slots[1], origin.y, 0.1>;
 
 } // namespace fixture

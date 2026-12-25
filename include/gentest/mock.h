@@ -167,6 +167,10 @@ template <class Function> struct DeclaredMethod {
     template <class Class> static constexpr auto select(Function Class::*method) noexcept -> Function Class::* { return method; }
 };
 
+// Generated mocks specialize this for a target with a protected or private base
+// and name the methods of that base here.
+template <class Target> struct InheritedMethods;
+
 struct MethodIdentityHash {
     std::size_t operator()(const MethodIdentity &id) const noexcept { return id.hash; }
 };

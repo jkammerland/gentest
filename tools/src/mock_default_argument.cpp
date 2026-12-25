@@ -12,6 +12,7 @@
 #include <clang/AST/TypeLoc.h>
 #include <clang/Basic/CharInfo.h>
 #include <clang/Basic/SourceManager.h>
+#include <clang/Basic/TargetInfo.h>
 #include <clang/Basic/Version.h>
 #include <clang/Lex/Lexer.h>
 #include <cstddef>
@@ -408,13 +409,14 @@ class DefaultArgumentPrinter : public RecursiveASTVisitor<DefaultArgumentPrinter
         if (!name) {
             return std::nullopt;
         }
+        const std::string call = callable_literal_operator(*callee, *name);
         if (literal.getLiteralOperatorKind() == UserDefinedLiteral::LOK_Template) {
             const auto arguments = print_literal_template_arguments(literal, *callee);
-            return arguments ? std::optional(*name + *arguments + "()") : std::nullopt;
+            return arguments ? std::optional(finish_literal_call(call + *arguments + "()")) : std::nullopt;
         }
 
         // Clang keeps the literal without its suffix, and the length of a string.
-        std::string              text = std::move(*name) + "(";
+        std::string              text = call + "(";
         llvm::raw_string_ostream out(text);
         for (unsigned i = 0; i < literal.getNumArgs(); ++i) {
             out << (i != 0 ? ", " : "");
@@ -422,7 +424,19 @@ class DefaultArgumentPrinter : public RecursiveASTVisitor<DefaultArgumentPrinter
         }
         out << ")";
         out.flush();
-        return text;
+        return finish_literal_call(std::move(text));
+    }
+
+    // MSVC cannot parse a qualified literal operator inside a class, so a mock
+    // for its target calls the operator through a using-declaration.
+    [[nodiscard]] bool wraps_literal_calls() const { return ctx_.getTargetInfo().getTriple().isWindowsMSVCEnvironment(); }
+
+    [[nodiscard]] std::string callable_literal_operator(const FunctionDecl &callee, const std::string &name) const {
+        return wraps_literal_calls() ? fmt::format("[]() -> decltype(auto) {{ using {}; return {}", name, callee.getNameAsString()) : name;
+    }
+
+    [[nodiscard]] std::string finish_literal_call(std::string call) const {
+        return wraps_literal_calls() ? std::move(call) + "; }()" : std::move(call);
     }
 
     [[nodiscard]] std::optional<std::string> print_literal_template_arguments(const UserDefinedLiteral &literal,

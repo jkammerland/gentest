@@ -593,6 +593,31 @@ int main() {
     }
 
     {
+        // The target inherits a public method from a base that is not public.
+        // MSVC rejects its name everywhere inside the mock.
+        MockClassInfo cls             = service_mock_without_ref_qualifier();
+        cls.methods[0].qualified_name = "fixture::ServiceBase::compute";
+        cls.methods[0].is_protected   = true;
+        cls.methods[0].declarations   = {{.declaring_class = "::fixture::ServiceBase", .return_type = "::std::pair<int, int>"}};
+        const MockRenderResult result = gentest::codegen::render::render_mocks(mock_options(), {cls});
+        t.expect(result.error.empty(), "native backend renders a method of a restricted base");
+        const MockGeneratedFile *registry = find_file(result, "public_mocks_registry.hpp");
+        const MockGeneratedFile *impl     = find_file(result, "public_mocks_inline.hpp");
+        t.expect(registry != nullptr && impl != nullptr, "native backend emits files for a method of a restricted base");
+        if (registry != nullptr && impl != nullptr) {
+            const auto declaration = registry->content.find("struct detail::mocking::InheritedMethods<::fixture::Service> {");
+            const auto mock        = registry->content.find("struct mock<::fixture::Service>");
+            t.expect(declaration != std::string::npos && mock != std::string::npos && declaration < mock,
+                     "method of a restricted base is named before the mock");
+            t.excludes(std::string_view(registry->content).substr(mock), "&::fixture::ServiceBase::compute",
+                       "mock does not name the method of a restricted base");
+            t.contains(impl->content, "InheritedMethods<::fixture::Service>::method_0_0",
+                       "dispatch uses the name declared outside the mock");
+            t.excludes(impl->content, "&::fixture::ServiceBase::compute", "dispatch does not name the method of a restricted base");
+        }
+    }
+
+    {
         // Only a target with member templates accepts a pointer that no
         // method matches, and never one to a final method.
         MockClassInfo          cls    = service_mock_without_ref_qualifier();
