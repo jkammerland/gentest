@@ -382,6 +382,9 @@ inline void verify_calls_or_fail(std::size_t expected, std::size_t observed, std
         return;
     already_verified = true;
     if (observed < expected) {
+        // A skipped case never got to the missing calls.
+        if (::gentest::detail::skip_is_ending_case())
+            return;
         record_mock_failure(fmt::format("expected {} call(s) to {} but observed {}", expected, method_name, observed), location);
     }
 }

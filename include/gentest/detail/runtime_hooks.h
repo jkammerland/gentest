@@ -22,6 +22,9 @@ struct skip_exception {};
 // Generated local cleanup propagates the first skip after all armed hooks return.
 GENTEST_RUNTIME_API void preserve_local_fixture_skip();
 
+// True while skip() is ending the current case, before its outcome is known.
+GENTEST_RUNTIME_API auto skip_is_ending_case() -> bool;
+
 enum class BenchPhase {
     None,
     Setup,

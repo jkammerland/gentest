@@ -4,6 +4,7 @@
 #include "public/gentest_header_suite_mocks.hpp"
 
 #include <cstdlib>
+#include <optional>
 #include <type_traits>
 
 namespace binding_values {
@@ -119,6 +120,26 @@ struct AbortingTeardown : gentest::FixtureTearDown {
 [[using gentest: test, skip("disabled")]] void static_skip();
 [[using gentest: test]] void                   failure_then_skip();
 [[using gentest: test]] void                   skip_with_teardown_failure(FailingTeardown &);
+
+// Expects a call that a skipped body never makes.
+struct ExpectingFixture : gentest::FixtureSetup {
+    gentest::mock<mocking::Calculator> calculator;
+    void                               setUp() override;
+};
+
+struct VerifyingTeardown : gentest::FixtureSetup, gentest::FixtureTearDown {
+    std::optional<gentest::mock<mocking::Calculator>> calculator;
+    void                                              setUp() override;
+    void                                              tearDown() override;
+};
+
+[[using gentest: test]] void                     skip_with_unmet_expectation();
+[[using gentest: test]] void                     skip_with_unmet_fixture(ExpectingFixture &);
+[[using gentest: test]] void                     skip_with_unmet_teardown(VerifyingTeardown &);
+[[using gentest: test]] gentest::awaitable<void> async_skip_with_unmet_expectation();
+[[using gentest: test]] gentest::awaitable<void> async_skip_with_unmet_fixture(ExpectingFixture &);
+[[using gentest: test]] void                     skip_with_wrong_argument();
+[[using gentest: test]] void                     swallowed_skip_with_unmet_expectation();
 
 [[using gentest: test, death]] void                     body_death();
 [[using gentest: test, death]] void                     setup_death(AbortingSetup &);

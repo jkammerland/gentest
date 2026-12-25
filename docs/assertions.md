@@ -358,10 +358,11 @@ inline void rounds_half_up() {
 | `gentest::xfail_if(condition, "reason")` | Calls `xfail` when `condition` is true. |
 
 The reason is optional in all four. A skip doesn't hide a failure recorded
-before it: the case is reported as failed. A skip after `xfail` wins, and the
-case is reported as skipped. The end-of-run summary counts XFAIL cases as
-skipped too. [Reports](reports.md) shows how each outcome appears in JUnit and
-Allure reports.
+before it: the case is reported as failed. That includes a [mock](mock_generation.md)
+call with wrong arguments, but not an expected call that the case skipped before
+making. A skip after `xfail` wins, and the case is reported as skipped. The
+end-of-run summary counts XFAIL cases as skipped too. [Reports](reports.md)
+shows how each outcome appears in JUnit and Allure reports.
 
 ### Static skip
 
