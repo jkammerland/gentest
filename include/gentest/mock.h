@@ -26,7 +26,6 @@
 #include <memory>
 #include <mutex>
 #include <optional>
-#include <ranges>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -258,7 +257,23 @@ template <typename T>
 inline constexpr bool borrowed_text = std::is_pointer_v<T> && CharacterType<std::remove_const_t<std::remove_pointer_t<T>>>;
 template <typename Char, typename Traits> inline constexpr bool borrowed_text<std::basic_string_view<Char, Traits>> = true;
 
-// A copy of such text that get() returns as the pointer or view that was passed.
+// Standard types that keep their own text. Another class can refer to the text it
+// is made from, or read a fixed number of characters, so a copy cannot replace it.
+template <typename T>
+inline constexpr bool owns_text = requires(const T &value) {
+    // std::filesystem::path, without including its header
+    { value.native() } -> std::same_as<const typename T::string_type &>;
+};
+template <typename Char, typename Traits, typename Allocator>
+inline constexpr bool                       owns_text<std::basic_string<Char, Traits, Allocator>> = true;
+template <typename T> inline constexpr bool owns_text<std::optional<T>>                           = owns_text<T>;
+
+// Standard types whose `==` reads a character pointer as text.
+template <typename T> inline constexpr bool                     compares_text                                       = owns_text<T>;
+template <typename Char, typename Traits> inline constexpr bool compares_text<std::basic_string_view<Char, Traits>> = true;
+template <typename T> inline constexpr bool                     compares_text<std::optional<T>>                     = compares_text<T>;
+
+// A copy of borrowed text that get() returns as the pointer or view that was passed.
 template <typename Value> struct OwnedText;
 template <typename Char> struct OwnedText<Char *> {
     using String = std::basic_string<std::remove_const_t<Char>>;
@@ -343,23 +358,20 @@ concept ComparesValueItself = EqualityComparableWithValue<Param, Value> &&
                               (!std::is_convertible_v<const Value &, Param> || EqualityComparableWithValue<Param, ConvertedOnce<Value>>);
 
 // A class that is made from a string or compares with a string view reads a
-// character pointer as text. Another class may compare the address, which a
-// copy of the text does not have.
+// character pointer as text. Another class may compare the address.
 template <typename Param, typename Value>
 concept HoldsText = std::is_class_v<Param> && borrowed_text<Value> &&
                     (std::is_constructible_v<Param, typename OwnedText<Value>::String> ||
                      EqualityComparableWithValue<Param, ConvertedOnce<typename OwnedText<Value>::View>>);
 
 // Comparing with a raw pointer is impossible or makes a parameter object from it,
-// which could adopt the pointer. An object made from a pointer to const does not.
+// which could adopt the pointer. An object without a destructor does not, and
+// neither does one made from read-only text.
 template <typename Param, typename Value>
-concept MayAdoptPointer =
-    HoldsPointer<Param, Value> && !HoldsText<Param, Value> && !ComparesValueItself<Param, Value> &&
-    !(EqualityComparableWithValue<Param, Value> && std::is_convertible_v<const std::remove_pointer_t<Value> *, Param>);
-
-// Comparing with text makes a parameter object from it. One made up front keeps the text if its class owns it.
-template <typename Param, typename Value>
-concept ComparesConvertedText = borrowed_text<Value> && !ComparesValueItself<Param, Value>;
+concept MayAdoptPointer = HoldsPointer<Param, Value> && !HoldsText<Param, Value> && !ComparesValueItself<Param, Value> &&
+                          !(EqualityComparableWithValue<Param, Value> &&
+                            (std::is_trivially_destructible_v<Param> ||
+                             (borrowed_text<Value> && std::is_convertible_v<const std::remove_pointer_t<Value> *, Param>)));
 
 // Whether an integer or floating-point conversion is defined. The limit is a
 // power of two and therefore exact, which the largest 64-bit integer is not.
@@ -396,9 +408,9 @@ template <typename Param, typename Value> bool holds_value([[maybe_unused]] cons
 // Builds the matcher for one `.with(value)` argument. Equality is only
 // required here, so methods whose parameters cannot be compared can still be
 // mocked. The caller's value is stored (decayed), or a copy of the text that it
-// lends, and the parameter type's own comparison decides. The value is converted
-// to the parameter type if that is the only way to compare or is safer: a scalar
-// cannot dangle, and a class made from a character pointer can keep the text.
+// lends to a standard type, and the parameter type's own comparison decides. The
+// value is converted to the parameter type if that is the only way to compare or
+// is safer: a scalar cannot dangle.
 template <typename Param, typename X> ArgPredicate<Param> expected_argument(X &&value) {
     using Value = std::decay_t<X>;
     if constexpr (TextParameter<Param> && TextValue<Value>) {
@@ -417,7 +429,7 @@ template <typename Param, typename X> ArgPredicate<Param> expected_argument(X &&
                                describe_text(text_of(actual)));
         };
         return out;
-    } else if constexpr (HoldsText<Param, Value> && EqualityComparableWithValue<Param, Value>) {
+    } else if constexpr (compares_text<Param> && borrowed_text<Value> && EqualityComparableWithValue<Param, Value>) {
         return expected_value_predicate<Param>(OwnedText<Value>(value));
     } else if constexpr (MayAdoptPointer<Param, Value>) {
         // Converting to a smart pointer would adopt an object that the caller still owns.
@@ -429,8 +441,8 @@ template <typename Param, typename X> ArgPredicate<Param> expected_argument(X &&
                                ::gentest::detail::format_address(actual.get()));
         };
         return out;
-    } else if constexpr (ConvertsToParameter<Param, X> && (std::is_same_v<Value, Param> || std::is_scalar_v<Param> ||
-                                                           ComparesConvertedText<Param, Value> || !StoresCallerValue<Param, X>)) {
+    } else if constexpr (ConvertsToParameter<Param, X> &&
+                         (std::is_same_v<Value, Param> || std::is_scalar_v<Param> || !StoresCallerValue<Param, X>)) {
         if constexpr (std::is_integral_v<Param>) {
             if (!holds_value<Param>(value)) {
                 // set_expected() reports the value. No argument can equal it.
@@ -892,25 +904,11 @@ template <typename T> consteval bool repeatable_result() {
     return std::is_copy_constructible_v<T>;
 }
 
-// Text that `returns(...)` must copy, because its storage can change or go away
-// before the call. A result that is itself a view or a pointer keeps referring
-// to the caller's text.
+// Text that `returns(...)` copies into the result right away, because its storage
+// can change or go away before the call. Any other result is made from the
+// caller's text on each call: it can refer to the text and outlive the mock.
 template <typename Value, typename Result>
-inline constexpr bool copies_borrowed_text = borrowed_text<Value> && std::is_class_v<Result> &&
-                                             std::is_convertible_v<const Value &, Result> && !std::ranges::enable_borrowed_range<Result>;
-
-// Each call makes its result from the copy, so results share no state. A result
-// that may refer to its text, such as std::optional<std::string_view>, is made
-// from the caller's text instead, because it can outlive the mock.
-template <typename Value, typename Result> consteval bool makes_result_from_copy() {
-    constexpr bool may_refer_to_text =
-        std::is_trivially_copyable_v<Result> || requires { requires borrowed_text<typename Result::value_type>; };
-    if constexpr (copies_borrowed_text<Value, Result> && !may_refer_to_text) {
-        return std::is_convertible_v<decltype(std::declval<const OwnedText<Value> &>().get()), Result>;
-    } else {
-        return false;
-    }
-}
+inline constexpr bool copies_borrowed_text = borrowed_text<Value> && owns_text<Result> && std::is_convertible_v<const Value &, Result>;
 
 template <typename Signature> class ExpectationHandle;
 
@@ -993,15 +991,8 @@ template <typename R, typename... Args> class ExpectationHandle<R(Args...)> {
         } else {
             using Given  = std::decay_t<Value>;
             using Result = std::remove_cv_t<R>;
-            using Stored = std::conditional_t<copies_borrowed_text<Given, Result> && repeatable_result<Result>(), Result, Given>;
-            if constexpr (makes_result_from_copy<Given, Result>()) {
-                if (expectation_) {
-                    expectation_->set_action(method_name_, [text = OwnedText<Given>(value)](Args &&...a) -> R {
-                        (void)sizeof...(a);
-                        return text.get();
-                    });
-                }
-            } else if constexpr (repeatable_result<Stored>() && std::is_convertible_v<const Stored &, R>) {
+            using Stored = std::conditional_t<copies_borrowed_text<Given, Result>, Result, Given>;
+            if constexpr (repeatable_result<Stored>() && std::is_convertible_v<const Stored &, R>) {
                 if (expectation_) {
                     expectation_->set_action(method_name_, [captured = Stored(std::forward<Value>(value))](Args &&...a) -> R {
                         (void)sizeof...(a);

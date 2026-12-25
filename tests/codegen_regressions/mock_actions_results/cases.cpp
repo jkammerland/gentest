@@ -4,11 +4,14 @@
 #include "gentest/runner.h"
 #include "public/mock_actions_results_mocks.hpp"
 
+#include <algorithm>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace fixture {
@@ -151,23 +154,40 @@ void borrowed_text_results() {
 }
 
 void independent_text_results() {
-    char                   buffer[] = "draft";
-    const std::string_view text     = "caller";
     gentest::mock<Factory> mock_factory;
-    EXPECT_CALL(mock_factory, document).times(2).returns(buffer);
-    EXPECT_CALL(mock_factory, nickname).times(1).returns(text);
-    EXPECT_CALL(mock_factory, lookup).times(1).returns(text);
-    buffer[0] = 'D';
+    EXPECT_CALL(mock_factory, document).times(2).returns("draft");
 
     Factory       &factory = mock_factory;
     const Document first   = factory.document();
     first.text->append(" edited");
     gentest::expect_eq(*factory.document().text, "draft", "a change to one result does not reach the next");
+}
 
-    // Results that refer to the text can outlive the mock, so they refer to the caller's.
+void results_use_the_callers_text() {
+    const std::string_view                      text   = "caller";
+    const char                                  raw[4] = {1, 0, 2, 3}; // no terminating zero
+    std::optional<std::string_view>             nickname;
+    std::optional<Lookup>                       lookup;
+    std::variant<std::string_view, std::string> choice;
+    {
+        gentest::mock<Factory> mock_factory;
+        EXPECT_CALL(mock_factory, nickname).times(1).returns(text);
+        EXPECT_CALL(mock_factory, lookup).times(1).returns(text);
+        EXPECT_CALL(mock_factory, choice).times(1).returns(text);
+        EXPECT_CALL(mock_factory, key).times(1).returns(raw);
+
+        Factory &factory = mock_factory;
+        nickname         = factory.nickname();
+        lookup           = factory.lookup();
+        choice           = factory.choice();
+        gentest::expect(std::ranges::equal(factory.key().bytes, raw), "every character reaches the result");
+    }
+
+    // These results refer to the text and outlive the mock.
     const void *const caller = text.data();
-    gentest::expect_eq(static_cast<const void *>(factory.nickname().value_or("").data()), caller);
-    gentest::expect_eq(static_cast<const void *>(factory.lookup().value.data()), caller);
+    gentest::expect_eq(static_cast<const void *>(nickname.value_or("").data()), caller);
+    gentest::expect_eq(static_cast<const void *>(lookup->value.data()), caller);
+    gentest::expect_eq(static_cast<const void *>(std::get<std::string_view>(choice).data()), caller);
 }
 
 void member_pointer_actions() {

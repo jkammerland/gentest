@@ -189,10 +189,10 @@ EXPECT_CALL(store, put)
     at the expectation.
   - The conversion can use an explicit constructor: `.with(3)` for a
     `std::vector<int>` parameter expects three zeros. Pass the vector itself.
-  - The copy is only as deep as the type. A `std::optional<std::string_view>`
-    value needs text that outlives the mock, and so does a character pointer for
-    a class that compares with a `const char *` but can't be made from a
-    `std::string`. Other text is copied.
+  - The copy is only as deep as the type. A character pointer or
+    `std::string_view` is copied as text when the parameter is a standard string
+    or string view, a `std::filesystem::path`, or a `std::optional` of these. For
+    another class, keep the text alive until the last call.
 - `.where(...)` takes one matcher per parameter: a `gentest::match` matcher such
   as `Any()`, `Eq(x)`, `InRange(lo, hi)` or `StartsWith(s)`, or a callable that
   takes the argument and returns `bool`. Assertions use the same matchers;
@@ -212,7 +212,7 @@ Parameter types need nothing unless you check them: they may lack
 
 | Option | Effect |
 |---|---|
-| `.returns(value)` | returns a copy of `value` on each call; for a class such as `std::string`, text is copied right away and each call makes a new result from the copy |
+| `.returns(value)` | returns a copy of `value` on each call; text for a standard string or a `std::filesystem::path` is copied right away |
 | `.returns_ref(object)` | returns a reference to `object`, for methods that return an lvalue reference |
 | `.invokes(callable)` | calls `callable` with the arguments and returns its result |
 
@@ -230,8 +230,8 @@ EXPECT_CALL(store, load).invokes([](std::string &out) {
   move-only value such as `std::make_unique<T>()` is moved out by the first
   call, and later calls get the moved-from value; use `.invokes(...)` to make a
   fresh object for each call.
-- A `std::string_view` or pointer result refers to the text that you pass to
-  `.returns(...)`, so keep that text alive.
+- Any other result, such as a `std::string_view` or your own class, is made
+  from the text that you pass to `.returns(...)`, so keep that text alive.
 - `.returns_ref(...)` borrows an addressable lvalue. Keep the object alive
   while its reference is in use. For a method returning `const std::string &`,
   pass a named `std::string`. A temporary string or a string literal won't compile.

@@ -5,6 +5,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 namespace fixture {
@@ -38,12 +39,17 @@ struct Document {
     std::shared_ptr<std::string> text;
 };
 
-// Holds a view next to an object that is not trivially copyable, like std::expected<std::string_view, std::string>.
+// Holds a view next to an object that is not trivially copyable.
 struct Lookup {
-    using value_type = std::string_view;
     Lookup(std::string_view value) : value(value) {}
     std::string_view value;
     std::string      error;
+};
+
+// Reads a fixed number of characters.
+struct Key {
+    Key(const char *raw) : bytes(raw, raw + 4) {}
+    std::vector<char> bytes;
 };
 
 struct Factory {
@@ -66,6 +72,8 @@ struct Factory {
     virtual Document                                       document()                               = 0;
     virtual std::optional<std::string_view>                nickname()                               = 0;
     virtual Lookup                                         lookup()                                 = 0;
+    virtual std::variant<std::string_view, std::string>    choice()                                 = 0;
+    virtual Key                                            key()                                    = 0;
 };
 
 } // namespace fixture

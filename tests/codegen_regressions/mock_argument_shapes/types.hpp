@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -123,6 +124,27 @@ struct Json {
     }
 };
 
+// Reads four bytes, which need not end with a zero or can contain one.
+struct Tag {
+    explicit Tag(std::string_view bytes) : bytes(bytes) {}
+    std::string bytes;
+    friend bool operator==(const Tag &tag, const char *raw) { return std::memcmp(tag.bytes.data(), raw, 4) == 0; }
+};
+
+struct Editable {
+    explicit Editable(std::string text) : text(std::move(text)) {}
+    std::string text;
+    friend bool operator==(const Editable &editable, char *text) { return editable.text == text; }
+};
+
+// The result type of this `==` is known only for operands that a string compares with.
+struct Identifier {
+    Identifier(const char *text) : text(text) {}
+    std::string                       text;
+    friend bool                       operator==(const Identifier &, const Identifier &) = default;
+    template <typename T> friend auto operator==(const Identifier &identifier, const T &other) { return identifier.text == other; }
+};
+
 struct Words {
     virtual ~Words()                             = default;
     virtual void name(const Name &name)          = 0;
@@ -132,6 +154,9 @@ struct Words {
     virtual void keyword(const Keyword &keyword) = 0;
     virtual void entry(const Entry &entry)       = 0;
     virtual void json(const Json &json)          = 0;
+    virtual void tag(const Tag &tag)             = 0;
+    virtual void editable(const Editable &text)  = 0;
+    virtual void identifier(const Identifier &i) = 0;
 };
 
 struct Widget {
@@ -160,6 +185,14 @@ struct WidgetBox {
     friend bool             operator==(const WidgetBox &, const WidgetBox &) = default;
 };
 
+// Owns its widget although it is made from a pointer to const.
+struct ConstWidgetBox {
+    ConstWidgetBox(const Widget *widget) : widget(widget) {}
+    const Widget                 *get() const { return widget.get(); }
+    std::shared_ptr<const Widget> widget;
+    friend bool                   operator==(const ConstWidgetBox &, const ConstWidgetBox &) = default;
+};
+
 struct Pointers {
     virtual ~Pointers()                                       = default;
     virtual void adopt(std::unique_ptr<Widget> widget)        = 0;
@@ -167,6 +200,7 @@ struct Pointers {
     virtual void attach(Handle handle)                        = 0;
     virtual void inspect(WidgetRef ref)                       = 0;
     virtual void enclose(const WidgetBox &box)                = 0;
+    virtual void preserve(const ConstWidgetBox &box)          = 0;
 };
 
 struct Scalars {

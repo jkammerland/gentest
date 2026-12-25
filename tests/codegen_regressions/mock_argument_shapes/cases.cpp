@@ -77,17 +77,21 @@ void with_converts_values() {
 }
 
 void with_uses_own_text_comparison() {
+    const char           magic[4]   = {'R', 'I', 'F', 'F'}; // no terminating zero
+    char                 editable[] = "bob";
     gentest::mock<Words> mock_words;
-    std::string          temporary = "bob";
-    EXPECT_CALL(mock_words, name).times(1).with(temporary.c_str());
+    EXPECT_CALL(mock_words, name).times(1).with("bob");
     EXPECT_CALL(mock_words, label).times(1).with("bob");
-    EXPECT_CALL(mock_words, title).times(1).with(temporary.c_str());
+    EXPECT_CALL(mock_words, title).times(1).with("bob");
     EXPECT_CALL(mock_words, token).times(1).with("bob");
-    EXPECT_CALL(mock_words, keyword).times(1).with(temporary.c_str());
-    EXPECT_CALL(mock_words, keyword).times(1).with(std::string_view(temporary));
-    EXPECT_CALL(mock_words, entry).times(1).with(temporary.c_str());
-    EXPECT_CALL(mock_words, json).times(1).with(temporary.c_str());
-    temporary = "eve"; // the expectations keep the text that they were given
+    EXPECT_CALL(mock_words, keyword).times(1).with("bob");
+    EXPECT_CALL(mock_words, keyword).times(1).with(std::string_view("bob"));
+    EXPECT_CALL(mock_words, entry).times(1).with("bob");
+    EXPECT_CALL(mock_words, json).times(1).with("bob");
+    EXPECT_CALL(mock_words, tag).times(1).with(magic);
+    EXPECT_CALL(mock_words, tag).times(1).with("\1\0\2\3");
+    EXPECT_CALL(mock_words, editable).times(1).with(editable);
+    EXPECT_CALL(mock_words, identifier).times(1).with("bob");
 
     // Every argument has the same text at another address. A token's line is not part of its text.
     const std::string text  = "bob";
@@ -100,6 +104,10 @@ void with_uses_own_text_comparison() {
     words.keyword(Keyword(text, 13));
     words.entry(Entry(5, text));
     words.json(Json(text));
+    words.tag(Tag("RIFF"));
+    words.tag(Tag(std::string_view("\1\0\2\3", 4)));
+    words.editable(Editable(text));
+    words.identifier(Identifier(text.c_str()));
 }
 
 void with_uses_own_pointer_comparison() {
@@ -114,6 +122,7 @@ void with_borrows_owned_pointers() {
     auto  owner  = std::make_unique<Widget>(Widget{7});
     auto  shared = std::make_shared<Widget>(Widget{8});
     auto  box    = WidgetBox(std::make_unique<Widget>(Widget{9}).release());
+    auto  fixed  = ConstWidgetBox(std::make_unique<Widget>(Widget{10}).release());
     int   native = 0;
     auto *raw    = owner.get();
     {
@@ -123,16 +132,20 @@ void with_borrows_owned_pointers() {
         EXPECT_CALL(mock_pointers, share).times(1).with(shared.get());
         EXPECT_CALL(mock_pointers, attach).times(1).with(&native);
         EXPECT_CALL(mock_pointers, enclose).times(1).with(box.get());
+        EXPECT_CALL(mock_pointers, preserve).times(1).with(fixed.get());
 
         Pointers &pointers = mock_pointers;
         pointers.adopt(std::move(owner));
         pointers.share(shared);
         pointers.attach(Handle{&native});
         pointers.enclose(box);
+        pointers.preserve(fixed);
     }
     gentest::expect_eq(shared.use_count(), 1L);
     gentest::expect_eq(shared->id, 8, "the expectation does not own the object");
     gentest::expect_eq(box.get()->id, 9, "an implicit conversion does not own it either");
+    gentest::expect_eq(fixed.widget.use_count(), 1L);
+    gentest::expect_eq(fixed.get()->id, 10, "nor does one from a pointer to const");
 }
 
 void with_keeps_representable_values() {

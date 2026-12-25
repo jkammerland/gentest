@@ -117,8 +117,9 @@ Assertions and mocks:
 - `.with(pointer)` on a smart-pointer parameter compares the pointer instead of
   taking ownership, which caused a double free. A class with its own `==` for the
   pointer still uses that comparison.
-- `.with(text)` and `.returns(text)` keep their own copy of the text, so later
-  changes to the caller's buffer have no effect.
+- `.with(text)` and `.returns(text)` copy text for standard strings and
+  `std::filesystem::path` right away, so later changes to the caller's buffer
+  have no effect.
 - A test that calls `gentest::skip()` is reported as skipped even if a mock
   still expects calls.
 - Mocks compile for many more classes: `const` by-value parameters, defaults

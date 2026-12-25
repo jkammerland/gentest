@@ -31,6 +31,9 @@ void borrowed_text_results();
 [[using gentest: test("mock_actions_results/independent_text_results")]]
 void independent_text_results();
 
+[[using gentest: test("mock_actions_results/results_use_the_callers_text")]]
+void results_use_the_callers_text();
+
 [[using gentest: test("mock_actions_results/member_pointer_actions")]]
 void member_pointer_actions();
 
