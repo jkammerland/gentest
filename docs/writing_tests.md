@@ -117,6 +117,10 @@ precompiled header on an object library that builds the test bodies.
 The [declaration headers example](../examples/declaration_headers/)
 shows that layout and how to limit parallel scans.
 
+You can also call `target_precompile_headers()` on the attached target. The
+generator reads the header as text. To share one precompiled header with
+`REUSE_FROM`, build it in a target that has no attached codegen.
+
 ## Attribute spelling
 
 gentest attributes are standard C++ attributes in the `gentest` namespace. Write

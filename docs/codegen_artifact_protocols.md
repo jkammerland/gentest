@@ -387,8 +387,8 @@ building the generator.
 
 For multi-file header registration, CMake enables incremental discovery by
 default. The generator preprocesses each input, skips parsing unchanged
-files and checks the combined test list. A scan that uses a precompiled
-header bypasses reuse. Named-module registration is separate.
+files and checks the combined test list. A scan that receives `-include-pch`
+after `--` bypasses reuse. Named-module registration is separate.
 
 ```bash
 cmake -S . -B build -G Ninja

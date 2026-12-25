@@ -251,12 +251,45 @@ gentest_add_check_counts(
     PASS 14 FAIL 0 SKIP 0
     ARGS --kind=test)
 
+# Codegen runs before the precompiled header exists and reads it as text.
+_gentest_add_codegen_regression(gentest_cgr_precompiled_header precompiled_header
+    TESTS
+    SOURCES cases.hpp)
+target_precompile_headers(gentest_cgr_precompiled_header PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/codegen_regressions/precompiled_header/pch.hpp")
+gentest_add_check_counts(
+    NAME gentest_codegen_precompiled_header_run
+    PROG gentest_cgr_precompiled_header
+    PASS 2 FAIL 0 SKIP 0)
+
+# Attached targets differ in their mock definitions, so an unattached one owns a
+# shared header. Its source is generated: clang-tidy checks the sources of the
+# repository before any precompiled header exists.
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/precompiled_header/owner.cpp" CONTENT "#include \"pch.hpp\"\n")
+add_library(gentest_cgr_precompiled_header_owner OBJECT
+    "${CMAKE_CURRENT_BINARY_DIR}/generated/precompiled_header/owner.cpp")
+target_link_libraries(gentest_cgr_precompiled_header_owner PRIVATE gentest::gentest_main)
+target_include_directories(gentest_cgr_precompiled_header_owner PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/codegen_regressions/precompiled_header")
+target_precompile_headers(gentest_cgr_precompiled_header_owner PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/codegen_regressions/precompiled_header/pch.hpp")
+_gentest_add_codegen_regression(gentest_cgr_reused_precompiled_header precompiled_header
+    TESTS
+    SOURCES reused_cases.hpp)
+target_precompile_headers(gentest_cgr_reused_precompiled_header REUSE_FROM gentest_cgr_precompiled_header_owner)
+gentest_add_check_counts(
+    NAME gentest_codegen_reused_precompiled_header_run
+    PROG gentest_cgr_reused_precompiled_header
+    PASS 3 FAIL 0 SKIP 0)
+
 set_property(TEST
     gentest_codegen_helper_name_constants_run
     gentest_codegen_x11_macros_run
     gentest_codegen_x11_macros_list
     gentest_codegen_many_cases_run
     gentest_codegen_useless_casts_run
+    gentest_codegen_precompiled_header_run
+    gentest_codegen_reused_precompiled_header_run
     APPEND PROPERTY LABELS "codegen")
 
 gentest_add_cmake_script_test(

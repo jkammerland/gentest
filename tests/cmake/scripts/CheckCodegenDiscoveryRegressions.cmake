@@ -20,12 +20,13 @@ set(_root "${BUILD_ROOT}/${SCENARIO}")
 file(REMOVE_RECURSE "${_root}")
 
 # _gentest_cdr_scan(<case> CONTENT <header text> [HEADER <relative path>]
+#   [COMPILER [<launcher>] <compiler of the registration source>]
 #   [FLAGS <compile-command flags>...] [CODEGEN_ARGS <tool options>...]
 #   [CLANG_ARGS <arguments after -->...])
 # Sets _rc, _log (stdout + stderr) and _registration in the caller's scope.
 function(_gentest_cdr_scan case_name)
   set(one_value_args CONTENT HEADER)
-  set(multi_value_args FLAGS CODEGEN_ARGS CLANG_ARGS)
+  set(multi_value_args COMPILER FLAGS CODEGEN_ARGS CLANG_ARGS)
   cmake_parse_arguments(PARSE_ARGV 1 CDR "" "${one_value_args}" "${multi_value_args}")
   if(NOT CDR_HEADER)
     set(CDR_HEADER "cases.hpp")
@@ -37,9 +38,14 @@ function(_gentest_cdr_scan case_name)
   get_filename_component(_header_dir "${_header}" DIRECTORY)
   file(MAKE_DIRECTORY "${_work}/generated" "${_header_dir}")
   gentest_fixture_write_file("${_header}" "${CDR_CONTENT}")
+  set(_compiled "${_registration_path}")
+  if(NOT CDR_COMPILER)
+    set(CDR_COMPILER "${_clangxx}")
+    set(_compiled "${_header}")
+  endif()
   gentest_fixture_make_compdb_entry(_entry
-    DIRECTORY "${_work}" FILE "${_header}"
-    ARGUMENTS "${_clangxx}" -std=c++20 ${CDR_FLAGS} -c "${_header}")
+    DIRECTORY "${_work}" FILE "${_compiled}"
+    ARGUMENTS ${CDR_COMPILER} -std=c++20 ${CDR_FLAGS} -c "${_compiled}")
   gentest_fixture_write_compdb("${_work}/compile_commands.json" "${_entry}")
 
   set(_clang_args)
@@ -681,6 +687,58 @@ namespace ext {
 ]=])
     _gentest_cdr_expect_success("listed .${_extension} header")
     _gentest_cdr_expect_registered("listed .${_extension} header" "\"ext/listed\"" "cases.${_extension}\"")
+  endforeach()
+elseif(SCENARIO STREQUAL "gcc_only_options")
+  # Clang has no such options. They come from a GCC build unless the recorded
+  # compiler is Clang, where they are a mistake. The options after them stay.
+  set(_flags -fprofile-abs-path -fanalyzer -aux-info declarations.txt -fcondition-coverage -DGCC_ONLY_OPTIONS=1)
+  set(_content [=[
+#pragma once
+#if !defined(GCC_ONLY_OPTIONS)
+#error "an ordinary option is missing"
+#endif
+namespace gcc_only {
+[[using gentest: test("listed")]] inline void listed() {}
+} // namespace gcc_only
+]=])
+  set(_compilers g++ gcc-16 arm-none-eabi-g++)
+  if(NOT CMAKE_HOST_APPLE)
+    # The system compiler of a Mac is Clang.
+    list(APPEND _compilers /missing/bin/c++)
+  endif()
+  foreach(_compiler IN LISTS _compilers)
+    string(MAKE_C_IDENTIFIER "${_compiler}" _case)
+    _gentest_cdr_scan(${_case} COMPILER "${_compiler}" FLAGS ${_flags} CODEGEN_ARGS --quiet-clang CONTENT "${_content}")
+    _gentest_cdr_expect_success("options of ${_compiler}")
+    _gentest_cdr_expect_registered("options of ${_compiler}" "\"gcc_only/listed\"")
+  endforeach()
+  _gentest_cdr_scan(launcher COMPILER buildcache g++-16 FLAGS ${_flags} CODEGEN_ARGS --quiet-clang CONTENT "${_content}")
+  _gentest_cdr_expect_success("options of g++-16 behind a launcher")
+  _gentest_cdr_expect_registered("options of g++-16 behind a launcher" "\"gcc_only/listed\"")
+  _gentest_cdr_scan(clang FLAGS -fprofile-abs-path -DGCC_ONLY_OPTIONS=1 CONTENT "${_content}")
+  _gentest_cdr_expect_failure("unknown option of a Clang build" "unknown argument: '-fprofile-abs-path'")
+elseif(SCENARIO STREQUAL "precompiled_header_options")
+  # Codegen runs before the precompiled header exists. The build system also
+  # force-includes its text, which must stay in effect.
+  gentest_fixture_write_file("${_root}/pch.hpp" "#pragma once\n#define FROM_PRECOMPILED_HEADER 1\n")
+  gentest_fixture_write_file("${_root}/listed.hpp" [=[
+#pragma once
+#if !defined(FROM_PRECOMPILED_HEADER) || !defined(AFTER)
+#error "the text of the precompiled header or an ordinary option is missing"
+#endif
+namespace precompiled {
+[[using gentest: test("listed")]] void listed();
+} // namespace precompiled
+]=])
+  set(_text "${_root}/pch.hpp")
+  set(_flags_cmake -Xclang -include-pch -Xclang "${_text}.pch" -Xclang -include -Xclang "${_text}")
+  set(_flags_separate -include-pch "${_text}.pch" -include "${_text}")
+  set(_flags_cl --driver-mode=cl "/Yu${_text}" "/Fp${_root}/pch.pch" "/FI${_text}" /TP)
+  foreach(_case IN ITEMS cmake separate cl)
+    _gentest_cdr_scan(${_case} HEADER cases.cpp FLAGS ${_flags_${_case}} -DAFTER=1 CODEGEN_ARGS --quiet-clang
+      CONTENT "#include \"../listed.hpp\"\n")
+    _gentest_cdr_expect_success("precompiled header of ${_case}")
+    _gentest_cdr_expect_registered("precompiled header of ${_case}" "\"precompiled/listed\"")
   endforeach()
 else()
   message(FATAL_ERROR "Unknown SCENARIO '${SCENARIO}'")
