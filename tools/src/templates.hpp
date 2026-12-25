@@ -10,8 +10,8 @@
 //     {{FORWARD_DECLS}}, {{TRAIT_DECLS}}, {{WRAPPER_IMPLS}}
 // - TU registration headers:
 //     {{REGISTRATION_PREAMBLE}}, {{WRAPPER_SUPPORT_COMMON}},
-//     {{GLOBAL_WRAPPER_IMPLS}}, {{REGISTRATION_COMMON}}, {{CASE_INITS}},
-//     {{FIXTURE_REGISTRATIONS}}
+//     {{GLOBAL_WRAPPER_IMPLS}}, {{REGISTRATION_COMMON}}, {{CASE_TABLES}},
+//     {{FIXTURE_REGISTRATIONS}}, {{CASE_REGISTRATIONS}}
 // - Partials (formatted with fmt::format):
 //   wrapper_free_test:{w}, {invoke}
 //   wrapper_free:     {w}, {invoke}
@@ -22,6 +22,8 @@
 //   case_entry:       {name}, {wrapper}, {file}, {line}, {tags}, {reqs},
 //                     {skip_reason}, {should_skip}, {fixture}, {lifetime}, {suite},
 //                     {async_wrapper}, {is_async}, {items_per_call}, {owner}, {measured_wrapper}
+//   case_table:       {count}, {name}, {entries}
+//   case_registration: {name}
 //   array_decl_*:     {name}; or {count}, {name}, {body}
 //   forward_decl_*:   {name}; or {scope}, {lines}
 //
@@ -376,18 +378,14 @@ inline constexpr std::string_view tu_registration_header = R"CPP(// This file is
 namespace gentest::generated::{{REGISTER_FN}} {
 {{REGISTRATION_COMMON}}
 
-constexpr std::array<gentest::Case, {{CASE_COUNT}}> kCases = {
-{{CASE_INITS}}
-};
-
+{{CASE_TABLES}}
 // The slot name is only unique within one target. Keep the registrar in this
 // unnamed namespace so its inline constructor has internal linkage; otherwise
 // two codegen-attached targets linked into one program would define the same
 // external constructor symbol and the linker would keep only one of them.
 struct {{REGISTER_FN}}_registrar {
     {{REGISTER_FN}}_registrar() {
-{{FIXTURE_REGISTRATIONS}}        gentest::detail::register_cases(std::span{kCases});
-    }
+{{FIXTURE_REGISTRATIONS}}{{CASE_REGISTRATIONS}}    }
 };
 [[maybe_unused]] const {{REGISTER_FN}}_registrar {{REGISTER_FN}}_instance{};
 } // namespace
@@ -566,6 +564,14 @@ inline constexpr std::string_view case_entry = R"FMT(    gentest::Case{{
         .is_death = {is_death}
     }},
 
+)FMT";
+
+inline constexpr std::string_view case_table = R"FMT(constexpr std::array<gentest::Case, {count}> {name} = {{
+{entries}
+}};
+)FMT";
+
+inline constexpr std::string_view case_registration = R"FMT(        gentest::detail::register_cases(std::span{{{name}}});
 )FMT";
 
 inline constexpr std::string_view array_decl_empty = R"FMT(constexpr std::array<std::string_view, 0> {name}{{}};

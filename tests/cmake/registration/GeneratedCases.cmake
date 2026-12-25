@@ -206,6 +206,19 @@ gentest_add_check_inventory(
     EXPECTED_LIST_FILE ${CMAKE_CURRENT_SOURCE_DIR}/expected/codegen_discovery_render_regressions.list)
 set_property(TEST gentest_codegen_discovery_render_regressions_builds APPEND PROPERTY LABELS "codegen")
 
+# One target registers more cases than a single constant-evaluated table holds.
+_gentest_add_codegen_regression(gentest_cgr_many_cases many_cases
+    TESTS
+    SOURCES cases.hpp)
+gentest_add_check_counts(
+    NAME gentest_codegen_many_cases_run
+    PROG gentest_cgr_many_cases
+    PASS 4000 FAIL 0 SKIP 0)
+
+set_property(TEST
+    gentest_codegen_many_cases_run
+    APPEND PROPERTY LABELS "codegen")
+
 gentest_add_cmake_script_test(
     NAME gentest_codegen_check_cmake_fixture_build_build_config
     NO_EMULATOR

@@ -624,15 +624,15 @@ elseif(SCENARIO STREQUAL "placeholder_like_text")
 #pragma once
 #include <string_view>
 namespace subst {
-[[using gentest: test("name {{REGISTER_FN}} {{CASE_INITS}}")]] inline void named() {}
-[[using gentest: test("param"), parameters(text, "{{CASE_INITS}}", "{{FIXTURE_REGISTRATIONS}}{{CASE_COUNT}}")]]
+[[using gentest: test("name {{REGISTER_FN}} {{CASE_TABLES}}")]] inline void named() {}
+[[using gentest: test("param"), parameters(text, "{{CASE_TABLES}}", "{{FIXTURE_REGISTRATIONS}}{{CASE_REGISTRATIONS}}")]]
 inline void param(std::string_view text) { (void)text; }
 } // namespace subst
 ]=])
   _gentest_cdr_expect_success("placeholder-like user text")
   _gentest_cdr_expect_registered("placeholder-like user text"
-    "\"subst/name {{REGISTER_FN}} {{CASE_INITS}}\"" "subst::param(\"{{CASE_INITS}}\")"
-    "subst::param(\"{{FIXTURE_REGISTRATIONS}}{{CASE_COUNT}}\")"
+    "\"subst/name {{REGISTER_FN}} {{CASE_TABLES}}\"" "subst::param(\"{{CASE_TABLES}}\")"
+    "subst::param(\"{{FIXTURE_REGISTRATIONS}}{{CASE_REGISTRATIONS}}\")"
     "namespace gentest::generated::register_tu_0000 {" "std::array<gentest::Case, 3> kCases")
   _gentest_cdr_expect_count("placeholder-like user text" "{{" 8)
   _gentest_cdr_expect_not_registered("placeholder-like user text" "{{FORWARD_DECLS}}" "{{TRAIT_DECLS}}" "{{WRAPPER_IMPLS}}")

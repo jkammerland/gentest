@@ -1011,10 +1011,12 @@ std::string render_wrappers(const std::vector<TestCaseInfo> &cases, const Wrappe
 }
 
 std::string render_case_entries(const std::vector<TestCaseInfo> &cases, const std::vector<std::string> &tag_names,
-                                const std::vector<std::string> &req_names, const std::string &tpl_case_entry) {
+                                const std::vector<std::string> &req_names, const std::string &tpl_case_entry, std::size_t first,
+                                std::size_t last) {
+    last = std::min(last, cases.size());
     std::string out;
-    out.reserve(cases.size() * 160);
-    for (std::size_t idx = 0; idx < cases.size(); ++idx) {
+    out.reserve((last - first) * 160);
+    for (std::size_t idx = first; idx < last; ++idx) {
         const auto &test             = cases[idx];
         const auto  grouping_fixture = case_grouping_fixture(test);
         const auto &fixture_name     = grouping_fixture.first;
