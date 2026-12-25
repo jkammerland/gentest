@@ -53,6 +53,8 @@ void hex_range(int value) { EXPECT_TRUE(value >= 16 && value <= 18); }
 
 void long_double_range(long double value) { EXPECT_TRUE(value == 0.0L || value == 0.25L || value == 0.5L); }
 
+void float_axis(float value) { EXPECT_TRUE(value == 0.0F || value == static_cast<float>(0.1) || value == static_cast<float>(0.2)); }
+
 void owned(const char *) { throw std::runtime_error("called borrowed overload"); }
 
 void owned(std::string text) {

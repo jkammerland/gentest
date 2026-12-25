@@ -661,6 +661,17 @@ AxisNumberKind classify_axis_type(QualType type, const ASTContext &context) {
     return AxisNumberKind::Unsupported;
 }
 
+// The type an axis value needs a cast to. Generated values are double literals,
+// so passing one to a narrower type would be an implicit conversion that a
+// target can reject with -Wconversion -Werror.
+std::string narrow_axis_type(QualType type, const ASTContext &context, const PrintingPolicy &policy) {
+    type = type.getNonReferenceType().getCanonicalType().getUnqualifiedType();
+    if (type->isDependentType() || !type->isRealFloatingType() || context.getFloatingTypeOrder(type, context.DoubleTy) >= 0) {
+        return {};
+    }
+    return type.getAsString(policy);
+}
+
 struct FunctionParamInfo {
     const ParmVarDecl          *decl = nullptr;
     std::string                 name;
@@ -1939,6 +1950,10 @@ void TestCaseCollector::run(const MatchFinder::MatchResult &result) {
             // The unsigned magnitude of LLONG_MIN is not a signed C++ decimal literal.
             if (numeric && expr == "-9223372036854775808") {
                 expr = "(-9223372036854775807LL - 1)";
+            }
+            if (const auto type = numeric ? narrow_axis_type(param.decl->getType(), *result.Context, policy) : std::string{};
+                !type.empty()) {
+                expr = fmt::format("static_cast<{}>({})", type, expr);
             }
             value_exprs_for_call.push_back(expr);
             FreeCallArg arg{};

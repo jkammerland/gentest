@@ -540,6 +540,18 @@ namespace axis {
     _gentest_cdr_expect_failure("${_axis}" "produced a value outside the representable range")
   endforeach()
 
+  # Only the call converts to a narrower type; the case name shows the value.
+  _gentest_cdr_scan(narrow CODEGEN_ARGS --quiet-clang CONTENT [=[
+#pragma once
+namespace axis {
+using Real = float;
+[[using gentest: test("narrow"), linspace(x, 0.0, 1.0, 11)]] inline void narrow(const Real &x) { (void)x; }
+} // namespace axis
+]=])
+  _gentest_cdr_expect_success("narrow axis")
+  _gentest_cdr_expect_registered("narrow axis"
+    "\"axis/narrow(0.10000000000000001)\"" "::axis::narrow(static_cast<float>(0.10000000000000001))")
+
   _gentest_cdr_scan(named_constant CODEGEN_ARGS --quiet-clang CONTENT [=[
 #pragma once
 namespace axis {

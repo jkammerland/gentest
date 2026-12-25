@@ -150,6 +150,10 @@ DRR_UNIT_TEST inline void annotated_by_macro(SharedByMacro &shared) {
 
 DRR_NAMED_TEST(stringized) {}
 
+// The target's warnings apply to the generated call.
+[[using gentest: test("values/float_axis"), linspace(value, 0.0, 0.2, 3)]]
+void float_axis(float value);
+
 // A literal is a better match for the unannotated overload.
 void owned(const char *);
 [[using gentest: test("values/owned"), parameters(text, "a/*literal*/b")]]

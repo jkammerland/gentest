@@ -20,6 +20,9 @@
 [PASS] discovery_render_regressions/values/escapes("a\x41")
 [PASS] discovery_render_regressions/values/escapes("nul\0x")
 [PASS] discovery_render_regressions/values/fixed_text<"abc">
+[PASS] discovery_render_regressions/values/float_axis(0)
+[PASS] discovery_render_regressions/values/float_axis(0.10000000000000001)
+[PASS] discovery_render_regressions/values/float_axis(0.20000000000000001)
 [PASS] discovery_render_regressions/values/hex_range(16)
 [PASS] discovery_render_regressions/values/hex_range(17)
 [PASS] discovery_render_regressions/values/hex_range(18)
