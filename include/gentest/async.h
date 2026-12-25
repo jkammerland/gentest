@@ -855,7 +855,7 @@ template <> struct AsyncTaskResult<void> {
 
 } // namespace detail
 
-template <typename T> class awaitable final : public detail::AsyncTask {
+template <typename T> class [[nodiscard]] awaitable final : public detail::AsyncTask {
   public:
     struct promise_type : detail::AsyncTaskResult<T> {
         detail::AsyncFrame               *frame     = nullptr;

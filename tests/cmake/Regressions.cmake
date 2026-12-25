@@ -809,6 +809,21 @@ if(NOT CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
             "CXX_COMPILER_TARGET=${CMAKE_CXX_COMPILER_TARGET}"
             "CXX_SYSROOT=${CMAKE_SYSROOT}"
             "CXX_FLAGS=${CMAKE_CXX_FLAGS}")
+
+    gentest_add_cmake_script_test(
+        NAME regression_async_discarded_awaitable_is_diagnosed
+        NO_EMULATOR
+        PROG ${CMAKE_COMMAND}
+        SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckAsyncDiscardedAwaitable.cmake"
+        DEFINES
+            "BUILD_ROOT=${CMAKE_CURRENT_BINARY_DIR}/async_discarded_awaitable"
+            "SOURCE_DIR=${PROJECT_SOURCE_DIR}"
+            "CXX_COMPILER=${CMAKE_CXX_COMPILER}"
+            "CXX_COMPILER_ID=${CMAKE_CXX_COMPILER_ID}"
+            "CXX_COMPILER_ARG1=${CMAKE_CXX_COMPILER_ARG1}"
+            "CXX_COMPILER_TARGET=${CMAKE_CXX_COMPILER_TARGET}"
+            "CXX_SYSROOT=${CMAKE_SYSROOT}"
+            "CXX_FLAGS=${CMAKE_CXX_FLAGS}")
 endif()
 
 gentest_add_cmake_script_test(
