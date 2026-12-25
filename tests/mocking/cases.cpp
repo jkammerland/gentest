@@ -3,6 +3,7 @@
 #include "gentest/detail/runtime_context.h"
 
 #include <cstddef>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -829,6 +830,16 @@ void matchers_near() {
     mock_fl.feed(3.14);
     mock_fl.feed(3.149);
     EXPECT_EQ(hits, 2);
+
+    // The difference of two infinities is NaN, but equal values are near each other.
+    const auto inf = std::numeric_limits<double>::infinity();
+    const auto nan = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_THAT(inf, Near(inf, 0.1));
+    EXPECT_THAT(-inf, Near(-inf, 0.0));
+    EXPECT_THAT(-inf, Not(Near(inf, 0.1)));
+    EXPECT_THAT(1.0, Not(Near(inf, 0.1)));
+    EXPECT_THAT(nan, Not(Near(nan, inf)));
+    EXPECT_THAT(3.2, Not(Near(3.14, 0.01)));
 }
 
 } // namespace mocking

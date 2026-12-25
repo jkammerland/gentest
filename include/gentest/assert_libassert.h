@@ -16,25 +16,34 @@
 #include <exception>
 #include <gentest/runner.h>
 #include <libassert/assert.hpp>
+#include <source_location>
 #include <string>
 #include <string_view>
 #include <utility>
 
 namespace gentest::libassert_integration {
 
-// Non-fatal expectation hint for the current thread, to emulate EXPECT semantics
-// while still leveraging libassert's ASSERT decomposition.
-inline thread_local int g_expect_nonfatal_depth = 0;
+// The EXPECT running on the current thread, to emulate EXPECT semantics while
+// still leveraging libassert's ASSERT decomposition. An ASSERT in a function
+// called by its operands runs in the same scope but has another location, and
+// stays fatal.
+inline thread_local const std::source_location *g_expect_location = nullptr;
 
 struct NonFatalGuard {
-    NonFatalGuard() { ++g_expect_nonfatal_depth; }
-    ~NonFatalGuard() { --g_expect_nonfatal_depth; }
+    explicit NonFatalGuard(const std::source_location &location) : outer(std::exchange(g_expect_location, &location)) {}
+    ~NonFatalGuard() { g_expect_location = outer; }
+    NonFatalGuard(const NonFatalGuard &)            = delete;
+    NonFatalGuard &operator=(const NonFatalGuard &) = delete;
+
+    const std::source_location *outer;
 };
 
-inline bool is_nonfatal_scope() { return g_expect_nonfatal_depth > 0; }
+inline bool is_nonfatal_failure(const ::libassert::assertion_info &info) {
+    return g_expect_location != nullptr && info.line == g_expect_location->line() && info.file_name == g_expect_location->file_name();
+}
 
-template <class F> inline decltype(auto) with_nonfatal(F &&fn) {
-    NonFatalGuard g;
+template <class F> inline decltype(auto) with_nonfatal(F &&fn, const std::source_location &location = std::source_location::current()) {
+    NonFatalGuard g(location);
     return fn();
 }
 
@@ -48,15 +57,15 @@ template <class F> inline decltype(auto) with_nonfatal(F &&fn) {
 #endif
 
 inline void failure_handler(const ::libassert::assertion_info &info) {
-    // Prefer libassert's own pretty string; let it decide width/colors.
-    std::string message = info.to_string();
+    // Reports keep the message, so take libassert's text without terminal colors.
+    std::string message = info.to_string(0, ::libassert::color_scheme::blank);
 
     // Heuristic: treat macros containing "EXPECT" as non-fatal (if present in the
     // toolchain); everything else fatal. This mirrors gtest/catch behavior for
     // EXPECT vs ASSERT without coupling to libassert internals.
     const std::string_view macro           = info.macro_name;
     const bool             is_expect_macro = macro.find("EXPECT") != std::string_view::npos;
-    const bool             is_expect_scope = is_nonfatal_scope();
+    const bool             is_expect_scope = is_nonfatal_failure(info);
 
     if (is_expect_macro || is_expect_scope) {
         ::gentest::detail::record_failure(std::move(message));

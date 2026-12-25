@@ -76,7 +76,8 @@ messages and logs. It is declared in `gentest/format_value.h`, which
    as `true` or `false`. Floating-point values print with `max_digits10` digits,
    so different values never print the same (`0.1` prints as
    `0.10000000000000001`). Function pointers print as `true`, or `false` when
-   null.
+   null. A pointer to `volatile` prints as an address, and a member pointer as
+   `non-null member pointer`. Both print as `nullptr` when null.
 3. Otherwise, a value that `fmt` can format uses fmt's default `{}` format.
 4. Standard optionals, variants, tuples, pairs and forward ranges are printed
    element by element:
@@ -121,8 +122,8 @@ lhs="a\nb\0", rhs="a\nc\0"; first difference at line 2, column 1 (byte 2): 'b' v
   `first difference at index 2: <end> versus 3`.
 - Indices and byte offsets start at 0. Line and column numbers start at 1 and
   count bytes.
-- `==` on two character pointers compares addresses. When two different
-  pointers point to equal strings, the failure says
+- `==` on two character pointers or arrays compares addresses. When two
+  different ones hold equal strings, the failure says
   `operands are distinct pointers to equal strings (character pointers compare by address; compare std::string_view values to compare contents)`.
 - The search for a difference looks at up to 4096 elements. Single-pass input
   ranges are never read for diagnostics.

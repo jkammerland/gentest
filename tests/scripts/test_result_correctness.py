@@ -31,6 +31,16 @@ def main():
         run(f"--run=result_correctness/{name}", "--skip-return-code=77", expected=77)
     run("--run=result_correctness/failure_then_skip", "--skip-return-code=77", expected=1)
     run("--run=result_correctness/skip_with_teardown_failure", "--skip-return-code=77", expected=1)
+
+    # A skipped case had no chance to make the calls its mocks expect. Other failures still count.
+    for name in ("skip_with_unmet_expectation", "skip_with_unmet_fixture", "skip_with_unmet_teardown",
+                 "async_skip_with_unmet_expectation", "async_skip_with_unmet_fixture"):
+        text = run(f"--run=result_correctness/{name}", "--skip-return-code=77", expected=77)
+        assert f"[ SKIP ] result_correctness/{name} :: unmet expectation" in text, text
+    text = run("--run=result_correctness/skip_with_wrong_argument", "--skip-return-code=77", expected=1)
+    assert "argument[0] mismatch for ::mocking::Calculator::compute: expected 1, got 2" in text, text
+    text = run("--run=result_correctness/swallowed_skip_with_unmet_expectation", "--skip-return-code=77", expected=1)
+    assert "expected 1 call(s) to ::mocking::Calculator::reset but observed 0" in text, text
     for code in ("0", "1", "3", "256", "-1", "oops"):
         run("--skip-return-code=" + code, expected=1)
 

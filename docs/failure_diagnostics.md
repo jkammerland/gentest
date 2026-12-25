@@ -124,7 +124,7 @@ The matchers are in `gentest::match`:
 | `Eq(x)` | equals `x` |
 | `Ge(x)`, `Gt(x)`, `Le(x)`, `Lt(x)` | is `>= x`, `> x`, `<= x` or `< x` |
 | `InRange(lo, hi)` | is in the closed range `[lo, hi]` |
-| `Near(x, eps)` | differs from `x` by at most `eps` |
+| `Near(x, eps)` | equals `x` or differs from it by at most `eps` |
 | `StartsWith(s)`, `EndsWith(s)`, `StrContains(s)` | is a string with that prefix, suffix or substring; a null character pointer never matches |
 | `AllOf(m...)` | matches every matcher, checked in order up to the first mismatch; `AllOf()` matches everything |
 | `AnyOf(m...)` | matches at least one matcher, checked in order up to the first match; `AnyOf()` matches nothing |
@@ -216,7 +216,9 @@ inline void sums() {
   current case. libassert's own macros, such as `ASSERT(...)`, stop the case.
 - It also defines `EXPECT(expr)`, `EXPECT_EQ(a, b)` and `EXPECT_NE(a, b)`, which
   record a failure and continue, and `ASSERT_EQ(a, b)` and `ASSERT_NE(a, b)`,
-  which stop the case. These macros hide gentest's functions of the same names.
+  which stop the case. An `ASSERT(...)` that fails in a function called by an
+  `EXPECT` operand stops the case too. These macros hide gentest's functions of
+  the same names.
   Define `GENTEST_NO_EXPECT_MACROS` or `GENTEST_NO_ASSERT_EQ_MACROS` before the
   include to leave them out.
 - gentest's own checks and matchers don't need libassert. To build gentest's

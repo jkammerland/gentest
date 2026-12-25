@@ -1,6 +1,7 @@
 #include "cases.hpp"
 
 #include "gentest/detail/runtime_context.h"
+#include "gentest/runner_fmt.h"
 
 #include <array>
 #include <source_location>
@@ -31,6 +32,79 @@ void distinct_pointer_failure() {
     const std::string second  = "same";
     const char       *left    = first;
     gentest::expect_eq(left, second.c_str());
+}
+
+void equal_text_failure(int mode) {
+    using namespace gentest::match;
+    static const char literal[] = "same";
+    const std::string text      = "same";
+    const char       *pointer   = text.c_str();
+    char              buffer[8] = "same";
+    switch (mode) {
+    case 0: gentest::expect_eq(pointer, literal); break;
+    case 1: gentest::expect_eq(buffer, pointer); break;
+    case 2: gentest::expect_that(pointer, Eq("same")); break;
+    case 3: gentest::expect_that(buffer, Eq("same")); break;
+    case 4: gentest::expect_that(std::vector{pointer}, ElementsAre("same")); break;
+    case 5: gentest::expect_that(pointer, AnyOf(Eq("same"), Eq("same"))); break;
+    default: gentest::fail("unsupported equal text mode");
+    }
+}
+
+// The hint would mislead when the text itself or a null pointer explains the failure.
+void text_mismatch_without_hint() {
+    using gentest::match::Eq;
+    const char *left   = "left";
+    const char *absent = nullptr;
+    gentest::expect_eq(left, "right");
+    gentest::expect_that(left, Eq("right"));
+    gentest::expect_that(absent, Eq("same"));
+    gentest::expect_eq(absent, "same");
+    gentest::expect_that(std::string("same"), Eq(std::string_view("other")));
+}
+
+enum class Speed : unsigned { Slow, Fast };
+
+struct Register {
+    unsigned ready : 1;
+    unsigned mode : 3;
+    Speed    speed : 2;
+};
+
+void bit_field_operands() {
+    using namespace gentest::asserts;
+    Register          status{.ready = 1, .mode = 5, .speed = Speed::Fast};
+    volatile Register hardware{.ready = 1, .mode = 5, .speed = Speed::Fast};
+
+    EXPECT_EQ(status.mode, 5U);
+    EXPECT_NE(status.mode, status.ready);
+    EXPECT_LT(status.ready, status.mode);
+    EXPECT_LE(status.ready, 1.5);
+    EXPECT_GT(status.mode, 4U);
+    EXPECT_GE(status.speed, Speed::Fast);
+    ASSERT_EQ(status.speed, Speed::Fast);
+    ASSERT_NE(status.mode, 4U);
+    ASSERT_LT(hardware.ready, hardware.mode);
+    ASSERT_LE(hardware.mode, 5U);
+    ASSERT_GT(hardware.mode, 4U);
+    ASSERT_GE(hardware.mode, 5U);
+
+    gentest::expect_eq(hardware.mode, status.mode);
+    gentest::require_ne(status.ready, status.mode);
+    gentest::assert_eq(status.mode, 5U);
+
+    EXPECT_EQ(status.mode, 5U, "formatted {}", 1);
+    EXPECT_NE(status.mode, 4U, "formatted {}", 2);
+    ASSERT_EQ(status.mode, 5U, "formatted {}", 3);
+    ASSERT_NE(status.mode, 4U, "formatted {}", 4);
+}
+
+void bit_field_failure() {
+    Register status{.ready = 1, .mode = 5, .speed = Speed::Slow};
+    gentest::expect_eq(status.mode, 4U);
+    gentest::expect_eq(status.mode, 4U, "formatted {}", 1);
+    gentest::expect_ne(status.mode, 5U, "formatted {}", 2);
+    gentest::require_ne(status.mode, 5U, "formatted {}", 3);
 }
 
 void check_packet() { gentest::expect_that(std::vector{1, 9}, gentest::match::ElementsAre(1, 2)); }
