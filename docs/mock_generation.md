@@ -547,7 +547,7 @@ keep a namespace directory in each path, such as `<app/mocks.hpp>` and
 ### Generated inputs and `DEPENDS`
 
 If a definition includes a generated header, list its producer in
-`DEPENDS`. You can omit producers already defined as targets in `LINK_LIBRARIES`.
+`DEPENDS`. You can omit targets named in `LINK_LIBRARIES`.
 
 ```cmake
 gentest_add_mocks(clock_mocks

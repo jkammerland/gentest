@@ -341,7 +341,7 @@ gentest_attach_codegen(<target>
 | `FILE_SET` | Select the [primary interfaces](#what-the-file-set-can-contain) to scan. |
 | `OUTPUT_DIR` | Choose a unique concrete directory per target. Multi-config builds add a directory per configuration. |
 | `CLANG_ARGS` | Pass extra flags only to the code generator's Clang parser. |
-| `DEPENDS` | Wait for targets or files such as generated headers. |
+| `DEPENDS` | Wait for targets or files such as generated headers. Targets that `<target>` links by name need no entry. |
 | `QUIET_CLANG` | Hide parser warnings and remarks. |
 | `STRICT_FIXTURE` | Reject member tests on shared fixtures. |
 

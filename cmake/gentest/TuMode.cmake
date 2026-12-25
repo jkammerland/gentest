@@ -279,8 +279,13 @@ endfunction()
 
 function(_gentest_copy_source_properties_to_generated_sources)
     set(options NO_IMPLICIT_SOURCE_DIR)
+    set(one_value_args TARGET)
     set(multi_value_args TU_SOURCE_ENTRIES TUS GENERATED_SOURCES EXTRA_CPP)
-    cmake_parse_arguments(GENTEST "${options}" "" "${multi_value_args}" ${ARGN})
+    cmake_parse_arguments(GENTEST "${options}" "${one_value_args}" "${multi_value_args}" ${ARGN})
+
+    # Source properties are scoped to the directory that created the target,
+    # which need not be the one attaching codegen.
+    set(_gentest_scope TARGET_DIRECTORY ${GENTEST_TARGET})
 
     set(_gentest_source_props COMPILE_DEFINITIONS COMPILE_OPTIONS INCLUDE_DIRECTORIES COMPILE_FLAGS CXX_SCAN_FOR_MODULES)
     set(_gentest_configs "")
@@ -305,49 +310,51 @@ function(_gentest_copy_source_properties_to_generated_sources)
         list(GET GENTEST_GENERATED_SOURCES ${_idx} _generated_cpp)
 
         foreach(_prop IN LISTS _gentest_source_props)
-            get_source_file_property(_val "${_orig_entry}" ${_prop})
+            get_source_file_property(_val "${_orig_entry}" ${_gentest_scope} ${_prop})
             if(_val STREQUAL "NOTFOUND")
-                get_source_file_property(_val "${_orig_abs}" ${_prop})
+                get_source_file_property(_val "${_orig_abs}" ${_gentest_scope} ${_prop})
             endif()
             if(NOT _val STREQUAL "NOTFOUND")
-                set_source_files_properties("${_generated_cpp}" PROPERTIES ${_prop} "${_val}")
+                set_source_files_properties("${_generated_cpp}" ${_gentest_scope} PROPERTIES ${_prop} "${_val}")
             endif()
         endforeach()
 
         get_filename_component(_orig_dir "${_orig_abs}" DIRECTORY)
         if(NOT GENTEST_NO_IMPLICIT_SOURCE_DIR AND NOT _orig_dir STREQUAL "")
-            get_source_file_property(_generated_include_dirs "${_generated_cpp}" INCLUDE_DIRECTORIES)
+            get_source_file_property(_generated_include_dirs "${_generated_cpp}" ${_gentest_scope} INCLUDE_DIRECTORIES)
             if(_generated_include_dirs STREQUAL "NOTFOUND" OR _generated_include_dirs STREQUAL "")
                 set(_generated_include_dirs "${_orig_dir}")
             else()
                 list(APPEND _generated_include_dirs "${_orig_dir}")
                 list(REMOVE_DUPLICATES _generated_include_dirs)
             endif()
-            set_source_files_properties("${_generated_cpp}" PROPERTIES INCLUDE_DIRECTORIES "${_generated_include_dirs}")
+            set_source_files_properties("${_generated_cpp}" ${_gentest_scope}
+                PROPERTIES INCLUDE_DIRECTORIES "${_generated_include_dirs}")
         endif()
 
         if(GENTEST_EXTRA_CPP)
             list(GET GENTEST_EXTRA_CPP ${_idx} _extra_cpp)
             if(NOT _extra_cpp STREQUAL "__gentest_no_registration__")
                 foreach(_prop IN LISTS _gentest_source_props)
-                    get_source_file_property(_val "${_orig_entry}" ${_prop})
+                    get_source_file_property(_val "${_orig_entry}" ${_gentest_scope} ${_prop})
                     if(_val STREQUAL "NOTFOUND")
-                        get_source_file_property(_val "${_orig_abs}" ${_prop})
+                        get_source_file_property(_val "${_orig_abs}" ${_gentest_scope} ${_prop})
                     endif()
                     if(NOT _val STREQUAL "NOTFOUND")
-                        set_source_files_properties("${_extra_cpp}" PROPERTIES ${_prop} "${_val}")
+                        set_source_files_properties("${_extra_cpp}" ${_gentest_scope} PROPERTIES ${_prop} "${_val}")
                     endif()
                 endforeach()
 
                 if(NOT GENTEST_NO_IMPLICIT_SOURCE_DIR AND NOT _orig_dir STREQUAL "")
-                    get_source_file_property(_extra_include_dirs "${_extra_cpp}" INCLUDE_DIRECTORIES)
+                    get_source_file_property(_extra_include_dirs "${_extra_cpp}" ${_gentest_scope} INCLUDE_DIRECTORIES)
                     if(_extra_include_dirs STREQUAL "NOTFOUND" OR _extra_include_dirs STREQUAL "")
                         set(_extra_include_dirs "${_orig_dir}")
                     else()
                         list(APPEND _extra_include_dirs "${_orig_dir}")
                         list(REMOVE_DUPLICATES _extra_include_dirs)
                     endif()
-                    set_source_files_properties("${_extra_cpp}" PROPERTIES INCLUDE_DIRECTORIES "${_extra_include_dirs}")
+                    set_source_files_properties("${_extra_cpp}" ${_gentest_scope}
+                        PROPERTIES INCLUDE_DIRECTORIES "${_extra_include_dirs}")
                 endif()
             endif()
         endif()
@@ -513,6 +520,7 @@ ${_gentest_registration_guard_end}\
     # Apply original source properties after wrapper defaults so explicit
     # per-source scan overrides are preserved for generated wrappers.
     _gentest_copy_source_properties_to_generated_sources(
+        TARGET ${GENTEST_TARGET}
         TU_SOURCE_ENTRIES ${GENTEST_TU_SOURCE_ENTRIES}
         TUS ${GENTEST_TUS}
         GENERATED_SOURCES ${_gentest_wrapper_cpp}
@@ -602,15 +610,16 @@ function(_gentest_prepare_header_declaration_mode)
         string(REPLACE "$<CONFIG>" "${_config}" _sources "${_gentest_registration_cpp}")
         if(_gentest_explicit_cxx)
             string(REPLACE "$<CONFIG>" "${_config}" _explicit_cxx "${_gentest_explicit_cxx}")
-            set_source_files_properties(${_explicit_cxx} PROPERTIES LANGUAGE CXX)
+            set_source_files_properties(${_explicit_cxx} TARGET_DIRECTORY ${GENTEST_TARGET} PROPERTIES LANGUAGE CXX)
         endif()
         _gentest_copy_source_properties_to_generated_sources(
             NO_IMPLICIT_SOURCE_DIR
+            TARGET ${GENTEST_TARGET}
             TU_SOURCE_ENTRIES ${GENTEST_TU_SOURCE_ENTRIES}
             TUS ${GENTEST_TUS}
             GENERATED_SOURCES ${_sources})
         # Keep module scanning disabled after copying the authored properties.
-        set_source_files_properties(${_sources} PROPERTIES
+        set_source_files_properties(${_sources} TARGET_DIRECTORY ${GENTEST_TARGET} PROPERTIES
             GENERATED TRUE
             SKIP_LINTING ON
             SKIP_UNITY_BUILD_INCLUSION ON
@@ -682,17 +691,19 @@ function(_gentest_prepare_module_registration_mode)
 
     file(MAKE_DIRECTORY "${_gentest_output_root}")
 
-    set_source_files_properties(${_gentest_registration_cpp} PROPERTIES
+    set_source_files_properties(${_gentest_registration_cpp} TARGET_DIRECTORY ${GENTEST_TARGET} PROPERTIES
         GENERATED TRUE
         SKIP_LINTING ON
         SKIP_UNITY_BUILD_INCLUSION ON
         CXX_SCAN_FOR_MODULES ON)
     set_source_files_properties(${_gentest_wrapper_headers} PROPERTIES GENERATED TRUE)
     _gentest_copy_source_properties_to_generated_sources(
+        TARGET ${GENTEST_TARGET}
         TU_SOURCE_ENTRIES ${GENTEST_TU_SOURCE_ENTRIES}
         TUS ${GENTEST_TUS}
         GENERATED_SOURCES ${_gentest_registration_cpp})
-    set_source_files_properties(${_gentest_registration_cpp} PROPERTIES CXX_SCAN_FOR_MODULES ON)
+    set_source_files_properties(${_gentest_registration_cpp} TARGET_DIRECTORY ${GENTEST_TARGET}
+        PROPERTIES CXX_SCAN_FOR_MODULES ON)
 
     set(${GENTEST_OUT_OUTPUT_ROOT} "${_gentest_output_root}" PARENT_SCOPE)
     set(${GENTEST_OUT_OUTPUT_DIR} "${_gentest_output_dir}" PARENT_SCOPE)
@@ -1128,6 +1139,13 @@ function(_gentest_select_codegen_inputs target)
     # metadata for configure-time source shape; gentest_codegen owns source
     # parsing during the build.
     set(_gentest_scan_sources "${GENTEST_SOURCES}")
+    # Relative SOURCES arguments start in the calling directory. Relative paths
+    # on the target start in the directory that created it.
+    get_target_property(_gentest_target_source_dir ${target} SOURCE_DIR)
+    set(_gentest_scan_source_base "${CMAKE_CURRENT_SOURCE_DIR}")
+    if(NOT _gentest_scan_sources)
+        set(_gentest_scan_source_base "${_gentest_target_source_dir}")
+    endif()
     set(_gentest_cxx_module_source_keys "")
     get_target_property(_gentest_module_sets ${target} CXX_MODULE_SETS)
     if(_gentest_module_sets AND NOT _gentest_module_sets MATCHES "-NOTFOUND$")
@@ -1140,7 +1158,7 @@ function(_gentest_select_codegen_inputs target)
                 if("${_gentest_module_file}" MATCHES "\\$<")
                     continue()
                 endif()
-                _gentest_normalize_path_and_key("${_gentest_module_file}" "${CMAKE_CURRENT_SOURCE_DIR}"
+                _gentest_normalize_path_and_key("${_gentest_module_file}" "${_gentest_target_source_dir}"
                     _gentest_module_file_abs _gentest_module_file_key)
                 list(APPEND _gentest_cxx_module_source_keys "${_gentest_module_file_key}")
             endforeach()
@@ -1196,6 +1214,7 @@ function(_gentest_select_codegen_inputs target)
             list(APPEND _gentest_skipped_genex_sources "${_gentest_src}")
             continue()
         endif()
+        cmake_path(ABSOLUTE_PATH _gentest_src BASE_DIRECTORY "${_gentest_scan_source_base}")
 
         # An explicit language makes even a .hpp a compiled source. Otherwise
         # only header matching ignores case, since .C and .c differ.
@@ -1206,7 +1225,7 @@ function(_gentest_select_codegen_inputs target)
         if(_gentest_language AND NOT _gentest_language STREQUAL "CXX")
             continue()
         elseif(NOT _gentest_language AND _gentest_header_ext MATCHES "^(h|hh|hpp|hxx|inl|ipp|tpp)$")
-            _gentest_normalize_path_and_key("${_gentest_src}" "${CMAKE_CURRENT_SOURCE_DIR}" _gentest_src_abs _gentest_src_key)
+            _gentest_normalize_path_and_key("${_gentest_src}" "${_gentest_scan_source_base}" _gentest_src_abs _gentest_src_key)
             if(NOT _gentest_src_key IN_LIST _gentest_seen_header_source_keys)
                 list(APPEND _gentest_seen_header_source_keys "${_gentest_src_key}")
                 list(APPEND _gentest_header_source_entries "${_gentest_src}")
@@ -1217,16 +1236,16 @@ function(_gentest_select_codegen_inputs target)
                AND NOT _gentest_suffix IN_LIST _gentest_module_extensions)
             continue()
         endif()
-        _gentest_normalize_path_and_key("${_gentest_src}" "${CMAKE_CURRENT_SOURCE_DIR}" _gentest_src_abs _gentest_src_key)
+        _gentest_normalize_path_and_key("${_gentest_src}" "${_gentest_scan_source_base}" _gentest_src_abs _gentest_src_key)
         if(_gentest_src_key IN_LIST _gentest_seen_scan_source_keys)
             continue()
         endif()
         list(APPEND _gentest_seen_scan_source_keys "${_gentest_src_key}")
 
         set(_gentest_module_name "")
-        get_source_file_property(_gentest_declared_module_name "${_gentest_src}" GENTEST_MODULE_NAME)
+        get_source_file_property(_gentest_declared_module_name "${_gentest_src}" TARGET_DIRECTORY ${target} GENTEST_MODULE_NAME)
         if(_gentest_declared_module_name STREQUAL "NOTFOUND")
-            get_source_file_property(_gentest_declared_module_name "${_gentest_src_abs}" GENTEST_MODULE_NAME)
+            get_source_file_property(_gentest_declared_module_name "${_gentest_src_abs}" TARGET_DIRECTORY ${target} GENTEST_MODULE_NAME)
         endif()
         if(_gentest_declared_module_name STREQUAL "NOTFOUND")
             set(_gentest_declared_module_name "")
@@ -1719,6 +1738,133 @@ function(_gentest_define_codegen_rules target)
     set(_gentest_import_objects "${_gentest_import_objects}" PARENT_SCOPE)
 endfunction()
 
+# Collect the targets reached from <target>'s LINK_LIBRARIES. <followed> names
+# the properties read on each of them. Generator expressions are not resolved.
+function(_gentest_collect_linked_targets target followed out)
+    get_filename_component(gentest_source_dir "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../.." ABSOLUTE)
+    set(result "")
+    set(visited "${target}")
+    get_property(queue TARGET ${target} PROPERTY LINK_LIBRARIES)
+    if("INTERFACE_LINK_LIBRARIES" IN_LIST followed AND "LINK_LIBRARIES" IN_LIST followed)
+        get_property(interface_links TARGET ${target} PROPERTY INTERFACE_LINK_LIBRARIES)
+        list(APPEND queue ${interface_links})
+    endif()
+
+    while(NOT "${queue}" STREQUAL "")
+        list(POP_FRONT queue library)
+        if(NOT TARGET "${library}")
+            continue()
+        endif()
+        get_target_property(aliased "${library}" ALIASED_TARGET)
+        if(aliased)
+            set(library "${aliased}")
+        endif()
+        if(library IN_LIST visited)
+            continue()
+        endif()
+        list(APPEND visited "${library}")
+
+        # An in-tree gentest runtime generates no headers for tests to include.
+        # Waiting for it would only delay codegen.
+        get_target_property(library_source_dir "${library}" SOURCE_DIR)
+        if(library_source_dir STREQUAL gentest_source_dir)
+            continue()
+        endif()
+
+        list(APPEND result "${library}")
+        foreach(property IN LISTS followed)
+            get_property(links TARGET "${library}" PROPERTY ${property})
+            list(APPEND queue ${links})
+        endforeach()
+    endwhile()
+    set(${out} "${result}" PARENT_SCOPE)
+endfunction()
+
+# A linked target may generate a header that the tests include. The codegen
+# command belongs to both <target> and its codegen target, and CMake orders such
+# a command only after dependencies they have in common; <target> alone linking
+# the producer is not enough. This adds build order, not a rerun on each relink.
+function(_gentest_order_codegen_after_linked_targets target)
+    get_target_property(codegen_target ${target} GENTEST_CODEGEN_DEP_TARGET)
+    get_target_property(type ${target} TYPE)
+    _gentest_collect_linked_targets(${target} INTERFACE_LINK_LIBRARIES libraries)
+    foreach(library IN LISTS libraries)
+        get_target_property(imported "${library}" IMPORTED)
+        if(imported)
+            continue()
+        endif()
+
+        # CMake lets static libraries link each other in a cycle, but rejects
+        # a cycle that passes through the codegen target.
+        if(type STREQUAL "STATIC_LIBRARY")
+            _gentest_collect_linked_targets("${library}" "LINK_LIBRARIES;INTERFACE_LINK_LIBRARIES" reached)
+            if(target IN_LIST reached)
+                continue()
+            endif()
+        endif()
+        add_dependencies(${codegen_target} "${library}")
+    endforeach()
+endfunction()
+
+# List the files on <target> that codegen would scan, as absolute paths.
+function(_gentest_collect_target_scan_files target file_set out)
+    if(file_set)
+        get_property(entries TARGET ${target} PROPERTY CXX_MODULE_SET_${file_set})
+    else()
+        get_property(entries TARGET ${target} PROPERTY SOURCES)
+        get_property(header_sets TARGET ${target} PROPERTY HEADER_SETS)
+        foreach(header_set IN LISTS header_sets)
+            get_property(headers TARGET ${target} PROPERTY HEADER_SET_${header_set})
+            list(APPEND entries ${headers})
+        endforeach()
+    endif()
+
+    get_target_property(source_dir ${target} SOURCE_DIR)
+    set(files "")
+    foreach(entry IN LISTS entries)
+        if("${entry}" MATCHES "\\$<")
+            continue()
+        endif()
+        cmake_path(ABSOLUTE_PATH entry BASE_DIRECTORY "${source_dir}" NORMALIZE)
+
+        # Skip generated files, which other tools may append at any time.
+        get_source_file_property(generated "${entry}" TARGET_DIRECTORY ${target} GENERATED)
+        get_source_file_property(language "${entry}" TARGET_DIRECTORY ${target} LANGUAGE)
+        if(generated OR (language AND NOT language STREQUAL "CXX"))
+            continue()
+        endif()
+        if(language OR entry MATCHES "[.]([hH]|hh|hpp|hxx|inl|ipp|tpp|C|cc|cpp|cxx|c[+][+]|cppm|ccm|cxxm|ixx|mxx)$")
+            list(APPEND files "${entry}")
+        endif()
+    endforeach()
+    set(${out} "${files}" PARENT_SCOPE)
+endfunction()
+
+# Sources and links can be added to a target until the whole project is
+# configured, so these steps run after the top-level CMakeLists.txt.
+function(_gentest_finalize_codegen target scans_target_files file_set)
+    _gentest_order_codegen_after_linked_targets(${target})
+    if(NOT scans_target_files)
+        return()
+    endif()
+
+    get_property(scanned TARGET ${target} PROPERTY GENTEST_CODEGEN_SCAN_FILES)
+    _gentest_collect_target_scan_files(${target} "${file_set}" late_files)
+    list(REMOVE_ITEM late_files ${scanned})
+    if(late_files)
+        list(REMOVE_DUPLICATES late_files)
+        list(JOIN late_files "\n  " late_files)
+        set(advice "Add them before gentest_attach_codegen().")
+        if(NOT file_set)
+            string(APPEND advice " To scan only some files, pass those to SOURCES.")
+        endif()
+        message(WARNING
+            "gentest_attach_codegen(${target}): these files were added to the target after the call, so their tests are not registered:\n"
+            "  ${late_files}\n"
+            "${advice}")
+    endif()
+endfunction()
+
 function(gentest_attach_codegen target)
     foreach(_gentest_removed_arg IN LISTS ARGN)
         if(_gentest_removed_arg STREQUAL "OUTPUT")
@@ -1733,7 +1879,7 @@ function(gentest_attach_codegen target)
         endif()
     endforeach()
 
-    set(options STRICT_FIXTURE QUIET_CLANG MODULE_REGISTRATION)
+    set(options STRICT_FIXTURE QUIET_CLANG MODULE_REGISTRATION LINKED_WHOLE_ARCHIVE)
     set(one_value_args OUTPUT_DIR ENTRY FILE_SET MOCK_BACKEND MOCK_AGGREGATE_MODULE_NAME MOCK_AGGREGATE_MODULE_OUTPUT)
     set(multi_value_args SOURCES CLANG_ARGS DEPENDS MOCK_INCLUDE_ROOTS)
     cmake_parse_arguments(GENTEST "${options}" "${one_value_args}" "${multi_value_args}" ${ARGN})
@@ -1747,6 +1893,16 @@ function(gentest_attach_codegen target)
     get_target_property(_gentest_attach_discovers_mocks ${target} GENTEST_EXPLICIT_MOCK_TARGET)
     if(NOT _gentest_attach_discovers_mocks OR _gentest_attach_discovers_mocks MATCHES "-NOTFOUND$")
         set(_gentest_attach_discovers_mocks FALSE)
+    endif()
+
+    # Nothing refers to the generated registration objects by name, so a linker
+    # leaves them in the archive.
+    get_target_property(_gentest_target_type ${target} TYPE)
+    if(_gentest_target_type STREQUAL "STATIC_LIBRARY" AND NOT _gentest_attach_discovers_mocks AND NOT GENTEST_LINKED_WHOLE_ARCHIVE)
+        message(WARNING
+            "gentest_attach_codegen(${target}): the linker drops tests registered in a static library unless every "
+            "executable links the whole archive. Make ${target} an OBJECT library, or link it with "
+            "\"$<LINK_LIBRARY:WHOLE_ARCHIVE,${target}>\" and pass LINKED_WHOLE_ARCHIVE to this call.")
     endif()
 
     if(GENTEST_MODULE_REGISTRATION)
@@ -2006,4 +2162,16 @@ function(gentest_attach_codegen target)
     if(_gentest_codegen_target)
         add_dependencies(${target} ${_gentest_codegen_target})
     endif()
+
+    # Remember which files were on the target, to notice those added later. An
+    # explicit SOURCES list may leave out files on purpose.
+    set(_gentest_scans_target_files TRUE)
+    if(GENTEST_SOURCES)
+        set(_gentest_scans_target_files FALSE)
+    else()
+        _gentest_collect_target_scan_files(${target} "${GENTEST_FILE_SET}" _gentest_scan_files)
+        set_property(TARGET ${target} PROPERTY GENTEST_CODEGEN_SCAN_FILES "${_gentest_scan_files}")
+    endif()
+    cmake_language(EVAL CODE "cmake_language(DEFER DIRECTORY [[${CMAKE_SOURCE_DIR}]]
+        CALL _gentest_finalize_codegen [[${target}]] ${_gentest_scans_target_files} [[${GENTEST_FILE_SET}]])")
 endfunction()

@@ -430,7 +430,7 @@ if(_gentest_linked_codegen_whole_archive)
     add_library(gentest_linked_codegen_lib STATIC linked_codegen/lib_cases.cpp linked_codegen/lib_cases.hpp)
     target_link_libraries(gentest_linked_codegen_lib PUBLIC gentest::gentest)
     target_compile_features(gentest_linked_codegen_lib PUBLIC cxx_std_20)
-    gentest_attach_codegen(gentest_linked_codegen_lib)
+    gentest_attach_codegen(gentest_linked_codegen_lib LINKED_WHOLE_ARCHIVE)
 
     add_executable(gentest_linked_codegen_tests linked_codegen/exe_cases.cpp linked_codegen/exe_cases.hpp)
     target_link_libraries(gentest_linked_codegen_tests
@@ -868,6 +868,13 @@ _gentest_add_cmake_helper_test(
     ${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckCodegenNestedIncrementalDependencies.cmake
     cmake)
 set_property(TEST gentest_codegen_nested_incremental_dependencies APPEND PROPERTY LABELS "codegen")
+
+_gentest_add_cmake_helper_test(
+    gentest_codegen_target_inputs
+    ${PROJECT_SOURCE_DIR}/tests/cmake/codegen_target_inputs
+    ${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckCodegenTargetInputs.cmake
+    cmake)
+set_property(TEST gentest_codegen_target_inputs APPEND PROPERTY LABELS "codegen")
 
 set(_gentest_fixture_build_config "")
 if(CMAKE_CONFIGURATION_TYPES)
