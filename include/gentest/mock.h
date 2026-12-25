@@ -133,6 +133,11 @@ template <auto Lhs, auto Rhs> consteval bool same_method() {
     return is_same_constant<Lhs, Rhs> ||
            (std::is_same_v<decltype(Lhs), decltype(Rhs)> && method_constant_text<Lhs>() == method_constant_text<Rhs>());
 #else
+    // GCC treats two pointers to a function with a default argument as
+    // different constants.
+    if constexpr (std::is_pointer_v<decltype(Lhs)> && std::is_same_v<decltype(Lhs), decltype(Rhs)>) {
+        return Lhs == Rhs;
+    }
     return is_same_constant<Lhs, Rhs>;
 #endif
 }

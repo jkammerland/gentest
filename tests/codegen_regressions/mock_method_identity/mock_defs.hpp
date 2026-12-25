@@ -12,4 +12,5 @@ using ReadWriterMock       = gentest::mock<fixture::ReadWriter>;
 using FactoryMock          = gentest::mock<fixture::Factory>;
 using LoggerMock           = gentest::mock<fixture::Logger>;
 using FrontDoorMock        = gentest::mock<fixture::FrontDoor>;
+using BellMock             = gentest::mock<fixture::Bell>;
 } // namespace fixture::mocks

@@ -122,4 +122,8 @@ class FrontDoor : public Door {
     template <class T> int lock(T) { return 3; }
 };
 
+struct Bell {
+    static int ring(int times = 1) { return times; }
+};
+
 } // namespace fixture

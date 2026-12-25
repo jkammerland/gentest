@@ -125,6 +125,10 @@ void base_pointer_names_override() {
     gentest::expect_eq(mock_door.lock<int &>(value), 13, "member template instantiated with a reference");
     gentest::expect_eq(door.close(), 2, "final method runs the original");
     gentest::expect_eq(mock_door.knock(), 7, "inherited non-virtual method runs the original");
+
+    gentest::mock<Bell> mock_bell;
+    EXPECT_CALL(mock_bell, ring).times(1).with(1).returns(14);
+    gentest::expect_eq(mock_bell.ring(), 14, "static method with a default argument");
 }
 
 // The mock does not intercept these methods, so an expectation on one of them
