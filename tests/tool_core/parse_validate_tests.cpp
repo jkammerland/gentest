@@ -8,6 +8,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 using gentest::codegen::FixtureLifetime;
@@ -782,9 +783,112 @@ int main() {
                  "expression splitting preserves ordinary and raw string literals");
     }
 
+    // Commas split arguments only outside brackets, literals and template
+    // argument lists.
+    {
+        const std::vector<std::pair<std::string_view, std::vector<std::string>>> splits{
+            {"alpha, std::pair<int, long>, func('x', \"y,z\"), tail", {"alpha", "std::pair<int, long>", "func('x', \"y,z\")", "tail"}},
+            {"value < other, tail", {"value < other", "tail"}},
+            {"Map<int, Vec<Vec<int>>, Less>, tail", {"Map<int, Vec<Vec<int>>, Less>", "tail"}},
+            {"Map<Vec<Vec<int> >, int>{}, 2", {"Map<Vec<Vec<int> >, int>{}", "2"}},
+            {"std::less<>, std::map<int, long, std::less<>>, tail", {"std::less<>", "std::map<int, long, std::less<>>", "tail"}},
+            {"std::array<Vec3<float>, 2>, std::pair<Vec2<int, int>, int>",
+             {"std::array<Vec3<float>, 2>", "std::pair<Vec2<int, int>, int>"}},
+            {"Pick<(1 > 0), int>, Bits<1 << 2, int>, Less<3 < 4, int>", {"Pick<(1 > 0), int>", "Bits<1 << 2, int>", "Less<3 < 4, int>"}},
+            {"Text<\"a>,b\", 1>, Member<&Type::field, 2>, Not<!flag, 3>",
+             {"Text<\"a>,b\", 1>", "Member<&Type::field, 2>", "Not<!flag, 3>"}},
+            {R"lit(Raw<R"x(>",)x", 1>, Tag<'>', 2>, Tag<u8'x', 3>)lit", {R"lit(Raw<R"x(>",)x", 1>)lit", "Tag<'>', 2>", "Tag<u8'x', 3>"}},
+            {"Type<decltype(p->x), int>, p->x, q->y", {"Type<decltype(p->x), int>", "p->x", "q->y"}},
+            {"3 < x, y > (z)", {"3 < x", "y > (z)"}},
+            {"1'000 < x, u'x', 0x1F'FF", {"1'000 < x", "u'x'", "0x1F'FF"}},
+            {"(lo < hi), hi > (lo)", {"(lo < hi)", "hi > (lo)"}},
+            {"Wrap<const T, int> const, Wrap<int, T> volatile, Thing<int, T> named{1, 2}",
+             {"Wrap<const T, int> const", "Wrap<int, T> volatile", "Thing<int, T> named{1, 2}"}},
+        };
+        for (const auto &[text, items] : splits) {
+            const auto split = gentest::codegen::split_expressions(text);
+            t.expect(split.items == items && !split.had_empty_item, "expression split: " + std::string(text));
+        }
+
+        for (const std::string_view text : {"left,,right", "left,right,", ",left,right"}) {
+            const auto split = gentest::codegen::split_expressions(text);
+            t.expect(split.items == std::vector<std::string>{"left", "right"} && split.had_empty_item, "empty item: " + std::string(text));
+        }
+    }
+
+    // Literals are read as the compiler reads them. Names never keep quotes.
+    {
+        using gentest::codegen::parse_string_literal;
+        const std::vector<std::pair<std::string_view, std::string>> literals{
+            {R"lit("a" "b")lit", "ab"},
+            {R"lit("a""b" "\x41" "1")lit", "abA1"},
+            {R"lit(R"(a\n)" "b\n")lit", "a\\nb\n"},
+            {R"lit( R"x(")")x" )lit", "\")\""},
+            {R"lit("")lit", ""},
+        };
+        for (const auto &[text, value] : literals) {
+            const auto literal = parse_string_literal(text);
+            t.expect(literal && literal->value == value && literal->supported_escapes, "string literal: " + std::string(text));
+        }
+        t.expect(parse_string_literal(R"lit("ok" "\q")lit") && !parse_string_literal(R"lit("ok" "\q")lit")->supported_escapes,
+                 "an unknown escape is reported");
+
+        const std::vector<std::string_view> expressions{
+            "",
+            "name",
+            R"lit(NAME "b")lit",
+            R"lit("a" NAME)lit",
+            R"lit("a" + "b")lit",
+            R"lit(L"a")lit",
+            R"lit(u8R"(a)")lit",
+            R"lit("a"sv)lit",
+            R"lit("a" 'b')lit",
+            R"lit("a\")lit",
+            R"lit("a)lit",
+            R"lit(R"x(a)")lit",
+        };
+        for (const auto text : expressions) {
+            t.expect(!parse_string_literal(text), "not a string literal: " + std::string(text));
+        }
+
+        std::vector<std::string> diags;
+        const auto               summary = validate_attributes(
+            parse_attribute_list(
+                R"attrs(test("long " "name"), skip(R"(raw "reason")", "b" "c"), owner("a" "b"), req("R" "1", bare), tag("x" "y"),
+                                         template(Text, "a" "b", R"(c)", Fixed), parameters(s, "d" "e")))attrs"),
+            [&](const std::string &m) { diags.push_back(m); });
+        t.expect(!summary.had_error && diags.empty(), "joined and raw literals validate");
+        t.expect(summary.case_name == std::optional<std::string>{"long name"}, "test name is joined");
+        t.expect(summary.skip_reason == R"(raw "reason", bc)", "skip reasons are decoded");
+        t.expect(summary.owner == std::optional<std::string>{"ab"}, "owner is joined");
+        t.expect(summary.requirements == std::vector<std::string>{"R1", "bare"}, "requirement IDs are joined");
+        t.expect(summary.tags == std::vector<std::string>{"xy"}, "tags are joined");
+        if (summary.template_sets.size() == 1 && summary.parameter_sets.size() == 1) {
+            const auto &set = summary.template_sets.front();
+            t.expect(set.candidates == std::vector<std::string>{"ab", R"lit(R"(c)")lit", "Fixed"},
+                     "template bindings lose only plain quotes");
+            t.expect(set.literals == std::vector<std::string>{R"lit("a" "b")lit", R"lit(R"(c)")lit", ""}, "template literals are kept");
+            t.expect(summary.parameter_sets.front().values == std::vector<std::string>{R"lit("d" "e")lit"}, "parameter literals are kept");
+        } else {
+            t.expect(false, "one template and one parameter set");
+        }
+
+        for (const std::string attribute : {"test", "bench", "jitter", "req", "skip", "owner"}) {
+            for (const std::string argument : {R"lit(NAME "b")lit", R"lit(u8"b")lit", R"lit("a" + "b")lit"}) {
+                diags.clear();
+                std::string text = attribute;
+                text.append("(").append(argument).append(")");
+                const auto invalid = validate_attributes(parse_attribute_list(text), [&](const std::string &m) { diags.push_back(m); });
+                t.expect(invalid.had_error && diags.size() == 1 && diags.front().find("cannot evaluate " + argument) != std::string::npos,
+                         "rejected: " + text);
+            }
+        }
+    }
+
     // Row IDs are decoded independently of the C++ values passed to a case.
     {
-        const auto attrs = parse_attribute_list(R"attrs(test, parameter_rows((s, n), ("empty, input", "", 7), ("\u03BB", "a,b", 9)))attrs");
+        const auto attrs =
+            parse_attribute_list(R"attrs(test, parameter_rows((s, n), ("empty, " R"(input)", "", 7), ("\u03BB", "a,b", 9)))attrs");
         std::vector<std::string> diags;
         const auto               summary = validate_attributes(attrs, [&](const std::string &m) { diags.push_back(m); });
         t.expect(!summary.had_error && diags.empty(), "named rows validate");
@@ -1055,8 +1159,9 @@ int main() {
             t.expect(attrs[0].name == "test", "raw string regression: first attribute name");
             t.expect(attrs[0].arguments.size() == 1, "raw string regression: test argument count");
             if (attrs[0].arguments.size() == 1) {
-                t.expect(attrs[0].arguments[0] == R"outer(R"tag(suite)raw)tag")outer",
+                t.expect(attrs[0].argument_tokens[0] == R"outer(R"tag(suite)raw)tag")outer",
                          "raw string regression: raw string literal preserved");
+                t.expect(attrs[0].arguments[0] == "suite)raw", "raw string regression: raw string value decoded");
             }
         }
     }

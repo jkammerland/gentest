@@ -2,10 +2,15 @@
 
 #include "gentest/attributes.h"
 
+#include <cstddef>
+#include <functional>
+#include <map>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
+#include <vector>
 
 #if 0
 The users' guide explains why prose in skipped text must not hide the cases below.
@@ -75,6 +80,33 @@ struct Members {
 
 [[using gentest: test("values/escapes"), parameters(text, "a\x41", "nul\0x")]]
 void escapes(std::string_view text);
+
+[[using gentest: test("values/raw_wide"), parameters(text, R"(a\n)",
+                                                     "a"
+                                                     "\\n")]]
+void raw_wide(std::wstring_view text);
+
+template <std::size_t N> struct FixedText {
+    char value[N]{};
+
+    consteval FixedText(const char (&text)[N]) {
+        for (std::size_t i = 0; i < N; ++i) {
+            value[i] = text[i];
+        }
+    }
+};
+
+template <FixedText Text>
+[[using gentest: test("values/fixed_text"), template(Text, "abc")]]
+void fixed_text() {
+    static_assert(std::string_view{Text.value} == "abc");
+}
+
+template <typename T>
+[[using gentest: test("values/nested_template"), template(T, std::map<int, std::vector<std::vector<int>>, std::less<>>)]]
+void nested_template() {
+    static_assert(std::is_same_v<T, std::map<int, std::vector<std::vector<int>>, std::less<>>>);
+}
 
 [[using gentest: test("values/zero_suffix"), range(value, 0u, 1ULL, 2u)]]
 void zero_suffix(unsigned value);

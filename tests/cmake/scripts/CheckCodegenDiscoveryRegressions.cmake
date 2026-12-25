@@ -395,6 +395,35 @@ namespace esc {
     [=[esc::wide(L"w\x41")]=] [=[esc::chr('\n')]=] [=[esc::chr('a')]=]
     [=[esc::expr(std::pair<int, int>{1, 2})]=] [=["esc/nameA\ttab"]=])
   _gentest_cdr_expect_not_registered("string literal parameters" [=["ax41"]=] [=["nul0x"]=])
+
+  # Names, labels and values accept the literal forms C++ does.
+  _gentest_cdr_scan(joined CODEGEN_ARGS --quiet-clang CONTENT [=[
+#pragma once
+#include <cstddef>
+#include <string_view>
+namespace lit {
+[[using gentest: test("a long "
+                      "name"), skip(R"(needs "hardware")"), owner("team " "a"), req("REQ-" "1")]] inline void joined() {}
+[[using gentest: test("wide"), parameters(s, R"(raw\n)", "one " "two")]] inline void wide(std::wstring_view s) { (void)s; }
+template <std::size_t N> struct Fixed {
+    char text[N]{};
+    consteval Fixed(const char (&source)[N]) { for (std::size_t i = 0; i < N; ++i) text[i] = source[i]; }
+};
+template <Fixed Text, int Number>
+[[using gentest: test("fixed"), template(Text, "abc", Fixed("def")), template(Number, "3")]] void fixed() {}
+} // namespace lit
+]=])
+  _gentest_cdr_expect_success("joined literals")
+  _gentest_cdr_expect_registered("joined literals"
+    [=["lit/a long name"]=] [=["needs \"hardware\""]=] [=["team a"]=] [=["REQ-1"]=]
+    [=[lit::wide(LR"(raw\n)")]=] [=[lit::wide(L"one " "two")]=] [=[lit::fixed<"abc", 3>()]=] [=[lit::fixed<Fixed("def"), 3>()]=])
+
+  _gentest_cdr_scan(not_a_literal CODEGEN_ARGS --quiet-clang CONTENT [=[
+#pragma once
+#define PREFIX "a/"
+[[using gentest: test(PREFIX "name")]] inline void named() {}
+]=])
+  _gentest_cdr_expect_failure("macro in a test name" "'test' cannot evaluate PREFIX \"name\"")
 elseif(SCENARIO STREQUAL "template_fixture_bindings")
   # A fixture parameter typed by a bound template parameter is instantiated
   # with the bound type; unbound template parameters are diagnosed.
@@ -506,6 +535,34 @@ struct Fixture {
   _gentest_cdr_expect_registered("member template arguments"
     ".template typed<std::string>()" ".template typed<std::pair<std::string, int>>()" ".operator<(7)")
   _gentest_cdr_expect_not_registered("member template arguments" ".template string>" ".template pair<")
+elseif(SCENARIO STREQUAL "argument_splitting")
+  # Commas inside template argument lists do not separate attribute arguments.
+  _gentest_cdr_scan(templates CODEGEN_ARGS --quiet-clang CONTENT [=[
+#pragma once
+#include <array>
+#include <functional>
+#include <map>
+#include <utility>
+#include <vector>
+namespace split {
+template <class T> using Vec3 = std::array<T, 3>;
+template <class T>
+[[using gentest: test("types"), template(T, std::map<int, std::vector<std::vector<int>>, std::less<>>, std::pair<Vec3<float>, int>)]]
+void types() { (void)T{}; }
+template <class... Ts>
+[[using gentest: test("pack"), template(Ts, (std::less<>, std::map<int, std::vector<std::vector<int>>>, char))]]
+void pack() { static_assert(sizeof...(Ts) == 3); }
+[[using gentest: test("rows"), parameters_pack((v, n), (std::pair<Vec3<int>, std::vector<std::vector<int>>>{}, 2))]]
+inline void rows(std::pair<Vec3<int>, std::vector<std::vector<int>>> v, int n) { (void)v; (void)n; }
+[[using gentest: test("compare"), parameters_pack((less, greater), (1 < 2, 4 > (3)))]]
+inline void compare(bool less, bool greater) { (void)less; (void)greater; }
+} // namespace split
+]=])
+  _gentest_cdr_expect_success("argument splitting")
+  _gentest_cdr_expect_registered("argument splitting"
+    "split::types<std::map<int, std::vector<std::vector<int>>, std::less<>>>()" "split::types<std::pair<Vec3<float>, int>>()"
+    "split::pack<std::less<>, std::map<int, std::vector<std::vector<int>>>, char>()"
+    "split::rows(std::pair<Vec3<int>, std::vector<std::vector<int>>>{}, 2)" "split::compare(1 < 2, 4 > (3))")
 elseif(SCENARIO STREQUAL "death_parameter_transfer")
   _gentest_cdr_scan(access CONTENT [=[
 #pragma once

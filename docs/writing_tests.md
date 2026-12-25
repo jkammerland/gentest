@@ -134,6 +134,10 @@ Keep the attribute next to the declaration. If you use `#if`, put the
 attribute and the declaration inside the same conditional block. A directive
 between them can silently leave the case out of the test list.
 
+Write names, tags, owners, requirement IDs and skip reasons as string literals.
+Adjacent literals are joined, and `R"(...)"` works too. Prefixes such as `u8` and
+expressions around a literal are errors.
+
 ## Names
 
 By default, gentest joins the enclosing namespaces and the function name
@@ -189,7 +193,7 @@ inline void read() {}
 
 Use `tag("integration", "gpu")` for labels chosen by your project. Tags are
 available before execution for selection and CTest discovery. Each argument
-must be a nonempty ordinary or raw string literal without NUL characters.
+must be a nonempty string literal without NUL characters.
 Ordinary literals support C++20 escape sequences; raw literals preserve their text.
 You may repeat `tag(...)`; duplicate labels are combined ignoring ASCII case,
 retaining the first spelling. Labels such as

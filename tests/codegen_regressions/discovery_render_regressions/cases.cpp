@@ -33,6 +33,8 @@ void escapes(std::string_view text) {
     EXPECT_TRUE(text == "aA" || text == "nul");
 }
 
+void raw_wide(std::wstring_view text) { EXPECT_TRUE(text == L"a\\n"); }
+
 void zero_suffix(unsigned value) { EXPECT_TRUE(value <= 2u); }
 
 void char_range(char value) { EXPECT_TRUE(value >= 8 && value <= 11); }

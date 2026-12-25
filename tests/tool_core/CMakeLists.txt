@@ -81,7 +81,8 @@ add_test(NAME gentest_core_render
 
 if(TARGET gentest_codegen_support)
     add_executable(gentest_core_discovery_utils_tests
-        discovery_utils_tests.cpp)
+        discovery_utils_tests.cpp
+        ${_gentest_tool_core_src_dir}/parse_core.cpp)
 
     target_compile_features(gentest_core_discovery_utils_tests PRIVATE cxx_std_20)
     target_include_directories(gentest_core_discovery_utils_tests PRIVATE ${_gentest_tool_core_src_dir})

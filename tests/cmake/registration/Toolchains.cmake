@@ -12,6 +12,7 @@ foreach(_gentest_cdr_scenario IN ITEMS
         template_fixture_bindings
         display_name_uniqueness
         member_template_arguments
+        argument_splitting
         discarded_results
         death_parameter_transfer
         additive_include_boundary
