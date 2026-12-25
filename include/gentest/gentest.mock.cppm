@@ -21,10 +21,10 @@ using ::gentest::detail::record_failure;
 
 namespace mocking {
 using ::gentest::detail::mocking::DeclaredMethod;
-using ::gentest::detail::mocking::InheritedMethods;
 using ::gentest::detail::mocking::declval;
 using ::gentest::detail::mocking::ExpectationHandle;
 using ::gentest::detail::mocking::ExpectationPusher;
+using ::gentest::detail::mocking::InheritedMethods;
 using ::gentest::detail::mocking::InstanceState;
 using ::gentest::detail::mocking::is_function_pointer;
 using ::gentest::detail::mocking::is_member_of;

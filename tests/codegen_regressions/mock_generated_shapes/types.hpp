@@ -345,8 +345,8 @@ struct Marker : Point {
     const int *slot;
     int Point::*axis;
 };
-inline int   slots[3] = {};
-inline int   spare    = 0;
+inline int slots[3] = {};
+inline int spare    = 0;
 // MSVC does not accept the address of an array element in a class value that is
 // a template argument.
 #if defined(_MSC_VER)
