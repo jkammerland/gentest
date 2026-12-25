@@ -281,6 +281,14 @@ void class_template_members() {
     gentest::expect_eq(mock_entry.value(), 6L, "member class of a class template");
 }
 
+void names_of_generated_members() {
+    gentest::mock<Shadow> mock_shadow;
+    EXPECT_CALL(mock_shadow, level).times(1).returns(1);
+    EXPECT_CALL(mock_shadow, tag<int>).times(1).returns(2);
+    gentest::expect_eq(mock_shadow.level(Shadow::detail::High, {}), 1, "virtual method");
+    gentest::expect_eq(mock_shadow.tag(1, {}), 2, "member template");
+}
+
 void template_argument_values() {
     gentest::mock<TextTopic> mock_topic;
     EXPECT_CALL(mock_topic, publish).times(1).returns(1);

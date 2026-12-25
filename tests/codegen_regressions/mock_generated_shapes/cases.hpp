@@ -40,6 +40,9 @@ void dependent_return_types();
 [[using gentest: test("mock_generated_shapes/class_template_members")]]
 void class_template_members();
 
+[[using gentest: test("mock_generated_shapes/names_of_generated_members")]]
+void names_of_generated_members();
+
 [[using gentest: test("mock_generated_shapes/template_argument_values")]]
 void template_argument_values();
 

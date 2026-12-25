@@ -21,6 +21,7 @@ using DefaultsMock   = gentest::mock<fixture::Defaults>;
 using CalculatorMock = gentest::mock<fixture::Calculator>;
 using PoolMock       = gentest::mock<fixture::Pool<int>>;
 using EntryMock      = gentest::mock<fixture::Pool<long>::Entry>;
+using ShadowMock     = gentest::mock<fixture::Shadow>;
 using TopicMock      = gentest::mock<fixture::TextTopic>;
 using ProbeMock      = gentest::mock<fixture::ValueProbe>;
 } // namespace fixture::mocks

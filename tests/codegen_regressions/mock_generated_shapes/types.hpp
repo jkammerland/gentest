@@ -275,6 +275,16 @@ template <class T> struct Pool {
     };
 };
 
+// Nested names that the generated class also uses.
+struct Shadow {
+    enum class detail { Low, High };
+    struct gentest {};
+    struct Target {};
+    virtual ~Shadow()                            = default;
+    virtual int            level(detail, Target) = 0;
+    template <class T> int tag(T, gentest) { return 1; }
+};
+
 // Values of class-type template parameters.
 template <std::size_t Size> struct FixedString {
     // NOLINTNEXTLINE(google-explicit-constructor): converts a string literal
