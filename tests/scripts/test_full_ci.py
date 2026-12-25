@@ -235,34 +235,19 @@ class RequestTests(unittest.TestCase):
             self.assertIn("/runs/900", summary.read_text())
 
 
-class PromptAndReportTests(unittest.TestCase):
+class CommentAndReportTests(unittest.TestCase):
     def setUp(self):
         self.api = FakeGitHub()
 
-    def event(self):
-        return {"action": "synchronize", "pull_request": copy.deepcopy(self.api.prs[7])}
-
-    def test_prompt_reuses_one_bot_comment_on_all_current_events(self):
-        for action in ("opened", "synchronize", "reopened", "ready_for_review", "edited"):
-            event = self.event()
-            event.update(action=action, changes={"base": {"ref": {"from": "old"}}})
-            full_ci.prompt(self.api, event)
-        self.assertEqual(len(self.api.stored_comments), 1)
-        state = self.api.state()
-        self.assertEqual(state["comment_id"], next(iter(self.api.stored_comments)))
-        self.assertIn("/full-ci", next(iter(self.api.stored_comments.values()))["body"])
-
-    def test_stale_prompt_cannot_reset_newer_state(self):
-        self.api.prompt()
-        event = self.event()
-        self.api.prs[7]["head"]["sha"] = NEXT_HEAD
-        full_ci.prompt(self.api, event)
-        self.assertEqual(self.api.state()["head"], HEAD)
-        full_ci.prompt(self.api, self.event())
-        self.assertEqual(self.api.state()["head"], NEXT_HEAD)
-        event = self.event()
-        event["action"] = "edited"
-        self.assertEqual(full_ci.prompt(self.api, event), "No base change.")
+    def test_command_creates_one_reusable_comment_with_the_checkbox(self):
+        full_ci.request_run(self.api, self.api.command(), 900)
+        self.api.runs[900] = {"status": "completed"}
+        full_ci.request_run(self.api, self.api.command(), 901)
+        prompts = [comment for comment in self.api.stored_comments.values() if full_ci.is_bot(comment)]
+        self.assertEqual(len(prompts), 1)
+        self.assertIs(full_ci.checked(prompts[0]["body"]), False)
+        self.assertIn("/full-ci", prompts[0]["body"])
+        self.assertEqual(self.api.state()["comment_id"], prompts[0]["id"])
 
     def test_completion_updates_only_matching_pair_and_run(self):
         full_ci.request_run(self.api, self.api.command(), 900)

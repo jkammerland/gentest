@@ -77,8 +77,19 @@ def _gentest_define_copts(defines):
         "//conditions:default": ["-D{}".format(define) for define in defines],
     })
 
+def _gentest_execroot_copts():
+    # Generated mock headers include the definitions by execroot path. Bazel
+    # searches the execroot only for targets of the main repository.
+    if native.repository_name() == "@":
+        return []
+    return select({
+        "@bazel_tools//src/conditions:windows": ["/I."],
+        "//conditions:default": ["-iquote."],
+    })
+
 def _gentest_compile_copts(defines = [], clang_args = []):
-    return ["-DFMT_HEADER_ONLY"] + _gentest_language_copts + _gentest_define_copts(defines) + list(clang_args)
+    return (["-DFMT_HEADER_ONLY"] + _gentest_language_copts + _gentest_execroot_copts() +
+            _gentest_define_copts(defines) + list(clang_args))
 
 def _gentest_module_compile_copts(defines = [], clang_args = []):
     return _gentest_compile_copts(defines, clang_args) + ["-fmodules-embed-all-files"]
@@ -103,8 +114,9 @@ def _gentest_driver_args(
     args.extend(["-iquote{}".format(include_dir) for include_dir in extra_quote_include_dirs])
     args.extend(["-isystem{}".format(include_dir) for include_dir in extra_system_include_dirs])
     args.extend(["-F{}".format(include_dir) for include_dir in extra_framework_dirs])
-    args.extend(clang_args)
-    return _gentest_unique(args)
+
+    # Options in clang_args can span two arguments, such as -include <file>.
+    return _gentest_unique(args) + list(clang_args)
 
 def _gentest_exec_tools(ctx):
     if ctx.attr.codegen_host_clang:
@@ -385,6 +397,14 @@ def _gentest_header_codegen_impl(ctx):
     public_header = ctx.actions.declare_file("{}/{}".format(out_dir, ctx.attr.public_header))
     header_inputs = [ctx.file.defs] + ctx.files.support_hdrs
 
+    # Search the owning repository's source and output roots, as C++ rules do.
+    # support_hdrs come without the CcInfo that would name these roots.
+    repository_root = ctx.label.workspace_root
+    quote_include_dirs = _gentest_unique(codegen_support.quote_include_dirs + [
+        repository_root or ".",
+        "/".join([path for path in [ctx.bin_dir.path, repository_root] if path]),
+    ])
+
     args = ctx.actions.args()
     # Bazel executes a spawn from its declared execroot. This is not the host
     # checkout cwd: it makes generated source references portable execroot
@@ -405,7 +425,7 @@ def _gentest_header_codegen_impl(ctx):
         ctx.attr.defines + codegen_support.defines,
         _gentest_exec_driver_args(exec_tools) + ["-include", "gentest/mock.h"] + ctx.attr.clang_args,
         codegen_support.include_dirs + public_include_roots + [ctx.file.defs.dirname],
-        codegen_support.quote_include_dirs,
+        quote_include_dirs,
         codegen_support.system_include_dirs,
         codegen_support.framework_include_dirs,
     ))
@@ -441,7 +461,7 @@ def _gentest_header_codegen_impl(ctx):
             # explicit lookup root while keeping every consumed header in the
             # action input closure.
             include_dirs = _gentest_unique(codegen_support.include_dirs + public_include_roots + [".", anchor_cpp.dirname]),
-            quote_include_dirs = codegen_support.quote_include_dirs,
+            quote_include_dirs = quote_include_dirs,
             system_include_dirs = codegen_support.system_include_dirs,
             framework_include_dirs = codegen_support.framework_include_dirs,
             # Direct mock defines are private implementation details: the

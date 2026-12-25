@@ -494,6 +494,20 @@ function(gentest_clang_major_version out_var compiler_path)
   endif()
 endfunction()
 
+# gentest_codegen parses with the libclang it links, which can be another major
+# than the clang++ on PATH.
+function(gentest_codegen_clang_major_version out_var codegen_path)
+  execute_process(
+    COMMAND "${codegen_path}" --version
+    RESULT_VARIABLE _version_rc
+    OUTPUT_VARIABLE _version_output
+    ERROR_VARIABLE _version_error)
+  if(NOT _version_rc EQUAL 0 OR NOT _version_output MATCHES "LLVM version ([0-9]+)")
+    message(FATAL_ERROR "Cannot determine the LLVM version of '${codegen_path}'.\n${_version_output}${_version_error}")
+  endif()
+  set(${out_var} "${CMAKE_MATCH_1}" PARENT_SCOPE)
+endfunction()
+
 function(gentest_probe_cxx_compiler_macros out_is_gnu out_is_clang out_gnu_major compiler_path)
   set(${out_is_gnu} FALSE PARENT_SCOPE)
   set(${out_is_clang} FALSE PARENT_SCOPE)

@@ -335,6 +335,9 @@ function(gentest_add_mocks target)
     set(one_value_args OUTPUT_DIR MODULE_NAME HEADER_NAME BACKEND)
     set(multi_value_args DEFS BASE_DIRS CLANG_ARGS DEPENDS LINK_LIBRARIES)
     cmake_parse_arguments(GENTEST "${options}" "${one_value_args}" "${multi_value_args}" ${ARGN})
+    if(GENTEST_UNPARSED_ARGUMENTS)
+        message(WARNING "gentest_add_mocks(${target}): ignoring unknown arguments: ${GENTEST_UNPARSED_ARGUMENTS}")
+    endif()
 
     if(TARGET ${target})
         message(FATAL_ERROR "gentest_add_mocks(${target}): target already exists")
@@ -558,6 +561,10 @@ function(gentest_add_mocks target)
         list(APPEND _gentest_codegen_sources "${_gentest_header_wrapper}")
     endif()
 
+    # The hash at the end of the target ID is unique. The rest repeats the
+    # target name, where adjacent punctuation becomes a reserved "__".
+    string(REGEX MATCH "[^_]+$" _gentest_target_hash "${_gentest_target_id}")
+    set(_gentest_anchor_name "explicit_mock_anchor_${_gentest_target_hash}")
     set(_gentest_anchor_cpp "${_gentest_output_dir}/${_gentest_target_id}_anchor.cpp")
     if(NOT _gentest_uses_third_party_mock_backend)
         set(_gentest_anchor_content
@@ -565,7 +572,7 @@ function(gentest_add_mocks target)
 // Do not edit manually.\n\
 \n\
 namespace gentest::detail {\n\
-int ${_gentest_target_id}_explicit_mock_anchor = 0;\n\
+int ${_gentest_anchor_name} = 0;\n\
 } // namespace gentest::detail\n")
     else()
         set(_gentest_anchor_content
@@ -573,7 +580,7 @@ int ${_gentest_target_id}_explicit_mock_anchor = 0;\n\
 // Do not edit manually.\n\
 \n\
 namespace {\n\
-[[maybe_unused]] int ${_gentest_target_id}_explicit_mock_anchor = 0;\n\
+[[maybe_unused]] int ${_gentest_anchor_name} = 0;\n\
 }\n")
     endif()
     if(CMAKE_CONFIGURATION_TYPES)
@@ -649,25 +656,6 @@ namespace {\n\
         MOCK_INCLUDE_ROOTS
             ${_gentest_defs_base_dirs}
             "$<TARGET_PROPERTY:${target},INTERFACE_INCLUDE_DIRECTORIES>")
-
-    # DEFS may include headers that a LINK_LIBRARIES target generates when it
-    # builds. The codegen command belongs to both the mock library and its
-    # codegen target, and CMake orders such a command only after dependencies
-    # those targets have in common; the library alone linking LINK_LIBRARIES is
-    # not enough. This adds build order only, not a rerun on every relink.
-    get_target_property(_gentest_mock_codegen_dep_target ${target} GENTEST_CODEGEN_DEP_TARGET)
-    if(_gentest_mock_codegen_dep_target)
-        foreach(_gentest_link_library IN LISTS GENTEST_LINK_LIBRARIES)
-            if("${_gentest_link_library}" MATCHES "\\$<" OR NOT TARGET "${_gentest_link_library}")
-                continue()
-            endif()
-            get_target_property(_gentest_link_library_aliased "${_gentest_link_library}" ALIASED_TARGET)
-            if(_gentest_link_library_aliased)
-                set(_gentest_link_library "${_gentest_link_library_aliased}")
-            endif()
-            add_dependencies(${_gentest_mock_codegen_dep_target} "${_gentest_link_library}")
-        endforeach()
-    endif()
 
     set(_gentest_mock_registry "${_gentest_output_dir}/${_gentest_target_id}_mock_registry.hpp")
     set(_gentest_mock_impl "${_gentest_output_dir}/${_gentest_target_id}_mock_impl.hpp")

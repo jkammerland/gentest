@@ -216,7 +216,7 @@ Write the mock definitions header and the test as in
 | --- | --- |
 | `name` | The `cc_library` name; list it in `mock_targets`. |
 | `defs` | Exactly one mock definitions header, as a file path in the same package. |
-| `support_hdrs` | Headers in the same package that the mock definitions include. Use `[]` if there are none. |
+| `support_hdrs` | Headers in the same package that the mock definitions include, by relative path or by path from the repository root. Use `[]` if there are none. |
 | `public_header` | Include path of the generated header, such as `api/app_mocks.hpp`. |
 | `deps` | Libraries whose headers the mock definitions header includes. Their `CcInfo` also reaches the codegen of tests that use the mocks. |
 | `defines`, `clang_args` | Used for the mock codegen and the mock library only; tests that use the mocks don't get them. |

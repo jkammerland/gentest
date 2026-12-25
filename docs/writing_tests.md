@@ -121,6 +121,43 @@ You can also call `target_precompile_headers()` on the attached target. The
 generator reads the header as text. To share one precompiled header with
 `REUSE_FROM`, build it in a target that has no attached codegen.
 
+### Generated headers
+
+Code generation waits for the targets that `my_tests` links, so a linked
+library can generate a header that your tests include. List any other
+producer in `DEPENDS`:
+
+```cmake
+add_custom_target(generate_tables COMMAND make_tables tables.hpp)
+gentest_attach_codegen(my_tests DEPENDS generate_tables)
+```
+
+A library linked through a generator expression, such as
+`$<BUILD_INTERFACE:tables>`, also belongs in `DEPENDS`.
+
+### Tests in a library
+
+Put shared tests in an object library and link it to each executable:
+
+```cmake
+add_library(parser_tests OBJECT parser_cases.cpp parser_cases.hpp)
+target_compile_features(parser_tests PUBLIC cxx_std_20)
+target_link_libraries(parser_tests PUBLIC gentest::gentest)
+gentest_attach_codegen(parser_tests)
+
+target_link_libraries(my_tests PRIVATE parser_tests)
+```
+
+The linker drops tests from a static library, because nothing refers to them
+by name. If you need one, link the whole archive and tell
+`gentest_attach_codegen()` that you do:
+
+```cmake
+gentest_attach_codegen(parser_tests LINKED_WHOLE_ARCHIVE)
+target_link_libraries(my_tests PRIVATE
+    "$<LINK_LIBRARY:WHOLE_ARCHIVE,parser_tests>")
+```
+
 ## Attribute spelling
 
 gentest attributes are standard C++ attributes in the `gentest` namespace. Write
@@ -290,6 +327,10 @@ fixture.
 Check `./my_tests --list` after rebuilding. Make sure the target lists or
 includes the header. If the header is on an `-isystem` path or in a precompiled
 header, list it in the target. Use concrete source paths in `gentest_attach_codegen()` targets.
+
+Call `gentest_attach_codegen()` after all sources and their properties are
+set, including those set in subdirectories. Sources added later are compiled
+but not scanned, and CMake prints a warning that names them.
 
 If multiple source files include the header, keep the same declaration and
 attributes in every build configuration that contributes to the executable.

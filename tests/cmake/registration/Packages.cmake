@@ -24,6 +24,9 @@ _gentest_add_cmake_helper_test(
     -DPACKAGE_NAME=${PROJECT_NAME})
 set_property(TEST gentest_package_consumer_executable_path APPEND PROPERTY LABELS "modules")
 
+_gentest_project_check(package_config_mapping CheckPackageConfigMapping cmake)
+set_property(TEST gentest_package_config_mapping APPEND PROPERTY LABELS "package")
+
 option(GENTEST_ENABLE_PACKAGE_TESTS "Enable install + find_package consumer smoke test (FetchContent)" OFF)
 if(GENTEST_ENABLE_PACKAGE_TESTS)
     if(GENTEST_BUILD_CODEGEN AND NOT CMAKE_CROSSCOMPILING AND CMAKE_VERSION VERSION_GREATER_EQUAL 4.3)

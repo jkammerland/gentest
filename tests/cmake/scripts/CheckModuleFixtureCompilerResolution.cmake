@@ -60,6 +60,13 @@ if(NOT _non_clang_major STREQUAL "")
   message(FATAL_ERROR "expected no Clang major for ccache, got '${_non_clang_major}'")
 endif()
 
+# The PATH compiler says nothing about the libclang inside gentest_codegen.
+_gentest_write_fake_compiler("${_fake_llvm_bin}" "gentest_codegen" "  LLVM version 23.1.0" _fake_codegen)
+gentest_codegen_clang_major_version(_codegen_clang_major "${_fake_codegen}")
+if(NOT _codegen_clang_major STREQUAL "23")
+  message(FATAL_ERROR "expected gentest_codegen's Clang major 23, got '${_codegen_clang_major}'")
+endif()
+
 file(CREATE_LINK "${_fake_ccache}" "${_fake_ccache_dir}/clang" SYMBOLIC)
 file(CREATE_LINK "${_fake_ccache}" "${_fake_ccache_dir}/clang++" SYMBOLIC)
 set(_fake_ccache_clang "${_fake_ccache_dir}/clang")

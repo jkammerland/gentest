@@ -71,6 +71,23 @@ function(_gentest_find_package_cmake_dir out_var prefix package_name)
   set(${out_var} "" PARENT_SCOPE)
 endfunction()
 
+# Every exported assertion requires the owning test, so the check must know its name.
+file(READ "${GENTEST_SOURCE_DIR}/include/gentest/detail/assertion_exports.h" _assertion_exports)
+file(READ "${GENTEST_SOURCE_DIR}/tools/tidy/GentestTidyModule.cpp" _tidy_module)
+string(REGEX MATCHALL "using ::gentest::(asserts::[A-Z_]+|(expect|require)(_[a-z]+)?|assert_[a-z]+|fail)"
+  _assertions "${_assertion_exports}")
+list(LENGTH _assertions _assertion_count)
+if(_assertion_count LESS 40)
+  message(FATAL_ERROR "Expected the exported assertions, but found ${_assertion_count} in assertion_exports.h")
+endif()
+foreach(_assertion IN LISTS _assertions)
+  string(REPLACE "using ::" "" _assertion "${_assertion}")
+  string(FIND "${_tidy_module}" "\"${_assertion}\"," _listed)
+  if(_listed EQUAL -1)
+    message(FATAL_ERROR "gentest-context-lease does not check ${_assertion} in worker contexts")
+  endif()
+endforeach()
+
 set(_work_dir "${BUILD_ROOT}/tidy_context_lease")
 set(_plugin_build_dir "${_work_dir}/plugin")
 set(_fixture_build_dir "${_work_dir}/fixture")
@@ -238,8 +255,12 @@ execute_process(
 set(_list_tidy_text "${_list_tidy_out}\n${_list_tidy_err}")
 string(FIND "${_list_tidy_text}" "gentest-context-lease" _loaded_check_pos)
 if(NOT _list_tidy_rc EQUAL 0 OR _loaded_check_pos EQUAL -1)
-  gentest_skip_test("tidy context lease regression: clang-tidy did not expose loaded gentest plugin checks")
-  return()
+  # On Windows, plugins need an LLVM built with LLVM_EXPORT_SYMBOLS_FOR_PLUGINS.
+  if(CMAKE_HOST_WIN32)
+    gentest_skip_test("tidy context lease regression: clang-tidy on Windows does not load check plugins")
+    return()
+  endif()
+  message(FATAL_ERROR "clang-tidy ${_clang_tidy_major} did not load the gentest plugin built for it:\n${_list_tidy_text}")
 endif()
 
 message(STATUS "Run tidy context lease negative fixture...")
@@ -257,6 +278,9 @@ execute_process(
 set(_bad_tidy_text "${_bad_tidy_out}\n${_bad_tidy_err}")
 if(_bad_tidy_rc EQUAL 0)
   message(FATAL_ERROR "Expected gentest-context-lease diagnostics for bad_cases.cpp, but clang-tidy succeeded:\n${_bad_tidy_text}")
+endif()
+if(_bad_tidy_text MATCHES "clang-diagnostic-error")
+  message(FATAL_ERROR "bad_cases.cpp does not compile:\n${_bad_tidy_text}")
 endif()
 _gentest_tidy_assert_contains("${_bad_tidy_text}" "gentest-context-lease" "negative tidy fixture")
 _gentest_tidy_assert_contains("${_bad_tidy_text}" "thread-like callback" "negative tidy fixture")
@@ -278,6 +302,12 @@ foreach(_call IN ITEMS record_property record_data)
   _gentest_tidy_assert_contains("${_bad_tidy_text}"
     "gentest::${_call} in thread-like callback cannot run in a worker context"
     "recording in a worker inside a managed coroutine")
+endforeach()
+
+foreach(_call IN ITEMS expect_that require_that asserts::EXPECT_THAT asserts::ASSERT_THAT
+    diagnostic_context setBenchmarkDuration recordTimingSamples)
+  _gentest_tidy_assert_contains("${_bad_tidy_text}"
+    "gentest::${_call} in thread-like callback cannot run in a worker context" "owner-only call in a worker")
 endforeach()
 
 message(STATUS "Run tidy context lease positive fixture...")

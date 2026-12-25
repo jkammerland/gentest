@@ -17,6 +17,7 @@
 #include <clang-tidy/ClangTidyModuleRegistry.h>
 #endif
 #include <cstdint>
+#include <llvm/ADT/DenseSet.h>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -40,6 +41,12 @@ bool qualified_name_is(const NamedDecl &decl, std::string_view expected) {
         name.insert(0, "::");
     }
     return name == expected;
+}
+
+// Operators, constructors and conversions have no identifier, and getName() asserts on them.
+bool has_identifier(const NamedDecl &decl, llvm::StringRef name) {
+    const IdentifierInfo *identifier = decl.getIdentifier();
+    return identifier && identifier->getName() == name;
 }
 
 bool decl_context_is_in_namespace(const DeclContext *context, std::string_view namespace_name) {
@@ -120,7 +127,7 @@ bool is_std_async_call(const CallExpr &call, ASTContext &context) {
     if (!callee) {
         return false;
     }
-    if (callee->getName() != "async" || !decl_context_is_in_namespace(callee->getDeclContext(), "std")) {
+    if (!has_identifier(*callee, "async") || !decl_context_is_in_namespace(callee->getDeclContext(), "std")) {
         return false;
     }
     if (call.getNumArgs() == 0 || !is_std_launch_enum(call.getArg(0)->IgnoreParenImpCasts()->getType())) {
@@ -138,8 +145,7 @@ bool is_std_thread_container_emplace(const CallExpr &call) {
     if (!method) {
         return false;
     }
-    const auto method_name = method->getName();
-    if (method_name != "emplace_back" && method_name != "push_back") {
+    if (!has_identifier(*method, "emplace_back") && !has_identifier(*method, "push_back")) {
         return false;
     }
     return type_text_mentions_std_thread(member_call->getObjectType());
@@ -153,62 +159,72 @@ bool is_thread_construct_expr(const CXXConstructExpr &construct) {
     return ctor && is_std_thread_record(ctor->getParent());
 }
 
-bool expr_is_used_in_thread_like_context(const Expr &expr, ASTContext &context) {
-    DynTypedNode current = DynTypedNode::create(expr);
-    for (int depth = 0; depth < 32; ++depth) {
-        const auto parents = context.getParents(current);
-        if (parents.empty()) {
-            return false;
-        }
-        current = *parents.begin();
+using DeclSet = llvm::DenseSet<const Decl *>;
 
-        if (const auto *construct = current.get<CXXConstructExpr>(); construct && is_thread_construct_expr(*construct)) {
-            return true;
-        }
-        if (const auto *call = current.get<CallExpr>();
-            call && (is_std_async_call(*call, context) || is_std_thread_container_emplace(*call))) {
-            return true;
-        }
-        if (current.get<FunctionDecl>() || current.get<VarDecl>() || current.get<LambdaExpr>()) {
-            return false;
-        }
-    }
-    return false;
-}
-
-class ThreadLikeCallableUseVisitor : public RecursiveASTVisitor<ThreadLikeCallableUseVisitor> {
+// Collects the functions and variables named in one expression.
+class ReferencedDeclCollector : public RecursiveASTVisitor<ReferencedDeclCollector> {
   public:
-    ThreadLikeCallableUseVisitor(const NamedDecl &target, ASTContext &context) : target_(target.getCanonicalDecl()), context_(context) {}
+    explicit ReferencedDeclCollector(DeclSet &decls) : decls_(decls) {}
 
-    // RecursiveASTVisitor dispatches to this exact method on the derived class.
-    // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method)
+    // RecursiveASTVisitor dispatches these callbacks by name.
+    // NOLINTBEGIN(bugprone-derived-method-shadowing-base-method)
     bool VisitDeclRefExpr(DeclRefExpr *expr) {
-        const auto *decl = dyn_cast_or_null<NamedDecl>(expr ? expr->getDecl() : nullptr);
-        if (!decl || decl->getCanonicalDecl() != target_) {
-            return true;
-        }
-        if (expr_is_used_in_thread_like_context(*expr, context_)) {
-            found_ = true;
-            return false;
+        decls_.insert(expr->getDecl()->getCanonicalDecl());
+        return true;
+    }
+
+    // A lambda does not run the callables that it captures or names in its body.
+    bool TraverseLambdaExpr(LambdaExpr *) { return true; }
+    // NOLINTEND(bugprone-derived-method-shadowing-base-method)
+
+  private:
+    DeclSet &decls_;
+};
+
+// Collects the callables that a translation unit passes to a thread or std::async.
+class ThreadLikeCallableCollector : public RecursiveASTVisitor<ThreadLikeCallableCollector> {
+  public:
+    ThreadLikeCallableCollector(DeclSet &callables, ASTContext &context) : callables_(callables), context_(context) {}
+
+    // RecursiveASTVisitor dispatches these callbacks by name.
+    // NOLINTBEGIN(bugprone-derived-method-shadowing-base-method)
+    bool VisitCXXConstructExpr(CXXConstructExpr *construct) {
+        if (is_thread_construct_expr(*construct)) {
+            ReferencedDeclCollector{callables_}.TraverseStmt(construct);
         }
         return true;
     }
 
-    bool found() const { return found_; }
+    bool VisitCallExpr(CallExpr *call) {
+        if (is_std_async_call(*call, context_) || is_std_thread_container_emplace(*call)) {
+            ReferencedDeclCollector{callables_}.TraverseStmt(call);
+        }
+        return true;
+    }
+    // NOLINTEND(bugprone-derived-method-shadowing-base-method)
 
   private:
-    const Decl *target_ = nullptr;
+    DeclSet    &callables_;
     ASTContext &context_;
-    bool        found_ = false;
 };
 
-bool callable_decl_is_used_in_thread_like_context(const NamedDecl &decl, ASTContext &context) {
-    ThreadLikeCallableUseVisitor visitor(decl, context);
-    visitor.TraverseDecl(context.getTranslationUnitDecl());
-    return visitor.found();
-}
+// Walks the translation unit once, however many calls ask about it.
+class ThreadLikeCallables {
+  public:
+    bool contains(const NamedDecl &decl, ASTContext &context) {
+        if (!callables_) {
+            ThreadLikeCallableCollector{callables_.emplace(), context}.TraverseDecl(context.getTranslationUnitDecl());
+        }
+        return callables_->contains(decl.getCanonicalDecl());
+    }
 
-bool is_async_execution_lambda(const LambdaExpr &lambda, ASTContext &context) {
+    void reset() { callables_.reset(); }
+
+  private:
+    std::optional<DeclSet> callables_;
+};
+
+bool is_async_execution_lambda(const LambdaExpr &lambda, ASTContext &context, ThreadLikeCallables &callables) {
     DynTypedNode current = DynTypedNode::create(lambda);
     for (int depth = 0; depth < 24; ++depth) {
         const auto parents = context.getParents(current);
@@ -225,7 +241,7 @@ bool is_async_execution_lambda(const LambdaExpr &lambda, ASTContext &context) {
             return true;
         }
         if (const auto *var = current.get<VarDecl>()) {
-            return callable_decl_is_used_in_thread_like_context(*var, context);
+            return callables.contains(*var, context);
         }
         if (current.get<FunctionDecl>()) {
             return false;
@@ -270,6 +286,9 @@ std::optional<GentestRuntimeCallAccess> gentest_runtime_call_access(const CallEx
         "gentest::record_data",
         "gentest::record_json",
         "gentest::record_cbor",
+        "gentest::recordTimingSamples",
+        "gentest::setBenchmarkDuration",
+        "gentest::diagnostic_context",
         "gentest::fail",
         "gentest::skip",
         "gentest::skip_if",
@@ -284,6 +303,7 @@ std::optional<GentestRuntimeCallAccess> gentest_runtime_call_access(const CallEx
         "gentest::expect_le",
         "gentest::expect_gt",
         "gentest::expect_ge",
+        "gentest::expect_that",
         "gentest::require",
         "gentest::require_false",
         "gentest::require_eq",
@@ -292,6 +312,7 @@ std::optional<GentestRuntimeCallAccess> gentest_runtime_call_access(const CallEx
         "gentest::require_le",
         "gentest::require_gt",
         "gentest::require_ge",
+        "gentest::require_that",
         "gentest::assert_true",
         "gentest::assert_false",
         "gentest::assert_eq",
@@ -303,6 +324,7 @@ std::optional<GentestRuntimeCallAccess> gentest_runtime_call_access(const CallEx
         "gentest::asserts::EXPECT_LE",
         "gentest::asserts::EXPECT_GT",
         "gentest::asserts::EXPECT_GE",
+        "gentest::asserts::EXPECT_THAT",
         "gentest::asserts::ASSERT_TRUE",
         "gentest::asserts::ASSERT_FALSE",
         "gentest::asserts::ASSERT_EQ",
@@ -311,6 +333,7 @@ std::optional<GentestRuntimeCallAccess> gentest_runtime_call_access(const CallEx
         "gentest::asserts::ASSERT_LE",
         "gentest::asserts::ASSERT_GT",
         "gentest::asserts::ASSERT_GE",
+        "gentest::asserts::ASSERT_THAT",
         "gentest::asserts::EXPECT_THROW",
         "gentest::asserts::EXPECT_NO_THROW",
         "gentest::asserts::ASSERT_THROW",
@@ -539,7 +562,8 @@ std::optional<RiskyExecutionContext> coroutine_execution_context(const Coroutine
     return RiskyExecutionContext{.body = &body, .kind = "coroutine body", .require_lease_after_latest_suspend = true};
 }
 
-std::optional<RiskyExecutionContext> find_risky_execution_context(const CallExpr &call, ASTContext &context) {
+std::optional<RiskyExecutionContext> find_risky_execution_context(const CallExpr &call, ASTContext &context,
+                                                                  ThreadLikeCallables &callables) {
     DynTypedNode current = DynTypedNode::create(call);
     for (int depth = 0; depth < 64; ++depth) {
         const auto parents = context.getParents(current);
@@ -548,7 +572,7 @@ std::optional<RiskyExecutionContext> find_risky_execution_context(const CallExpr
         }
         current = *parents.begin();
 
-        if (const auto *lambda = current.get<LambdaExpr>(); lambda && is_async_execution_lambda(*lambda, context)) {
+        if (const auto *lambda = current.get<LambdaExpr>(); lambda && is_async_execution_lambda(*lambda, context, callables)) {
             return RiskyExecutionContext{.body = lambda->getBody(), .kind = "thread-like callback"};
         }
         if (const auto *coroutine_body = current.get<CoroutineBodyStmt>()) {
@@ -562,7 +586,7 @@ std::optional<RiskyExecutionContext> find_risky_execution_context(const CallExpr
             if (const auto *coroutine_body = dyn_cast_or_null<CoroutineBodyStmt>(body)) {
                 return coroutine_execution_context(*coroutine_body);
             }
-            if (body && callable_decl_is_used_in_thread_like_context(*function, context)) {
+            if (body && callables.contains(*function, context)) {
                 return RiskyExecutionContext{.body = body, .kind = "thread-like callback"};
             }
             return std::nullopt;
@@ -650,6 +674,9 @@ class GentestContextLeaseCheck : public clang::tidy::ClangTidyCheck {
         Finder->addMatcher(callExpr(callee(functionDecl())).bind("gentest-runtime-call"), this);
     }
 
+    // clang-tidy can reuse a check object, and the collected declarations belong to one AST.
+    void onStartOfTranslationUnit() override { callables_.reset(); }
+
     void check(const MatchFinder::MatchResult &Result) override {
         const auto *runtime_call = Result.Nodes.getNodeAs<CallExpr>("gentest-runtime-call");
         ASTContext *context      = Result.Context;
@@ -667,7 +694,7 @@ class GentestContextLeaseCheck : public clang::tidy::ClangTidyCheck {
             return;
         }
 
-        auto risky_context = find_risky_execution_context(*runtime_call, *context);
+        auto risky_context = find_risky_execution_context(*runtime_call, *context, callables_);
         if (!risky_context || !risky_context->body) {
             return;
         }
@@ -686,6 +713,9 @@ class GentestContextLeaseCheck : public clang::tidy::ClangTidyCheck {
                        "gentest::use_context() alive in this scope")
             << gentest_runtime_call_name(*runtime_call) << risky_context->kind;
     }
+
+  private:
+    ThreadLikeCallables callables_;
 };
 
 class GentestTidyModule : public clang::tidy::ClangTidyModule {
