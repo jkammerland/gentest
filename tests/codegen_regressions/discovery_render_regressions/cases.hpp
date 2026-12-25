@@ -9,6 +9,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -160,6 +161,12 @@ DRR_UNIT_TEST inline void annotated_by_macro(SharedByMacro &shared) {
 }
 
 DRR_NAMED_TEST(stringized) {}
+
+template <class... Ts>
+[[using gentest: test("values/quoted_pack"), template(Ts, (int, "std::pair<int, long>"))]]
+void quoted_pack() {
+    static_assert(std::is_same_v<std::tuple<Ts...>, std::tuple<int, std::pair<int, long>>>);
+}
 
 // The target's warnings apply to the generated call.
 [[using gentest: test("values/float_axis"), linspace(value, 0.0, 0.2, 3)]]

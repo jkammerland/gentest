@@ -36,6 +36,7 @@
 [PASS] discovery_render_regressions/values/positive_half(-2)
 [PASS] discovery_render_regressions/values/positive_half(1)
 [PASS] discovery_render_regressions/values/positive_half(3)
+[PASS] discovery_render_regressions/values/quoted_pack<int,std::pair<int, long>>
 [PASS] discovery_render_regressions/values/raw_wide(L"a" "\\n")
 [PASS] discovery_render_regressions/values/raw_wide(LR"(a\n)")
 [PASS] discovery_render_regressions/values/wide(-1)

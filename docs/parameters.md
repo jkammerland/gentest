@@ -286,7 +286,8 @@ void tt_pack() {
 This expands to three cases: `packs/tt_pack<>`, `packs/tt_pack<std::vector>`
 and `packs/tt_pack<std::vector,std::list>`.
 
-A pack needs parenthesized rows, and a row can't have an empty entry. A type or
+A pack needs parenthesized rows, and a row can't have an empty entry. Quotes
+around an entry work as they do for other template arguments. A type or
 template template parameter that isn't a pack doesn't accept a parenthesized
 row.
 

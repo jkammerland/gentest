@@ -626,12 +626,18 @@ template <std::size_t N> struct Fixed {
 };
 template <Fixed Text, int Number>
 [[using gentest: test("fixed"), template(Text, "abc", Fixed("def")), template(Number, "3")]] void fixed() {}
+struct Short : Fixed<4> { using Fixed<4>::Fixed; };
+template <Fixed... Texts> [[using gentest: test("texts"), template(Texts, ("abc", "de"))]] void texts() {}
+template <Short... Texts> [[using gentest: test("inherited"), template(Texts, ("abc", "def"))]] void inherited() {}
+template <class... Types> [[using gentest: test("types"), template(Types, (int, "Fixed<4>"))]] void types() {}
+template <int... Numbers> [[using gentest: test("numbers"), template(Numbers, ("1 + 1", 3))]] void numbers() {}
 } // namespace lit
 ]=])
   _gentest_cdr_expect_success("joined literals")
   _gentest_cdr_expect_registered("joined literals"
     [=["lit/a long name"]=] [=["needs \"hardware\""]=] [=["team a"]=] [=["REQ-1"]=]
-    [=[lit::wide(LR"(raw\n)")]=] [=[lit::wide(L"one " "two")]=] [=[lit::fixed<"abc", 3>()]=] [=[lit::fixed<Fixed("def"), 3>()]=])
+    [=[lit::wide(LR"(raw\n)")]=] [=[lit::wide(L"one " "two")]=] [=[lit::fixed<"abc", 3>()]=] [=[lit::fixed<Fixed("def"), 3>()]=]
+    [=[lit::texts<"abc", "de">()]=] [=[lit::inherited<"abc", "def">()]=] [=[lit::types<int, Fixed<4>>()]=] [=[lit::numbers<1 + 1, 3>()]=])
 
   _gentest_cdr_scan(not_a_literal CODEGEN_ARGS --quiet-clang CONTENT [=[
 #pragma once

@@ -90,6 +90,14 @@ inline bool takes_string_literal(const clang::NonTypeTemplateParmDecl &param) {
     return class_template != nullptr && converts_from_string_literal(class_template->getTemplatedDecl());
 }
 
+// Whether arguments of this type can be class objects, which a string literal
+// can initialize in more ways than a constructor of the class itself.
+inline bool may_be_class(clang::QualType type) {
+    const auto *deduced = type->getContainedDeducedType();
+    return deduced != nullptr ? llvm::isa<clang::DeducedTemplateSpecializationType>(deduced)
+                              : type->isRecordType() || type->isDependentType();
+}
+
 inline auto make_template_param_info(const clang::NamedDecl *param) -> TemplateParamInfo {
     TemplateParamInfo info{};
     info.name = param->getNameAsString();
@@ -99,7 +107,7 @@ inline auto make_template_param_info(const clang::NamedDecl *param) -> TemplateP
     } else if (const auto *nttp = llvm::dyn_cast<clang::NonTypeTemplateParmDecl>(param)) {
         info.kind                 = TemplateParamKind::Value;
         info.is_pack              = nttp->isParameterPack();
-        info.takes_string_literal = takes_string_literal(*nttp);
+        info.takes_string_literal = takes_string_literal(*nttp) || (info.is_pack && may_be_class(nttp->getType()));
     } else {
         info.kind    = TemplateParamKind::Template;
         info.is_pack = llvm::cast<clang::TemplateTemplateParmDecl>(param)->isParameterPack();
@@ -161,7 +169,13 @@ inline std::vector<std::vector<std::string>> build_binding_rows(const TemplateBi
     for (std::size_t i = 0; i < set.candidates.size(); ++i) {
         const auto &candidate = set.candidates[i];
         if (param.is_pack) {
-            rows.push_back(parse_parenthesized_row(candidate).parts);
+            auto &row = rows.emplace_back(parse_parenthesized_row(candidate).parts);
+            // As outside a row, quotes only protect the text in them. A raw string stays one.
+            for (auto &part : row) {
+                if (!param.takes_string_literal && !part.starts_with('R')) {
+                    part = decode_string_literal(part);
+                }
+            }
         } else if (param.takes_string_literal && i < set.literals.size() && !set.literals[i].empty()) {
             rows.push_back({set.literals[i]});
         } else {
