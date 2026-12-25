@@ -397,6 +397,9 @@ function(gentest_discover_tests target)
     endwhile()
 
     cmake_parse_arguments(PARSE_ARGV 1 GENTEST "${options}" "${one_value_args}" "${multi_value_args}")
+    if(GENTEST_UNPARSED_ARGUMENTS)
+        message(WARNING "gentest_discover_tests(${target}): ignoring unknown arguments: ${GENTEST_UNPARSED_ARGUMENTS}")
+    endif()
 
     if(NOT TARGET ${target})
         message(FATAL_ERROR "gentest_discover_tests: target '${target}' does not exist")

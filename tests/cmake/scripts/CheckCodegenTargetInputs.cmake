@@ -64,15 +64,27 @@ _gentest_expect_text("configure warnings" "${_warnings}"
     "${SOURCE_DIR}/late/late.hpp"
     "${SOURCE_DIR}/late/late_set.hpp"
     "gentest_attach_codegen(archived_tests): the linker drops tests"
+    "gentest_attach_codegen(cyclic_helper): ignoring unknown arguments: STRICT_FIXTURES"
+    "gentest_discover_tests(late_tests): ignoring unknown arguments: FAIL_IF_EMPTY"
+    "gentest_add_mocks(my--mocks): ignoring unknown arguments: HEADERS"
   ABSENT
     "gentest_attach_codegen(narrowed_tests)"
     "gentest_attach_codegen(cyclic):"
+    "gentest_attach_codegen(cyclic_helper): the linker"
+    "gentest_attach_codegen(my--mocks)"
     "gentest_attach_codegen(ordered)"
     "gentest_attach_codegen(unit_tests)"
     "moc_late.cpp"
     "notes.txt")
 
 include("${_build_dir}/paths.cmake")
+foreach(_source IN LISTS MOCK_SOURCES)
+  if(_source MATCHES "_anchor[.]cpp$")
+    file(READ "${_source}" _anchor_text)
+  endif()
+endforeach()
+_gentest_expect_text("mock anchor" "${_anchor_text}" PRESENT "int explicit_mock_anchor_" ABSENT "__")
+
 foreach(_name IN ITEMS ORDERED UNIT)
   execute_process(
     COMMAND "${CMAKE_COMMAND}" --build "${_build_dir}" --target "${${_name}_CODEGEN}"
