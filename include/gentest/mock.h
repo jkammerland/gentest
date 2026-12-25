@@ -247,8 +247,11 @@ template <typename T> std::optional<std::string_view> text_of(const T &value) {
 }
 
 template <typename T>
-concept CharacterType = std::is_same_v<T, char> || std::is_same_v<T, wchar_t> || std::is_same_v<T, char8_t> ||
-                        std::is_same_v<T, char16_t> || std::is_same_v<T, char32_t>;
+concept CharacterType =
+#if defined(__cpp_char8_t)
+    std::is_same_v<T, char8_t> ||
+#endif
+    std::is_same_v<T, char> || std::is_same_v<T, wchar_t> || std::is_same_v<T, char16_t> || std::is_same_v<T, char32_t>;
 
 // Values that refer to text in somebody else's storage: character pointers and string views.
 template <typename T>

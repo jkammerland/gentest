@@ -1,7 +1,7 @@
 # Public assertion/formatting header regressions. Each program owns its case
 # table: the failing cases pin their source lines with #line, and the death
 # checks require the reported location to be the test's own file and line.
-set(_gentest_assertion_header_tests throw_forms fmt_location minmax_macros)
+set(_gentest_assertion_header_tests throw_forms fmt_location minmax_macros no_char8)
 # The Microsoft standard library defines std::any (used by gentest/async.h) only
 # with RTTI enabled, so the RTTI-free build is covered on other libraries only.
 if(MSVC OR CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC")
@@ -23,6 +23,8 @@ foreach(_gentest_assertion_header_test IN LISTS _gentest_assertion_header_tests)
 endforeach()
 unset(_gentest_assertion_header_test)
 unset(_gentest_assertion_header_tests)
+target_compile_options(gentest_assertion_headers_no_char8_tests PRIVATE
+    $<IF:$<STREQUAL:${CMAKE_CXX_COMPILER_FRONTEND_VARIANT},MSVC>,/Zc:char8_t-,-fno-char8_t>)
 if(_gentest_assertion_headers_no_rtti)
     target_compile_options(gentest_assertion_headers_no_rtti_tests PRIVATE -fno-rtti)
 endif()
