@@ -2,6 +2,7 @@
 
 #include "validate.hpp"
 
+#include <algorithm>
 #include <cctype>
 #include <charconv>
 #include <cmath>
@@ -170,6 +171,42 @@ long long integer_linspace(long long start, long long end, unsigned long long in
     return floor + (twice_fraction > intervals || (twice_fraction == intervals && floor >= 0));
 }
 
+std::optional<long long> checked_multiply(long long left, long long right) {
+    const auto magnitude = [](long long value) {
+        return value < 0 ? 0ULL - static_cast<unsigned long long>(value) : static_cast<unsigned long long>(value);
+    };
+    const bool negative = (left < 0) != (right < 0);
+    const auto limit    = static_cast<unsigned long long>(std::numeric_limits<long long>::max()) + (negative ? 1ULL : 0ULL);
+    if (left != 0 && magnitude(right) > limit / magnitude(left)) {
+        return std::nullopt;
+    }
+
+    const auto product = magnitude(left) * magnitude(right);
+    return static_cast<long long>(negative ? 0ULL - product : product);
+}
+
+std::optional<long long> checked_power(long long base, long long exponent) {
+    long long result = 1;
+    for (;;) {
+        if (exponent % 2 != 0) {
+            const auto product = checked_multiply(result, base);
+            if (!product) {
+                return std::nullopt;
+            }
+            result = *product;
+        }
+        exponent /= 2;
+        if (exponent == 0) {
+            return result;
+        }
+        const auto square = checked_multiply(base, base);
+        if (!square) {
+            return std::nullopt;
+        }
+        base = *square;
+    }
+}
+
 struct AxisGenerator {
     std::string_view                                origin;
     const std::string                              &name;
@@ -269,23 +306,27 @@ struct AxisGenerator {
                 return false;
             }
 
-            const double eps = std::abs(st) * 1e-12;
+            // The bounds and the product each round by up to half a unit in the
+            // last place. A value that close to the end is the end.
+            const double rounding  = 4.0 * std::numeric_limits<double>::epsilon() * std::max(std::abs(a), std::abs(b));
+            const double tolerance = std::min(std::max(std::abs(st) * 1e-12, rounding), std::abs(st) / 2.0);
             for (std::size_t i = 0;; ++i) {
                 const double v = a + st * static_cast<double>(i);
                 if (!std::isfinite(v)) {
                     report(fmt::format("parameters_range for '{}' produced a non-finite value", rs.name));
                     return false;
                 }
-                if (st > 0.0) {
-                    if (v > b + eps)
-                        break;
-                } else {
-                    if (v < b - eps)
-                        break;
+                const double remaining = st > 0.0 ? b - v : v - b;
+                if (remaining < -tolerance) {
+                    break;
                 }
                 if (axis.size() >= kMaxAxisValues) {
                     axis_too_large();
                     return false;
+                }
+                if (remaining <= tolerance) {
+                    axis.push_back(fmt_double(b));
+                    break;
                 }
                 axis.push_back(fmt_double(v));
             }
@@ -329,11 +370,15 @@ struct AxisGenerator {
             if (n == 1) {
                 axis.push_back(fmt_double(a));
             } else {
-                const double step = (b - a) / static_cast<double>(n - 1);
-                for (long long i = 0; i < n; ++i) {
-                    const double d = a + step * static_cast<double>(i);
-                    axis.push_back(fmt_double(d));
+                // The distance between two finite bounds can overflow.
+                const auto   intervals = static_cast<double>(n - 1);
+                const double step      = (b - a) / intervals;
+                for (long long i = 0; i + 1 < n; ++i) {
+                    const auto   index    = static_cast<double>(i);
+                    const double fraction = index / intervals;
+                    axis.push_back(fmt_double(std::isfinite(step) ? a + step * index : a * (1.0 - fraction) + b * fraction));
                 }
+                axis.push_back(fmt_double(b));
             }
         }
         return true;
@@ -347,13 +392,37 @@ struct AxisGenerator {
             return false;
         }
 
+        const auto out_of_range = [&] {
+            report(fmt::format("parameters_geom for '{}' produced a value outside the representable range", gs.name));
+            return false;
+        };
+        const auto integer_start  = parse_axis_integer(gs.start);
+        const auto integer_factor = parse_axis_integer(gs.factor);
+
+        // A double holds only integers up to 2^53 exactly.
+        if (kind == AxisNumberKind::Integer && integer_start && integer_factor) {
+            for (auto value = integer_start;;) {
+                axis.push_back(std::to_string(*value));
+                if (std::cmp_equal(axis.size(), *count)) {
+                    return true;
+                }
+                value = checked_multiply(*value, *integer_factor);
+                if (!value) {
+                    return out_of_range();
+                }
+            }
+        }
+
         double v = *start;
         for (long long i = 0; i < *count; ++i) {
             if (!std::isfinite(v) || (kind == AxisNumberKind::Integer && std::abs(v) >= 9.2e18)) {
-                report(fmt::format("parameters_geom for '{}' produced a value outside the representable range", gs.name));
-                return false;
+                return out_of_range();
             }
-            axis.push_back(kind == AxisNumberKind::Integer ? std::to_string(static_cast<long long>(std::llround(v))) : fmt_double(v));
+            if (i == 0 && kind == AxisNumberKind::Integer && integer_start) {
+                axis.push_back(std::to_string(*integer_start));
+            } else {
+                axis.push_back(kind == AxisNumberKind::Integer ? std::to_string(static_cast<long long>(std::llround(v))) : fmt_double(v));
+            }
             v *= *factor;
         }
         return true;
@@ -368,10 +437,33 @@ struct AxisGenerator {
             return false;
         }
 
+        const auto integer_base = ls.base.empty() ? std::optional<long long>{10} : parse_axis_integer(ls.base);
+        const auto first        = parse_axis_integer(ls.start_exp);
+        const auto last         = parse_axis_integer(ls.end_exp);
+
         const long long n    = *count;
         const double    step = n == 1 ? 0.0 : (*bexp - *aexp) / static_cast<double>(n - 1);
+
+        // Whole powers of an integer stay exact above 2^53. The limit on the
+        // exponents only keeps their distance from overflowing.
+        constexpr long long max_exponent = 1'000'000;
+        const bool exact = kind == AxisNumberKind::Integer && integer_base && first && last && std::max(*first, *last) <= max_exponent &&
+                           std::min(*first, *last) >= -max_exponent;
+        const auto exact_power = [&](long long index) -> std::optional<long long> {
+            const long long intervals = std::max(n - 1, 1LL);
+            const long long distance  = exact ? (*last - *first) * index : 0;
+            if (!exact || distance % intervals != 0 || *first + distance / intervals < 0) {
+                return std::nullopt;
+            }
+            return checked_power(*integer_base, *first + distance / intervals);
+        };
+
         for (long long i = 0; i < n; ++i) {
-            const double val = std::pow(*base, *aexp + step * static_cast<double>(i));
+            if (const auto power = exact_power(i)) {
+                axis.push_back(std::to_string(*power));
+                continue;
+            }
+            const double val = std::pow(*base, i > 0 && i + 1 == n ? *bexp : *aexp + step * static_cast<double>(i));
             if (!std::isfinite(val) || (kind == AxisNumberKind::Integer && std::abs(val) >= 9.2e18)) {
                 report(fmt::format("logspace for '{}' produced a value outside the representable range", ls.name));
                 return false;

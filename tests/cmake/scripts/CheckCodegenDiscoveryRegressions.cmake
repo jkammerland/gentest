@@ -485,6 +485,61 @@ using Wide = long double;
   _gentest_cdr_expect_count("numeric axes" "\"axis/lin(" 1000)
   _gentest_cdr_expect_count("numeric axes" "\"axis/big(" 3)
 
+  # Floating-point sequences end at the bound that was written.
+  _gentest_cdr_scan(floating_ends CODEGEN_ARGS --quiet-clang CONTENT [=[
+#pragma once
+namespace axis {
+[[using gentest: test("lin"), linspace(x, 0.0, 0.7, 36)]] inline void lin(double x) { (void)x; }
+[[using gentest: test("lin_wide"), linspace(x, -1.7e308, 1.7e308, 3)]] inline void lin_wide(double x) { (void)x; }
+[[using gentest: test("far"), range(x, 100, 0.01, 128.17)]] inline void far(double x) { (void)x; }
+[[using gentest: test("near"), range(x, 0, 0.1, 0.3)]] inline void near(double x) { (void)x; }
+[[using gentest: test("down"), range(x, 0.3, -0.1, -0.3)]] inline void down(double x) { (void)x; }
+[[using gentest: test("short"), range(x, 0, 0.1, 0.35)]] inline void between(double x) { (void)x; }
+[[using gentest: test("tiny"), range(x, 1e-9, 1e-10, 1.3e-9)]] inline void tiny(double x) { (void)x; }
+[[using gentest: test("log"), logspace(x, 0, 3, 48)]] inline void log(double x) { (void)x; }
+} // namespace axis
+]=])
+  _gentest_cdr_expect_success("floating-point ends")
+  _gentest_cdr_expect_registered("floating-point ends"
+    "\"axis/lin(0.69999999999999996)\"" "\"axis/lin(0.02)\""
+    "\"axis/lin_wide(-1.6999999999999999e+308)\"" "\"axis/lin_wide(0)\"" "\"axis/lin_wide(1.6999999999999999e+308)\""
+    "\"axis/far(128.16999999999999)\"" "\"axis/near(0.20000000000000001)\"" "\"axis/near(0.29999999999999999)\""
+    "\"axis/down(-0.29999999999999999)\"" "\"axis/short(0.30000000000000004)\""
+    "\"axis/tiny(1.3000000000000001e-09)\"" "\"axis/log(1000)\"")
+  _gentest_cdr_expect_count("floating-point ends" "\"axis/lin(" 36)
+  _gentest_cdr_expect_count("floating-point ends" "\"axis/far(" 2818)
+  _gentest_cdr_expect_count("floating-point ends" "\"axis/near(" 4)
+  _gentest_cdr_expect_count("floating-point ends" "\"axis/down(" 7)
+  _gentest_cdr_expect_count("floating-point ends" "\"axis/short(" 4)
+  _gentest_cdr_expect_count("floating-point ends" "\"axis/tiny(" 4)
+
+  # Integer sequences are exact over the whole range of long long.
+  _gentest_cdr_scan(integer_precision CODEGEN_ARGS --quiet-clang CONTENT [=[
+#pragma once
+namespace axis {
+[[using gentest: test("start"), geom(n, 9007199254740993, 1, 1)]] inline void start(long long n) { (void)n; }
+[[using gentest: test("rounded"), geom(n, 9007199254740993, 0.5, 2)]] inline void rounded(long long n) { (void)n; }
+[[using gentest: test("geom"), geom(n, 1, 3, 40)]] inline void geom(long long n) { (void)n; }
+[[using gentest: test("negative"), geom(n, 1, -2, 64)]] inline void negative(long long n) { (void)n; }
+[[using gentest: test("min"), geom(n, -4611686018427387904, 2, 2)]] inline void min(long long n) { (void)n; }
+[[using gentest: test("log"), logspace(n, 0, 39, 40, 3)]] inline void log(long long n) { (void)n; }
+[[using gentest: test("half"), logspace(n, 0, 3, 7, 4)]] inline void half(long long n) { (void)n; }
+} // namespace axis
+]=])
+  _gentest_cdr_expect_success("integer precision")
+  _gentest_cdr_expect_registered("integer precision"
+    "\"axis/start(9007199254740993)\"" "\"axis/rounded(9007199254740993)\""
+    "\"axis/geom(16677181699666569)\"" "\"axis/geom(50031545098999707)\"" "\"axis/geom(4052555153018976267)\""
+    "\"axis/negative(4611686018427387904)\"" "\"axis/negative(-9223372036854775808)\"" "\"axis/min(-9223372036854775808)\""
+    "\"axis/log(1)\"" "\"axis/log(50031545098999707)\"" "\"axis/log(4052555153018976267)\""
+    "\"axis/half(1)\"" "\"axis/half(2)\"" "\"axis/half(32)\"" "\"axis/half(64)\"")
+
+  foreach(_axis IN ITEMS "geom(n, 1, 3, 41)" "geom(n, 3037000500, 3037000500, 2)" "logspace(n, 0, 40, 41, 3)")
+    _gentest_cdr_scan(integer_overflow CODEGEN_ARGS --quiet-clang
+      CONTENT "#pragma once\n[[using gentest: test, ${_axis}]] inline void overflow(long long n) { (void)n\\; }\n")
+    _gentest_cdr_expect_failure("${_axis}" "produced a value outside the representable range")
+  endforeach()
+
   _gentest_cdr_scan(named_constant CODEGEN_ARGS --quiet-clang CONTENT [=[
 #pragma once
 namespace axis {

@@ -153,7 +153,11 @@ Codegen computes these values while it generates code, so:
   expression is an error.
 - The parameter must have an integer or floating-point type. For an integer
   parameter, `linspace`, `geom` and `logspace` round each value to the nearest
-  integer.
+  integer. `geom` and `logspace` calculate with `double` when the factor, base
+  or an exponent is not a whole number, so such values are exact only up to
+  2^53.
+- `linspace` ends at exactly `end`, and so does a floating-point `range` when
+  a step lands within rounding error of it.
 - A step of 0 counts as 1, and a count below 1 counts as 1. A step that moves
   away from `end` is an error. Each parameter can have at most 1,000,000 values.
 - Floating-point values appear in names with up to 17 significant digits, so
