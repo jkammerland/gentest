@@ -21,6 +21,13 @@ void death(void *) {
     std::_Exit(77);
 }
 
+void exitsSuccessfully(void *) {
+    if (std::fputs("orderly exit\n", stderr) != EOF)
+        std::exit(0);
+}
+
+void exitsWithStatus(void *) { std::exit(23); }
+
 void failedExpectation(void *) {
     gentest::expect(false, "unexpected value before exit");
     std::_Exit(23);
@@ -119,6 +126,8 @@ int main(int argc, char **argv) {
         {.name = "probe/death", .fn = death, .is_death = true},
         {.name = "probe/ordinary", .fn = death},
         {.name = "probe/caf\xc3\xa9", .fn = death, .is_death = true},
+        {.name = "probe/exit_zero", .fn = exitsSuccessfully, .is_death = true},
+        {.name = "probe/exit_status", .fn = exitsWithStatus, .is_death = true},
         {.name = "probe/failed_expectation", .fn = failedExpectation, .is_death = true},
         {.name = "probe/noexcept_fail", .fn = noexceptFail, .is_death = true},
         {.name = "probe/unwind_fail", .fn = unwindFail, .is_death = true},

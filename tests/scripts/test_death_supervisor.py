@@ -129,6 +129,10 @@ def main(supervisor, probe, noexceptions_probe, *emulator):
         if b"fatal diagnostic" in check(name, [], 1, message, real):
             raise AssertionError(f"incorrect registration executed {name}")
     check("probe/death", ["--expect", "fatal diagnostic", "--inactivity-ms", "5000"], 0, "Death test passed", real)
+    # The supervisor judges the status that the body chose, so the runner must not replace it.
+    check("probe/exit_zero", [], 1, "exit code was 0", real)
+    if b"the process called std::exit()" in check("probe/exit_status", [], 0, "Death test passed", real):
+        raise AssertionError("the runner replaced a supervised exit")
     check("probe/failed_expectation", [], 1, "unexpected value before exit", real)
     for case, message in (("probe/noexcept_fail", "explicit failure in noexcept helper"),
                           ("probe/async_noexcept_fail", "explicit failure in noexcept helper"),

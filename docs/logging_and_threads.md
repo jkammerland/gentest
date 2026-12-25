@@ -129,9 +129,12 @@ All of these are in `gentest/context.h`, which `gentest/test.h` includes, and in
 every registered log sink right away. Where it ends up depends on the sinks and
 the output options:
 
-- The default sink prints each message as a line on stdout. With
-  `--report-format=json` or `csv`, it prints to stderr instead, so stdout holds
-  only the measured report (see [Benchmarks](benchmarks.md)).
+- The default sink prints each message as a line on stdout and flushes it, so
+  a file or CI log also has the last messages before a hang or crash. Messages
+  from a timed benchmark or jitter call are flushed when the case ends.
+- With `--report-format=json` or `csv`, the default sink prints to stderr
+  instead, so stdout holds only the measured report (see
+  [Benchmarks](benchmarks.md)).
 - With `--log-output=failures`, the default for `--output=compact` and
   `--output=failures-only`, the default sink stays quiet. The runner prints a
   failed case's messages to stderr instead. See

@@ -2,11 +2,13 @@
 
 #include "gentest/runner.h"
 #include "recording_internal.h"
+#include "runner_paths.h"
 #include "runner_result_model.h"
 
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -70,6 +72,11 @@ struct ReportConfig {
     const char *executable  = nullptr;
     const char *records_dir = nullptr;
     bool        utf8_paths  = false;
+    // Relative report paths start here, even after a case has changed the working directory.
+    // Empty means the working directory at the time of writing.
+    std::filesystem::path start_directory = {};
+
+    std::filesystem::path report_path(const char *argument) const { return start_directory / argumentPath(argument, utf8_paths); }
 };
 
 void prepare_record_reports(RunAccumulator &acc, const gentest::detail::RecordingSession &session, const ReportConfig &cfg);

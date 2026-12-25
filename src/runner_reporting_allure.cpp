@@ -3,6 +3,7 @@
 #include "runner_json.h"
 #include "runner_paths.h"
 #include "runner_reporting.h"
+#include "runner_tag_utils.h"
 
 #include <algorithm>
 #include <chrono>
@@ -21,6 +22,12 @@ namespace gentest::runner {
 namespace {
 void record_allure_failure(RunAccumulator &acc, std::string message) {
     record_runner_level_failure(acc, "gentest/reporting/allure", std::move(message));
+}
+
+// Only .exe is an extension. Any other suffix, as in core.unit and core.perf, tells programs apart.
+std::string program_name(const std::filesystem::path &executable) {
+    const bool has_exe = iequals_ascii(reportPathText(executable.extension()), ".exe");
+    return reportPathText(has_exe ? executable.stem() : executable.filename());
 }
 
 std::string join_lines(const std::vector<std::string> &lines, std::string_view separator = "\n") {
@@ -155,7 +162,7 @@ AllureReport::AllureReport(RunAccumulator &acc, const ReportConfig &cfg, bool &r
     if (cfg.allure_dir == nullptr) {
         return;
     }
-    auto            directory = argumentPath(cfg.allure_dir, cfg.utf8_paths);
+    auto            directory = cfg.report_path(cfg.allure_dir);
     std::error_code ec;
     std::filesystem::create_directories(directory, ec);
     if (ec) {
@@ -165,7 +172,7 @@ AllureReport::AllureReport(RunAccumulator &acc, const ReportConfig &cfg, bool &r
     }
     dir_ = std::move(directory);
     if (cfg.executable != nullptr) {
-        program_ = reportPathText(argumentPath(cfg.executable, cfg.utf8_paths).stem());
+        program_ = program_name(argumentPath(cfg.executable, cfg.utf8_paths));
     }
 }
 

@@ -377,6 +377,23 @@ auto frameworkTerminalSize() -> std::pair<std::size_t, std::size_t> {
 #endif
 }
 
+void prepareFrameworkOutput() { (void)captureState(); }
+
+[[noreturn]] void failProcessExit(std::string_view message) noexcept {
+    // Ending the process below skips the flush that a normal exit does.
+    (void)flushOutput();
+    try {
+        writeFrameworkStderrLine(message);
+    } catch (...) { (void)std::fputs("gentest: fatal: the process exited during the test run.\n", stderr); }
+    (void)std::fflush(stderr);
+
+#ifdef _WIN32
+    // A runtime DLL runs its exit handlers during process detach, where ExitProcess can deadlock.
+    (void)::TerminateProcess(::GetCurrentProcess(), 1);
+#endif
+    std::_Exit(1);
+}
+
 auto captureOutput(std::FILE *caller_stdout, std::FILE *caller_stderr, void *callback, void (*invoke)(void *)) -> CapturedOutput {
     if (caller_stdout != stdout || caller_stderr != stderr)
         throw std::logic_error("capture_output requires the caller and Gentest to share standard streams");

@@ -91,6 +91,61 @@ def check_output(binary):
     assert "blocked 1;" in blocked.stdout, blocked
 
 
+def check_empty_report_on_full_disk(binary):
+    # A machine report without rows still has to reach its reader.
+    empty = ["--kind=bench", "--exclude=*", "--report-format=json"]
+    assert json.loads(run(binary, *empty).stdout)["issues"] == []
+    if os.path.exists("/dev/full"):
+        with open("/dev/full", "wb") as full:
+            result = subprocess.run(target_command(binary, *empty), stdout=full, stderr=subprocess.PIPE, text=True, env=ENV, timeout=30)
+        assert result.returncode == 1 and "error: failed to write the measured report to stdout" in result.stderr, result
+
+
+def check_crash_output(binary):
+    # stdout is a pipe here, so output that is still buffered when the process dies is lost.
+    crash = run(binary, "--probe=crash", "--repeat=1", expected=7)
+    assert re.sub(r" \(\d+ ms\)", "", crash.stdout).splitlines() == [
+        "passing body marker", "[ PASS ] crash/a_pass", "[ SKIP ] crash/b_skipped", "last message before the crash",
+    ], crash
+    shuffled = run(binary, "--probe=crash", "--shuffle", expected=7)
+    assert shuffled.stdout.startswith("Shuffle seed: ") and "\nReplay iteration: " in shuffled.stdout, shuffled
+
+    measured = run(binary, "--probe=measured-crash", expected=7)
+    assert "timed call marker" in measured.stdout, measured
+
+
+def check_process_exit(binary):
+    # std::exit(0) in code under test must not report the unfinished run as successful.
+    for scenario, where in (("test", "in exit/b_exits"), ("async", "in exit/b_exits"), ("bench", "in exit/b_exits"),
+                            ("worker", "during the test run")):
+        result = run(binary, "--probe=exit", scenario, expected=1)
+        assert f"gentest: fatal: the process called std::exit() {where}.\n" in result.stderr, (scenario, result)
+        assert "[ FAIL ] exit/a_fails" in result.stderr and "buffered output" in result.stdout, (scenario, result)
+        assert ("exit/c_later" in result.stdout) == (scenario == "bench") and "Summary:" not in result.stdout, (scenario, result)
+
+    # A finished run leaves later exits alone.
+    after = run(binary, "--probe=exit", "after-run", expected=5)
+    assert "fatal" not in after.stderr, after
+    if os.name == "posix":
+        forked = run(binary, "--probe=exit", "forked-child", expected=1)
+        assert "fatal" not in forked.stderr and "Summary: passed 2/3; failed 1;" in forked.stdout, forked
+
+
+def check_many_failures(binary):
+    # The timeout in run() also rejects reports that compare every pair of failures.
+    messages = [f"distinct failure {index}" for index in range(60000)]
+    result = run(binary, "--probe=many-failures", "--no-color", expected=1)
+    summary = [line.strip() for line in result.stdout.split("Failed tests:\n", 1)[1].splitlines()]
+    assert summary[0].startswith("many/failures ("), summary[0]
+    assert summary[1:60001] == messages, summary[1:5]
+    assert summary[60001].startswith("many/measured ("), summary[60001]
+    assert summary[60002].endswith(": " + messages[0]) and summary[60003:] == messages[1:], summary[60002:60005]
+
+    measured = run(binary, "--probe=many-failures", "--kind=bench", "--report-format=json", expected=1)
+    issues = [issue["message"] for issue in json.loads(measured.stdout)["issues"]]
+    assert issues[0].endswith(": " + messages[0]) and issues[1:] == messages[1:], issues[:3]
+
+
 def check_fixture_logs(binary):
     setup = ["setup before yield", "setup after yield"]
     teardown = ["teardown before yield", "teardown after yield"]
@@ -151,6 +206,43 @@ def check_reports(binary, directory):
                       for case in report.findall(".//testcase"))
 
     assert signature(root) == signature(ET.parse(ordinary_junit).getroot()), result
+
+
+def check_report_paths(binary, directory):
+    # A relative path means the directory in which the run started, not where a case left it.
+    start = directory / "start"
+    (start / "junit").mkdir(parents=True)
+    result = subprocess.run(target_command(os.path.abspath(binary), "--probe=directory", "--junit=junit/report.xml", "--allure-dir=allure",
+                                           "--records=records", "--no-color"),
+                            cwd=start, capture_output=True, text=True, env=ENV, timeout=30)
+    assert result.returncode == 0, result
+    root = ET.parse(start / "junit" / "report.xml").getroot()
+    index = root.find(".//property[@name='gentest.records']").attrib["value"]
+    assert json.loads((start / "junit" / index).read_text(encoding="utf-8"))["cases"][0]["name"] == "directory/leaves", index
+    assert len(list((start / "records").glob("run-*"))) == 1, list(start.iterdir())
+    assert len(list((start / "allure").glob("*-result.json"))) == 1, list(start.iterdir())
+
+
+def check_shared_failures(binary, directory):
+    junit = directory / "shared.xml"
+    result = run(binary, "--probe=shared-failures", "--no-color", "--junit=" + str(junit), expected=1)
+    errors = {name: next(text for text in result.stderr.split("gentest: ") if name in text.partition("\n")[0])
+              for name in ("shared/setup", "shared/async_setup", "shared/creation", "shared/teardown", "shared/async_teardown")}
+    summary = result.stdout.split("Failed tests:\n")[1]
+    system_err = ET.parse(junit).getroot().findtext("system-err")
+
+    # Every failure of a phase is shown, and the message that explains an exception comes first.
+    for name in ("shared/setup", "shared/async_setup", "shared/creation"):
+        assert 0 < errors[name].find("cannot reach the server") < errors[name].find("std::exception: null handle"), errors
+    for name in ("shared/teardown", "shared/async_teardown"):
+        assert 0 < errors[name].find("first cleanup failure") < errors[name].find("second cleanup failure"), errors
+    for text, count in (("cannot reach the server", 3), ("null handle", 3), ("first cleanup failure", 2), ("second cleanup failure", 2)):
+        assert result.stderr.count(text) == summary.count(text) == system_err.count(text) == count, (text, result, system_err)
+
+    # A dependent case names one reason.
+    blocked = re.findall(r"^\[ BLOCKED \] (.+) :: (.+) \(0 ms\)$", result.stdout, re.MULTILINE)
+    assert sorted(name for name, _ in blocked) == ["shared/async_setup", "shared/creation", "shared/setup"], result
+    assert all("std::exception: null handle" in reason for _, reason in blocked), result
 
 
 def check_reruns(binary):
@@ -254,6 +346,10 @@ def check_invalid_options(binary):
 def main():
     binary = sys.argv[1]
     check_output(binary)
+    check_crash_output(binary)
+    check_process_exit(binary)
+    check_many_failures(binary)
+    check_empty_report_on_full_disk(binary)
     check_fixture_logs(binary)
     check_invalid_options(binary)
     run(binary, "--probe=debugger")
@@ -261,6 +357,8 @@ def main():
     with tempfile.TemporaryDirectory(prefix="gentest runner ' quoted ") as temporary:
         directory = Path(temporary)
         check_reports(binary, directory)
+        check_report_paths(binary, directory)
+        check_shared_failures(binary, directory)
         # The executable path itself needs shell quoting as well as case names.
         copied = directory / Path(binary).name
         shutil.copy2(binary, copied)

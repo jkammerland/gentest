@@ -44,6 +44,7 @@ struct TestContextInfo {
     std::vector<std::shared_ptr<TemporaryDirectoryState>> temporary_directories;
     std::string                                           display_name;
     std::vector<std::string>                              failures;
+    std::vector<std::string>                              hook_failures; // Every failure of blocking async hooks, for shared fixtures.
     struct FailureLoc {
         std::string file;
         unsigned    line = 0;
@@ -104,6 +105,7 @@ struct TestContextInfo {
     std::size_t                         log_count           = 0;
     std::size_t                         recent_log_limit    = 0;
     std::atomic<bool>                   suppress_stdout_log = false;
+    std::atomic<bool>                   buffer_stdout_log   = false; // Set in timed calls, which must not pay for a write per message.
     void                               *log_observer_state  = nullptr;
     TestLogObserverFn                   log_observer        = nullptr;
     std::size_t                         log_observer_id     = 0;

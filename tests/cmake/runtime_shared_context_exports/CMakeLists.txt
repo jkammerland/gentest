@@ -19,6 +19,19 @@ add_executable(runtime_shared_context_consumer
 target_link_libraries(runtime_shared_context_consumer PRIVATE gentest)
 target_compile_features(runtime_shared_context_consumer PRIVATE cxx_std_20)
 
+# Hidden symbols give the library and the executable separate fixture callbacks.
+add_library(gentest_library_cases SHARED library_cases.cpp)
+target_compile_definitions(gentest_library_cases PRIVATE LIBRARY_CASES_BUILD)
+target_link_libraries(gentest_library_cases PRIVATE gentest)
+
+add_executable(runtime_shared_fixture_consumer
+    fixture_consumer.cpp)
+target_link_libraries(runtime_shared_fixture_consumer PRIVATE gentest gentest_library_cases)
+set_target_properties(gentest_library_cases runtime_shared_fixture_consumer PROPERTIES
+    CXX_VISIBILITY_PRESET hidden)
+target_compile_features(gentest_library_cases PRIVATE cxx_std_20)
+target_compile_features(runtime_shared_fixture_consumer PRIVATE cxx_std_20)
+
 if(NOT CMAKE_CROSSCOMPILING AND (WIN32 OR APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux"))
     add_custom_command(TARGET runtime_shared_context_consumer POST_BUILD COMMAND "${CMAKE_COMMAND}"
         "-DCONSUMER=$<TARGET_FILE:runtime_shared_context_consumer>"

@@ -7,6 +7,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace gentest::runner::detail {
 
@@ -20,10 +21,25 @@ inline auto make_active_test_context(std::string_view display_name) -> std::shar
     return ctx;
 }
 
+// The context that the runner entered on this thread. An exit handler can still read a plain
+// pointer; the shared pointer in current_test_storage() is destroyed before exit handlers run.
+inline constinit thread_local const gentest::detail::TestContextInfo *entered_context = nullptr;
+
+class EnteredContextScope {
+  public:
+    explicit EnteredContextScope(const gentest::detail::TestContextInfo *ctx) noexcept : previous_(std::exchange(entered_context, ctx)) {}
+    EnteredContextScope(const EnteredContextScope &)            = delete;
+    EnteredContextScope &operator=(const EnteredContextScope &) = delete;
+    ~EnteredContextScope() { entered_context = previous_; }
+
+  private:
+    const gentest::detail::TestContextInfo *previous_;
+};
+
 class CurrentTestContextScope {
   public:
     explicit CurrentTestContextScope(std::shared_ptr<gentest::detail::TestContextInfo> ctx)
-        : previous_(gentest::detail::current_test()), previous_role_(gentest::detail::current_context_role()) {
+        : entered_(ctx.get()), previous_(gentest::detail::current_test()), previous_role_(gentest::detail::current_context_role()) {
         gentest::detail::set_current_test(std::move(ctx), gentest::detail::CurrentContextRole::Owner);
     }
 
@@ -33,6 +49,7 @@ class CurrentTestContextScope {
     ~CurrentTestContextScope() { gentest::detail::set_current_test(std::move(previous_), previous_role_); }
 
   private:
+    EnteredContextScope                               entered_;
     std::shared_ptr<gentest::detail::TestContextInfo> previous_;
     gentest::detail::CurrentContextRole               previous_role_;
 };
@@ -72,8 +89,8 @@ inline void cancel_active_test_context_without_wait(const std::shared_ptr<gentes
 template <typename OnWaiting = gentest::detail::IgnoreAdoptedContextWait> class BasicCurrentTestScope {
   public:
     explicit BasicCurrentTestScope(std::shared_ptr<gentest::detail::TestContextInfo> ctx, OnWaiting on_waiting = {})
-        : ctx_(std::move(ctx)), previous_(gentest::detail::current_test()), previous_role_(gentest::detail::current_context_role()),
-          on_waiting_(std::move(on_waiting)) {
+        : ctx_(std::move(ctx)), entered_(ctx_.get()), previous_(gentest::detail::current_test()),
+          previous_role_(gentest::detail::current_context_role()), on_waiting_(std::move(on_waiting)) {
         gentest::detail::set_current_test(ctx_, gentest::detail::CurrentContextRole::Owner);
     }
 
@@ -90,6 +107,7 @@ template <typename OnWaiting = gentest::detail::IgnoreAdoptedContextWait> class 
 
   private:
     std::shared_ptr<gentest::detail::TestContextInfo> ctx_;
+    EnteredContextScope                               entered_;
     std::shared_ptr<gentest::detail::TestContextInfo> previous_;
     gentest::detail::CurrentContextRole               previous_role_;
     // MSVC-compatible layouts use the vendor attribute when it is supported.

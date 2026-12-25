@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <fmt/format.h>
+#include <fmt/ranges.h>
 #include <functional>
 #include <limits>
 #include <memory>
@@ -14,6 +15,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <typeinfo>
 #include <vector>
 
 namespace {
@@ -26,10 +28,12 @@ struct SharedFixtureEntry {
     bool                                initialized  = false;
     bool                                initializing = false;
     bool                                failed       = false;
-    std::string                         error;
+    std::string                         error;   // The reason shown for each dependent case.
+    std::string                         details; // Everything that failed, for the failure of the run.
     std::shared_ptr<void> (*create)(std::string_view suite, std::string &error) = nullptr;
     void (*setup)(void *instance, std::string &error)                           = nullptr;
     void (*teardown)(void *instance, std::string &error)                        = nullptr;
+    const std::type_info *type                                                  = nullptr;
 };
 
 struct SharedFixtureRegistry {
@@ -136,11 +140,24 @@ void reset_shared_fixture_run_state(SharedFixtureRegistry &reg) {
         entry.initializing = false;
         entry.failed       = false;
         entry.error.clear();
+        entry.details.clear();
     }
 }
 
+// Some standard libraries compare type_info by address, which differs between images that hide their symbols, so
+// compare names. Two files can each have a type with one name in an unnamed namespace. Those are different types.
+bool is_same_fixture_type(const std::type_info &lhs, const std::type_info &rhs) {
+    const std::string_view name = lhs.name();
+    const bool is_private       = name.find("_GLOBAL__N_") != std::string_view::npos || name.find("`anonymous") != std::string_view::npos;
+    return !is_private && name == rhs.name();
+}
+
 bool shared_fixture_callbacks_match(const SharedFixtureEntry &entry, gentest::detail::SharedFixtureCreateFn create,
-                                    gentest::detail::SharedFixturePhaseFn setup, gentest::detail::SharedFixturePhaseFn teardown) {
+                                    gentest::detail::SharedFixturePhaseFn setup, gentest::detail::SharedFixturePhaseFn teardown,
+                                    const std::type_info *type) {
+    // Each image that hides its symbols has its own callbacks for the same type.
+    if (entry.type != nullptr && type != nullptr && is_same_fixture_type(*entry.type, *type))
+        return true;
     return entry.create == create && entry.setup == setup && entry.teardown == teardown;
 }
 
@@ -200,9 +217,28 @@ std::string resolve_fixture_context_issue(const std::shared_ptr<gentest::detail:
     return current_error;
 }
 
-bool run_fixture_phase(std::string_view label, const std::function<void(std::string &)> &fn, std::string &error_out,
+struct FixtureIssue {
+    std::string reason;
+    std::string details;
+};
+
+// Dependent cases show the short reason. The run also reports every recorded failure and the exception that followed,
+// one per line, aligned below the first in the summary.
+FixtureIssue describe_fixture_issue(const std::shared_ptr<gentest::detail::TestContextInfo> &ctx, std::string reason) {
+    std::vector<std::string> failures;
+    if (ctx) {
+        std::lock_guard<std::mutex> lk(ctx->mtx);
+        failures = ctx->failures;
+        failures.insert(failures.end(), ctx->hook_failures.begin(), ctx->hook_failures.end());
+    }
+    if (std::ranges::find(failures, reason) == failures.end())
+        failures.push_back(reason);
+    return {.reason = std::move(reason), .details = fmt::to_string(fmt::join(failures, "\n    "))};
+}
+
+bool run_fixture_phase(std::string_view label, const std::function<void(std::string &)> &fn, FixtureIssue &issue,
                        bool fixture_already_failed = false) {
-    error_out.clear();
+    std::string error_out;
     gentest::detail::clear_bench_error();
     auto ctx                 = gentest::runner::detail::make_active_test_context(label);
     bool caught_assertion    = false;
@@ -218,11 +254,11 @@ bool run_fixture_phase(std::string_view label, const std::function<void(std::str
             error_out = "unknown exception";
         }
     }
-    error_out = resolve_fixture_context_issue(ctx, std::move(error_out), caught_assertion, caught_runtime_skip);
-    if (fixture_already_failed || !error_out.empty()) {
+    issue = describe_fixture_issue(ctx, resolve_fixture_context_issue(ctx, std::move(error_out), caught_assertion, caught_runtime_skip));
+    if (fixture_already_failed || !issue.reason.empty()) {
         gentest::runner::print_fixture_failure_logs(*ctx);
     }
-    return error_out.empty();
+    return issue.reason.empty();
 }
 
 std::string format_fixture_error(std::string_view stage, std::string_view detail) {
@@ -274,6 +310,7 @@ void initialize_shared_fixture(std::size_t target_idx) {
     gentest::detail::FrameworkSubjectScope subject(fixture_name, true);
     gentest::detail::RecordingTargetScope  recording_scope(gentest::detail::make_fixture_recording(suite_name, global_recording));
     std::string                            error;
+    FixtureIssue                           issue;
     std::shared_ptr<void>                  instance;
     if (!create_fn) {
         error = "missing factory";
@@ -295,6 +332,7 @@ void initialize_shared_fixture(std::size_t target_idx) {
             }
         }
         error = resolve_fixture_context_issue(ctx, std::move(error), caught_assertion, caught_runtime_skip);
+        issue = describe_fixture_issue(ctx, error);
         if (!error.empty() || !instance)
             gentest::runner::print_fixture_failure_logs(*ctx);
     }
@@ -302,15 +340,17 @@ void initialize_shared_fixture(std::size_t target_idx) {
     // A nonfatal expectation can reject a fully constructed fixture. Give its
     // destructor a fresh context and keep the creation error for dependents.
     if (!error.empty() && instance) {
-        std::string destruction_error;
+        FixtureIssue destruction_issue;
         if (!run_fixture_phase(
-                fmt::format("fixture destruction {}", fixture_name), [&](std::string &) { instance.reset(); }, destruction_error, true)) {
-            fmt::print(stderr, "gentest: fixture destruction failed for {}: {}\n", fixture_name, destruction_error);
+                fmt::format("fixture destruction {}", fixture_name), [&](std::string &) { instance.reset(); }, destruction_issue, true)) {
+            fmt::print(stderr, "gentest: fixture destruction failed for {}: {}\n", fixture_name, destruction_issue.details);
         }
     }
 
     if (!instance) {
-        std::string fixture_error = create_fn ? format_fixture_error("allocation", error) : "fixture allocation failed: missing factory";
+        const std::string missing         = "fixture allocation failed: missing factory";
+        const std::string fixture_error   = create_fn ? format_fixture_error("allocation", issue.reason) : missing;
+        const std::string fixture_details = create_fn ? format_fixture_error("allocation", issue.details) : missing;
         {
             std::lock_guard<std::mutex> lk(reg.mtx);
             auto                       &entry = reg.entries[target_idx];
@@ -318,9 +358,10 @@ void initialize_shared_fixture(std::size_t target_idx) {
             entry.initialized                 = false;
             entry.failed                      = true;
             entry.error                       = fixture_error;
+            entry.details                     = fixture_details;
             entry.instance.reset();
         }
-        fmt::print(stderr, "gentest: fixture '{}' {}\n", fixture_name, fixture_error);
+        fmt::print(stderr, "gentest: fixture '{}' {}\n", fixture_name, fixture_details);
         return;
     }
 
@@ -332,11 +373,12 @@ void initialize_shared_fixture(std::size_t target_idx) {
     bool setup_ok = true;
     if (setup_fn) {
         const std::string label = fmt::format("fixture setup {}", fixture_name);
-        setup_ok                = run_fixture_phase(label, [&](std::string &err) { setup_fn(instance.get(), err); }, error);
+        setup_ok                = run_fixture_phase(label, [&](std::string &err) { setup_fn(instance.get(), err); }, issue);
     }
 
     if (!setup_ok) {
-        const std::string fixture_error = format_fixture_error("setup", error);
+        const std::string fixture_error   = format_fixture_error("setup", issue.reason);
+        const std::string fixture_details = format_fixture_error("setup", issue.details);
         {
             std::lock_guard<std::mutex> lk(reg.mtx);
             auto                       &entry = reg.entries[target_idx];
@@ -344,9 +386,10 @@ void initialize_shared_fixture(std::size_t target_idx) {
             entry.initialized                 = false;
             entry.failed                      = true;
             entry.error                       = fixture_error;
+            entry.details                     = fixture_details;
             reg.activation_order.push_back(target_idx);
         }
-        fmt::print(stderr, "gentest: fixture '{}' {}\n", fixture_name, fixture_error);
+        fmt::print(stderr, "gentest: fixture '{}' {}\n", fixture_name, fixture_details);
         return;
     }
 
@@ -366,7 +409,7 @@ void initialize_shared_fixture(std::size_t target_idx) {
 namespace gentest::detail {
 
 void register_shared_fixture(SharedFixtureScope scope, std::string_view suite, std::string_view fixture_name, SharedFixtureCreateFn create,
-                             SharedFixturePhaseFn setup, SharedFixturePhaseFn teardown) {
+                             SharedFixturePhaseFn setup, SharedFixturePhaseFn teardown, const std::type_info *type) {
     auto                        &reg  = shared_fixture_registry();
     auto                        &gate = shared_fixture_run_gate();
     std::unique_lock<std::mutex> gate_lk(gate.mtx);
@@ -380,7 +423,7 @@ void register_shared_fixture(SharedFixtureScope scope, std::string_view suite, s
     }
     for (const auto &entry : reg.entries) {
         if (entry.fixture_name == fixture_name && entry.suite == suite && entry.scope == scope) {
-            if (!shared_fixture_callbacks_match(entry, create, setup, teardown)) {
+            if (!shared_fixture_callbacks_match(entry, create, setup, teardown, type)) {
                 const std::string msg = fmt::format("fixture '{}' registered multiple times with conflicting callbacks", fixture_name);
                 fmt::print(stderr, "gentest: {}\n", msg);
                 reg.registration_error = true;
@@ -403,6 +446,7 @@ void register_shared_fixture(SharedFixtureScope scope, std::string_view suite, s
     entry.create       = create;
     entry.setup        = setup;
     entry.teardown     = teardown;
+    entry.type         = type;
     auto it            = std::ranges::lower_bound(reg.entries, entry, shared_fixture_order_less);
     reg.entries.insert(it, std::move(entry));
 }
@@ -489,9 +533,9 @@ bool teardown_shared_fixtures(std::vector<std::string> *errors) {
         gentest::detail::FrameworkSubjectScope subject(item.fixture_name, true);
         gentest::detail::RecordingTargetScope  recording_scope(gentest::detail::make_fixture_recording(item.suite, item.global_recording));
         const auto                             run_phase = [&](const auto &phase) {
-            std::string error;
-            if (!run_fixture_phase(fmt::format("fixture teardown {}", item.fixture_name), phase, error)) {
-                const std::string message = fmt::format("fixture teardown failed for {}: {}", item.fixture_name, error);
+            FixtureIssue issue;
+            if (!run_fixture_phase(fmt::format("fixture teardown {}", item.fixture_name), phase, issue)) {
+                const std::string message = fmt::format("fixture teardown failed for {}: {}", item.fixture_name, issue.details);
                 fmt::print(stderr, "gentest: {}\n", message);
                 if (errors)
                     errors->push_back(message);
@@ -668,9 +712,9 @@ void collect_shared_fixture_setup_errors(std::vector<std::string> &errors, bool 
         }
     }
     for (const auto &entry : reg.entries) {
-        if (!entry.failed || entry.error.empty())
+        if (!entry.failed || entry.details.empty())
             continue;
-        const std::string msg = fmt::format("fixture '{}' {}", entry.fixture_name, entry.error);
+        const std::string msg = fmt::format("fixture '{}' {}", entry.fixture_name, entry.details);
         if (std::ranges::find(errors, msg) == errors.end()) {
             errors.push_back(msg);
         }

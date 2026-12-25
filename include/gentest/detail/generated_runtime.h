@@ -15,6 +15,7 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <typeinfo>
 #include <utility>
 
 namespace gentest::detail {
@@ -28,8 +29,10 @@ using SharedFixtureCreateFn = std::shared_ptr<void> (*)(std::string_view suite, 
 using SharedFixturePhaseFn  = void (*)(void *instance, std::string &error);
 
 // Runtime registry entry points used by generated shared-fixture bindings.
+// Equal callbacks or an equal type make a repeated registration the same fixture.
 GENTEST_RUNTIME_API void register_shared_fixture(SharedFixtureScope scope, std::string_view suite, std::string_view fixture_name,
-                                                 SharedFixtureCreateFn create, SharedFixturePhaseFn setup, SharedFixturePhaseFn teardown);
+                                                 SharedFixtureCreateFn create, SharedFixturePhaseFn setup, SharedFixturePhaseFn teardown,
+                                                 const std::type_info *type = nullptr);
 
 GENTEST_RUNTIME_API std::shared_ptr<void> get_shared_fixture(SharedFixtureScope scope, std::string_view suite,
                                                              std::string_view fixture_name, std::string &error);
@@ -98,6 +101,21 @@ template <typename Fixture> inline void shared_fixture_teardown(void *instance, 
     }
 }
 
+// An executable and a shared library can each have their own copy of the callbacks for one fixture type.
+template <typename Fixture> inline const std::type_info *shared_fixture_type() {
+#if defined(__clang__)
+#if __has_feature(cxx_rtti)
+    return &typeid(Fixture);
+#else
+    return nullptr;
+#endif
+#elif defined(__GXX_RTTI) || defined(_CPPRTTI)
+    return &typeid(Fixture);
+#else
+    return nullptr;
+#endif
+}
+
 } // namespace detail_internal
 
 template <typename Fixture>
@@ -105,7 +123,7 @@ inline void register_shared_fixture(SharedFixtureScope scope, std::string_view s
     const auto create = (scope == SharedFixtureScope::Suite) ? &detail_internal::shared_fixture_create_suite<Fixture>
                                                              : &detail_internal::shared_fixture_create_global<Fixture>;
     register_shared_fixture(scope, suite, fixture_name, create, &detail_internal::shared_fixture_setup<Fixture>,
-                            &detail_internal::shared_fixture_teardown<Fixture>);
+                            &detail_internal::shared_fixture_teardown<Fixture>, detail_internal::shared_fixture_type<Fixture>());
 }
 
 template <typename Fixture>

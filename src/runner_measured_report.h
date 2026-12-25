@@ -18,9 +18,10 @@ struct MeasuredReportIssue {
     bool        infrastructure = false;
 };
 
-void print_bench_report(std::span<const BenchReportRow> rows, const CliOptions &opt);
-void print_jitter_report(std::span<const JitterReportRow> rows, const CliOptions &opt);
-void print_measured_report(std::span<const BenchReportRow> bench_rows, std::span<const JitterReportRow> jitter_rows, const CliOptions &opt,
+// These return false when stdout did not take the whole report.
+bool print_bench_report(std::span<const BenchReportRow> rows, const CliOptions &opt);
+bool print_jitter_report(std::span<const JitterReportRow> rows, const CliOptions &opt);
+bool print_measured_report(std::span<const BenchReportRow> bench_rows, std::span<const JitterReportRow> jitter_rows, const CliOptions &opt,
                            std::span<const MeasuredReportIssue> issues = {}, bool include_bench_report = false,
                            bool include_jitter_report = false);
 std::vector<ReportAttachment> make_bench_allure_attachments(const gentest::Case &c, const BenchResult &result);

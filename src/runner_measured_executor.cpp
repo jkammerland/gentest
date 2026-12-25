@@ -6,6 +6,7 @@
 #include "runner_case_invoker.h"
 #include "runner_context_scope.h"
 #include "runner_fixture_runtime.h"
+#include "runner_measured_calibration.h"
 #include "runner_measured_call.h"
 #include "runner_measured_format.h"
 #include "runner_measured_report.h"
@@ -29,20 +30,7 @@
 namespace gentest::runner {
 namespace {
 
-struct OverheadEstimate {
-    double      mean_ns   = 0.0;
-    double      stddev_ns = 0.0;
-    std::size_t samples   = 0;
-};
-
-struct CalibratedEpoch {
-    std::size_t iterations      = 1;
-    std::size_t completed       = 0;
-    double      elapsed_s       = 0.0;
-    bool        had_assert      = false;
-    std::size_t total_calls     = 0;
-    double      total_elapsed_s = 0;
-};
+using detail::OverheadEstimate;
 
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 double run_epoch_calls(const gentest::Case &c, void *ctx, std::size_t iters, std::size_t &iterations_done, bool &had_assert_fail,
@@ -62,22 +50,11 @@ double run_epoch_calls(const gentest::Case &c, void *ctx, std::size_t iters, std
         [] {}, had_assert_fail, failure);
 }
 
-CalibratedEpoch calibrate_epoch_iterations(const gentest::Case &c, void *ctx, const BenchConfig &cfg, MeasurementCaseFailure &failure) {
-    CalibratedEpoch calibration{};
-    while (true) {
-        calibration.elapsed_s = run_epoch_calls(c, ctx, calibration.iterations, calibration.completed, calibration.had_assert, failure);
-        calibration.total_calls += calibration.completed;
-        calibration.total_elapsed_s += calibration.elapsed_s;
-        if (calibration.had_assert || calibration.elapsed_s >= cfg.min_epoch_time_s) {
-            return calibration;
-        }
-        // Check the cap before doubling: the returned count must be one that was executed
-        // and timed, never the next untried doubling.
-        if (calibration.iterations > cfg.max_calibration_iterations / 2) {
-            return calibration;
-        }
-        calibration.iterations *= 2;
-    }
+detail::CalibratedEpoch calibrate(const gentest::Case &c, void *ctx, const BenchConfig &cfg, std::size_t warmup_epochs,
+                                  MeasurementCaseFailure &failure) {
+    return detail::calibrate_epoch_iterations(cfg, warmup_epochs, [&](std::size_t iters, std::size_t &completed, bool &had_assert) {
+        return run_epoch_calls(c, ctx, iters, completed, had_assert, failure);
+    });
 }
 
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
@@ -151,31 +128,6 @@ double run_jitter_batch_epoch_calls(const gentest::Case &c, void *ctx, std::size
 }
 // NOLINTEND(bugprone-easily-swappable-parameters)
 
-OverheadEstimate estimate_timer_overhead_per_iter(std::size_t sample_count) {
-    using clock = std::chrono::steady_clock;
-    OverheadEstimate est{};
-    if (sample_count == 0)
-        return est;
-    constexpr std::size_t repeat = 128;
-    std::vector<double>   samples;
-    samples.reserve(sample_count);
-    for (std::size_t i = 0; i < sample_count; ++i) {
-        auto start = clock::now();
-        for (std::size_t r = 0; r < repeat; ++r) {
-            (void)clock::now();
-            (void)clock::now();
-        }
-        auto         end = clock::now();
-        const double ns  = ns_from_s(std::chrono::duration<double>(end - start).count()) / static_cast<double>(repeat);
-        samples.push_back(ns);
-    }
-    const auto stats = gentest::detail::compute_sample_stats(samples);
-    est.mean_ns      = stats.mean;
-    est.stddev_ns    = stats.stddev;
-    est.samples      = stats.count;
-    return est;
-}
-
 OverheadEstimate estimate_timer_overhead_batch(std::size_t sample_count, std::size_t batch_iters) {
     using clock = std::chrono::steady_clock;
     OverheadEstimate est{};
@@ -219,6 +171,7 @@ bool run_measurement_phase(const gentest::Case &c, void *ctx, gentest::detail::B
     auto &ctxinfo = inv.ctxinfo;
     detail::capture_first_failure_location(ctxinfo, failure);
     detail::capture_measured_logs(ctxinfo, failure);
+    detail::capture_outcome_requests(ctxinfo, failure);
     switch (inv.exception) {
     case gentest::runner::InvokeException::None: break;
     case gentest::runner::InvokeException::Skip: runtime_skipped = true; break;
@@ -251,13 +204,12 @@ bool run_measurement_phase(const gentest::Case &c, void *ctx, gentest::detail::B
         error              = std::move(*bench_error);
         allocation_failure = true;
         runtime_skipped    = false;
-        return false;
     }
-    if (runtime_skipped)
-        return false;
-    if (!error.empty())
-        return false;
-    return true;
+    {
+        std::lock_guard<std::mutex> lk(ctxinfo->mtx);
+        detail::append_other_failures(*ctxinfo, error, failure);
+    }
+    return !allocation_failure && !runtime_skipped && error.empty();
 }
 // NOLINTEND(bugprone-easily-swappable-parameters)
 
@@ -276,16 +228,17 @@ BenchResult run_bench(const gentest::Case &c, void *ctx, const BenchConfig &cfg,
         return br;
     }
 
-    auto       calibration = calibrate_epoch_iterations(c, ctx, cfg, failure);
+    const auto warmup      = c.benchmark.warmup_epochs.value_or(cfg.warmup_epochs);
+    auto       calibration = calibrate(c, ctx, cfg, warmup, failure);
     auto       iters       = calibration.iterations;
     auto       done        = calibration.completed;
     auto       had_assert  = calibration.had_assert;
     const auto calib_s     = calibration.total_elapsed_s;
     br.calibration_time_s  = calib_s;
     br.calibration_iters   = calibration.total_calls;
+    br.warmup_time_s       = calibration.warmup_elapsed_s;
     if (!had_assert) {
-        br.warmup_time_s =
-            run_warmup_epochs(c, ctx, iters, c.benchmark.warmup_epochs.value_or(cfg.warmup_epochs), done, had_assert, failure);
+        br.warmup_time_s += run_warmup_epochs(c, ctx, iters, warmup - calibration.warmup_epochs, done, had_assert, failure);
     }
 
     std::vector<double> epoch_ns;
@@ -331,7 +284,7 @@ BenchResult run_bench(const gentest::Case &c, void *ctx, const BenchConfig &cfg,
 
 JitterResult run_jitter(const gentest::Case &c, void *ctx, const BenchConfig &cfg, MeasurementCaseFailure &failure) {
     JitterResult jr{};
-    auto         calibration = calibrate_epoch_iterations(c, ctx, cfg, failure);
+    auto         calibration = calibrate(c, ctx, cfg, cfg.warmup_epochs, failure);
     std::size_t  iters       = calibration.iterations;
     bool         had_assert  = calibration.had_assert;
     std::size_t  done        = calibration.completed;
@@ -339,18 +292,19 @@ JitterResult run_jitter(const gentest::Case &c, void *ctx, const BenchConfig &cf
     const double calib_s     = calibration.elapsed_s;
     jr.calibration_time_s    = calibration.total_elapsed_s;
     jr.calibration_iters     = calibration.total_calls;
+    jr.warmup_time_s         = calibration.warmup_elapsed_s;
 
     const std::size_t      calib_iters        = done ? done : iters;
     const double           real_ns_per_iter   = (calib_iters > 0) ? (ns_from_s(calib_s) / static_cast<double>(calib_iters)) : 0.0;
     constexpr std::size_t  kOverheadSamples   = 256;
-    const OverheadEstimate per_iter_overhead  = estimate_timer_overhead_per_iter(kOverheadSamples);
+    const OverheadEstimate clock_read         = detail::estimate_clock_read(kOverheadSamples);
+    const double           two_reads_ns       = clock_read.mean_ns * 2;
     constexpr double       kOverheadThreshold = 10.0;
-    const bool             use_batch          = (real_ns_per_iter > 0.0) && (per_iter_overhead.mean_ns > 0.0) &&
-                                                (real_ns_per_iter < per_iter_overhead.mean_ns * kOverheadThreshold);
+    const bool use_batch = (real_ns_per_iter > 0.0) && (two_reads_ns > 0.0) && (real_ns_per_iter < two_reads_ns * kOverheadThreshold);
 
     std::size_t      batch_samples = 1;
     std::size_t      batch_iters   = 1;
-    OverheadEstimate overhead      = per_iter_overhead;
+    OverheadEstimate overhead      = clock_read;
     if (use_batch) {
         batch_samples = std::min<std::size_t>(64, iters);
         if (batch_samples == 0)
@@ -364,7 +318,7 @@ JitterResult run_jitter(const gentest::Case &c, void *ctx, const BenchConfig &cf
     jr.overhead_sd_ns   = overhead.stddev_ns;
 
     if (!had_assert) {
-        jr.warmup_time_s = run_warmup_epochs(c, ctx, iters, cfg.warmup_epochs, done, had_assert, failure);
+        jr.warmup_time_s += run_warmup_epochs(c, ctx, iters, cfg.warmup_epochs - calibration.warmup_epochs, done, had_assert, failure);
     }
     if (!had_assert) {
         auto start_all = std::chrono::steady_clock::now();
@@ -735,43 +689,47 @@ std::string format_measured_fixture_failure_message(std::string_view kind_label,
     }
 }
 
-void report_measured_case_skip(const gentest::Case &c, std::string_view reason, double time_s, bool machine_report) {
+// `label` is the outcome in the form that ordinary cases print.
+void print_measured_case_line(FILE *stream, std::string_view label, const gentest::Case &c, std::string_view reason, double time_s) {
     long long duration_ms = std::llround(time_s * 1000.0);
     if (time_s > 0.0 && duration_ms == 0) {
         duration_ms = 1;
     }
-    FILE *stream = machine_report ? stderr : stdout;
     if (!reason.empty()) {
-        fmt::print(stream, "[ SKIP ] {} :: {} ({} ms)\n", c.name, reason, duration_ms);
+        fmt::print(stream, "[ {} ] {} :: {} ({} ms)\n", label, c.name, reason, duration_ms);
     } else {
-        fmt::print(stream, "[ SKIP ] {} ({} ms)\n", c.name, duration_ms);
+        fmt::print(stream, "[ {} ] {} ({} ms)\n", label, c.name, duration_ms);
     }
 }
 
-void report_measured_case_blocked(const gentest::Case &c, std::string_view reason, double time_s, bool machine_report) {
-    long long duration_ms = std::llround(time_s * 1000.0);
-    if (time_s > 0.0 && duration_ms == 0) {
-        duration_ms = 1;
-    }
-    FILE *stream = machine_report ? stderr : stdout;
-    if (!reason.empty()) {
-        fmt::print(stream, "[ BLOCKED ] {} :: {} ({} ms)\n", c.name, reason, duration_ms);
-    } else {
-        fmt::print(stream, "[ BLOCKED ] {} ({} ms)\n", c.name, duration_ms);
-    }
-}
+// Allure attaches the messages of every case.
+bool captures_logs(const CliOptions &opt) { return opt.failure_logs || opt.allure_dir != nullptr; }
 
 template <typename Result, typename CallFn, typename SuccessFn>
 TimedRunStatus run_measured_cases(std::span<const gentest::Case> kCases, std::span<const std::size_t> idxs, std::string_view kind_label,
-                                  bool fail_fast, bool machine_report, const BenchConfig &config, CallFn run_call,
+                                  bool fail_fast, bool machine_report, bool capture_logs, const BenchConfig &config, CallFn run_call,
                                   const SuccessFn &on_success, const MeasurementFailureFn &on_failure) {
     TimedRunStatus status{};
+    FILE *const    stream = machine_report ? stderr : stdout;
+    // Returns whether the run ends here.
+    const auto stop_after_failure = [&] {
+        status.ok      = false;
+        status.stopped = fail_fast;
+        return fail_fast;
+    };
+    const auto print_logs = [](const MeasurementCaseFailure &failure) {
+        if (capture_failure_logs()) {
+            print_failure_logs(failure.logs);
+        }
+    };
     for (auto i : idxs) {
         const auto                            &c = kCases[i];
+        const ResultFlushScope                 flush;
         gentest::detail::FrameworkSubjectScope subject(c.name);
         gentest::detail::RecordingTargetScope  recording_scope(gentest::detail::make_case_recording(c));
         Result                                 result{};
         MeasurementCaseFailure                 failure{};
+        failure.capture_logs = capture_logs;
         ++status.total;
 
         gentest::detail::TemporaryDirectories directories;
@@ -781,48 +739,65 @@ TimedRunStatus run_measured_cases(std::span<const gentest::Case> kCases, std::sp
             failure.phase   = "teardown";
             failure.skipped = false;
             ok              = false;
+
+            // xfail covers what the case checks, not a directory that gentest cannot remove.
+            failure.xfail_requested = false;
+        }
+
+        // A skip or a missing fixture decides the outcome before xfail does.
+        if (failure.xfail_requested && !failure.skip_requested && !failure.skipped) {
+            failure.xfail = !ok;
+            failure.xpass = ok;
+            ok            = false;
         }
         if (!ok) {
             if (failure.skipped) {
                 if (failure.infra_failure) {
-                    print_failure_logs(failure.logs);
-                    report_measured_case_blocked(c, failure.reason, failure.time_s, machine_report);
+                    print_logs(failure);
+                    print_measured_case_line(stream, "BLOCKED", c, failure.reason, failure.time_s);
                     on_failure(c, failure, {});
-                    status.ok = false;
                     ++status.blocked;
-                    if (fail_fast) {
-                        return TimedRunStatus{.ok      = false,
-                                              .stopped = true,
-                                              .total   = status.total,
-                                              .passed  = status.passed,
-                                              .skipped = status.skipped,
-                                              .blocked = status.blocked,
-                                              .failed  = status.failed};
-                    }
+                    if (stop_after_failure())
+                        return status;
                     continue;
                 }
-                report_measured_case_skip(c, failure.reason, failure.time_s, machine_report);
+                print_measured_case_line(stream, "SKIP", c, failure.reason, failure.time_s);
                 on_failure(c, failure, {});
                 ++status.skipped;
+                continue;
+            }
+            if (failure.xfail) {
+                print_measured_case_line(stream, "XFAIL", c, failure.xfail_reason, failure.time_s);
+                on_failure(c, failure, {});
+                ++status.xfail;
+                ++status.skipped;
+                continue;
+            }
+            if (failure.xpass) {
+                print_measured_case_line(stderr, "XPASS", c, failure.xfail_reason, failure.time_s);
+                fmt::print(stderr, "{}\n\n", xpass_message(failure));
+                print_logs(failure);
+                on_failure(c, failure, {});
+                ++status.xpass;
+                ++status.failed;
+                if (stop_after_failure())
+                    return status;
                 continue;
             }
             const std::string message =
                 format_measured_fixture_failure_message(kind_label, c, failure.reason, failure.allocation_failure, failure.phase);
             fmt::print(stderr, "{}\n", message);
-            print_failure_logs(failure.logs);
+            for (const auto &other : failure.other_failures) {
+                fmt::print(stderr, "{}\n", other.message);
+            }
+            print_logs(failure);
             on_failure(c, failure, message);
-            status.ok = false;
             ++status.failed;
-            if (fail_fast)
-                return TimedRunStatus{.ok      = false,
-                                      .stopped = true,
-                                      .total   = status.total,
-                                      .passed  = status.passed,
-                                      .skipped = status.skipped,
-                                      .blocked = status.blocked,
-                                      .failed  = status.failed};
+            if (stop_after_failure())
+                return status;
             continue;
         }
+        result.logs = std::move(failure.logs);
         on_success(c, std::move(result));
         ++status.passed;
     }
@@ -830,6 +805,10 @@ TimedRunStatus run_measured_cases(std::span<const gentest::Case> kCases, std::sp
 }
 
 } // namespace
+
+std::string xpass_message(const MeasurementCaseFailure &failure) {
+    return failure.xfail_reason.empty() ? "xpass" : fmt::format("xpass: {}", failure.xfail_reason);
+}
 
 TimedRunStatus run_selected_benches(std::span<const gentest::Case> kCases, std::span<const std::size_t> idxs, const CliOptions &opt,
                                     bool fail_fast, const BenchSuccessFn &on_success, const MeasurementFailureFn &on_failure,
@@ -842,12 +821,13 @@ TimedRunStatus run_selected_benches(std::span<const gentest::Case> kCases, std::
     rows.reserve(rows.size() + idxs.size());
     const bool           machine_report  = is_machine_measured_report(opt.measured_report_format);
     const TimedRunStatus measured_status = run_measured_cases<BenchResult>(
-        kCases, idxs, "benchmark", fail_fast, machine_report, opt.bench_cfg,
+        kCases, idxs, "benchmark", fail_fast, machine_report, captures_logs(opt), opt.bench_cfg,
         [&](const gentest::Case &measured, void *measured_ctx, MeasurementCaseFailure &failure) {
             return run_bench(measured, measured_ctx, opt.bench_cfg, failure);
         },
         [&](const gentest::Case &measured, BenchResult &&br) {
             on_success(measured, br);
+            br.logs.clear();
             rows.push_back(BenchReportRow{
                 .c      = &measured,
                 .result = br,
@@ -873,7 +853,7 @@ TimedRunStatus run_selected_jitters(std::span<const gentest::Case> kCases, std::
     rows.reserve(rows.size() + idxs.size());
     const bool           machine_report  = is_machine_measured_report(opt.measured_report_format);
     const TimedRunStatus measured_status = run_measured_cases<JitterResult>(
-        kCases, idxs, "jitter", fail_fast, machine_report, opt.bench_cfg,
+        kCases, idxs, "jitter", fail_fast, machine_report, captures_logs(opt), opt.bench_cfg,
         [&](const gentest::Case &measured, void *measured_ctx, MeasurementCaseFailure &failure) {
             return run_jitter(measured, measured_ctx, opt.bench_cfg, failure);
         },
@@ -881,6 +861,7 @@ TimedRunStatus run_selected_jitters(std::span<const gentest::Case> kCases, std::
             jr.histogram_bins = opt.jitter_bins;
             jr.histogram      = gentest::detail::compute_histogram(jr.samples_ns, opt.jitter_bins);
             on_success(measured, jr);
+            jr.logs.clear();
 
             // Allure has consumed the raw observations. Keep only the distribution for later reports.
             std::vector<double>().swap(jr.samples_ns);

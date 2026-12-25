@@ -1,8 +1,8 @@
 #include "runner_reporting.h"
 
-#include "gentest/detail/utf8.h"
 #include "runner_paths.h"
 #include "runner_reporting_allure.h"
+#include "runner_text.h"
 
 #include <algorithm>
 #include <array>
@@ -86,27 +86,6 @@ std::string gha_escape_property(std::string_view s) {
         case ',': out += "%2C"; break;
         default: out.push_back(ch); break;
         }
-    }
-    return out;
-}
-
-bool is_xml_char(char32_t code_point) {
-    return code_point == 0x09 || code_point == 0x0A || code_point == 0x0D || (code_point >= 0x20 && code_point <= 0xD7FF) ||
-           (code_point >= 0xE000 && code_point <= 0xFFFD) || (code_point >= 0x10000 && code_point <= 0x10FFFF);
-}
-
-std::string sanitize_xml_text(std::string_view s) {
-    std::string out;
-    out.reserve(s.size());
-    for (std::size_t pos = 0; pos < s.size();) {
-        const auto decoded = gentest::detail::decodeUtf8(s, pos);
-        if (!decoded.valid || !is_xml_char(decoded.code_point)) {
-            out.push_back('?');
-            pos += decoded.width;
-            continue;
-        }
-        out.append(s.data() + pos, decoded.width);
-        pos += decoded.width;
     }
     return out;
 }
@@ -251,7 +230,7 @@ void emit_github_annotations(const RunAccumulator &acc, FILE *stream) {
 }
 
 bool write_reports(RunAccumulator &acc, const ReportConfig &cfg) {
-    const auto   junit_path  = cfg.junit_path ? argumentPath(cfg.junit_path, cfg.utf8_paths) : std::filesystem::path{};
+    const auto   junit_path  = cfg.junit_path ? cfg.report_path(cfg.junit_path) : std::filesystem::path{};
     bool         report_ok   = true;
     bool         junit_ready = cfg.junit_path != nullptr;
     AllureReport allure(acc, cfg, report_ok);
