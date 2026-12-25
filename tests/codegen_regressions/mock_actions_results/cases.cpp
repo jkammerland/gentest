@@ -150,6 +150,26 @@ void borrowed_text_results() {
     gentest::expect_eq(factory.location(), std::filesystem::path("a/first.txt"));
 }
 
+void independent_text_results() {
+    char                   buffer[] = "draft";
+    const std::string_view text     = "caller";
+    gentest::mock<Factory> mock_factory;
+    EXPECT_CALL(mock_factory, document).times(2).returns(buffer);
+    EXPECT_CALL(mock_factory, nickname).times(1).returns(text);
+    EXPECT_CALL(mock_factory, lookup).times(1).returns(text);
+    buffer[0] = 'D';
+
+    Factory       &factory = mock_factory;
+    const Document first   = factory.document();
+    first.text->append(" edited");
+    gentest::expect_eq(*factory.document().text, "draft", "a change to one result does not reach the next");
+
+    // Results that refer to the text can outlive the mock, so they refer to the caller's.
+    const void *const caller = text.data();
+    gentest::expect_eq(static_cast<const void *>(factory.nickname().value_or("").data()), caller);
+    gentest::expect_eq(static_cast<const void *>(factory.lookup().value.data()), caller);
+}
+
 void member_pointer_actions() {
     gentest::mock<Factory> mock_factory;
     EXPECT_CALL(mock_factory, measure).times(1).invokes(&Shape::area);

@@ -212,7 +212,7 @@ Parameter types need nothing unless you check them: they may lack
 
 | Option | Effect |
 |---|---|
-| `.returns(value)` | returns a copy of `value` on each call; text is copied into a `std::string` or `std::filesystem::path` result right away |
+| `.returns(value)` | returns a copy of `value` on each call; for a class such as `std::string`, text is copied right away and each call makes a new result from the copy |
 | `.returns_ref(object)` | returns a reference to `object`, for methods that return an lvalue reference |
 | `.invokes(callable)` | calls `callable` with the arguments and returns its result |
 
@@ -230,6 +230,8 @@ EXPECT_CALL(store, load).invokes([](std::string &out) {
   move-only value such as `std::make_unique<T>()` is moved out by the first
   call, and later calls get the moved-from value; use `.invokes(...)` to make a
   fresh object for each call.
+- A `std::string_view` or pointer result refers to the text that you pass to
+  `.returns(...)`, so keep that text alive.
 - `.returns_ref(...)` borrows an addressable lvalue. Keep the object alive
   while its reference is in use. For a method returning `const std::string &`,
   pass a named `std::string`. A temporary string or a string literal won't compile.

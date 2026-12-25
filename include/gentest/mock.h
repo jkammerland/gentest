@@ -889,12 +889,25 @@ template <typename T> consteval bool repeatable_result() {
     return std::is_copy_constructible_v<T>;
 }
 
-// Text that `returns(...)` must copy into the result type up front, because its
-// storage can change or go away before the call. A result that is itself a view
-// or a pointer keeps referring to the caller's text.
+// Text that `returns(...)` must copy, because its storage can change or go away
+// before the call. A result that is itself a view or a pointer keeps referring
+// to the caller's text.
 template <typename Value, typename Result>
-inline constexpr bool copies_borrowed_text = borrowed_text<Value> && std::is_class_v<Result> && repeatable_result<Result>() &&
+inline constexpr bool copies_borrowed_text = borrowed_text<Value> && std::is_class_v<Result> &&
                                              std::is_convertible_v<const Value &, Result> && !std::ranges::enable_borrowed_range<Result>;
+
+// Each call makes its result from the copy, so results share no state. A result
+// that may refer to its text, such as std::optional<std::string_view>, is made
+// from the caller's text instead, because it can outlive the mock.
+template <typename Value, typename Result> consteval bool makes_result_from_copy() {
+    constexpr bool may_refer_to_text =
+        std::is_trivially_copyable_v<Result> || requires { requires borrowed_text<typename Result::value_type>; };
+    if constexpr (copies_borrowed_text<Value, Result> && !may_refer_to_text) {
+        return std::is_convertible_v<decltype(std::declval<const OwnedText<Value> &>().get()), Result>;
+    } else {
+        return false;
+    }
+}
 
 template <typename Signature> class ExpectationHandle;
 
@@ -975,9 +988,17 @@ template <typename R, typename... Args> class ExpectationHandle<R(Args...)> {
         } else if constexpr (std::is_reference_v<R>) {
             static_assert(!std::is_reference_v<R>, "returns() is not available for reference-returning methods; use returns_ref()");
         } else {
+            using Given  = std::decay_t<Value>;
             using Result = std::remove_cv_t<R>;
-            using Stored = std::conditional_t<copies_borrowed_text<std::decay_t<Value>, Result>, Result, std::decay_t<Value>>;
-            if constexpr (repeatable_result<Stored>() && std::is_convertible_v<const Stored &, R>) {
+            using Stored = std::conditional_t<copies_borrowed_text<Given, Result> && repeatable_result<Result>(), Result, Given>;
+            if constexpr (makes_result_from_copy<Given, Result>()) {
+                if (expectation_) {
+                    expectation_->set_action(method_name_, [text = OwnedText<Given>(value)](Args &&...a) -> R {
+                        (void)sizeof...(a);
+                        return text.get();
+                    });
+                }
+            } else if constexpr (repeatable_result<Stored>() && std::is_convertible_v<const Stored &, R>) {
                 if (expectation_) {
                     expectation_->set_action(method_name_, [captured = Stored(std::forward<Value>(value))](Args &&...a) -> R {
                         (void)sizeof...(a);
