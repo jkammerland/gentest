@@ -272,6 +272,8 @@ namespace scan {
 [ /* open */ [gentest
     // Scope and name belong to one active attribute.
     :: test("split_brackets")] /* close */ ] inline void split_brackets() {}
+<:<:gentest::test("digraphs"), gentest::parameters(value, kTable<:0:>):>:> inline void digraphs(int value) { (void)value; }
+struct <:<:gentest::fixture(suite):>:> Shared {};
 #define FIRST_AND_SECOND inline void multi_first() {} inline void unannotated_second() {}
 [[gentest::test("multi_first")]] FIRST_AND_SECOND
 [[using gentest: test("after_skipped_text")]] inline void after_skipped_text() {}
@@ -293,7 +295,7 @@ inline void unannotated_free() {}
 ]=])
   _gentest_cdr_expect_success("attribute text scan")
   _gentest_cdr_expect_registered("attribute text scan"
-    "\"scan/split_brackets\"" "\"scan/multi_first\""
+    "\"scan/split_brackets\"" "\"scan/digraphs(kTable<:0:>)\"" "register_shared_fixture<::scan::Shared>" "\"scan/multi_first\""
     "\"scan/after_skipped_text\"" "\"scan/after_block_comment\"" "\"scan/comment_before_decl\""
     "\"scan/subscript(kTable[kIndex[0]])\"" "\"scan/inline_member\"" "\"scan/plain_member\"" "\"scan/static_member\""
     "\"scan/const_ref_member\"" "\"scan/constexpr_member\"")

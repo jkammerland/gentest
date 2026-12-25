@@ -469,7 +469,13 @@ std::string spell_attribute_list(std::span<const Token> list, const SourceManage
         } else if (token.is(tok::r_paren) && argument_depth > 0) {
             --argument_depth;
         }
-        text += Lexer::getSpelling(token, sm, lang_options);
+
+        // The brackets around the list can be digraphs.
+        if (index < 2 || index + 2 >= list.size()) {
+            text += token.is(tok::l_square) ? "[" : "]";
+        } else {
+            text += Lexer::getSpelling(token, sm, lang_options);
+        }
         ++index;
     }
     return text;
