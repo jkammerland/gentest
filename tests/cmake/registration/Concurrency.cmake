@@ -248,6 +248,15 @@ gentest_add_cmake_script_test(
         "FORBID_SUBSTRING=without an active test context")
 
 gentest_add_cmake_script_test(
+    NAME async_unresumable_destruction_resumes_waiting_cases
+    PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
+    SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckNoSubstring.cmake"
+    ARGS --filter=async/blocked/released_by_destruction/* --kind=test --no-color
+    DEFINES
+        "EXPECT_RC=1"
+        "REQUIRED_SUBSTRINGS=Summary: passed 1/4; failed 2; skipped 0; blocked 1|[ BLOCKED ] async/blocked/released_by_destruction/01_promise_waiter|event waiter resumed after the owner was destroyed|async event key 'still never set' was not set")
+
+gentest_add_cmake_script_test(
     NAME async_unresumable_admits_late_worker
     PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
     SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckNoSubstring.cmake"
@@ -546,7 +555,7 @@ gentest_add_check_counts(
     NAME async_inventory
     PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
     LIST
-    CASES 113
+    CASES 117
     ARGS --kind=test)
 
 gentest_add_cmake_script_test(

@@ -50,6 +50,8 @@ class BatchAsyncScheduler final : public gentest::detail::AsyncScheduler {
     [[nodiscard]] auto run_ready(const ProgressCallback &after_progress) -> bool;
     [[nodiscard]] auto has_ready() const noexcept -> bool;
     void               cancel_owner(std::size_t owner);
+    // Destroying a failed case can complete another case's wait. Those cases run
+    // before the next one is given up.
     [[nodiscard]] auto finish_unresumable(const StopCallback &should_stop = {}, const ProgressCallback &after_progress = {}) -> bool;
     void               run();
 
@@ -67,6 +69,7 @@ class BatchAsyncScheduler final : public gentest::detail::AsyncScheduler {
     [[nodiscard]] auto has_unfinished_adopted_work() const -> bool;
     void               wait_for_ready_or_adopted_release(const StopCallback &should_stop);
     [[nodiscard]] auto drain_ready_and_adopted_work(const StopCallback &should_stop, const ProgressCallback &after_progress) -> bool;
+    [[nodiscard]] auto fail_unresumable(const StopCallback &should_stop, const ProgressCallback &after_progress) -> bool;
 
     std::vector<AsyncCaseRun>                                                &runs_;
     AsyncStatusRenderer                                                      *renderer_ = nullptr;

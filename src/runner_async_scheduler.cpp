@@ -149,10 +149,15 @@ void BatchAsyncScheduler::cancel_owner(std::size_t owner) {
 }
 
 auto BatchAsyncScheduler::finish_unresumable(const StopCallback &should_stop, const ProgressCallback &after_progress) -> bool {
-    if (drain_ready_and_adopted_work(should_stop, after_progress)) {
-        return true;
-    }
+    do {
+        if (drain_ready_and_adopted_work(should_stop, after_progress) || fail_unresumable(should_stop, after_progress)) {
+            return true;
+        }
+    } while (core_.has_ready());
+    return false;
+}
 
+auto BatchAsyncScheduler::fail_unresumable(const StopCallback &should_stop, const ProgressCallback &after_progress) -> bool {
     // Completing a suspended run can mutate the active set during this pass.
     const std::vector<std::size_t> remaining(active_.begin(), active_.end());
     for (const auto i : remaining) {
@@ -184,6 +189,9 @@ auto BatchAsyncScheduler::finish_unresumable(const StopCallback &should_stop, co
         }
         if (should_stop && should_stop()) {
             return true;
+        }
+        if (core_.has_ready()) {
+            return false;
         }
     }
     return false;

@@ -233,6 +233,10 @@ followed by where it is suspended and what it waits for. For example, an event
 that nothing will set fails this way. Use `promise::set_blocked()` when the case
 should end as blocked instead.
 
+These cases fail one at a time, in registration order. If destroying one completes
+another case's wait, for example by dropping a promise, that case resumes. A case
+registered before the one it depends on fails first, so don't rely on this.
+
 Assertions, failures, skips and mock configuration belong to the case's own
 coroutines. A worker thread needs a [test context](logging_and_threads.md)
 only to log, to observe the case's stop or to publish progress with

@@ -1528,6 +1528,43 @@ gentest::awaitable<void> blocked_never_with_late_worker() {
 
 namespace async {
 
+// Destroying this case drops a promise and sets an event that later cases await.
+gentest::awaitable<void> blocked_owner_releases_others() {
+    struct SetOnDestroy {
+        ~SetOnDestroy() { released_event.set("released"); }
+    };
+
+    gentest::async::promise<int> dropped;
+    released_future = dropped.get_future();
+    const SetOnDestroy setter;
+    co_await cancel_never.wait("nothing sets this event");
+}
+
+} // namespace async
+
+namespace async {
+
+gentest::awaitable<void> blocked_released_promise_waiter() { (void)co_await released_future; }
+
+} // namespace async
+
+namespace async {
+
+gentest::awaitable<void> blocked_released_event_waiter() {
+    co_await released_event.wait("released");
+    gentest::log("event waiter resumed after the owner was destroyed");
+}
+
+} // namespace async
+
+namespace async {
+
+gentest::awaitable<void> blocked_after_released_cases() { co_await cancel_never.wait("still never set"); }
+
+} // namespace async
+
+namespace async {
+
 gentest::awaitable<void> blocked_never() {
     gentest::async::manual_event never;
     co_await never.wait("never ready");

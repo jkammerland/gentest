@@ -74,6 +74,9 @@ inline std::atomic<bool>            fail_fast_cancel_slow_adopted_frame_destroye
 inline std::atomic<bool>            fail_fast_cancel_adopted_skip_worker_started{false};
 inline std::atomic<bool>            fail_fast_cancel_adopted_skip_worker_done{true};
 inline gentest::async::manual_event cancel_never;
+
+inline gentest::async::future<int>  released_future;
+inline gentest::async::manual_event released_event;
 inline bool                         fail_fast_yield_poll_flag = false;
 
 inline gentest::async::manual_event                          group_fence_release;
@@ -965,6 +968,18 @@ gentest::awaitable<void> waiter_lifetime_process_exit_unresumable();
 
 [[using gentest: test("blocked/never_with_late_worker")]]
 gentest::awaitable<void> blocked_never_with_late_worker();
+
+[[using gentest: test("blocked/released_by_destruction/00_owner")]]
+gentest::awaitable<void> blocked_owner_releases_others();
+
+[[using gentest: test("blocked/released_by_destruction/01_promise_waiter")]]
+gentest::awaitable<void> blocked_released_promise_waiter();
+
+[[using gentest: test("blocked/released_by_destruction/02_event_waiter")]]
+gentest::awaitable<void> blocked_released_event_waiter();
+
+[[using gentest: test("blocked/released_by_destruction/03_never")]]
+gentest::awaitable<void> blocked_after_released_cases();
 
 [[using gentest: test("blocked/never")]]
 gentest::awaitable<void> blocked_never();
