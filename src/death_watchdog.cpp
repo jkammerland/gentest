@@ -7,9 +7,12 @@
 #include <bit>
 #include <cstring>
 #include <fstream>
+#include <mutex>
 #include <new>
+#include <optional>
 #include <stdexcept>
 #include <system_error>
+#include <thread>
 #include <utility>
 
 #if defined(_WIN32)
@@ -53,6 +56,14 @@ auto little(std::uint32_t n) noexcept -> std::uint32_t {
 }
 auto load(std::uint32_t &field) noexcept -> std::uint32_t { return little(std::atomic_ref(field).load(std::memory_order_acquire)); }
 void store(std::uint32_t &field, std::uint32_t value) noexcept { std::atomic_ref(field).store(little(value), std::memory_order_release); }
+
+// Clearing the size of a published record claims it. The supervisor claims a
+// record to read it, the producer to replace it, and only one of them succeeds.
+auto claim(Slot &slot) noexcept -> std::uint32_t { return little(std::atomic_ref(slot.size).exchange(0, std::memory_order_acq_rel)); }
+
+// Values of Channel::failed.
+constexpr std::uint32_t failedNotification = 1;
+constexpr std::uint32_t failedOverflow     = 2;
 
 class Mapping {
   public:
@@ -122,8 +133,20 @@ class Sink final : public NotificationSink {
             throw std::runtime_error("watchdog already attached");
     }
     void onError(NotifyResult error) noexcept override {
-        store(mapping_.data->failed, 1);
+        store(mapping_.data->failed, error == NotifyResult::queue_overflow ? failedOverflow : failedNotification);
         NotificationForwarder::onError(upstream_, error);
+    }
+    auto awaitCapacity(std::chrono::milliseconds limit) noexcept -> bool override {
+        const auto deadline = WatchdogModel::Clock::now() + limit;
+        if (!NotificationForwarder::awaitCapacity(upstream_, limit))
+            return false;
+        // The supervisor only polls the mapping, so it cannot signal free space.
+        while (pending() > slots / 2 && load(mapping_.data->failed) == 0) {
+            if (WatchdogModel::Clock::now() >= deadline)
+                return false;
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        return true;
     }
     auto submit(const Notification &event) noexcept -> NotifyResult override {
 #if !defined(_WIN32)
@@ -143,22 +166,27 @@ class Sink final : public NotificationSink {
         // Custom records carry application data and never renew the watchdog.
         if (event.kind == NotificationKind::custom)
             return NotifyResult::accepted;
-        auto &channel = *mapping_.data;
-        auto  pos     = next_.load(std::memory_order_relaxed);
-        do {
-            if (static_cast<std::uint32_t>(pos) - load(channel.consumed) >= slots) {
-                // A concurrent publisher may have advanced our stale position.
-                const auto latest = next_.load(std::memory_order_relaxed);
-                if (latest != pos) {
-                    pos = latest;
-                    continue;
-                }
-                onError(NotifyResult::queue_overflow);
-                return NotifyResult::queue_overflow;
-            }
-            if (next_.compare_exchange_weak(pos, pos + 1, std::memory_order_relaxed))
-                break;
-        } while (true);
+
+        // A burst can outrun the supervisor's polling. Once half of the ring waits
+        // to be read, replace the subject's pending progress and keep the rest of
+        // the ring for records that must all arrive.
+        std::lock_guard              lock(mutex_);
+        const auto                   waiting = pending();
+        std::optional<std::uint64_t> superseded;
+        if (event.kind == NotificationKind::progress && waiting >= slots / 2) {
+            const auto latest = latestProgress(event.subject);
+            // The pending report renews the deadline too, and has a label to keep.
+            if (latest && event.payload.empty())
+                return NotifyResult::accepted;
+            if (latest && claim(mapping_.data->records[*latest % slots]) != 0)
+                superseded = latest;
+        }
+        if (!superseded && waiting >= slots) {
+            onError(NotifyResult::queue_overflow);
+            return NotifyResult::queue_overflow;
+        }
+        const auto pos          = superseded ? *superseded : next_.fetch_add(1, std::memory_order_relaxed);
+        published_[pos % slots] = {.subject = event.subject, .kind = event.kind};
 
         auto record     = event;
         record.sequence = pos + 1;
@@ -168,16 +196,43 @@ class Sink final : public NotificationSink {
             onError(result);
             return result;
         }
-        auto &slot = channel.records[pos % slots];
+        auto &slot = mapping_.data->records[pos % slots];
         std::memcpy(slot.data.data(), encoded.bytes.data(), encoded.size);
         store(slot.size, static_cast<std::uint32_t>(encoded.size));
         return NotifyResult::accepted;
     }
 
   private:
-    Mapping                    mapping_;
-    Notifier                   upstream_;
-    std::atomic<std::uint64_t> next_{};
+    struct Published {
+        std::uint64_t    subject{};
+        NotificationKind kind = NotificationKind::progress;
+    };
+
+    // Read the supervisor's position first. It never passes the producer's.
+    auto pending() const noexcept -> std::uint32_t {
+        const auto consumed = load(mapping_.data->consumed);
+        return static_cast<std::uint32_t>(next_.load(std::memory_order_relaxed)) - consumed;
+    }
+
+    // Find the subject's latest unread record if it is progress. Older progress
+    // must stay, because a start or an allowance after it depends on the order.
+    // Requires the lock.
+    auto latestProgress(std::uint64_t subject) const noexcept -> std::optional<std::uint64_t> {
+        const auto end   = next_.load(std::memory_order_relaxed);
+        const auto first = end - pending();
+        for (auto pos = end; pos != first;) {
+            const auto &record = published_[--pos % slots];
+            if (record.subject == subject)
+                return record.kind == NotificationKind::progress ? std::optional(pos) : std::nullopt;
+        }
+        return std::nullopt;
+    }
+
+    Mapping                      mapping_;
+    Notifier                     upstream_;
+    std::mutex                   mutex_;
+    std::atomic<std::uint64_t>   next_{};
+    std::array<Published, slots> published_;
 #if !defined(_WIN32)
     pid_t creator_ = ::getpid();
 #endif
@@ -189,6 +244,7 @@ struct DeathWatchdog::State {
     WatchdogModel             model;
     std::chrono::milliseconds interval;
     WatchdogModel::TimePoint  idleSince = WatchdogModel::Clock::now();
+    WatchdogModel::TimePoint  checked   = idleSince;
     std::uint32_t             consumed{};
     State(const std::filesystem::path &path, std::chrono::milliseconds inactivity)
         : mapping(path, true), model({.inactivityTimeout = inactivity}), interval(inactivity) {}
@@ -200,17 +256,23 @@ DeathWatchdog::~DeathWatchdog() = default;
 bool DeathWatchdog::attached() const noexcept { return load(state_->mapping.data->attached) != 0; }
 
 void DeathWatchdog::check() {
-    auto      &s       = *state_;
-    const auto now     = WatchdogModel::Clock::now();
-    auto      &channel = *s.mapping.data;
-    if (load(channel.failed))
-        throw std::runtime_error("watchdog notification failed");
+    const auto now = WatchdogModel::Clock::now();
+    drain(now);
+    state_->checked = now;
+}
+
+void DeathWatchdog::drain(WatchdogModel::TimePoint now) {
+    auto &s       = *state_;
+    auto &channel = *s.mapping.data;
+    if (const auto reason = load(channel.failed))
+        throw std::runtime_error(reason == failedOverflow ? "watchdog notification failed: producer queue overflow"
+                                                          : "watchdog notification failed");
     // Startup and gaps between subjects also have an inactivity deadline.
     if (s.model.activeSubjects() == 0 && now - s.idleSince >= s.interval)
         throw std::runtime_error("watchdog inactivity timeout");
     for (std::size_t i = 0; i < slots; ++i) {
         auto      &slot = channel.records[s.consumed % slots];
-        const auto size = load(slot.size);
+        const auto size = claim(slot);
         if (size == 0)
             break;
         Notification event;
@@ -218,7 +280,6 @@ void DeathWatchdog::check() {
             throw std::runtime_error("invalid watchdog notification");
         if (s.model.accept(event, now) == WatchdogResult::failed)
             break;
-        store(slot.size, 0);
         store(channel.consumed, ++s.consumed);
         s.idleSince = now;
     }
@@ -230,7 +291,9 @@ void DeathWatchdog::check() {
 }
 
 void DeathWatchdog::finish() {
-    check();
+    // The child has exited, but the supervisor may have noticed late. Read the
+    // last records as of the last check, which found every deadline still ahead.
+    drain(state_->checked);
     // All writers have exited. A hole followed by a published record means a
     // producer died mid-publication and later events could not be validated.
     auto &records = state_->mapping.data->records;

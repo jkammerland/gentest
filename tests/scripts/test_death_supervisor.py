@@ -158,8 +158,12 @@ def main(supervisor, probe, noexceptions_probe, *emulator):
         check("probe/café", ["--inactivity-ms", "5000"], 0, "Death test passed", real, os.environ | {"TEST_TMPDIR": str(work)})
         if any(work.iterdir()):
             raise AssertionError("supervisor left its temporary files behind")
-    check("probe/stall", ["--timeout-ms", "1000"], 1, "timed out", real)
-    check("probe/stall", ["--inactivity-ms", "1000"], 1, "waiting for input", real)
+    # The child's last output explains the stall. A child can log without bound.
+    for option, message in (("--timeout-ms", "timed out"), ("--inactivity-ms", "waiting for input")):
+        output = check("probe/stall", [option, "1000"], 1, message, real)
+        if b"lock held by thread 7" not in output or b"entry 0." in output or len(output) > 70_000:
+            raise AssertionError((option, len(output), output[:200], output[-200:]))
+    check("probe/burst", ["--inactivity-ms", "5000"], 0, "Death test passed", real)
     check("probe/silence", ["--inactivity-ms", "1000"], 0, "Death test passed", real)
     check("probe/malformed", ["--inactivity-ms", "5000"], 1, "watchdog notification failed", real)
     check("probe/invalid", ["--inactivity-ms", "5000"], 1, "watchdog", real)

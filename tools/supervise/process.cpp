@@ -63,6 +63,7 @@ struct Process::State {
     enum Phase : unsigned { starting = 0, running = 1, done = 2 };
     std::atomic<unsigned> phase{starting};
     std::atomic<bool>     cancel{};
+    std::atomic<bool>     attempted{};
     ProcessResult         result;
     std::thread           worker;
 
@@ -72,6 +73,9 @@ struct Process::State {
         // errors (process group, direct child, guardian) before launch.
         result.cleanupErrors.reserve(3);
         worker = std::thread([this, options = std::move(options)] { run(options); });
+        // The child inherits the environment, directory and streams at launch.
+        // Keep the caller from changing them until then.
+        attempted.wait(false);
     }
     ~State() {
         cancel.store(true);
@@ -79,6 +83,11 @@ struct Process::State {
     }
     State(const State &)            = delete;
     State &operator=(const State &) = delete;
+
+    void reportAttempt() {
+        attempted.store(true);
+        attempted.notify_all();
+    }
 
     void run(const ProcessOptions &options) {
         bool launched = false;
@@ -100,6 +109,7 @@ struct Process::State {
                                         [&] {
                                             launched = true;
                                             observeReady();
+                                            reportAttempt();
                                         },
                                     .cleanupErrors = result.cleanupErrors,
                                     .options       = options,
@@ -141,6 +151,7 @@ struct Process::State {
         // Publish the immutable result even when launch or marker access fails.
         phase.fetch_or(done);
         phase.notify_all();
+        reportAttempt();
     }
 };
 

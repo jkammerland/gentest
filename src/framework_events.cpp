@@ -35,6 +35,8 @@ thread_local std::shared_ptr<FrameworkSubject>  active_subject;
 thread_local bool                               in_callback = false;
 std::atomic<std::uint64_t>                      next_subject{1};
 FrameworkEventVisitor                           default_visitor;
+// Long enough for a monitor on an overloaded machine to run again.
+constexpr std::chrono::seconds capacity_limit{5};
 
 void note_result(FrameworkRunState &run, NotifyResult result) noexcept {
     if (result != NotifyResult::accepted && result != NotifyResult::disabled) {
@@ -61,6 +63,13 @@ class ContextNotificationSink final : public NotificationSink {
         if (record.subject != upstream_.subject()) {
             onError(NotifyResult::invalid_record);
             return NotifyResult::invalid_record;
+        }
+        // Reports from the case itself never wait. Records the runner publishes at
+        // its own boundaries do, and that leaves room for the reports in between.
+        if ((in_callback || record.kind == NotificationKind::subject_started || record.kind == NotificationKind::subject_finished) &&
+            !NotificationForwarder::awaitCapacity(upstream_, capacity_limit)) {
+            onError(NotifyResult::queue_overflow);
+            return NotifyResult::queue_overflow;
         }
         if (record.kind == NotificationKind::subject_finished)
             closed_.store(true, std::memory_order_release);

@@ -559,6 +559,51 @@ void twoSharedFixtureSubjects() {
     check(subject(NotificationKind::progress, "case body") == body, "case subject was not restored after fixture setup");
 }
 
+// A custom transport can hold back the records the runner publishes itself. It
+// must never make the case wait, and a transport that stays full fails the run.
+struct BoundedSink final : gentest::NotificationSink {
+    std::vector<NotificationKind> records;
+    std::size_t                   waits   = 0;
+    bool                          stuck   = false;
+    NotifyResult                  failure = NotifyResult::accepted;
+
+    auto submit(const gentest::Notification &notification) noexcept -> NotifyResult override {
+        records.push_back(notification.kind);
+        return NotifyResult::accepted;
+    }
+    void onError(NotifyResult result) noexcept override { failure = result; }
+    auto awaitCapacity(std::chrono::milliseconds limit) noexcept -> bool override {
+        ++waits;
+        return limit > 0ms && !stuck;
+    }
+};
+
+void runnerRecordsAwaitCapacity() {
+    // The body reports three times and suspends once.
+    auto test     = makeCase("notifications/bounded");
+    test.async_fn = +[](void *) -> gentest::detail::AsyncTaskPtr {
+        return gentest::detail::make_async_task([]() -> gentest::awaitable<> {
+            (void)gentest::currentNotifier().progress("before");
+            co_await gentest::async::yield();
+            (void)gentest::currentNotifier().allowSilenceFor(1s);
+            (void)gentest::currentNotifier().notify("topic", "after");
+        }());
+    };
+    test.is_async = true;
+
+    const char *arguments[] = {"framework-events", "--no-color"};
+    for (const bool stuck : {false, true}) {
+        auto sink   = std::make_shared<BoundedSink>();
+        sink->stuck = stuck;
+        const gentest::RunConfiguration configuration{.notifier = gentest::Notifier(sink, {.id = 71, .generation = 3}, 0)};
+        const int                       result = gentest::run_cases({&test, 1}, arguments, configuration);
+        check(stuck ? result != 0 : result == 0, "capacity did not decide the run");
+        check(sink->waits == 3, "expected waits for start, suspension and finish only");
+        check(sink->failure == (stuck ? NotifyResult::queue_overflow : NotifyResult::accepted), "stuck transport was not reported");
+        check(sink->records.size() == (stuck ? 3 : 6), "runner records changed the case's own reports");
+    }
+}
+
 unsigned      fixtureTeardowns = 0;
 std::uint64_t blockingSubject  = 0;
 void          fixtureSetup(void *, std::string &error) {
@@ -637,6 +682,7 @@ int main() {
         physicalRetirementPrecedesTerminal();
         measurementBoundaries();
         twoSharedFixtureSubjects();
+        runnerRecordsAwaitCapacity();
         fixturesAndInfrastructureFailure();
         check(!gentest::currentNotifier().active(), "notifier escaped run scope");
     } catch (const std::exception &error) {

@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <exception>
 #include <memory>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -44,9 +45,23 @@ void diagnostic(void *) {
 }
 
 void stall(void *) {
+    // Log more than the supervisor repeats, ending with the useful line.
+    const std::string noise(1000, '.');
+    for (int i = 0; i < 200; ++i)
+        (void)std::fprintf(stderr, "entry %d%s\n", i, noise.c_str());
+    (void)std::fputs("lock held by thread 7\n", stderr);
     (void)gentest::currentNotifier().progress("waiting for input");
     for (;;)
         std::this_thread::sleep_for(1s);
+}
+
+void burst(void *) {
+    // Far more reports than the supervisor can read between two polls.
+    for (int i = 0; i < 10000; ++i) {
+        if (gentest::currentNotifier().progress("record " + std::to_string(i)) != gentest::NotifyResult::accepted)
+            return;
+    }
+    std::_Exit(42);
 }
 
 void silent(void *) {
@@ -110,6 +125,7 @@ int main(int argc, char **argv) {
         {.name = "probe/async_noexcept_fail", .async_fn = asyncCase<AsyncExit::NoexceptFail>, .is_async = true, .is_death = true},
         {.name = "probe/diagnostic", .fn = diagnostic, .is_death = true},
         {.name = "probe/stall", .fn = stall, .is_death = true},
+        {.name = "probe/burst", .fn = burst, .is_death = true},
         {.name = "probe/silence", .fn = silent, .is_death = true},
         {.name = "probe/malformed", .fn = malformed, .is_death = true},
         {.name = "probe/invalid", .fn = invalid, .is_death = true},

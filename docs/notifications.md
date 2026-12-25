@@ -68,6 +68,10 @@ call `(void)events.allowSilenceFor(8s, "waiting for transfer")` before it
 with `using namespace std::chrono_literals;` in scope. The next progress
 report, including automatic progress, restores the normal timeout.
 
+A `co_await` that suspends reports automatic progress, so it can end an
+allowance requested just before it. To await through a quiet period, use a
+[visitor that skips those suspensions](#framework-events).
+
 An allowance **replaces** the current deadline. If the monitor receives a
 request for eight seconds with two seconds left, the subject has eight
 seconds left. A record received exactly at the deadline is too late.
@@ -193,6 +197,9 @@ process handle with query, synchronize and terminate access. The monitor
 supervises only that process. The launcher must still clean up if setup
 throws or shutdown reaches its cutoff.
 
+A child created with `fork()` alone cannot use the parent's sink. Attach
+a new one to the endpoint of another channel.
+
 ### Choose timeouts
 
 Both transports use `gentest::WatchdogConfig`. Set a positive
@@ -213,7 +220,8 @@ Both transports use `gentest::WatchdogConfig`. Set a positive
 
 Use positive intervals up to 365 days. Only the grace period can be zero,
 and it must be shorter than the cutoff. Check
-`sink->stopRequested()` during work to clean up cooperatively. After the
+`sink->stopRequested()` during work to clean up cooperatively. It also
+returns true after the sink fails or loses its monitor. After the
 grace period the monitor uses `SIGKILL` or `TerminateProcess` to end a
 blocked child.
 
@@ -327,6 +335,15 @@ options. `accepted` means queued locally. Keep the receiver running while
 for errors such as `queue_overflow`. The Linux sink can combine identical
 pending progress reports for the same subject.
 
+Reports from your code never wait. The runner waits up to five seconds for
+half of the queue to be free before it publishes its own records, so a run
+of very short cases does not overflow it. If the monitor stays stuck, the
+run fails with an infrastructure failure.
+
+`gentest_supervise --inactivity-ms` reads a separate queue of 256 records
+every few milliseconds. When it is half full, a progress report replaces the
+subject's previous one instead of taking another slot.
+
 For a custom transport, include `<gentest/notification.h>` and link
 `gentest::notifications`. `import gentest;` exports the portable and
 framework APIs. Include platform transport headers separately.
@@ -335,7 +352,8 @@ framework APIs. Include platform transport headers separately.
   and assign increasing sequence numbers per producer generation. Use
   `encodeNotification()` and `decodeNotification()` for the
   [wire format](../include/gentest/notification.h). Each record fits in
-  4096 bytes including the header.
+  4096 bytes including the header. If its queue is bounded, override
+  `awaitCapacity()` so that the runner can wait for room.
 - To track deadlines yourself, feed `WatchdogModel::accept()` and
   `advance()` monotonic time. Schedule the next check with `nextDeadline()`.
   The model retains the first failure but cannot stop a process on its own.

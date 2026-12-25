@@ -121,33 +121,38 @@ class OutputPipe {
 
         capture_ = {.output = &output, .limit = limit};
         HANDLE writer{};
-        if (!CreatePipe(&reader_, &writer, nullptr, 0))
+        // The reader polls, so the buffer limits how much the child can write
+        // between two polls. The default is one page. The final drain has to
+        // be able to empty it.
+        if (!CreatePipe(&reader_, &writer, nullptr, 512 * 1024))
             check(GetLastError(), "create child capture pipe");
         const Handle original(writer, "open capture writer");
         return duplicateForChild(original.get());
     }
 
-    void drain(bool final) {
+    // Return whether the batch ended before the buffered output did.
+    bool drain(bool final) {
         if (!reader_ || capture_.output->error)
-            return;
+            return false;
         std::array<char, 8192> bytes{};
         for (int i = 0; i < (final ? 128 : 8); ++i) {
             DWORD available{}, count{};
             if (!PeekNamedPipe(reader_, nullptr, 0, nullptr, &available, nullptr)) {
                 recordError(GetLastError());
-                return;
+                return false;
             }
             if (!available)
-                return;
+                return false;
             // We own the sole reader. Never request more than is already buffered.
             if (!ReadFile(reader_, bytes.data(), std::min<DWORD>(available, static_cast<DWORD>(bytes.size())), &count, nullptr)) {
                 recordError(GetLastError());
-                return;
+                return false;
             }
             capture_.append(bytes.data(), count);
         }
         if (final)
             capture_.output->truncated = true;
+        return true;
     }
 
   private:
@@ -324,19 +329,22 @@ auto runChild(const std::vector<std::string> &command, const std::filesystem::pa
 
     if (owner)
         owner->launched();
-    const auto poll = [&](Clock::duration delay) {
+    bool       buffered = false;
+    const auto poll     = [&](Clock::duration delay) {
         // WaitForSingleObject accepts whole milliseconds. Round down so a
         // fractional remainder cannot extend the requested wait.
         using Milliseconds = std::chrono::milliseconds;
-        const auto  waitMs = std::min(std::chrono::duration_cast<Milliseconds>(delay), Milliseconds{INFINITE - 1});
-        const DWORD wait   = WaitForSingleObject(process.get(), static_cast<DWORD>(waitMs.count()));
+        const auto waitMs =
+            buffered ? Milliseconds::zero() : std::min(std::chrono::duration_cast<Milliseconds>(delay), Milliseconds{INFINITE - 1});
+        const DWORD wait = WaitForSingleObject(process.get(), static_cast<DWORD>(waitMs.count()));
         if (wait == WAIT_OBJECT_0)
             return true;
         if (wait != WAIT_TIMEOUT)
             check(GetLastError(), "wait for supervised command");
 
-        stdoutPipe.drain(false);
-        stderrPipe.drain(false);
+        // Drain both streams before deciding whether to wait again.
+        buffered = stdoutPipe.drain(false);
+        buffered = stderrPipe.drain(false) || buffered;
         return false;
     };
 

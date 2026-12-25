@@ -244,6 +244,7 @@ struct LinuxNotificationSink::State {
     std::atomic<std::uint64_t>     producerPosition{0};
     std::atomic<std::uint64_t>     consumerPosition{0};
     std::atomic<std::uint64_t>     admission{0};
+    std::atomic<std::size_t>       awaitingCapacity{0};
     bool                           complete{false};
     std::atomic<NotifyResult>      status{NotifyResult::accepted};
     std::unique_ptr<std::thread>   writer;
@@ -314,6 +315,13 @@ struct LinuxNotificationSink::State {
         return false;
     }
 
+    // Read the consumer first. It never passes the producer, so a concurrent
+    // change can only make the queue look fuller than it is.
+    bool hasCapacity() const noexcept {
+        const auto consumed = consumerPosition.load();
+        return producerPosition.load() - consumed <= capacity / 2;
+    }
+
     void fault(NotifyResult reason) noexcept {
         auto expected = NotifyResult::accepted;
         if (status.compare_exchange_strong(expected, reason)) {
@@ -335,8 +343,14 @@ struct LinuxNotificationSink::State {
             if (position != lastPosition && slot.sequence.load(std::memory_order_acquire) == position + 1) {
                 record = slot.record;
                 slot.sequence.store(0, std::memory_order_release);
-                consumerPosition.store(position + 1, std::memory_order_release);
+                consumerPosition.store(position + 1);
                 haveRecord = true;
+                // A waiter registers before it reads the position stored above, so
+                // one of the two sides always sees the other.
+                if (awaitingCapacity.load() != 0 && hasCapacity()) {
+                    { std::lock_guard lock(mutex); }
+                    drained.notify_all();
+                }
             } else if (admission.load(std::memory_order_acquire) == closedBit &&
                        position == producerPosition.load(std::memory_order_acquire)) {
                 break;
@@ -486,6 +500,20 @@ void LinuxNotificationSink::onError(NotifyResult result) noexcept {
     if (state_->creator == ::getpid()) {
         state_->fault(result);
     }
+}
+
+bool LinuxNotificationSink::awaitCapacity(std::chrono::milliseconds limit) noexcept {
+    auto &state = *state_;
+    if (state.creator != ::getpid() || state.hasCapacity()) {
+        return true;
+    }
+
+    // The writer completes after any fault, which also ends this wait.
+    std::unique_lock lock(state.mutex);
+    state.awaitingCapacity.fetch_add(1);
+    const bool available = state.drained.wait_for(lock, limit, [&] { return state.complete || state.hasCapacity(); });
+    state.awaitingCapacity.fetch_sub(1);
+    return available;
 }
 
 NotifyResult LinuxNotificationSink::status() const noexcept {

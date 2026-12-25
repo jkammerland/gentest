@@ -54,6 +54,7 @@ class LinuxNotificationSink final : public NotificationSink {
 
     NotifyResult               submit(const Notification &notification) noexcept override;
     void                       onError(NotifyResult result) noexcept override;
+    [[nodiscard]] bool         awaitCapacity(std::chrono::milliseconds limit) noexcept override;
     [[nodiscard]] NotifyResult status() const noexcept;
 
     // Bounded drain: on timeout, signal a terminal transport fault and discard
