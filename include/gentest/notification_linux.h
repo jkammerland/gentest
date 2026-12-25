@@ -46,6 +46,7 @@ class LinuxNotificationChannel {
 // sink to fresh descriptors; inherited live sinks reject use.
 // Repeating a subject's latest progress label uses no extra slot while it is
 // queued. A label change, lifecycle event or silence allowance starts a new record.
+// Once the monitor has failed or closed its end, status() is transport_error.
 class LinuxNotificationSink final : public NotificationSink {
   public:
     static std::shared_ptr<LinuxNotificationSink> attach(NotificationDescriptors descriptors, ProducerIdentity producer,
@@ -89,7 +90,8 @@ struct WatchdogMonitorOutcome {
 };
 
 // No application callback executes on the enforcement thread. Observer callbacks
-// are serialized on a separate bounded dispatcher and must return promptly.
+// are serialized on a separate bounded dispatcher and must return promptly. When
+// its queue is full, enforcement waits up to 250 ms before observation fails.
 class WatchdogMonitor {
   public:
     WatchdogMonitor(NotificationDescriptors descriptors, ProducerIdentity producer, WatchdogConfig config,

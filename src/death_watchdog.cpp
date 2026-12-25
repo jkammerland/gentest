@@ -31,6 +31,8 @@
 #endif
 
 namespace gentest::detail {
+std::atomic<DeathWatchdogReplaceHook> deathWatchdogReplaceHook{nullptr};
+
 namespace {
 constexpr std::size_t slots = 256;
 struct Slot {
@@ -171,17 +173,19 @@ class Sink final : public NotificationSink {
         // to be read, replace the subject's pending progress and keep the rest of
         // the ring for records that must all arrive.
         std::lock_guard              lock(mutex_);
-        const auto                   waiting = pending();
         std::optional<std::uint64_t> superseded;
-        if (event.kind == NotificationKind::progress && waiting >= slots / 2) {
+        if (event.kind == NotificationKind::progress && pending() >= slots / 2) {
             const auto latest = latestProgress(event.subject);
+            if (const auto hook = deathWatchdogReplaceHook.load(std::memory_order_acquire))
+                hook();
             // The pending report renews the deadline too, and has a label to keep.
             if (latest && event.payload.empty())
                 return NotifyResult::accepted;
             if (latest && claim(mapping_.data->records[*latest % slots]) != 0)
                 superseded = latest;
         }
-        if (!superseded && waiting >= slots) {
+        // Count again. The supervisor may have read the records in the meantime.
+        if (!superseded && pending() >= slots) {
             onError(NotifyResult::queue_overflow);
             return NotifyResult::queue_overflow;
         }

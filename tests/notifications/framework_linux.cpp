@@ -6,8 +6,10 @@
 #include "gentest/framework_events.h"
 #include "gentest/runner.h"
 
+#include <atomic>
 #include <cerrno>
 #include <chrono>
+#include <csignal>
 #include <cstddef>
 #include <cstdio>
 #include <gentest/notification_linux.h>
@@ -18,7 +20,10 @@
 #include <stdexcept>
 #include <string>
 #include <sys/socket.h>
+#include <sys/syscall.h>
+#include <sys/wait.h>
 #include <thread>
+#include <unistd.h>
 #include <vector>
 
 namespace {
@@ -213,21 +218,104 @@ void shortCasesCannotOutrunReader(bool async) {
     check(received.progress >= 3 * ShortSuite::count, "short cases lost application progress");
 }
 
+// Falls behind every few records, like a callback that writes a log.
+struct SlowObserver final : gentest::NotificationObserver {
+    std::uint64_t received = 0;
+    bool          ordered  = true;
+
+    void onNotification(const gentest::Notification &notification) override {
+        ordered = ordered && notification.sequence == ++received;
+        if (received % 64 == 0) {
+            std::this_thread::sleep_for(1ms);
+        }
+    }
+    void onExpired(const gentest::WatchdogFailure &) override {}
+};
+
 // The same suite against the real monitor with default options everywhere.
-void shortCasesSatisfyWatchdog() {
+void shortCasesSatisfyWatchdog(const std::shared_ptr<SlowObserver> &observer) {
     auto                     channel = gentest::LinuxNotificationChannel::create();
-    gentest::WatchdogMonitor monitor(channel.releaseMonitor(), identity, {.inactivityTimeout = 10s});
+    gentest::WatchdogMonitor monitor(channel.releaseMonitor(), identity, {.inactivityTimeout = 10s}, observer);
     monitor.start();
     auto             sink = gentest::LinuxNotificationSink::attach(channel.releaseProducer(), identity);
     const ShortSuite suite(false);
-    const int        rc = suite.run({.notifier = gentest::Notifier(sink, identity, 0)});
+    const int        rc     = suite.run({.notifier = gentest::Notifier(sink, identity, 0)});
+    const bool       closed = sink->close();
     monitor.finish();
-    const bool closed = sink->close();
     monitor.close();
     if (const auto failure = monitor.outcome().failure) {
         throw std::runtime_error("short cases failed the watchdog: " + failure->detail);
     }
     check(rc == 0 && closed, "watched short cases failed a passing run");
+    // Each case has a start, three reports and a finish.
+    check(!observer || (observer->ordered && observer->received >= 5 * ShortSuite::count), "the observer missed records of short cases");
+}
+
+std::atomic<bool> stopRequested{false};
+static_assert(std::atomic<bool>::is_always_lock_free);
+
+// A run that handles SIGTERM still has its other cases, teardown and reports to
+// finish within the grace period, while the failed monitor no longer reads. A
+// short queue makes the runner wait for room, a long one makes close() wait.
+void failedWatchdogAllowsCleanup(std::size_t queueCapacity) {
+    constexpr int cleanedUp = 42;
+    auto          channel   = gentest::LinuxNotificationChannel::create();
+    stopRequested.store(false);
+    auto *const previous = std::signal(SIGTERM, +[](int) { stopRequested.store(true); });
+    check(previous != SIG_ERR, "cannot handle SIGTERM");
+
+    const pid_t child = ::fork();
+    check(child >= 0, "fork failed");
+    if (child == 0) {
+        ::alarm(60);
+        const auto monitor = channel.releaseMonitor();
+        ::close(monitor.socket);
+        ::close(monitor.fault);
+        // The runner orders cases by name, so the blocked one comes first.
+        std::vector<std::string> names{"notifications/blocked"};
+        for (int i = 0; i != 1000; ++i) {
+            names.push_back("notifications/remaining/" + std::to_string(i));
+        }
+        std::vector<gentest::Case> cases;
+        cases.reserve(names.size());
+        for (const auto &name : names) {
+            cases.push_back({.name = name, .fn = +[](void *) {}, .file = __FILE__, .line = __LINE__});
+        }
+        cases.front().fn = +[](void *) {
+            while (!stopRequested.load()) {
+                std::this_thread::sleep_for(1ms);
+            }
+        };
+
+        auto        sink        = gentest::LinuxNotificationSink::attach(channel.releaseProducer(), identity, queueCapacity);
+        const char *arguments[] = {"framework-linux", "--no-color", "--output=failures-only"};
+        static_cast<void>(gentest::run_cases(cases, arguments, {.notifier = gentest::Notifier(sink, identity, 0)}));
+        ::_exit(sink->close(10s) ? 1 : cleanedUp);
+    }
+    static_cast<void>(std::signal(SIGTERM, previous));
+    const auto producer = channel.releaseProducer();
+    ::close(producer.socket);
+    ::close(producer.fault);
+
+    // The grace period is shorter than both waits of the child.
+    const int                pidfd = static_cast<int>(::syscall(SYS_pidfd_open, child, 0));
+    gentest::WatchdogMonitor monitor(channel.releaseMonitor(), identity, {.inactivityTimeout = 500ms}, {},
+                                     {.shutdownGrace = 4s, .shutdownCutoff = 8s});
+    monitor.setProcessOwner(pidfd);
+    ::close(pidfd);
+    monitor.start();
+    int   status{};
+    pid_t reaped{};
+    do {
+        reaped = ::waitpid(child, &status, 0);
+    } while (reaped < 0 && errno == EINTR);
+    monitor.finish();
+    monitor.close();
+
+    const auto outcome = monitor.outcome();
+    check(outcome.failure && outcome.failure->code == gentest::WatchdogFailureCode::inactivity, "stalled run did not expire");
+    check(reaped == child && WIFEXITED(status) && !outcome.killSent, "failed watchdog kept a stopping run waiting until it was killed");
+    check(WEXITSTATUS(status) == cleanedUp, "close() confirmed records that a failed watchdog never read");
 }
 
 // The watchdog verdicts must survive coalescing: continuous suspension keeps
@@ -244,9 +332,10 @@ void watchdogSemantics(bool stall) {
     stallFor        = stall ? 3 * timeout : 0ms;
     const auto test = makeCase("notifications/watchdog", &timedAdapter);
     const int  rc   = runCase(test, {.notifier = gentest::Notifier(sink, identity, 0)});
-    check(rc == 0 && sink->status() == gentest::NotifyResult::accepted, "watched case failed the notification infrastructure");
-
-    if (!stall) {
+    if (stall) {
+        check(rc != 0 && sink->status() == gentest::NotifyResult::transport_error, "the run did not notice that its watchdog had failed");
+    } else {
+        check(rc == 0 && sink->status() == gentest::NotifyResult::accepted, "watched case failed the notification infrastructure");
         monitor.finish();
     }
     static_cast<void>(sink->close(3s));
@@ -273,7 +362,10 @@ int main() {
         yieldLoopCannotOverflow(std::nullopt);
         shortCasesCannotOutrunReader(false);
         shortCasesCannotOutrunReader(true);
-        shortCasesSatisfyWatchdog();
+        shortCasesSatisfyWatchdog(nullptr);
+        shortCasesSatisfyWatchdog(std::make_shared<SlowObserver>());
+        failedWatchdogAllowsCleanup(256);
+        failedWatchdogAllowsCleanup(4096);
         watchdogSemantics(false);
         watchdogSemantics(true);
     } catch (const std::exception &error) {

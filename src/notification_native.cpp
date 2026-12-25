@@ -239,9 +239,10 @@ class Records {
   public:
     explicit Records(std::size_t capacity) : records_(capacity) {}
     bool empty() const noexcept { return size_ == 0; }
+    bool full() const noexcept { return size_ == records_.size(); }
     bool hasCapacity() const noexcept { return size_ <= records_.size() / 2; }
     bool push(const EncodedNotification &record) noexcept {
-        if (size_ == records_.size())
+        if (full())
             return false;
         records_[(first_ + size_) % records_.size()] = record;
         ++size_;
@@ -455,6 +456,10 @@ bool NativeNotificationSink::close(std::chrono::milliseconds timeout) noexcept {
 }
 
 namespace {
+// The longest wait for a callback to return while the observer queue is full. It
+// also bounds how late a deadline can be enforced.
+constexpr auto observerWait = 250ms;
+
 class Dispatcher {
   public:
     Dispatcher(std::shared_ptr<NotificationObserver> observer, std::size_t capacity)
@@ -466,10 +471,14 @@ class Dispatcher {
     Dispatcher &operator=(const Dispatcher &) = delete;
     ~Dispatcher() { close(nullptr); }
 
+    // Wait for a slow callback, so that the full transport and the runner's own
+    // wait slow the producer down. Only a callback that blocks fails observation.
     bool post(const EncodedNotification &record) {
         if (!observer_)
             return true;
-        std::lock_guard lock(mutex_);
+        std::unique_lock lock(mutex_);
+        if (queue_.full())
+            drained_.wait_for(lock, observerWait, [&] { return failed_ || !queue_.full(); });
         if (failed_ || !queue_.push(record))
             return false;
         changed_.notify_one();
@@ -477,6 +486,11 @@ class Dispatcher {
     }
 
     bool failed() const noexcept { return failed_; }
+
+    bool behind() {
+        std::lock_guard lock(mutex_);
+        return !queue_.hasCapacity();
+    }
 
     void close(const WatchdogFailure *failure) {
         if (!worker_.joinable())
@@ -502,18 +516,24 @@ class Dispatcher {
                         break;
                     record = queue_.pop();
                 }
+                drained_.notify_one();
                 Notification event;
                 if (decodeNotification(record.view(), event) == NotifyResult::accepted)
                     observer_->onNotification(event);
             }
             if (failure_)
                 observer_->onExpired(*failure_);
-        } catch (...) { failed_ = true; }
+        } catch (...) {
+            std::lock_guard lock(mutex_);
+            failed_ = true;
+            drained_.notify_one();
+        }
     }
 
     std::shared_ptr<NotificationObserver> observer_;
     std::mutex                            mutex_;
     std::condition_variable               changed_;
+    std::condition_variable               drained_;
     Records                               queue_;
     std::atomic<bool>                     failed_{};
     bool                                  done_{};
@@ -547,6 +567,10 @@ class Monitor {
             }
             const auto now = Clock::now();
             enforce(now);
+            // Waiting for a slow observer can cause the other failures too.
+            if (outcome_.failure && !stopping_ && outcome_.failure->code != WatchdogFailureCode::observation_failure &&
+                !outcome_.failure->detail.empty() && dispatcher_.behind())
+                outcome_.failure->detail += "; the notification observer had fallen behind";
 
             if (outcome_.processExited && (outcome_.transportClosed || wouldBlock)) {
                 if (!outcome_.subjectsFinished || !outcome_.cleanupAcknowledged || !outcome_.transportClosed)

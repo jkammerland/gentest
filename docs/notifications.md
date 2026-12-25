@@ -277,6 +277,11 @@ stop eventfd passed to `setProcessOwner(pidfd, stopEventFd)`. After
 the targets registered with `addEscalationPidfd()`. Set `shutdownCutoff`
 (default 2 s) longer than the grace period.
 
+A failed monitor also disconnects the producer. The sink's `status()` becomes
+`transport_error` and it rejects further records without waiting, so a run
+that handles the stop request has the whole grace period for teardown and
+reports.
+
 ## Diagnose a failed run
 
 Start with `WatchdogFailure::code` and `detail`. For a stalled subject,
@@ -292,9 +297,16 @@ indicates the launcher needs to check for a surviving child.
 For live diagnostics, pass a `gentest::NotificationObserver` to the monitor.
 Copy any data you need from `onNotification()` before returning.
 `onExpired()` receives the failure. Callbacks run serially on a separate
-thread. A full observer queue or an exception fails observation. A blocked
-callback cannot delay enforcement, but it can delay the monitor's return.
-Never call `close()` from a callback.
+thread and must return promptly. Never call `close()` from a callback.
+
+When the observer queue is full, the monitor waits up to 250 ms for a callback
+to return, which slows the producer down. A callback that throws or blocks for
+longer fails observation. A blocked callback delays enforcement by at most that
+wait, but it can delay the monitor's return.
+
+If callbacks stay slower than the reports, another limit can fail first, such
+as the producer's queue or its `close()` timeout. `detail` then adds that the
+observer had fallen behind.
 
 ## Framework events
 
@@ -333,12 +345,13 @@ Set the producer capacity in `attach()` and `observerCapacity` in the monitor
 options. `accepted` means queued locally. Keep the receiver running while
 `close()` drains the producer (default 1 s). Check the sink's `status()`
 for errors such as `queue_overflow`. The Linux sink can combine identical
-pending progress reports for the same subject.
+pending progress reports for the same subject. A full observer queue
+[holds the monitor back](#diagnose-a-failed-run) before it fails the run.
 
 Reports from your code never wait. The runner waits up to five seconds for
 half of the queue to be free before it publishes its own records, so a run
 of very short cases does not overflow it. If the monitor stays stuck, the
-run fails with an infrastructure failure.
+run fails with an infrastructure failure and no longer waits.
 
 `gentest_supervise --inactivity-ms` reads a separate queue of 256 records
 every few milliseconds. When it is half full, a progress report replaces the
@@ -353,7 +366,8 @@ framework APIs. Include platform transport headers separately.
   `encodeNotification()` and `decodeNotification()` for the
   [wire format](../include/gentest/notification.h). Each record fits in
   4096 bytes including the header. If its queue is bounded, override
-  `awaitCapacity()` so that the runner can wait for room.
+  `awaitCapacity()` so that the runner can wait for room. Once it returns
+  false, the runner stops waiting for the rest of the run.
 - To track deadlines yourself, feed `WatchdogModel::accept()` and
   `advance()` monotonic time. Schedule the next check with `nextDeadline()`.
   The model retains the first failure but cannot stop a process on its own.

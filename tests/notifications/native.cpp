@@ -42,13 +42,14 @@ void admitted(NotifyResult result) { require(result == NotifyResult::accepted, "
         std::this_thread::sleep_for(1h);
 }
 
+constexpr int shortCaseCount = 5000;
+
 // Thousands of passing cases that finish in microseconds, as a generated
 // parameter range does. Each one also reports without waiting.
 int runShortCases(NativeNotificationEndpoint endpoint) {
-    constexpr int            count = 5000;
     std::vector<std::string> names;
-    names.reserve(count);
-    for (int i = 0; i < count; ++i)
+    names.reserve(shortCaseCount);
+    for (int i = 0; i < shortCaseCount; ++i)
         names.push_back("native/short/" + std::to_string(i));
     std::vector<Case> cases;
     cases.reserve(names.size());
@@ -171,13 +172,16 @@ NativeWatchdogOutcome watch(std::span<char *> executable, std::string_view mode)
 #endif
     auto observer     = std::make_shared<Observer>();
     observer->process = child.get();
-    observer->block   = mode == "observer" || mode == "stall";
+    observer->block   = mode == "observer" || mode == "stall" || mode == "other-subject";
 
     NativeWatchdogOptions options;
     if (mode == "silent")
         options.startupTimeout = 500ms;
     if (mode == "observer")
         options.observerCapacity = 1;
+    // The other three records of this child fill most of the queue, not all of it.
+    if (mode == "other-subject")
+        options.observerCapacity = 4;
     if (mode == "work")
         options.workTimeout = 500ms;
     if (mode == "cleanup" || mode == "after-close")
@@ -302,14 +306,28 @@ void checkFork() {
 }
 #endif
 
-void checkShortCases(std::span<char *> executable) {
+// Falls behind every few records, like a callback that writes a log.
+struct SlowObserver final : NotificationObserver {
+    std::uint64_t received{};
+
+    void onNotification(const Notification &event) override {
+        require(event.sequence == ++received, "incorrect record ordering");
+        if (received % 64 == 0)
+            std::this_thread::sleep_for(1ms);
+    }
+    void onExpired(const WatchdogFailure &) override {}
+};
+
+void checkShortCases(std::span<char *> executable, const std::shared_ptr<SlowObserver> &observer) {
     auto           channel = NativeNotificationChannel::create();
     example::Child child(executable, "suite", channel.producer.get());
     channel.producer   = {};
-    const auto outcome = monitorNativeProcess(std::move(channel.monitor), child.get(), identity, {.inactivityTimeout = 10s});
+    const auto outcome = monitorNativeProcess(std::move(channel.monitor), child.get(), identity, {.inactivityTimeout = 10s}, {}, observer);
     if (outcome.failure)
         throw std::runtime_error("short cases failed the watchdog: " + outcome.failure->detail);
     require(child.succeeded(), "watched short cases failed a passing run");
+    // Each case has a start, two reports and a finish.
+    require(!observer || observer->received >= std::uint64_t{4} * shortCaseCount, "the observer missed records of short cases");
 }
 
 void checkIdentity() {
@@ -343,7 +361,8 @@ void checkWatchdog(std::span<char *> executable) {
     checkFork();
 #endif
     checkOverflow(executable);
-    checkShortCases(executable);
+    checkShortCases(executable, nullptr);
+    checkShortCases(executable, std::make_shared<SlowObserver>());
     (void)watch(executable, "complete");
 
     const auto silent = watch(executable, "silent");
@@ -355,6 +374,9 @@ void checkWatchdog(std::span<char *> executable) {
                     verdict(idle).label == "validated",
                 "missing subject diagnostics");
         require(idle.stopRequested, "stop request not delivered");
+        require((verdict(idle).detail.find("observer had fallen behind") != std::string::npos) ==
+                    (std::string_view(mode) == "other-subject"),
+                "wrong hint about the observer");
         if (std::string_view(mode) == "cooperate")
             require(!idle.subjectsFinished && idle.cleanupAcknowledged && idle.transportClosed,
                     "clean stop lost the pre-failure subject state");
