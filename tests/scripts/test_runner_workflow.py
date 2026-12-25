@@ -137,6 +137,11 @@ def check_process_exit(binary):
     # A finished run leaves later exits alone.
     after = run(binary, "--probe=exit", "after-run", expected=5)
     assert "fatal" not in after.stderr, after
+
+    # A log sink can use a static of the application until the process ends.
+    released = run(binary, "--probe=exit", "sink-release", expected=0)
+    assert released.stderr == "log sink released first\n", released
+
     if os.name == "posix":
         forked = run(binary, "--probe=exit", "forked-child", expected=1)
         assert "fatal" not in forked.stderr and "Summary: passed 2/3; failed 1;" in forked.stdout, forked

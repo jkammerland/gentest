@@ -460,6 +460,25 @@ void exit_with_log_sink(void *) {
     fail_and_exit();
 }
 
+// Destroyed at exit, like the logger of an application.
+struct ApplicationLog {
+    ~ApplicationLog() { alive = false; }
+    static void        use() { static const ApplicationLog log; }
+    static inline bool alive = true;
+};
+
+struct ForwardingSink final : gentest::LogSink {
+    ~ForwardingSink() override {
+        (void)std::fputs(ApplicationLog::alive ? "log sink released first\n" : "log sink released too late\n", stderr);
+    }
+    void write(std::string_view) noexcept override {}
+};
+
+void add_forwarding_sink(void *) {
+    ApplicationLog::use();
+    (void)gentest::add_log_sink(std::make_shared<ForwardingSink>());
+}
+
 // The exit handler of a run must report an exit by code under test, and only that.
 auto exit_probe(const char *binary, std::string_view scenario) -> int {
     const char *args[]{binary, "--no-color"};
@@ -467,6 +486,10 @@ auto exit_probe(const char *binary, std::string_view scenario) -> int {
     if (scenario == "after-run") {
         const auto result = gentest::run_cases(std::span{&cases.back(), 1}, args);
         std::exit(result == 0 ? 5 : 6);
+    }
+    if (scenario == "sink-release") {
+        cases[1].fn = &add_forwarding_sink;
+        return gentest::run_cases(std::span{&cases[1], 1}, args);
     }
     if (scenario == "worker") {
         cases[1].fn = +[](void *) { std::thread([] { exit_successfully(nullptr); }).join(); };

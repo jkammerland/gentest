@@ -389,7 +389,6 @@ auto frameworkTerminalSize() -> std::pair<std::size_t, std::size_t> {
 void prepareFrameworkOutput() {
     (void)captureState();
     (void)frameworkStdout();
-    prepareLogSinks();
 }
 
 [[noreturn]] void failProcessExit(std::string_view message, std::span<const std::string> details) noexcept {

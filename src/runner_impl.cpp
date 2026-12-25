@@ -57,8 +57,7 @@ std::atomic<long> guarded_process{0};
 std::atomic<int>  guarded_runs{0};
 
 void fail_early_exit() {
-    // A forked child inherits this handler, but its exit does not end the run.
-    if (guarded_runs.load() <= 0 || guarded_process.load() != process_id())
+    if (!gentest::detail::runInProgress())
         return;
 
     // Never wait for the lock of the context. A worker releases it at once, but the exit can also come from a signal
@@ -220,6 +219,10 @@ auto run_registered_cases(std::span<const char *> args, const gentest::RunConfig
 } // namespace
 
 namespace gentest::detail {
+
+// A forked child inherits the exit handlers, but its exit does not end the run.
+auto runInProgress() noexcept -> bool { return guarded_runs.load() > 0 && guarded_process.load() == process_id(); }
+
 void record_supervised_failure(std::string_view message) {
     if (!death_test_marker)
         return;

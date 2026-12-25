@@ -76,9 +76,24 @@ struct SinkRegistry {
     std::vector<SinkEntry> sinks;
 };
 
+void release_sinks();
+
+// The registry itself is never destroyed, because other threads can still log while the process exits. Its first use
+// decides when the sinks are released: before the statics that already exist, which a sink can use in its destructor.
 auto registry() -> SinkRegistry & {
-    static SinkRegistry instance;
-    return instance;
+    static SinkRegistry *const instance = [] {
+        auto *created = new SinkRegistry;
+        (void)std::atexit(&release_sinks);
+        return created;
+    }();
+    return *instance;
+}
+
+void release_sinks() {
+    // The exit guard of the runner ends the process. Until then, tests can still log.
+    if (detail::runInProgress())
+        return;
+    const auto released = std::exchange(registry().sinks, {});
 }
 
 struct DefaultStdoutWriterState {
@@ -125,8 +140,6 @@ auto remove_sink(std::size_t id) noexcept -> bool {
 } // namespace
 
 namespace detail {
-
-void prepareLogSinks() { (void)registry(); }
 
 void write_default_stdout_log(std::string_view message) noexcept {
     auto &state = default_stdout_writer_state();
