@@ -74,7 +74,15 @@ gentest_add_check_death(
         "fmt_location.cpp:1013"
         "upper ASSERT_NE 13"
         "fmt_location.cpp:1014"
-        "runtime format 14")
+        "runtime format 14"
+        "fmt_location.cpp:1015"
+        "single EXPECT_EQ 15"
+        "fmt_location.cpp:1016"
+        "single EXPECT_NE 16"
+        "fmt_location.cpp:1017"
+        "single ASSERT_EQ 17"
+        "fmt_location.cpp:1018"
+        "single ASSERT_NE 18")
 set_property(TEST
         assertion_headers_throw_forms_fail
         assertion_headers_fmt_location_fail
