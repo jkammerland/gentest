@@ -248,6 +248,26 @@ gentest_add_cmake_script_test(
         "FORBID_SUBSTRING=without an active test context")
 
 gentest_add_cmake_script_test(
+    NAME async_fail_fast_cancel_stops_unguarded_worker_in_teardown
+    PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
+    SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckNoSubstring.cmake"
+    ARGS --filter=async/fail_fast_cancel_unguarded_worker/* --kind=test --fail-fast --no-color
+    DEFINES
+        "EXPECT_RC=1"
+        "REQUIRED_SUBSTRINGS=[ FAIL ] async/fail_fast_cancel_unguarded_worker/01_sync_failure|unguarded worker was stopped by its fixture"
+        "FORBID_SUBSTRING=without an active test context")
+
+gentest_add_cmake_script_test(
+    NAME async_unresumable_stops_unguarded_worker_in_teardown
+    PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
+    SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckNoSubstring.cmake"
+    ARGS --run=async/fixture/unresumable_unguarded_worker --kind=test --no-color
+    DEFINES
+        "EXPECT_RC=1"
+        "REQUIRED_SUBSTRINGS=[ FAIL ] async/fixture/unresumable_unguarded_worker|cannot resume async test|unguarded worker was stopped by its fixture"
+        "FORBID_SUBSTRING=without an active test context")
+
+gentest_add_cmake_script_test(
     NAME async_unresumable_destruction_resumes_waiting_cases
     PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
     SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckNoSubstring.cmake"
@@ -600,7 +620,7 @@ gentest_add_check_counts(
     NAME async_inventory
     PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
     LIST
-    CASES 127
+    CASES 130
     ARGS --kind=test)
 
 gentest_add_cmake_script_test(

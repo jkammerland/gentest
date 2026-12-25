@@ -446,6 +446,41 @@ void fail_fast_cancel_late_worker_sync_failure() { EXPECT_TRUE(false, "fail-fast
 
 namespace async {
 
+// The worker takes its first guard while the runner destroys the body, so the
+// runner has already chosen whether the body or its fixture goes first. A worker
+// that runs until tearDown() must find that it has run.
+static gentest::awaitable<void> wait_with_unguarded_worker(const StopsWorkerFixture &fixture) {
+    struct ReportDestruction {
+        std::promise<void> &destroyed;
+        ~ReportDestruction() { destroyed.set_value(); }
+    };
+
+    std::promise<void> destroyed;
+    JoiningThread      worker(std::thread([&fixture, context = gentest::get_current_context(), body_ends = destroyed.get_future()] {
+        body_ends.wait();
+        auto lease = gentest::set_current_context(context);
+        gentest::log(fixture.stopped.load(std::memory_order_acquire) ? "unguarded worker was stopped by its fixture"
+                                                                     : "unguarded worker would wait forever for its fixture");
+    }));
+
+    const ReportDestruction report{destroyed};
+    co_await cancel_never.wait("nothing sets this event");
+}
+
+gentest::awaitable<void> fail_fast_cancel_unguarded_worker_pending(StopsWorkerFixture &fixture) {
+    return wait_with_unguarded_worker(fixture);
+}
+
+} // namespace async
+
+namespace async {
+
+void fail_fast_cancel_unguarded_worker_sync_failure() { EXPECT_TRUE(false, "fail-fast sync failure should cancel the pending case"); }
+
+} // namespace async
+
+namespace async {
+
 gentest::awaitable<void> fail_fast_cancel_slow_adopted_pending_needs_resume() {
     fail_fast_cancel_slow_adopted_resume.reset_all();
     fail_fast_cancel_slow_adopted_worker_started.store(false, std::memory_order_release);
@@ -1135,6 +1170,12 @@ gentest::awaitable<void> fixture_unresumable_order(CancelOrderFixture &fixture) 
     const UsesFixtureUntilDestroyed local{fixture};
     co_await cancel_never.wait("nothing sets this event");
 }
+
+} // namespace async
+
+namespace async {
+
+gentest::awaitable<void> fixture_unresumable_unguarded_worker(StopsWorkerFixture &fixture) { return wait_with_unguarded_worker(fixture); }
 
 } // namespace async
 

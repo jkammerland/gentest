@@ -95,7 +95,9 @@ auto CurrentContext::stop_requested() const noexcept -> bool { return stop_token
 auto currentNotifier() noexcept -> Notifier { return detail::context_notifier(detail::current_test_storage()); }
 
 auto get_current_context() -> CurrentContext {
-    auto       ctx         = detail::current_test();
+    auto ctx = detail::current_test();
+    if (ctx)
+        ctx->handed_out.store(true, std::memory_order_release);
     const bool during_stop = ctx && ctx->state.load(std::memory_order_acquire) == detail::ContextState::DispatchingStop;
     return CurrentContext(std::move(ctx), during_stop);
 }

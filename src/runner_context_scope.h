@@ -77,10 +77,11 @@ inline void finish_active_test_context(const std::shared_ptr<gentest::detail::Te
 }
 
 // A canceled coroutine normally destroys its body's locals first and then runs
-// the local teardown hooks. A worker that holds a guard keeps the frame alive and
-// may need teardown to stop it, so in that case the hooks cannot wait.
+// the local teardown hooks. A worker may need teardown to stop it, and the body
+// may join that worker even if it holds no guard yet. The hooks therefore cannot
+// wait once the case has handed out its context.
 inline void run_cancel_hooks_for_workers(const std::shared_ptr<gentest::detail::TestContextInfo> &ctx) {
-    if (!ctx || ctx->adopted_contexts.load(std::memory_order_acquire) == 0) {
+    if (!ctx || !ctx->handed_out.load(std::memory_order_acquire)) {
         return;
     }
     CurrentTestContextScope current_scope(ctx);

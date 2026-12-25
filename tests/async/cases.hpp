@@ -654,6 +654,13 @@ struct UsesFixtureUntilDestroyed {
     }
 };
 
+// Its tearDown() is what stops a worker that the body joins.
+struct StopsWorkerFixture : gentest::FixtureTearDown {
+    std::atomic<bool> stopped{false};
+
+    void tearDown() override { stopped.store(true, std::memory_order_release); }
+};
+
 [[using gentest: test("batch/server")]]
 gentest::awaitable<void> server();
 
@@ -731,6 +738,12 @@ gentest::awaitable<void> fail_fast_cancel_late_worker_pending();
 
 [[using gentest: test("fail_fast_cancel_late_worker/01_sync_failure")]]
 void fail_fast_cancel_late_worker_sync_failure();
+
+[[using gentest: test("fail_fast_cancel_unguarded_worker/00_pending")]]
+gentest::awaitable<void> fail_fast_cancel_unguarded_worker_pending(StopsWorkerFixture &fixture);
+
+[[using gentest: test("fail_fast_cancel_unguarded_worker/01_sync_failure")]]
+void fail_fast_cancel_unguarded_worker_sync_failure();
 
 [[using gentest: test("fail_fast_cancel_slow_adopted/00_pending_needs_resume")]]
 gentest::awaitable<void> fail_fast_cancel_slow_adopted_pending_needs_resume();
@@ -901,6 +914,9 @@ void late_worker_setup(LateWorkerSetupFixture &);
 
 [[using gentest: test("fixture/unresumable_order/00_never")]]
 gentest::awaitable<void> fixture_unresumable_order(CancelOrderFixture &fixture);
+
+[[using gentest: test("fixture/unresumable_unguarded_worker")]]
+gentest::awaitable<void> fixture_unresumable_unguarded_worker(StopsWorkerFixture &fixture);
 
 [[using gentest: test("fixture/shared_suite/00_async_wait")]]
 gentest::awaitable<void> shared_suite_async_wait(SharedSuiteAsyncFixture &fixture);

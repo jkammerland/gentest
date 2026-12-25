@@ -235,8 +235,9 @@ that both kinds of cases need.
 If fail-fast cancels an async case during setup or the case body, or the case can
 never resume, gentest destroys the body's local objects and then runs the normal
 teardown hooks of the local fixtures that entered setup, including timer waits.
-While a worker still holds a [context guard](logging_and_threads.md#when-the-case-ends),
-teardown runs first so that it can stop that worker.
+If the case has called `gentest::current_context()`, for example to give a worker
+its [context guard](logging_and_threads.md#when-the-case-ends), teardown runs
+first so that it can stop that worker.
 
 If cancellation interrupts a teardown hook, gentest abandons the suspended hook
 and attempts each remaining hook once in reverse order. Those hooks can complete

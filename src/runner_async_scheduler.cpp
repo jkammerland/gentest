@@ -185,6 +185,7 @@ auto BatchAsyncScheduler::fail_unresumable(const StopCallback &should_stop, cons
             }
         }
         complete(i);
+        gentest::runner::detail::run_cancel_hooks_for_workers(run.ctxinfo);
         if (after_progress && after_progress()) {
             return true;
         }

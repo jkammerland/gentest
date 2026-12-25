@@ -104,6 +104,7 @@ struct TestContextInfo {
     std::stop_source                    stop_source{};
     std::atomic<ContextState>           state{ContextState::Closed};
     std::atomic<bool>                   has_failures{false};
+    std::atomic<bool>                   handed_out          = false; // A worker may hold a guard, or may still take its first.
     bool                                admits_first_guards = false; // Guarded by adopted_mtx.
     std::atomic<std::size_t>            adopted_contexts{0};
     std::size_t                         log_count           = 0;
