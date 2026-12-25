@@ -1,6 +1,10 @@
 # Direct gentest_codegen invocations for discovery/render regressions. Each
 # SCENARIO scans one fallback-header slot and checks the tool's exit status,
 # its diagnostics and the generated registration source.
+
+# Script mode needs its own policy baseline for operators such as IN_LIST.
+cmake_minimum_required(VERSION 3.31)
+
 foreach(_required IN ITEMS BUILD_ROOT GENTEST_SOURCE_DIR PROG SCENARIO)
   if(NOT DEFINED ${_required} OR "${${_required}}" STREQUAL "")
     message(FATAL_ERROR "CheckCodegenDiscoveryRegressions.cmake: ${_required} not set")
