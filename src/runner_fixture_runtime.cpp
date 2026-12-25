@@ -438,6 +438,11 @@ void register_shared_fixture(SharedFixtureScope scope, std::string_view suite, s
     reg.entries.insert(it, std::move(entry));
 }
 
+void run_shared_fixture_hook(awaitable<void> hook, std::string &error) {
+    const auto phase = current_test();
+    (void)run_async_task_blocking(std::move(hook), phase ? std::string_view(phase->display_name) : "fixture hook", error);
+}
+
 bool setup_shared_fixtures() {
     auto &gate = shared_fixture_run_gate();
     {

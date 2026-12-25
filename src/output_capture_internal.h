@@ -2,6 +2,8 @@
 
 #include <cstddef>
 #include <iosfwd>
+#include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -16,8 +18,8 @@ auto frameworkTerminalSize() -> std::pair<std::size_t, std::size_t>;
 // it when that handler runs.
 void prepareFrameworkOutput();
 void prepareLogSinks();
-// For exit handlers: flushes the standard streams, prints the message and ends the process with status 1. It does not
-// wait for a thread that is writing framework output.
-[[noreturn]] void failProcessExit(std::string_view message) noexcept;
+// For exit handlers: flushes the standard streams, prints the message and one line per detail, and ends the process
+// with status 1. It does not wait for a thread that is writing framework output.
+[[noreturn]] void failProcessExit(std::string_view message, std::span<const std::string> details) noexcept;
 
 } // namespace gentest::detail

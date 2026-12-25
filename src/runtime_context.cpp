@@ -138,23 +138,29 @@ enum class FailureOutcome { Report, Terminate };
 
 void append_failure(std::string msg, TestContextInfo::FailureLoc location, FailureOutcome outcome = FailureOutcome::Report) {
     auto      &buffer   = prepare_current_failure_buffer("assertion/expectation recorded");
+    auto       ctx      = current_test_storage();
     const bool deferred = defers_bench_call_failure();
-    if (deferred && buffer.failures.size() >= max_deferred_bench_call_failures) {
-        return;
+    if (deferred) {
+        std::lock_guard<std::mutex> lock(ctx->mtx);
+        if (ctx->failures.size() >= max_deferred_bench_call_failures)
+            return;
     }
-    auto ctx = current_test_storage();
-    buffer.failures.push_back(with_diagnostic_context(std::move(msg)));
+    msg = with_diagnostic_context(std::move(msg));
+    buffer.failures.push_back(msg);
     // The no-exceptions fatal assertion is itself the expected death. Earlier failures stay on disk.
     if (outcome == FailureOutcome::Report)
-        record_supervised_failure(buffer.failures.back());
+        record_supervised_failure(msg);
     mark_context_failed(*ctx);
     buffer.failure_locations.push_back(std::move(location));
-    buffer.event_lines.push_back(buffer.failures.back());
+    buffer.event_lines.push_back(msg);
     buffer.event_kinds.push_back('F');
+
+    // std::exit() destroys the thread's buffer before an exit handler can report the failure.
+    flush_current_buffer_for(ctx.get());
 #if GENTEST_EXCEPTIONS_ENABLED
     if (!deferred && bench_phase() == BenchPhase::Call) {
         // NOLINTNEXTLINE(bugprone-std-exception-baseclass): framework control signal bypasses std::exception handlers.
-        throw gentest::assertion(buffer.failures.back());
+        throw gentest::assertion(std::move(msg));
     }
 #endif
 }

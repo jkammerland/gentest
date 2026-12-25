@@ -45,6 +45,9 @@ GENTEST_RUNTIME_API void register_shared_fixture(SharedFixtureScope scope, std::
 GENTEST_RUNTIME_API std::shared_ptr<void> get_shared_fixture(SharedFixtureScope scope, std::string_view suite,
                                                              std::string_view fixture_name, std::string &error);
 
+// Runs an async hook under the name of the current fixture phase, which includes the fixture.
+GENTEST_RUNTIME_API void run_shared_fixture_hook(awaitable<void> hook, std::string &error);
+
 namespace detail_internal {
 
 enum class SharedFixtureAllocationMode {
@@ -83,7 +86,7 @@ template <typename Fixture> inline void shared_fixture_setup(void *instance, std
             error = "instance missing";
             return;
         }
-        (void)gentest::detail::run_async_task_blocking(static_cast<Fixture *>(instance)->setUp(), "fixture async setup", error);
+        run_shared_fixture_hook(static_cast<Fixture *>(instance)->setUp(), error);
     } else if constexpr (std::is_base_of_v<gentest::FixtureSetup, Fixture>) {
         if (!instance) {
             error = "instance missing";
@@ -99,7 +102,7 @@ template <typename Fixture> inline void shared_fixture_teardown(void *instance, 
             error = "instance missing";
             return;
         }
-        (void)gentest::detail::run_async_task_blocking(static_cast<Fixture *>(instance)->tearDown(), "fixture async teardown", error);
+        run_shared_fixture_hook(static_cast<Fixture *>(instance)->tearDown(), error);
     } else if constexpr (std::is_base_of_v<gentest::FixtureTearDown, Fixture>) {
         if (!instance) {
             error = "instance missing";

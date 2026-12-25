@@ -15,8 +15,10 @@
 #include <limits>
 #include <memory>
 #include <mutex>
+#include <span>
 #include <stdexcept>
 #include <streambuf>
+#include <string>
 #include <system_error>
 
 #ifdef _WIN32
@@ -390,7 +392,7 @@ void prepareFrameworkOutput() {
     prepareLogSinks();
 }
 
-[[noreturn]] void failProcessExit(std::string_view message) noexcept {
+[[noreturn]] void failProcessExit(std::string_view message, std::span<const std::string> details) noexcept {
     // Ending the process below skips the flush that a normal exit does.
     (void)flushOutput();
 
@@ -400,6 +402,8 @@ void prepareFrameworkOutput() {
     const std::unique_lock lock(state.console, std::try_to_lock);
     try {
         writeStderrLine(state, message);
+        for (const auto &detail : details)
+            writeStderrLine(state, detail);
     } catch (...) { (void)std::fputs("gentest: fatal: the process exited during the test run.\n", stderr); }
     (void)std::fflush(stderr);
 
