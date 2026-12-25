@@ -34,10 +34,12 @@ gentest::Case kCases[] = {
 } // namespace
 
 int main(int argc, char **argv) {
+    // Two modules can each export a type with this name. Even an equal layout does not make them one fixture.
+    constexpr auto type = gentest::detail::detail_internal::shared_fixture_type<int>();
     gentest::detail::register_shared_fixture(gentest::detail::SharedFixtureScope::Global, std::string_view{}, kFixtureName, &create_one,
-                                             nullptr, nullptr);
+                                             nullptr, nullptr, type);
     gentest::detail::register_shared_fixture(gentest::detail::SharedFixtureScope::Global, std::string_view{}, kFixtureName, &create_two,
-                                             nullptr, nullptr);
+                                             nullptr, nullptr, type);
 
     gentest::detail::register_cases(std::span<const gentest::Case>(kCases));
     return gentest::run_all_tests(argc, argv);

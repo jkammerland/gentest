@@ -124,9 +124,13 @@ gentest_check_run_or_fail(
 
 # Both executables have the same output directory, so the DLLs are in place.
 file(READ "${_build_dir}/gentest-fixture-targets/runtime_shared_fixture_consumer/program_${_build_config}.txt" _fixture_prog)
-gentest_check_run_or_fail(
-  COMMAND "${_fixture_prog}"
-  WORKING_DIRECTORY "${_work_dir}"
-  STRIP_TRAILING_WHITESPACE)
+# A conflicting registration lasts for the whole process, so each scenario has its own.
+foreach(_scenario IN ITEMS shared private layout)
+  message(STATUS "Run the shared fixture scenario '${_scenario}'...")
+  gentest_check_run_or_fail(
+    COMMAND "${_fixture_prog}" ${_scenario}
+    WORKING_DIRECTORY "${_work_dir}"
+    STRIP_TRAILING_WHITESPACE)
+endforeach()
 
 message(STATUS "Observed shared runtime context consumer success")

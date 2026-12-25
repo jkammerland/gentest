@@ -19,6 +19,15 @@ struct Fixture {
     int uses = 0;
 };
 
+// The library exports the members, but no other symbol of the class.
+struct Server : gentest::FixtureSetup {
+    LIBRARY_CASES_API Server();
+    LIBRARY_CASES_API ~Server() override;
+    LIBRARY_CASES_API void setUp() override;
+
+    int port = 0;
+};
+
 namespace {
 struct PrivateFixture {};
 } // namespace
@@ -41,6 +50,7 @@ template <typename Type> void register_fixture(std::string_view name) {
 
 } // namespace store
 
-// The library's own copies of the callbacks and of the private type.
+// The library's own copies of the callbacks, of the private type and of store::Settings.
 LIBRARY_CASES_API gentest::Case library_case();
 LIBRARY_CASES_API void          register_library_private_fixture();
+LIBRARY_CASES_API void          register_library_settings();

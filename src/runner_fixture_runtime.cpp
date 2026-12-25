@@ -15,7 +15,6 @@
 #include <string>
 #include <string_view>
 #include <thread>
-#include <typeinfo>
 #include <vector>
 
 namespace {
@@ -33,7 +32,7 @@ struct SharedFixtureEntry {
     std::shared_ptr<void> (*create)(std::string_view suite, std::string &error) = nullptr;
     void (*setup)(void *instance, std::string &error)                           = nullptr;
     void (*teardown)(void *instance, std::string &error)                        = nullptr;
-    const std::type_info *type                                                  = nullptr;
+    gentest::detail::SharedFixtureType type;
 };
 
 struct SharedFixtureRegistry {
@@ -144,21 +143,14 @@ void reset_shared_fixture_run_state(SharedFixtureRegistry &reg) {
     }
 }
 
-// Some standard libraries compare type_info by address, which differs between images that hide their symbols, so
-// compare names. Two files can each have a type with one name in an unnamed namespace. Those are different types.
-bool is_same_fixture_type(const std::type_info &lhs, const std::type_info &rhs) {
-    const std::string_view name = lhs.name();
-    const bool is_private       = name.find("_GLOBAL__N_") != std::string_view::npos || name.find("`anonymous") != std::string_view::npos;
-    return !is_private && name == rhs.name();
-}
-
-bool shared_fixture_callbacks_match(const SharedFixtureEntry &entry, gentest::detail::SharedFixtureCreateFn create,
-                                    gentest::detail::SharedFixturePhaseFn setup, gentest::detail::SharedFixturePhaseFn teardown,
-                                    const std::type_info *type) {
-    // Each image that hides its symbols has its own callbacks for the same type.
-    if (entry.type != nullptr && type != nullptr && is_same_fixture_type(*entry.type, *type))
-        return true;
-    return entry.create == create && entry.setup == setup && entry.teardown == teardown;
+// Each image that hides its symbols has its own callbacks for one type. Within an image, different callbacks belong to
+// different types, such as types with one name that are attached to two modules.
+bool is_same_shared_fixture(const SharedFixtureEntry &entry, gentest::detail::SharedFixtureCreateFn create,
+                            gentest::detail::SharedFixturePhaseFn setup, gentest::detail::SharedFixturePhaseFn teardown,
+                            const gentest::detail::SharedFixtureType &type) {
+    if (entry.type.size != type.size || entry.type.alignment != type.alignment)
+        return false;
+    return entry.type.image != type.image || (entry.create == create && entry.setup == setup && entry.teardown == teardown);
 }
 
 bool suite_scope_matches(std::string_view fixture_suite, std::string_view requested_suite) {
@@ -404,7 +396,7 @@ void initialize_shared_fixture(std::size_t target_idx) {
 namespace gentest::detail {
 
 void register_shared_fixture(SharedFixtureScope scope, std::string_view suite, std::string_view fixture_name, SharedFixtureCreateFn create,
-                             SharedFixturePhaseFn setup, SharedFixturePhaseFn teardown, const std::type_info *type) {
+                             SharedFixturePhaseFn setup, SharedFixturePhaseFn teardown, SharedFixtureType type) {
     auto                        &reg  = shared_fixture_registry();
     auto                        &gate = shared_fixture_run_gate();
     std::unique_lock<std::mutex> gate_lk(gate.mtx);
@@ -418,7 +410,7 @@ void register_shared_fixture(SharedFixtureScope scope, std::string_view suite, s
     }
     for (const auto &entry : reg.entries) {
         if (entry.fixture_name == fixture_name && entry.suite == suite && entry.scope == scope) {
-            if (!shared_fixture_callbacks_match(entry, create, setup, teardown, type)) {
+            if (!is_same_shared_fixture(entry, create, setup, teardown, type)) {
                 const std::string msg = fmt::format("fixture '{}' registered multiple times with conflicting callbacks", fixture_name);
                 fmt::print(stderr, "gentest: {}\n", msg);
                 reg.registration_error = true;

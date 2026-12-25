@@ -20,8 +20,10 @@ target_link_libraries(runtime_shared_context_consumer PRIVATE gentest)
 target_compile_features(runtime_shared_context_consumer PRIVATE cxx_std_20)
 
 # Hidden symbols give the library and the executable separate fixture callbacks.
+# The library has no type information, which fixtures must not need.
 add_library(gentest_library_cases SHARED library_cases.cpp)
 target_compile_definitions(gentest_library_cases PRIVATE LIBRARY_CASES_BUILD)
+target_compile_options(gentest_library_cases PRIVATE $<IF:$<BOOL:${MSVC}>,/GR-,-fno-rtti>)
 target_link_libraries(gentest_library_cases PRIVATE gentest)
 
 add_executable(runtime_shared_fixture_consumer
