@@ -271,12 +271,11 @@ static auto run_async_task(gentest::awaitable<void> operation, std::string_view 
         exception = task_ptr->exception();
     }
 
-    gentest::runner::detail::request_active_test_context_stop(ctx);
-    wait_for_adopted_contexts(ctx);
-    {
-        gentest::runner::detail::CurrentTestContextScope current_scope(ctx);
-        task_ptr.reset();
+    if (status != BlockingAsyncStatus::Completed) {
+        admit_first_guards(*ctx);
     }
+    gentest::runner::detail::request_active_test_context_stop(ctx);
+    gentest::runner::detail::retire_async_task(ctx, task_ptr);
 
     // The owning phase decides whether to print captured hook logs. All
     // nested workers have drained, but the parent may still have workers.

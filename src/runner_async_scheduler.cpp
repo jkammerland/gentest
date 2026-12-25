@@ -230,6 +230,10 @@ void BatchAsyncScheduler::complete(std::size_t owner) {
     }
     cancel_owner(owner);
     if (runs_[owner].ctxinfo) {
+        const auto &task = runs_[owner].task;
+        if (task && task->handle() && !task->handle().done()) {
+            gentest::detail::admit_first_guards(*runs_[owner].ctxinfo);
+        }
         gentest::runner::detail::request_active_test_context_stop(runs_[owner].ctxinfo);
     }
     runs_[owner].ready_to_finalize = true;

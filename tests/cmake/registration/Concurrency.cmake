@@ -238,6 +238,36 @@ gentest_add_cmake_script_test(
         "FORBID_SUBSTRING=canceled body local outlived its fixture")
 
 gentest_add_cmake_script_test(
+    NAME async_fail_fast_cancel_admits_late_worker
+    PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
+    SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckNoSubstring.cmake"
+    ARGS --filter=async/fail_fast_cancel_late_worker/* --kind=test --fail-fast --no-color
+    DEFINES
+        "EXPECT_RC=1"
+        "REQUIRED_SUBSTRINGS=[ FAIL ] async/fail_fast_cancel_late_worker/01_sync_failure|late worker logged during fail-fast cancellation"
+        "FORBID_SUBSTRING=without an active test context")
+
+gentest_add_cmake_script_test(
+    NAME async_unresumable_admits_late_worker
+    PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
+    SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckNoSubstring.cmake"
+    ARGS --run=async/blocked/never_with_late_worker --kind=test --no-color
+    DEFINES
+        "EXPECT_RC=1"
+        "REQUIRED_SUBSTRINGS=[ FAIL ] async/blocked/never_with_late_worker|cannot resume async test|late worker logged after its case could not resume"
+        "FORBID_SUBSTRING=without an active test context")
+
+gentest_add_cmake_script_test(
+    NAME async_unresumable_setup_admits_late_worker
+    PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
+    SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckNoSubstring.cmake"
+    ARGS --run=async/fixture/late_worker_setup --kind=test --no-color
+    DEFINES
+        "EXPECT_RC=1"
+        "REQUIRED_SUBSTRINGS=[ BLOCKED ] async/fixture/late_worker_setup|late worker logged after setUp could not resume"
+        "FORBID_SUBSTRING=without an active test context")
+
+gentest_add_cmake_script_test(
     NAME async_fail_fast_cancel_slow_adopted_waits_for_release
     PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
     SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckNoSubstring.cmake"
@@ -516,7 +546,7 @@ gentest_add_check_counts(
     NAME async_inventory
     PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
     LIST
-    CASES 109
+    CASES 113
     ARGS --kind=test)
 
 gentest_add_cmake_script_test(

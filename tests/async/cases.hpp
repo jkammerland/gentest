@@ -488,6 +488,21 @@ struct [[using gentest: fixture(suite)]] BlockingSchedulerAdoptedFixture : gente
     }
 };
 
+// setUp can never resume, and the worker it joins asks for a guard only then.
+struct [[using gentest: fixture(suite)]] LateWorkerSetupFixture : gentest::AsyncFixtureSetup {
+    gentest::awaitable<void> setUp() override {
+        const auto    context = gentest::get_current_context();
+        JoiningThread worker(std::thread([context] {
+            while (!context.stop_requested()) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+            auto lease = gentest::set_current_context(context);
+            gentest::log("late worker logged after setUp could not resume");
+        }));
+        co_await cancel_never.wait("nothing sets this event");
+    }
+};
+
 using SharedGlobalAsyncHandle   = std::shared_ptr<SharedGlobalAsyncFixture>;
 using SharedGlobalAsyncRawAlias = SharedGlobalAsyncFixture *;
 
@@ -685,6 +700,12 @@ gentest::awaitable<void> fail_fast_cancel_order_pending(CancelOrderFixture &fixt
 [[using gentest: test("fail_fast_cancel_order/01_sync_failure")]]
 void fail_fast_cancel_order_sync_failure();
 
+[[using gentest: test("fail_fast_cancel_late_worker/00_pending")]]
+gentest::awaitable<void> fail_fast_cancel_late_worker_pending();
+
+[[using gentest: test("fail_fast_cancel_late_worker/01_sync_failure")]]
+void fail_fast_cancel_late_worker_sync_failure();
+
 [[using gentest: test("fail_fast_cancel_slow_adopted/00_pending_needs_resume")]]
 gentest::awaitable<void> fail_fast_cancel_slow_adopted_pending_needs_resume();
 
@@ -834,6 +855,9 @@ gentest::awaitable<void> local_async_teardown_preserves_primary_failure(LocalAsy
 gentest::awaitable<void> local_async_unresumable_reports_teardown(LocalAsyncFailingUnresumableTeardownFixture &,
                                                                   const DefaultProbe &arg = DefaultProbe{17});
 
+[[using gentest: test("fixture/late_worker_setup")]]
+void late_worker_setup(LateWorkerSetupFixture &);
+
 [[using gentest: test("fixture/unresumable_order/00_never")]]
 gentest::awaitable<void> fixture_unresumable_order(CancelOrderFixture &fixture);
 
@@ -938,6 +962,9 @@ gentest::awaitable<void> outcome_skip_after_failure_is_fail_after_suspend();
 
 [[using gentest: test("waiter_lifetime/process_exit_unresumable")]]
 gentest::awaitable<void> waiter_lifetime_process_exit_unresumable();
+
+[[using gentest: test("blocked/never_with_late_worker")]]
+gentest::awaitable<void> blocked_never_with_late_worker();
 
 [[using gentest: test("blocked/never")]]
 gentest::awaitable<void> blocked_never();

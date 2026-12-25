@@ -1,8 +1,10 @@
 #include "gentest/context.h"
 #include "gentest/detail/runtime_context.h"
 
+#include <algorithm>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace gentest {
@@ -24,6 +26,13 @@ namespace {
     return detail::CurrentContextAccess::get(context);
 }
 
+// A canceled body can own a worker that has started but holds no guard yet. The
+// frame joins that worker, so its first guard is valid until the frame is gone.
+auto admits_first_guard(const detail::TestContextInfo &ctx) -> bool {
+    const auto &released = ctx.released_after_cancel;
+    return ctx.admits_first_guards && std::ranges::find(released, std::this_thread::get_id()) == released.end();
+}
+
 auto acquire_adopted_context(const CurrentContext &context) -> bool {
     if (!context) {
         return false;
@@ -37,7 +46,7 @@ auto acquire_adopted_context(const CurrentContext &context) -> bool {
 
     // A fresh callback handoff can start work from zero. An older token can
     // only nest on the active thread or join an outstanding lease during stop.
-    if (state != detail::ContextState::Running && ctx->adopted_contexts.load(std::memory_order_relaxed) == 0) {
+    if (state != detail::ContextState::Running && ctx->adopted_contexts.load(std::memory_order_relaxed) == 0 && !admits_first_guard(*ctx)) {
         if (state == detail::ContextState::Draining ||
             (detail::current_test_storage() != ctx && !detail::CurrentContextAccess::captured_during_stop(context)))
             return false;
@@ -53,6 +62,8 @@ auto acquire_adopted_context(const CurrentContext &context) -> bool {
     }
     const auto                 &ctx = context_info(context);
     std::lock_guard<std::mutex> lk(ctx->adopted_mtx);
+    if (admits_first_guard(*ctx))
+        ctx->released_after_cancel.push_back(std::this_thread::get_id());
 
     // Publish the last worker and the zero count together to the owning batch.
     // Other wake listeners can delay notification past the next fail-fast decision.

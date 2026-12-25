@@ -6,6 +6,7 @@
 
 #include <atomic>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <string_view>
 
@@ -73,6 +74,7 @@ inline void cancel_active_test_context_without_wait(const std::shared_ptr<gentes
     if (!ctx) {
         return;
     }
+    gentest::detail::admit_first_guards(*ctx);
     request_active_test_context_stop(ctx);
     run_cancel_hooks_for_workers(ctx);
     gentest::detail::clear_context_noexceptions_fatal_hook(ctx);
@@ -80,10 +82,25 @@ inline void cancel_active_test_context_without_wait(const std::shared_ptr<gentes
 
 // Destroys a finished or canceled case's coroutine under its own context.
 template <typename Task> inline void retire_async_task(const std::shared_ptr<gentest::detail::TestContextInfo> &ctx, Task &task) {
-    run_cancel_hooks_for_workers(ctx);
+    if (!ctx) {
+        task.reset();
+        return;
+    }
+    if (ctx->adopted_contexts.load(std::memory_order_acquire) != 0) {
+        run_cancel_hooks_for_workers(ctx);
+        gentest::detail::wait_for_adopted_contexts(ctx);
+    }
+    {
+        CurrentTestContextScope current_scope(ctx);
+        task.reset();
+    }
+
+    // A worker may have taken its first guard while the frame was going away.
+    {
+        std::lock_guard<std::mutex> lk(ctx->adopted_mtx);
+        ctx->admits_first_guards = false;
+    }
     gentest::detail::wait_for_adopted_contexts(ctx);
-    CurrentTestContextScope current_scope(ctx);
-    task.reset();
 }
 
 template <typename OnWaiting = gentest::detail::IgnoreAdoptedContextWait> class BasicCurrentTestScope {

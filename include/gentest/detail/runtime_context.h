@@ -17,6 +17,7 @@
 #include <stop_token>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -107,6 +108,11 @@ struct TestContextInfo {
     void                               *log_observer_state  = nullptr;
     TestLogObserverFn                   log_observer        = nullptr;
     std::size_t                         log_observer_id     = 0;
+
+    // Guarded by adopted_mtx. While a canceled case's suspended frame exists, its
+    // workers may still take their first guard, but none after giving one back.
+    bool                         admits_first_guards = false;
+    std::vector<std::thread::id> released_after_cancel;
 
     std::atomic<bool> runtime_skip_requested{false};
     bool              preserve_skip_reason = false;
@@ -246,6 +252,14 @@ inline void request_context_stop(TestContextInfo &ctx) noexcept {
         ctx.state.store(ContextState::Draining, std::memory_order_release);
     }
     notify_context_progress(ctx);
+}
+
+// Call before the stop request that cancels a suspended case.
+inline void admit_first_guards(TestContextInfo &ctx) {
+    std::lock_guard<std::mutex> lk(ctx.adopted_mtx);
+    if (ctx.state.load(std::memory_order_acquire) == ContextState::Running) {
+        ctx.admits_first_guards = true;
+    }
 }
 
 inline bool accepts_late_test_operation(const std::shared_ptr<TestContextInfo> &ctx) {

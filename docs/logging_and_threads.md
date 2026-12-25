@@ -94,7 +94,9 @@ the same way.
 Work that can outlive the case body, such as a thread owned by a suite fixture,
 can watch `context.stop_requested()` or `context.stop_token()` and finish
 early. The runner also requests stop when it cancels an async case, for example
-after a failure under `--fail-fast`.
+after a failure under `--fail-fast`. A worker that hasn't taken a guard when its
+suspended case is canceled can still take one until the coroutine is destroyed,
+so join such workers in the case body.
 
 > [!WARNING]
 > If a worker never destroys its guard, for example a detached or stuck thread,

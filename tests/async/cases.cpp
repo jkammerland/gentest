@@ -406,6 +406,46 @@ void fail_fast_cancel_order_sync_failure() { EXPECT_TRUE(false, "fail-fast sync 
 
 namespace async {
 
+gentest::awaitable<void> fail_fast_cancel_late_worker_pending() {
+    std::atomic<bool>  first_released{false};
+    std::promise<void> first_started;
+
+    // The first worker's guard is the last one held when the runner cancels.
+    const auto    context = gentest::get_current_context();
+    JoiningThread first(std::thread([&] {
+        {
+            auto lease = gentest::set_current_context(context);
+            first_started.set_value();
+            while (!context.stop_requested()) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+        }
+        first_released.store(true, std::memory_order_release);
+    }));
+
+    // This one asks for its first guard only after that. The body joins it.
+    JoiningThread second(std::thread([&] {
+        while (!first_released.load(std::memory_order_acquire)) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        auto lease = gentest::set_current_context(context);
+        gentest::log("late worker logged during fail-fast cancellation");
+    }));
+
+    first_started.get_future().wait();
+    co_await cancel_never.wait("fail-fast cancels this case");
+}
+
+} // namespace async
+
+namespace async {
+
+void fail_fast_cancel_late_worker_sync_failure() { EXPECT_TRUE(false, "fail-fast sync failure should cancel the pending case"); }
+
+} // namespace async
+
+namespace async {
+
 gentest::awaitable<void> fail_fast_cancel_slow_adopted_pending_needs_resume() {
     fail_fast_cancel_slow_adopted_resume.reset_all();
     fail_fast_cancel_slow_adopted_worker_started.store(false, std::memory_order_release);
@@ -1015,6 +1055,12 @@ gentest::awaitable<void> local_async_unresumable_reports_teardown(LocalAsyncFail
 
 namespace async {
 
+void late_worker_setup(LateWorkerSetupFixture &) { gentest::fail("a case ran without its shared fixture"); }
+
+} // namespace async
+
+namespace async {
+
 gentest::awaitable<void> fixture_unresumable_order(CancelOrderFixture &fixture) {
     const UsesFixtureUntilDestroyed local{fixture};
     co_await cancel_never.wait("nothing sets this event");
@@ -1460,6 +1506,22 @@ namespace async {
 gentest::awaitable<void> waiter_lifetime_process_exit_unresumable() {
     process_exit_event.reset_all();
     co_await process_exit_event.wait("exit");
+}
+
+} // namespace async
+
+namespace async {
+
+gentest::awaitable<void> blocked_never_with_late_worker() {
+    const auto    context = gentest::get_current_context();
+    JoiningThread worker(std::thread([context] {
+        while (!context.stop_requested()) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        auto lease = gentest::set_current_context(context);
+        gentest::log("late worker logged after its case could not resume");
+    }));
+    co_await cancel_never.wait("nothing sets this event");
 }
 
 } // namespace async
