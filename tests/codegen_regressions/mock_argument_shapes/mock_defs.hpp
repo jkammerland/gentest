@@ -4,6 +4,8 @@
 #include "types.hpp"
 
 namespace fixture::mocks {
-using SinkMock = gentest::mock<fixture::Sink>;
-using TextMock = gentest::mock<fixture::Text>;
+using SinkMock     = gentest::mock<fixture::Sink>;
+using TextMock     = gentest::mock<fixture::Text>;
+using PointersMock = gentest::mock<fixture::Pointers>;
+using ScalarsMock  = gentest::mock<fixture::Scalars>;
 } // namespace fixture::mocks

@@ -5,8 +5,12 @@
 #include "public/mock_argument_shapes_mocks.hpp"
 
 #include <array>
+#include <cstdint>
+#include <limits>
+#include <memory>
 #include <sstream>
 #include <string>
+#include <utility>
 
 namespace fixture {
 
@@ -43,6 +47,8 @@ void with_owns_text() {
         EXPECT_CALL(mock_text, write).times(1).with(std::string(temporary));
         EXPECT_CALL(mock_text, label).times(1).with(label.c_str());
         EXPECT_CALL(mock_text, name).times(1).with(std::string_view(temporary));
+        EXPECT_CALL(mock_text, nickname).times(1).with(temporary.c_str());
+        EXPECT_CALL(mock_text, open).times(1).with(std::string_view(temporary));
         temporary.assign(temporary.size(), 'x');
     }
 
@@ -52,6 +58,8 @@ void with_owns_text() {
     text.write(expected);
     text.label(label.c_str()); // equal content at a different address
     text.name(expected);
+    text.nickname(expected);
+    text.open(expected);
 }
 
 void with_converts_values() {
@@ -64,6 +72,79 @@ void with_converts_values() {
     text.strong(Strong{7});
     text.scaled(2.0, 3U);
     text.label(nullptr);
+}
+
+void with_borrows_owned_pointers() {
+    auto  owner  = std::make_unique<Widget>(Widget{7});
+    auto  shared = std::make_shared<Widget>(Widget{8});
+    int   native = 0;
+    auto *raw    = owner.get();
+    {
+        // Adopting either raw pointer would destroy its object twice.
+        gentest::mock<Pointers> mock_pointers;
+        EXPECT_CALL(mock_pointers, adopt).times(1).with(raw);
+        EXPECT_CALL(mock_pointers, share).times(1).with(shared.get());
+        EXPECT_CALL(mock_pointers, attach).times(1).with(&native);
+
+        Pointers &pointers = mock_pointers;
+        pointers.adopt(std::move(owner));
+        pointers.share(shared);
+        pointers.attach(Handle{&native});
+    }
+    gentest::expect_eq(shared.use_count(), 1L);
+    gentest::expect_eq(shared->id, 8, "the expectation does not own the object");
+}
+
+void with_keeps_representable_values() {
+    enum { Limit = 200 };
+
+    gentest::mock<Scalars> mock_scalars;
+    EXPECT_CALL(mock_scalars, byte).times(1).with(Limit);
+    EXPECT_CALL(mock_scalars, word).times(1).with(-1); // the same bits as the largest value
+    EXPECT_CALL(mock_scalars, word).times(1).with(3.0);
+    EXPECT_CALL(mock_scalars, flag).times(1).with(1);
+    EXPECT_CALL(mock_scalars, single).times(1).with(0.1); // rounded like the argument
+    EXPECT_CALL(mock_scalars, single).times(1).with(2);
+
+    Scalars &scalars = mock_scalars;
+    scalars.byte(200);
+    scalars.word(std::numeric_limits<std::uint32_t>::max());
+    scalars.word(3);
+    scalars.flag(true);
+    scalars.single(0.1F);
+    scalars.single(2.0F);
+}
+
+void owned_pointer_mismatch_death() {
+    const auto              widget = std::make_unique<Widget>();
+    gentest::mock<Pointers> mock_pointers;
+    EXPECT_CALL(mock_pointers, share).times(1).with(widget.get());
+    mock_pointers.share(nullptr);
+}
+
+void unrepresentable_values_death() {
+    enum { Limit = 300 };
+
+    // Every call receives what a silently converted expected value would match.
+    gentest::mock<Scalars> mock_scalars;
+    EXPECT_CALL(mock_scalars, byte).times(1).with(300);
+    EXPECT_CALL(mock_scalars, byte).times(1).with(Limit);
+    EXPECT_CALL(mock_scalars, byte).times(1).with(-1);
+    EXPECT_CALL(mock_scalars, word).times(1).with(std::uint64_t{5'000'000'000});
+    EXPECT_CALL(mock_scalars, word).times(1).with(1.5);
+    EXPECT_CALL(mock_scalars, word).times(1).with(1e30); // the conversion itself would be undefined
+    EXPECT_CALL(mock_scalars, flag).times(1).with(2);
+    EXPECT_CALL(mock_scalars, single).times(1).with(16'777'217);
+
+    Scalars &scalars = mock_scalars;
+    scalars.byte(static_cast<std::uint8_t>(300U));
+    scalars.byte(static_cast<std::uint8_t>(300U));
+    scalars.byte(255);
+    scalars.word(static_cast<std::uint32_t>(std::uint64_t{5'000'000'000}));
+    scalars.word(1);
+    scalars.word(0);
+    scalars.flag(true);
+    scalars.single(16'777'216.0F);
 }
 
 void text_mismatch_death() {

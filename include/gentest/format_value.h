@@ -30,16 +30,20 @@ template <typename T>
 inline constexpr bool byte_pointer = std::is_pointer_v<T> && (std::is_same_v<std::remove_cv_t<std::remove_pointer_t<T>>, unsigned char> ||
                                                               std::is_same_v<std::remove_cv_t<std::remove_pointer_t<T>>, signed char>);
 
+// Prints an address without reading through it, whatever it points to.
+inline std::string format_address(const volatile void *address) {
+    if (address == nullptr)
+        return "nullptr";
+    std::ostringstream stream;
+    stream << const_cast<const void *>(address);
+    return stream.str();
+}
+
 template <typename T>
     requires ValueFormattable<T>
 inline std::string format_printable_value(const T &value, bool use_boolalpha) {
     if constexpr (byte_pointer<T>) {
-        // Print the address, like any other object pointer; never read through it.
-        if (value == nullptr)
-            return "nullptr";
-        std::ostringstream stream;
-        stream << static_cast<const void *>(const_cast<const std::remove_cv_t<std::remove_pointer_t<T>> *>(value));
-        return stream.str();
+        return format_address(value);
     } else if constexpr (ValueStreamInsertable<T>) {
         std::ostringstream stream;
         if (use_boolalpha) {
