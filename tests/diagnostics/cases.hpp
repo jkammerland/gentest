@@ -10,6 +10,7 @@ namespace diagnostics_tests {
 [[using gentest: test]] void padded_array_failure();
 [[using gentest: test]] void padded_array_matcher();
 [[using gentest: test]] void distinct_pointer_failure();
+[[using gentest: test]] void text_mismatch_without_hint();
 [[using gentest: test]] void scoped_failure();
 [[using gentest: test]] void scope_unwinding();
 [[using gentest: test]] void fatal_matcher();
@@ -26,5 +27,7 @@ namespace diagnostics_tests {
 [[using gentest: test, parameters(mode, 0, 1, 2, 3, 4, 5)]] void mock_source(int mode);
 
 [[using gentest: test, parameters(mode, 0, 1, 2)]] void matcher_failures(int mode);
+
+[[using gentest: test, parameters(mode, 0, 1, 2, 3, 4, 5)]] void equal_text_failure(int mode);
 
 } // namespace diagnostics_tests

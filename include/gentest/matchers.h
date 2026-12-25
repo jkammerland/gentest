@@ -107,8 +107,8 @@ template <typename V> struct EqFactory {
         const Value     exp = expected;
         ap.test             = [exp](const T &a) { return a == exp; };
         ap.describe         = [exp](const T &a) {
-            return fmt::format("expected == {}, got {}", ::gentest::detail::matching::format_match_value(exp),
-                               ::gentest::detail::matching::format_match_value(a));
+            return fmt::format("expected == {}, got {}{}", ::gentest::detail::matching::format_match_value(exp),
+                               ::gentest::detail::matching::format_match_value(a), ::gentest::detail::equal_text_hint(exp, a));
         };
         return ap;
     }

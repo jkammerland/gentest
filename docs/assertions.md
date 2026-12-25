@@ -63,6 +63,11 @@ The checks are functions in `gentest::asserts`, not macros, so each argument
 (including the message) is evaluated exactly once, even when the check passes.
 They work the same with `#include` and with `import gentest;`.
 
+The checks use the operands' own operators. `==` on two character pointers or
+arrays compares addresses, so `EXPECT_NE(name, "red")` passes for a
+`const char *name` that holds the same text. Compare `std::string_view` values
+to compare the text.
+
 Each check also has a lowercase name in `gentest`. `EXPECT_EQ` is
 `gentest::expect_eq` and `ASSERT_EQ` is `gentest::require_eq`, and likewise for
 `NE`, `LT`, `LE`, `GT`, `GE` and `THAT`. The others are:

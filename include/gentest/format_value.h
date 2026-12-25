@@ -60,6 +60,12 @@ inline std::string format_printable_value(const T &value, bool use_boolalpha) {
                       !std::is_convertible_v<T, std::ios &(*)(std::ios &)> &&
                       !std::is_convertible_v<T, std::ios_base &(*)(std::ios_base &)> && !requires { operator<<(stream, value); }) {
             stream << static_cast<bool>(value);
+        } else if constexpr (std::is_pointer_v<T> && std::is_volatile_v<std::remove_pointer_t<T>> &&
+                             !requires { operator<<(stream, value); }) {
+            // C++20 streams convert a pointer to volatile, or to a member, to bool.
+            return format_address(value);
+        } else if constexpr (std::is_member_pointer_v<T> && !requires { operator<<(stream, value); }) {
+            return value == nullptr ? "nullptr" : "non-null member pointer";
         } else {
             stream << value;
         }
@@ -198,6 +204,22 @@ template <typename T> std::string format_diagnostic_value(const T &value, std::s
     }
 }
 
+template <typename T>
+inline constexpr bool compares_by_address = std::is_pointer_v<std::decay_t<T>> && std::is_convertible_v<std::decay_t<T>, const char *>;
+
+// Character pointers and arrays compare by address, so a failed comparison can
+// print two equal strings. Returns the explanation, or nothing if it doesn't apply.
+template <typename L, typename R> std::string_view equal_text_hint([[maybe_unused]] const L &lhs, [[maybe_unused]] const R &rhs) {
+    if constexpr (compares_by_address<L> && compares_by_address<R>) {
+        const char *left  = lhs;
+        const char *right = rhs;
+        if (left != nullptr && right != nullptr && left != right && diagnostic_string_view(lhs) == diagnostic_string_view(rhs))
+            return "; operands are distinct pointers to equal strings (character pointers compare by address; compare "
+                   "std::string_view values to compare contents)";
+    }
+    return {};
+}
+
 // Compare forward ranges only: diagnostics must not consume a single-pass source.
 template <typename L, typename R> std::string comparison_mismatch(const L &lhs, const R &rhs) {
     if constexpr (diagnostic_string<L> && diagnostic_string<R>) {
@@ -221,15 +243,8 @@ template <typename L, typename R> std::string comparison_mismatch(const L &lhs, 
             }
             ++index;
         }
-        if (index == left.size() && index == right.size()) {
-            if constexpr (std::is_pointer_v<L> && std::is_pointer_v<R>) {
-                // Built-in == on character pointers compares addresses, not contents.
-                if (static_cast<const void *>(lhs) != static_cast<const void *>(rhs))
-                    return "; operands are distinct pointers to equal strings (character pointers compare by address; compare "
-                           "std::string_view values to compare contents)";
-            }
-            return {};
-        }
+        if (index == left.size() && index == right.size())
+            return std::string(equal_text_hint(lhs, rhs));
         return fmt::format("; first difference at line {}, column {} (byte {}): {} versus {}", line, column, index,
                            index < left.size() ? format_diagnostic_value(left[index]) : "<end>",
                            index < right.size() ? format_diagnostic_value(right[index]) : "<end>");
