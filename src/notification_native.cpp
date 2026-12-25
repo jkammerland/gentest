@@ -376,7 +376,9 @@ bool NativeNotificationSink::stopRequested() const noexcept {
         }
         state.stop = count != 0;
     }
-    return state.stop;
+    // A failed writer has closed its endpoint, or will once the queue drains.
+    // No stop byte can arrive then, so the failure itself has to end the work.
+    return state.stop || state.result != NotifyResult::accepted;
 }
 
 bool NativeNotificationSink::close(std::chrono::milliseconds timeout) noexcept {

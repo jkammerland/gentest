@@ -213,7 +213,8 @@ Both transports use `gentest::WatchdogConfig`. Set a positive
 
 Use positive intervals up to 365 days. Only the grace period can be zero,
 and it must be shorter than the cutoff. Check
-`sink->stopRequested()` during work to clean up cooperatively. After the
+`sink->stopRequested()` during work to clean up cooperatively. It also
+returns true after the sink fails or loses its monitor. After the
 grace period the monitor uses `SIGKILL` or `TerminateProcess` to end a
 blocked child.
 

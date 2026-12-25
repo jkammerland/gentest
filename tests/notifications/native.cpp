@@ -47,8 +47,9 @@ int runChild(std::string_view mode, NativeNotificationEndpoint endpoint) {
     if (mode == "early")
         return 0;
 
-    auto     producer = mode == "identity" ? ProducerIdentity{.id = 11, .generation = 13} : identity;
-    auto     sink     = NativeNotificationSink::attach(std::move(endpoint), producer);
+    auto producer = mode == "identity" ? ProducerIdentity{.id = 11, .generation = 13} : identity;
+    // The short queue holds the first two records and overflows right after them.
+    auto     sink = NativeNotificationSink::attach(std::move(endpoint), producer, mode == "flood" ? 2 : 256);
     Notifier request(sink, producer, 42);
     admitted(request.start("request"));
     admitted(request.progress("validated"));
@@ -57,6 +58,13 @@ int runChild(std::string_view mode, NativeNotificationEndpoint endpoint) {
     if (mode == "cooperate") {
         while (!sink->stopRequested())
             std::this_thread::yield();
+    }
+    if (mode == "flood") {
+        const std::string payload(4000, 'x');
+        while (request.notify("pressure", payload) == NotifyResult::accepted) {}
+        while (!sink->stopRequested())
+            std::this_thread::yield();
+        return 0;
     }
     if (mode == "work") {
         admitted(request.allowSilenceFor(10s, "still working"));
@@ -77,6 +85,7 @@ int runChild(std::string_view mode, NativeNotificationEndpoint endpoint) {
     if (mode == "cleanup")
         hang();
     require(sink->close(), "cleanup acknowledgment failed");
+    require(sink->stopRequested() == (mode == "cooperate"), "ordinary close changed the stop request");
     if (mode == "after-close")
         hang();
     return 0;
@@ -139,7 +148,7 @@ NativeWatchdogOutcome watch(std::span<char *> executable, std::string_view mode)
         options.workTimeout = 500ms;
     if (mode == "cleanup" || mode == "after-close")
         options.cleanupTimeout = 500ms;
-    if (mode == "cooperate")
+    if (mode == "cooperate" || mode == "flood")
         options.shutdownGrace = 1s;
     auto result = monitorNativeProcess(std::move(channel.monitor), child.get(), identity, {.inactivityTimeout = 500ms}, options, observer);
     const bool success = child.succeeded();
@@ -150,7 +159,7 @@ NativeWatchdogOutcome watch(std::span<char *> executable, std::string_view mode)
         require(observer->received == 3 && observer->label == "validated" && !observer->failure, "wrong observer history");
     } else {
         require(result.failure && observer->failure && result.failure->code == observer->failure->code, "lost terminal failure");
-        if (mode == "early" || mode == "cooperate")
+        if (mode == "early" || mode == "cooperate" || mode == "flood")
             require(success && !result.killSent, "natural exit must not become forced termination");
         else
             require(!success && result.killSent, "did not forcibly terminate stalled process");
@@ -172,11 +181,33 @@ void checkOverflow(std::span<char *> executable) {
     for (int i = 0; i < 10000 && status == NotifyResult::accepted; ++i)
         status = producer.notify("pressure", payload);
     require(status == NotifyResult::queue_overflow && sink->status() == status, "producer queue failed to report saturation");
+    require(sink->stopRequested(), "overflowed producer was not asked to stop");
 
     auto outcome = monitorNativeProcess(std::move(channel.monitor), child.get(), identity, {.inactivityTimeout = 2s});
     require(outcome.failure && outcome.failure->code == WatchdogFailureCode::producer_overload && outcome.killSent && outcome.processExited,
             "monitor missed producer overload");
     require(!sink->close(), "close hid producer overflow");
+}
+
+// Nothing can deliver a stop once the monitor is gone. The sink has to report
+// the lost peer and tell a cooperative worker to stop.
+void checkLostMonitor() {
+    auto     channel = NativeNotificationChannel::create();
+    auto     sink    = NativeNotificationSink::attach(std::move(channel.producer), identity);
+    Notifier producer(sink, identity, 42);
+    admitted(producer.start());
+    require(!sink->stopRequested(), "live monitor requested a stop");
+
+    // Submissions return closed once the writer has retired its endpoint.
+    channel.monitor  = {};
+    const auto limit = std::chrono::steady_clock::now() + 5s;
+    while (producer.progress() != NotifyResult::closed) {
+        require(std::chrono::steady_clock::now() < limit, "lost monitor did not end the writer");
+        std::this_thread::sleep_for(1ms);
+    }
+    require(sink->status() == NotifyResult::transport_error, "lost monitor reported another failure");
+    require(sink->stopRequested(), "lost monitor did not request a stop");
+    require(!sink->close(), "close hid a lost monitor");
 }
 
 void checkIdentity() {
@@ -204,6 +235,7 @@ void checkWatchdog(std::span<char *> executable) {
     (void)watch(executable, "interrupt");
     require(!interruptRead, "interrupted drain path was not exercised");
 #endif
+    checkLostMonitor();
     checkOverflow(executable);
     (void)watch(executable, "complete");
 
@@ -220,6 +252,8 @@ void checkWatchdog(std::span<char *> executable) {
             require(!idle.subjectsFinished && idle.cleanupAcknowledged && idle.transportClosed,
                     "clean stop lost the pre-failure subject state");
     }
+    const auto flood = watch(executable, "flood");
+    require(verdict(flood).code == WatchdogFailureCode::producer_overload, "lost cooperative stop after overflow");
     const auto work = watch(executable, "work");
     require(verdict(work).code == WatchdogFailureCode::inactivity && verdict(work).detail.find("work") != std::string::npos,
             "silence allowance extended work deadline");
