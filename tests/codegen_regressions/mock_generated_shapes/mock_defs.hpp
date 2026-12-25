@@ -9,4 +9,6 @@ using EmitterMock    = gentest::mock<fixture::Emitter>;
 using BusMock        = gentest::mock<fixture::Bus>;
 using SlotsMock      = gentest::mock<fixture::Slots>;
 using LedgerMock     = gentest::mock<fixture::Ledger>;
+using PrinterMock    = gentest::mock<fixture::Printer>;
+using TallyMock      = gentest::mock<fixture::Tally>;
 } // namespace fixture::mocks

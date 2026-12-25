@@ -4,6 +4,8 @@ module;
 #include "gentest/mock.h"
 #undef GENTEST_NO_AUTO_MOCK_INCLUDE
 
+#include <cstdarg>
+
 export module gentest.mock;
 
 export namespace gentest {
@@ -38,6 +40,10 @@ using SizeType   = ::std::size_t;
 using String     = ::std::string;
 using StringView = ::std::string_view;
 using TrueType   = ::std::true_type;
+
+using VaList             = ::std::va_list;
+using VaListPointer      = ::std::decay_t<::std::va_list>;
+using ConstVaListPointer = ::std::decay_t<const ::std::va_list>;
 } // namespace mocking
 } // namespace detail
 

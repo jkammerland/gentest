@@ -5,6 +5,45 @@
 #include <clang/Tooling/Tooling.h>
 #include <iostream>
 #include <string>
+#include <vector>
+
+namespace {
+
+// The compiler declares va_list as a class, an array of one or a plain
+// pointer, depending on the target.
+int check_va_list(const std::string &target, const std::vector<std::string> &expected) {
+    const auto                 ast      = clang::tooling::buildASTFromCodeWithArgs(R"cpp(
+        using va_list = __builtin_va_list;
+        template <class T> struct Box {};
+        void format(va_list value, const va_list value, va_list &value, const va_list &value, va_list *value, void (*value)(va_list),
+                    Box<va_list> value);
+    )cpp",
+                                                                                   {"-std=c++20", "--target=" + target, "-Wno-everything"});
+    const clang::FunctionDecl *function = nullptr;
+    for (const auto *decl : ast->getASTContext().getTranslationUnitDecl()->decls()) {
+        if (const auto *candidate = llvm::dyn_cast<clang::FunctionDecl>(decl); candidate && candidate->getName() == "format") {
+            function = candidate;
+        }
+    }
+    if (function == nullptr || function->getNumParams() != expected.size()) {
+        std::cerr << "FAIL: missing va_list parameters for " << target << "\n";
+        return 1;
+    }
+
+    int failures = 0;
+    for (unsigned i = 0; i < function->getNumParams(); ++i) {
+        const auto type = function->getParamDecl(i)->getType();
+        const auto text =
+            gentest::codegen::print_mock_type(type, ast->getASTContext(), gentest::codegen::MockTypeSpelling::Canonical, "value");
+        if (text != expected[i]) {
+            std::cerr << "FAIL: " << target << " va_list parameter " << i << ": " << text << '\n';
+            ++failures;
+        }
+    }
+    return failures;
+}
+
+} // namespace
 
 int main() {
     // Keep the input independent of system headers and valid for every host ABI.
@@ -50,5 +89,15 @@ int main() {
             }
         }
     }
+
+    failures +=
+        check_va_list("x86_64-unknown-linux-gnu", {"::std::decay_t<::std::va_list> value", "::std::decay_t<const ::std::va_list> value",
+                                                   "::std::va_list (&value)", "const ::std::va_list (&value)", "::std::va_list (*value)",
+                                                   "void (*value)(::std::decay_t<::std::va_list>)", "::Box<::std::va_list> value"});
+    failures += check_va_list("aarch64-unknown-linux-gnu",
+                              {"::std::va_list value", "const ::std::va_list value", "::std::va_list &value", "const ::std::va_list &value",
+                               "::std::va_list *value", "void (*value)(::std::va_list)", "::Box<::std::va_list> value"});
+    failures += check_va_list("arm64-apple-macosx14", {"char *value", "char *const value", "char *&value", "char *const &value",
+                                                       "char **value", "void (*value)(char *)", "::Box<char *> value"});
     return failures == 0 ? 0 : 1;
 }

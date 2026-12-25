@@ -5,6 +5,7 @@
 #include "public/mock_generated_shapes_mocks.hpp"
 
 #include <array>
+#include <cstdarg>
 #include <memory>
 #include <string>
 
@@ -83,6 +84,43 @@ void qualified_expressions() {
 #endif
 }
 
+namespace {
+
+// NOLINTNEXTLINE(cert-dcl50-cpp,modernize-avoid-variadic-functions): makes a va_list
+int call_print(Printer &printer, const char *format, ...) {
+    va_list args;
+    va_start(args, format);
+    const int result = printer.print(format, args) + printer.resume(args);
+    va_end(args);
+    return result;
+}
+
+// NOLINTNEXTLINE(cert-dcl50-cpp,modernize-avoid-variadic-functions): makes a va_list
+int call_non_virtual(gentest::mock<Printer> &printer, gentest::mock<Tally> &tally, int number, ...) {
+    va_list args;
+    va_start(args, number);
+    int       out    = 0;
+    const int result = tally.count(number, args) + printer.scan(&out, args);
+    va_end(args);
+    return result;
+}
+
+} // namespace
+
+void va_list_parameters() {
+    gentest::mock<Printer> mock_printer;
+    gentest::mock<Tally>   mock_tally;
+    EXPECT_CALL(mock_printer, print).times(1).invokes([](const char *, va_list args) { return va_arg(args, int); });
+    EXPECT_CALL(mock_printer, resume).times(1).invokes([](va_list &) { return 100; });
+    EXPECT_CALL(mock_printer, set_sink).times(1);
+    EXPECT_CALL(mock_tally, count).times(1).invokes([](int number, va_list args) { return number + va_arg(args, int); });
+    EXPECT_CALL(mock_printer, scan<int>).times(1).invokes([](int *, va_list) { return 1000; });
+
+    gentest::expect_eq(call_print(mock_printer, "%d", 7), 107, "virtual methods receive the argument list");
+    gentest::expect_eq(call_non_virtual(mock_printer, mock_tally, 5, 6), 1011, "non-virtual methods receive the argument list");
+    static_cast<Printer &>(mock_printer).set_sink(nullptr);
+}
+
 void top_level_parameter_qualifiers() {
     gentest::mock<Ledger> mock_ledger("cash", 5);
     gentest::expect_eq(mock_ledger.account, "cash", "const constructor argument");
@@ -91,13 +129,14 @@ void top_level_parameter_qualifiers() {
     char buffer = 'a';
     EXPECT_CALL(mock_ledger, post).times(1).with(3, "rent", &buffer).returns(4);
     EXPECT_CALL(mock_ledger, adopt).times(1).invokes([](std::unique_ptr<int> entry, void (*)(int), int id) { return *entry + id; });
-    EXPECT_CALL(mock_ledger, plain).times(1).with(6).returns(7);
+    gentest::mock<Tally> mock_tally;
+    EXPECT_CALL(mock_tally, add).times(1).with(6).returns(7);
     EXPECT_CALL(mock_ledger, record<int>).times(1).with(8, nullptr).returns(9);
 
     Ledger &ledger = mock_ledger;
     gentest::expect_eq(ledger.post(3, "rent", &buffer), 4, "virtual method");
     gentest::expect_eq(ledger.adopt(std::make_unique<int>(40), nullptr, 2), 42, "const move-only argument is handed to the action");
-    gentest::expect_eq(mock_ledger.plain(6), 7, "non-virtual method");
+    gentest::expect_eq(mock_tally.add(6), 7, "non-virtual method");
     gentest::expect_eq(mock_ledger.record<int>(8, nullptr), 9, "member template");
 
 #if defined(__clang__)

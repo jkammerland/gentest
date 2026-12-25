@@ -137,7 +137,7 @@ _gentest_add_codegen_regression(gentest_cgr_mock_generated_shapes mock_generated
 gentest_add_check_counts(
     NAME gentest_codegen_mock_generated_shapes_runs
     PROG gentest_cgr_mock_generated_shapes
-    PASS 5 FAIL 0 SKIP 0)
+    PASS 6 FAIL 0 SKIP 0)
 
 _gentest_add_codegen_regression(gentest_cgr_mock_argument_shapes mock_argument_shapes
     TESTS

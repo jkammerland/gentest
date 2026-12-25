@@ -288,6 +288,7 @@ int main() {
                        "int (::fixture::Target::*arg2)(int) const) const noexcept override;",
                        "parameter names are placed inside their declarators");
             t.contains(registry->content, "#include <type_traits>", "gentest backend makes type_identity_t available");
+            t.contains(registry->content, "#include <cstdarg>", "gentest backend makes va_list available");
             t.excludes(registry->content, "void (*)(int) cb", "parameter names never follow a wrapping declarator");
         }
         const MockGeneratedFile *impl = find_file(result, "public_mocks_inline.hpp");
@@ -315,6 +316,7 @@ int main() {
             t.expect(third_party.error.empty() && third_registry != nullptr, "third-party backends render declarator-wrapping types");
             if (third_registry != nullptr) {
                 t.contains(third_registry->content, "#include <type_traits>", "third-party backends make type_identity_t available");
+                t.contains(third_registry->content, "#include <cstdarg>", "third-party backends make va_list available");
                 t.contains(third_registry->content, "using MockReturn0_ = ::std::type_identity_t<void (*)(int)>;",
                            "third-party backends alias type_identity_t return types");
                 t.contains(third_registry->content, "using MockArg0_1_ = const int (&)[3];",

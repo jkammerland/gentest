@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cstdarg>
 #include <cstddef>
 #include <memory>
 #include <string>
@@ -73,17 +74,33 @@ struct Slots {
 struct Ledger {
     using Count = const int;
 
+    // NOLINTNEXTLINE(performance-unnecessary-value-param): by value on purpose
     Ledger(const std::string account, Count opening) : account(account), balance(opening) {}
     virtual ~Ledger()                                                                      = default;
     virtual int post(const int amount, const std::string note, char *const buffer)         = 0;
     virtual int adopt(const std::unique_ptr<int> entry, void (*const done)(int), Count id) = 0;
 
-    int                         plain(const int amount) { return amount; }
     template <class T> int      record(const T value, T *const out) { return static_cast<int>(value) + (out != nullptr ? 1 : 0); }
     template <class... Ts> void record_all(const Ts... values) { ((void)values, ...); }
 
     std::string account;
     int         balance = 0;
+};
+
+// The type behind va_list has a reserved name on some platforms.
+struct Printer {
+    virtual ~Printer()                                              = default;
+    virtual int  print(const char *format, va_list args)            = 0;
+    virtual int  resume(va_list &args)                              = 0;
+    virtual void set_sink(int (*sink)(const char *format, va_list)) = 0;
+
+    template <class T> int scan(T *out, va_list args) { return static_cast<int>(*out = va_arg(args, T)); }
+};
+
+// The same parameters on methods that are not virtual.
+struct Tally {
+    int add(const int amount) { return amount; }
+    int count(int number, va_list args) { return number + va_arg(args, int); }
 };
 
 } // namespace fixture

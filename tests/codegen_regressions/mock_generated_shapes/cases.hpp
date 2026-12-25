@@ -19,4 +19,7 @@ void qualified_expressions();
 [[using gentest: test("mock_generated_shapes/top_level_parameter_qualifiers")]]
 void top_level_parameter_qualifiers();
 
+[[using gentest: test("mock_generated_shapes/va_list_parameters")]]
+void va_list_parameters();
+
 } // namespace fixture

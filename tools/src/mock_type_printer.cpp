@@ -61,6 +61,9 @@ class GlobalTypePrinter {
         const clang::Type         *node  = split.Ty;
         const clang::Qualifiers    quals = split.Quals;
 
+        if (auto text = print_va_list(*node, quals, inner)) {
+            return std::move(*text);
+        }
         if (const auto *pointer = llvm::dyn_cast<clang::PointerType>(node)) {
             return print_pointer_like(pointer->getPointeeType(), "*", quals, inner);
         }
@@ -118,6 +121,36 @@ class GlobalTypePrinter {
             return text;
         }
         return print_fallback(type, inner);
+    }
+
+    [[nodiscard]] bool is_va_list_tag(QualType type) const {
+        const auto *tag         = type->getAsTagDecl();
+        const auto *va_list_tag = tag != nullptr ? ctx_.getVaListTagDecl() : nullptr;
+        return va_list_tag != nullptr && va_list_tag->getCanonicalDecl() == tag->getCanonicalDecl();
+    }
+
+    // Some ABIs define va_list as a class, or as an array of one, whose name is
+    // reserved for the compiler. Spell such types through std::va_list. GCC
+    // warns about dropped attributes when a pointer is formed from the element
+    // type, so take a decayed parameter from the array itself.
+    [[nodiscard]] std::optional<std::string> print_va_list(const clang::Type &node, clang::Qualifiers quals,
+                                                           const std::string &inner) const {
+        const bool is_array = ctx_.getBuiltinVaListType()->isArrayType();
+        if (const auto *pointer = llvm::dyn_cast<clang::PointerType>(&node); pointer != nullptr && is_array) {
+            const QualType pointee = pointer->getPointeeType();
+            if (is_va_list_tag(pointee)) {
+                return leaf("::std::decay_t<" + leaf("::std::va_list", pointee.getCanonicalType().getQualifiers(), {}) + ">", quals, inner);
+            }
+        }
+        if (const auto *array = llvm::dyn_cast<clang::ConstantArrayType>(&node); array != nullptr && is_array) {
+            if (array->getSize() == 1 && is_va_list_tag(array->getElementType())) {
+                return leaf("::std::va_list", quals + array->getElementType().getCanonicalType().getQualifiers(), inner);
+            }
+        }
+        if (llvm::isa<clang::TagType>(node) && is_va_list_tag(QualType(&node, 0))) {
+            return leaf(is_array ? "::std::remove_extent_t<::std::va_list>" : "::std::va_list", quals, inner);
+        }
+        return std::nullopt;
     }
 
     // Typedefs and template specializations are kept as written when their

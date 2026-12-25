@@ -1793,8 +1793,8 @@ std::string generate_third_party_registry_header(const ThirdPartyBackendSpec &ba
     header.append_raw("// Do not edit manually.\n\n");
     header.append_raw("#pragma once\n\n");
     header.append("#include <{}>\n", backend.include);
-    // Return types may be spelled through ::std::type_identity_t.
-    header.append_raw("#include <type_traits>\n\n");
+    // Types may be spelled through ::std::type_identity_t or ::std::va_list.
+    header.append_raw("#include <cstdarg>\n#include <type_traits>\n\n");
     const DefinitionIncludeBlock include_block = build_definition_include_block(options, classes, source_aliases);
     if (!include_block.error.empty()) {
         return {};
@@ -2026,7 +2026,21 @@ std::string render_module_mock_attachment(const MockClassInfo &mock) {
     out.append_raw("} // namespace detail\n\n");
     append_mock_implementation(out, mock);
     out.append_raw("} // namespace gentest\n");
-    return out.str();
+
+    // The module may name va_list through <stdarg.h>, which does not declare
+    // these names.
+    static constexpr std::pair<std::string_view, std::string_view> kVaListNames[] = {
+        {"::std::decay_t<::std::va_list>", "::gentest::detail::mocking::VaListPointer"},
+        {"::std::decay_t<const ::std::va_list>", "::gentest::detail::mocking::ConstVaListPointer"},
+        {"::std::va_list", "::gentest::detail::mocking::VaList"},
+    };
+    std::string text = out.str();
+    for (const auto &[name, exported] : kVaListNames) {
+        for (auto pos = text.find(name); pos != std::string::npos; pos = text.find(name, pos + exported.size())) {
+            text.replace(pos, name.size(), exported);
+        }
+    }
+    return text;
 }
 
 } // namespace gentest::codegen::render
