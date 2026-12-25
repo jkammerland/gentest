@@ -79,6 +79,7 @@ inline gentest::async::manual_event live_direct_done;
 inline gentest::async::future<int>  released_future;
 inline gentest::async::manual_event released_event;
 inline bool                         fail_fast_yield_poll_flag = false;
+inline std::vector<std::string>     foreign_rethrow_events;
 
 inline gentest::async::manual_event                          group_fence_release;
 inline std::vector<std::string>                              group_fence_order;
@@ -661,6 +662,10 @@ struct StopsWorkerFixture : gentest::FixtureTearDown {
     void tearDown() override { stopped.store(true, std::memory_order_release); }
 };
 
+struct ForeignRethrowFixture : gentest::FixtureTearDown {
+    void tearDown() override { foreign_rethrow_events.emplace_back("fixture torn down"); }
+};
+
 [[using gentest: test("batch/server")]]
 gentest::awaitable<void> server();
 
@@ -1019,6 +1024,12 @@ gentest::awaitable<void> outcome_skip_after_failure_is_fail_after_suspend();
 
 [[using gentest: test("waiter_lifetime/process_exit_unresumable")]]
 gentest::awaitable<void> waiter_lifetime_process_exit_unresumable();
+
+[[using gentest: test("foreign_coroutine/00_rethrows")]]
+gentest::awaitable<void> foreign_coroutine_rethrows(ForeignRethrowFixture &);
+
+[[using gentest: test("foreign_coroutine/01_locals_released_before_teardown")]]
+void foreign_coroutine_locals_released_before_teardown();
 
 [[using gentest: test("live_direct/00_async_waits")]]
 gentest::awaitable<void> live_direct_async_waits();

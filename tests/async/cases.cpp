@@ -1,5 +1,7 @@
 #include "cases.hpp"
 
+#include "support/foreign_task.hpp"
+
 namespace async {
 
 gentest::awaitable<void> wait_for_child_pass() {
@@ -1617,6 +1619,37 @@ namespace async {
 gentest::awaitable<void> waiter_lifetime_process_exit_unresumable() {
     process_exit_event.reset_all();
     co_await process_exit_event.wait("exit");
+}
+
+} // namespace async
+
+namespace async {
+
+struct RecordForeignRelease {
+    const char *name;
+    ~RecordForeignRelease() { foreign_rethrow_events.emplace_back(name); }
+};
+
+static test_support::ForeignTask finished_foreign_task() { co_return; }
+
+static test_support::ForeignTask failing_foreign_task() {
+    co_await finished_foreign_task();
+    throw std::runtime_error("failure in a foreign coroutine");
+}
+
+static gentest::awaitable<void> await_failing_foreign_task() {
+    const RecordForeignRelease local{"child local released"};
+    co_await failing_foreign_task();
+}
+
+gentest::awaitable<void> foreign_coroutine_rethrows(ForeignRethrowFixture &) {
+    foreign_rethrow_events.clear();
+    const RecordForeignRelease local{"body local released"};
+    co_await await_failing_foreign_task();
+}
+
+void foreign_coroutine_locals_released_before_teardown() {
+    EXPECT_EQ(foreign_rethrow_events, (std::vector<std::string>{"child local released", "body local released", "fixture torn down"}));
 }
 
 } // namespace async

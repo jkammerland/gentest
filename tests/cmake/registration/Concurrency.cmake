@@ -268,6 +268,15 @@ gentest_add_cmake_script_test(
         "FORBID_SUBSTRING=without an active test context")
 
 gentest_add_cmake_script_test(
+    NAME async_foreign_coroutine_rethrow_releases_locals
+    PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
+    SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckNoSubstring.cmake"
+    ARGS --filter=async/foreign_coroutine/* --kind=test --no-color
+    DEFINES
+        "EXPECT_RC=1"
+        "REQUIRED_SUBSTRINGS=Summary: passed 1/2; failed 1|[ FAIL ] async/foreign_coroutine/00_rethrows|unexpected std::exception: failure in a foreign coroutine")
+
+gentest_add_cmake_script_test(
     NAME async_unresumable_destruction_resumes_waiting_cases
     PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
     SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckNoSubstring.cmake"
@@ -630,7 +639,7 @@ gentest_add_check_counts(
     NAME async_inventory
     PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
     LIST
-    CASES 131
+    CASES 133
     ARGS --kind=test)
 
 gentest_add_cmake_script_test(

@@ -318,7 +318,7 @@ auto BatchAsyncScheduler::resume_one_ready() -> bool {
                 }
                 (void)ready.resume();
             } catch (...) {
-                // Only a coroutine built without exceptions lets one escape.
+                // A coroutine built without exceptions, or a foreign one, can let one escape.
                 escaped = std::current_exception();
             }
             classify_async_exception(run, escaped);

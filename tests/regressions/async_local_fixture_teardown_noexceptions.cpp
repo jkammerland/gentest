@@ -72,6 +72,14 @@ gentest::awaitable<void> skipping_child(std::string reason) {
 }
 
 gentest::awaitable<void> yielding_child() { co_await gentest::async::yield(); }
+
+test_support::ForeignTask finished_foreign_task() { co_return; }
+
+// Its last suspension point is stale when it skips, as in any coroutine built without exceptions.
+test_support::ForeignTask skipping_foreign_task(std::string reason) {
+    co_await finished_foreign_task();
+    gentest::skip(reason);
+}
 } // namespace
 
 gentest::awaitable<void> skip_in_child(LocalFx &) {
@@ -93,6 +101,11 @@ gentest::awaitable<void> skip_in_when_all(LocalFx &) {
     gentest::fail("a join returned after a skipped child");
 }
 
+gentest::awaitable<void> skip_in_foreign_task(LocalFx &) {
+    co_await skipping_foreign_task("skip reason from a foreign coroutine that is too long to store inline");
+    gentest::fail("a skipped foreign coroutine returned to its caller");
+}
+
 gentest::awaitable<void> skip_in_async_setup(SkipsInAsyncSetup &) {
     gentest::fail("a skipped async setUp entered the body");
     co_return;
@@ -112,6 +125,10 @@ gentest::awaitable<void> escaping_std_exception(LocalFx &) {
 gentest::awaitable<void> escaping_unknown_exception(LocalFx &) {
     co_await gentest::async::yield();
     throw_int(42);
+}
+
+gentest::awaitable<void> escaping_foreign_task(LocalFx &) {
+    co_await throw_in_foreign_task("exception from a foreign coroutine built with exceptions");
 }
 
 void shared_skip_in_async_setup(SharedSkipsInAsyncSetup &) { gentest::fail("a skipped shared setUp entered the case"); }
