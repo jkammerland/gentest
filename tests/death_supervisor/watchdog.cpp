@@ -95,6 +95,28 @@ void checkOverflow(const std::filesystem::path &path) {
     require(failure(channel.watchdog).find("queue overflow") != std::string::npos, "overflow was not reported as the cause");
 }
 
+// The supervisor can empty a full channel while the producer looks for a record
+// to replace. The channel then has room, although there is nothing to replace.
+void checkDrainDuringReplacement(const std::filesystem::path &path) {
+    static DeathWatchdog *supervisor;
+    static int            drains;
+    Channel               channel(path);
+    for (int i = 0; i < 254; ++i)
+        admitted(channel.events.allowSilenceFor(1min));
+    admitted(channel.events.progress("last free slot"));
+
+    supervisor                                = &channel.watchdog;
+    drains                                    = 0;
+    gentest::detail::deathWatchdogReplaceHook = [] {
+        supervisor->check();
+        ++drains;
+    };
+    const auto result                         = channel.events.progress("after the drain");
+    gentest::detail::deathWatchdogReplaceHook = nullptr;
+    require(drains == 1, "the full channel did not look for a record to replace");
+    require(result == NotifyResult::accepted && failure(channel.watchdog).empty(), "a channel that was just drained reported an overflow");
+}
+
 void checkCapacity(const std::filesystem::path &path) {
     Channel    channel(path);
     const auto available = [&](std::chrono::milliseconds limit) {
@@ -161,6 +183,7 @@ int main(int argc, char **argv) {
         checkBurst(root / "burst");
         checkAllowanceOrder(root / "allowance");
         checkOverflow(root / "overflow");
+        checkDrainDuringReplacement(root / "drain");
         checkCapacity(root / "capacity");
         checkLateExit(root / "late-exit");
         checkContention(root / "contention");
