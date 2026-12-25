@@ -1,5 +1,6 @@
 #include "runner_selector.h"
 
+#include "gentest/detail/utf8.h"
 #include "runner_tag_utils.h"
 
 #include <algorithm>
@@ -20,6 +21,9 @@ bool case_matches_kind(const gentest::Case &c, KindFilter kind) {
     return true;
 }
 
+// '?' and '*' move over whole UTF-8 characters. A malformed byte counts as one.
+std::size_t character_width(std::string_view text, std::size_t position) { return gentest::detail::decodeUtf8(text, position).width; }
+
 bool wildcard_match(std::string_view text, std::string_view pattern) {
     std::size_t ti = 0, pi = 0, star = std::string_view::npos, mark = 0;
     while (ti < text.size()) {
@@ -31,13 +35,14 @@ bool wildcard_match(std::string_view text, std::string_view pattern) {
             continue;
         }
         if (pi < pattern.size() && (pattern[pi] == '?' || pattern[pi] == text[ti])) {
-            ++ti;
+            ti += pattern[pi] == '?' ? character_width(text, ti) : 1;
             ++pi;
             continue;
         }
         if (star != std::string_view::npos) {
             pi = star + 1;
-            ti = ++mark;
+            mark += character_width(text, mark);
+            ti = mark;
             continue;
         }
         return false;

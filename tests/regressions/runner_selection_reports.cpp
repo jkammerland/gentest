@@ -94,6 +94,30 @@ int check_wildcard_literal_star() {
     return g_failures == 0 ? 0 : 1;
 }
 
+// '?' consumes one UTF-8 character, and '*' never resumes in the middle of one.
+int check_wildcard_utf8() {
+    const std::array cases{make_case("n/\xC3\xA9"), make_case("n/\xE2\x82\xAC"), make_case("n/\xF0\x9F\x98\x80"),
+                           make_case("n/e"),        make_case("n/\xFF"),         make_case("n/\xE2\x82"),
+                           make_case("n/ab")};
+    const auto       filter = [&](const char *pattern) {
+        CliOptions options;
+        options.filter_pat = pattern;
+        return selected_names(cases, options);
+    };
+    using Names = std::vector<std::string>;
+    expect(filter("n/?") == Names{"n/\xC3\xA9", "n/\xE2\x82\xAC", "n/\xF0\x9F\x98\x80", "n/e", "n/\xFF"},
+           "'?' matches one character of any encoded length, and one malformed byte");
+    expect(filter("n/??") == Names{"n/\xE2\x82", "n/ab"}, "two '?' match two characters, not two bytes of one");
+    expect(filter("*/*??") == Names{"n/\xE2\x82", "n/ab"}, "'*' does not resume inside a character");
+    expect(filter("n/\xC3\xA9") == Names{"n/\xC3\xA9"}, "a literal character still matches itself");
+    expect(filter("*\xAC") == Names{}, "a stray continuation byte does not match the end of a character");
+
+    CliOptions excluded;
+    excluded.exclude_patterns = {"n/?"};
+    expect(selected_names(cases, excluded) == Names{"n/\xE2\x82", "n/ab"}, "--exclude honours the same character rule");
+    return g_failures == 0 ? 0 : 1;
+}
+
 std::size_t g_bench_calls = 0;
 
 void counting_bench(void *) {
@@ -476,6 +500,8 @@ int main(int argc, char **argv) {
     const std::string_view mode = argc > 1 ? argv[1] : "";
     if (mode == "wildcard-literal-star")
         return check_wildcard_literal_star();
+    if (mode == "wildcard-utf8")
+        return check_wildcard_utf8();
     if (mode == "calibration-cap")
         return check_calibration_cap();
     if (mode == "replay-quoting")
