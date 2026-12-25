@@ -190,6 +190,11 @@ class Inputs final : public clang::PPCallbacks {
         if (auto entry = sources_.getFileEntryRefForID(id)) {
             append(key_, entry->getName());
             append(key_, entry->getFileEntry().tryGetRealPathName());
+            // Results identify a declaration by its file. Reusing one after the
+            // file was replaced could match an unrelated file with that identity.
+            const auto identity = entry->getFileEntry().getUniqueID();
+            append(key_, std::to_string(identity.getDevice()));
+            append(key_, std::to_string(identity.getFile()));
         }
         append(key_, buffer);
     }

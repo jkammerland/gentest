@@ -176,6 +176,15 @@ file(WRITE "${_src}/detail.hpp" "[[gentest::test(\"fixed\")]] void changing();\n
 _generate(2 1 fixed stable case_extra)
 _generate(3 0 fixed stable case_extra)
 
+# Replace a header by an equal copy and give its old file to another header.
+# A cached result must not take the declaration in that file for its own.
+file(RENAME "${_src}/detail.hpp" "${_src}/moved.hpp")
+file(COPY_FILE "${_src}/moved.hpp" "${_src}/detail.hpp")
+file(WRITE "${_src}/moved.hpp" "[[gentest::test(\"moved\")]] void moved();\n")
+file(APPEND "${_src}/other.hpp" "#include \"moved.hpp\"\n")
+_generate(1 2 fixed moved stable case_extra)
+_generate(3 0 fixed moved stable case_extra)
+
 # Time-dependent macros must always be parsed, even with identical file bytes.
 file(WRITE "${_src}/main.cpp" "const char* built = __TIME__;\n")
 _generate(2 1 fixed stable case_extra)
