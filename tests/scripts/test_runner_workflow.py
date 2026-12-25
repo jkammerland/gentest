@@ -132,11 +132,18 @@ def check_process_exit(binary):
 
 
 def check_many_failures(binary):
-    # The timeout in run() also rejects a summary that compares every pair of failures.
-    result = run(binary, "--probe=many-failures", expected=1)
-    summary = result.stdout.split("Failed tests:\n", 1)[1].splitlines()
-    assert summary[0].strip().startswith("many/failures ("), summary[0]
-    assert summary[1:] == [f"    distinct failure {index}" for index in range(60000)], summary[1:5]
+    # The timeout in run() also rejects reports that compare every pair of failures.
+    messages = [f"distinct failure {index}" for index in range(60000)]
+    result = run(binary, "--probe=many-failures", "--no-color", expected=1)
+    summary = [line.strip() for line in result.stdout.split("Failed tests:\n", 1)[1].splitlines()]
+    assert summary[0].startswith("many/failures ("), summary[0]
+    assert summary[1:60001] == messages, summary[1:5]
+    assert summary[60001].startswith("many/measured ("), summary[60001]
+    assert summary[60002].endswith(": " + messages[0]) and summary[60003:] == messages[1:], summary[60002:60005]
+
+    measured = run(binary, "--probe=many-failures", "--kind=bench", "--report-format=json", expected=1)
+    issues = [issue["message"] for issue in json.loads(measured.stdout)["issues"]]
+    assert issues[0].endswith(": " + messages[0]) and issues[1:] == messages[1:], issues[:3]
 
 
 def check_fixture_logs(binary):

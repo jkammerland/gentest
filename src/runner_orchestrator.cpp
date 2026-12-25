@@ -18,11 +18,13 @@
 #include <cstdio>
 #include <filesystem>
 #include <fmt/format.h>
+#include <functional>
 #include <map>
 #include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -206,8 +208,30 @@ void record_runner_level_failure(OrchestratorState &state, std::string_view name
     gentest::runner::record_runner_level_failure(state.acc, name, std::move(message));
 }
 
+std::string measured_issue_message(const MeasurementCaseFailure &failure, std::string_view failure_message) {
+    if (failure.skipped) {
+        if (failure.infra_failure) {
+            const std::string issue = failure.reason.empty() ? std::string("shared fixture unavailable") : failure.reason;
+            return fmt::format("BLOCKED: {}", issue);
+        }
+        return failure.reason.empty() ? std::string("SKIP") : fmt::format("SKIP: {}", failure.reason);
+    }
+    if (failure.xfail || failure.xpass) {
+        const std::string_view outcome = failure.xfail ? "XFAIL" : "XPASS";
+        return failure.xfail_reason.empty() ? std::string(outcome) : fmt::format("{}: {}", outcome, failure.xfail_reason);
+    }
+    if (!failure_message.empty()) {
+        return std::string(failure_message);
+    }
+    if (!failure.reason.empty()) {
+        return failure.reason;
+    }
+    return "measured case failed";
+}
+
 CaseResult make_measured_failure_result(const MeasurementCaseFailure &failure, std::string_view failure_message) {
     CaseResult result;
+    result.logs = failure.logs;
     if (failure.skipped) {
         if (failure.infra_failure) {
             result.skipped          = true;
@@ -225,6 +249,23 @@ CaseResult make_measured_failure_result(const MeasurementCaseFailure &failure, s
         return result;
     }
 
+    if (failure.xfail) {
+        result.skipped      = true;
+        result.outcome      = Outcome::XFail;
+        result.time_s       = failure.time_s;
+        result.xfail_reason = failure.xfail_reason;
+        result.skip_reason  = failure.xfail_reason.empty() ? std::string("xfail") : fmt::format("xfail: {}", failure.xfail_reason);
+        return result;
+    }
+    if (failure.xpass) {
+        result.outcome      = Outcome::XPass;
+        result.time_s       = failure.time_s;
+        result.xfail_reason = failure.xfail_reason;
+        result.failures.push_back(xpass_message(failure));
+        result.summary_issues.push_back(measured_issue_message(failure, failure_message));
+        return result;
+    }
+
     result.outcome = Outcome::Fail;
     result.time_s  = failure.time_s;
     std::string issue;
@@ -235,30 +276,17 @@ CaseResult make_measured_failure_result(const MeasurementCaseFailure &failure, s
     } else {
         issue = "measured case failed";
     }
-    result.failures.push_back(issue);
-    result.summary_issues.push_back(issue);
+    result.failures.push_back(std::move(issue));
+    for (const auto &other : failure.other_failures) {
+        result.failures.push_back(other.message);
+    }
+    result.summary_issues = result.failures;
     return result;
 }
 
-std::string measured_issue_message(const MeasurementCaseFailure &failure, std::string_view failure_message) {
-    if (failure.skipped) {
-        if (failure.infra_failure) {
-            const std::string issue = failure.reason.empty() ? std::string("shared fixture unavailable") : failure.reason;
-            return fmt::format("BLOCKED: {}", issue);
-        }
-        return failure.reason.empty() ? std::string("SKIP") : fmt::format("SKIP: {}", failure.reason);
-    }
-    if (!failure_message.empty()) {
-        return std::string(failure_message);
-    }
-    if (!failure.reason.empty()) {
-        return failure.reason;
-    }
-    return "measured case failed";
-}
-
-CaseResult make_measured_success_result(double wall_time_s, std::vector<ReportAttachment> attachments = {}) {
+CaseResult make_measured_success_result(double wall_time_s, std::vector<std::string> logs, std::vector<ReportAttachment> attachments = {}) {
     CaseResult result;
+    result.logs        = std::move(logs);
     result.time_s      = wall_time_s;
     result.outcome     = Outcome::Pass;
     result.attachments = std::move(attachments);
@@ -272,33 +300,32 @@ void record_measured_result(OrchestratorState &state, const gentest::Case &c, Ca
     gentest::runner::record_case_result(state.acc, c, std::move(result), state.record_results);
 }
 
-void append_unique_measured_issue(std::vector<MeasuredReportIssue> &issues, MeasuredReportIssue issue) {
-    const auto same_issue = [&](const MeasuredReportIssue &existing) {
-        return existing.name == issue.name && existing.file == issue.file && existing.line == issue.line &&
-               existing.message == issue.message;
+void record_measured_report_issues(OrchestratorState &state, const gentest::Case &c, const MeasurementCaseFailure &failure,
+                                   std::string_view failure_message) {
+    const auto add_issue = [&](std::string message) {
+        state.measured_report_issues.push_back(MeasuredReportIssue{
+            .name           = std::string(c.name),
+            .file           = std::string(c.file),
+            .line           = c.line,
+            .message        = std::move(message),
+            .infrastructure = failure.infra_failure,
+        });
     };
-    if (auto existing = std::ranges::find_if(issues, same_issue); existing != issues.end()) {
-        existing->infrastructure = existing->infrastructure || issue.infrastructure;
+    add_issue(measured_issue_message(failure, failure_message));
+    if (failure.xfail) {
         return;
     }
-    issues.push_back(std::move(issue));
-}
-
-void record_measured_report_issue(OrchestratorState &state, const gentest::Case &c, const MeasurementCaseFailure &failure,
-                                  std::string_view failure_message) {
-    append_unique_measured_issue(state.measured_report_issues, MeasuredReportIssue{
-                                                                   .name           = std::string(c.name),
-                                                                   .file           = std::string(c.file),
-                                                                   .line           = c.line,
-                                                                   .message        = measured_issue_message(failure, failure_message),
-                                                                   .infrastructure = failure.infra_failure,
-                                                               });
+    for (const auto &other : failure.other_failures) {
+        add_issue(other.message);
+    }
 }
 
 void record_measured_failure(OrchestratorState &state, const gentest::Case &c, const MeasurementCaseFailure &failure,
                              std::string_view failure_message) {
-    record_measured_report_issue(state, c, failure, failure_message);
-    if (!failure.skipped) {
+    record_measured_report_issues(state, c, failure, failure_message);
+    if (failure.xpass) {
+        gentest::runner::add_error_annotation(state.acc, c.file, c.line, c.name, xpass_message(failure));
+    } else if (!failure.skipped && !failure.xfail) {
         std::string_view source_file = c.file;
         unsigned         source_line = c.line;
         if (!failure.source_file.empty() && failure.source_line != 0) {
@@ -308,6 +335,11 @@ void record_measured_failure(OrchestratorState &state, const gentest::Case &c, c
         const std::string_view annotation_message = !failure.reason.empty() ? std::string_view(failure.reason) : failure_message;
         gentest::runner::add_error_annotation(state.acc, source_file, source_line, c.name,
                                               annotation_message.empty() ? std::string_view("measured case failed") : annotation_message);
+        for (const auto &other : failure.other_failures) {
+            const bool located = !other.file.empty() && other.line != 0;
+            gentest::runner::add_error_annotation(state.acc, located ? std::string_view(other.file) : c.file, located ? other.line : c.line,
+                                                  c.name, other.message);
+        }
     }
     record_measured_result(state, c, make_measured_failure_result(failure, failure_message));
 }
@@ -372,21 +404,44 @@ bool print_empty_machine_measured_report(const CliOptions &opt, bool include_ben
 
 std::vector<MeasuredReportIssue> collect_measured_report_issues(const RunAccumulator                &acc,
                                                                 std::span<const MeasuredReportIssue> measured_issues) {
+    // One case can record many distinct failures, so look up repeats by hash. The set holds indices into `issues`.
     std::vector<MeasuredReportIssue> issues;
+    const auto                       hash = [&](std::size_t index) {
+        const auto &issue = issues[index];
+        return std::hash<std::string_view>{}(issue.name) ^ (std::hash<std::string_view>{}(issue.message) * 31);
+    };
+    const auto same = [&](std::size_t lhs, std::size_t rhs) {
+        const auto key = [&](std::size_t index) {
+            const auto &issue = issues[index];
+            return std::tie(issue.name, issue.file, issue.line, issue.message);
+        };
+        return key(lhs) == key(rhs);
+    };
+    std::unordered_set<std::size_t, decltype(hash), decltype(same)> seen(0, hash, same);
+
+    const auto append_unique = [&](MeasuredReportIssue issue) {
+        const bool infrastructure = issue.infrastructure;
+        issues.push_back(std::move(issue));
+        if (const auto [existing, added] = seen.insert(issues.size() - 1); !added) {
+            issues.pop_back();
+            issues[*existing].infrastructure = issues[*existing].infrastructure || infrastructure;
+        }
+    };
+
+    const std::unordered_set<std::string_view> infra_errors(acc.infra_errors.begin(), acc.infra_errors.end());
     for (const auto &item : acc.failure_items) {
         for (const auto &issue : item.issues) {
-            const bool infrastructure = std::ranges::find(acc.infra_errors, issue) != acc.infra_errors.end();
-            append_unique_measured_issue(issues, MeasuredReportIssue{
-                                                     .name           = item.name,
-                                                     .file           = item.file,
-                                                     .line           = item.line,
-                                                     .message        = issue,
-                                                     .infrastructure = infrastructure,
-                                                 });
+            append_unique(MeasuredReportIssue{
+                .name           = item.name,
+                .file           = item.file,
+                .line           = item.line,
+                .message        = issue,
+                .infrastructure = infra_errors.contains(issue),
+            });
         }
     }
     for (const auto &issue : measured_issues) {
-        append_unique_measured_issue(issues, issue);
+        append_unique(issue);
     }
     return issues;
 }
@@ -401,7 +456,8 @@ std::string format_run_summary(const TestCounters &counters, const TimedRunStatu
 
     fmt::memory_buffer summary;
     fmt::format_to(std::back_inserter(summary), "Summary: passed {}/{}; failed {}; skipped {}; blocked {}; xfail {}; xpass {}.\n",
-                   passed_count, total_count, failed_count, skipped_count, blocked_count, counters.xfail, counters.xpass);
+                   passed_count, total_count, failed_count, skipped_count, blocked_count,
+                   counters.xfail + bench_status.xfail + jitter_status.xfail, counters.xpass + bench_status.xpass + jitter_status.xpass);
     if (!acc.failure_items.empty()) {
         fmt::format_to(std::back_inserter(summary), "Failed tests:\n");
         for (const auto &item : acc.failure_items) {
@@ -526,7 +582,8 @@ int run_execution(std::span<const gentest::Case> kCases, const CliOptions &opt, 
                 if (opt.allure_dir != nullptr) {
                     attachments = make_bench_allure_attachments(measured, result);
                 }
-                record_measured_result(state, measured, make_measured_success_result(result.wall_time_s, std::move(attachments)));
+                record_measured_result(state, measured,
+                                       make_measured_success_result(result.wall_time_s, result.logs, std::move(attachments)));
             },
             [&](const gentest::Case &measured, const MeasurementCaseFailure &failure, std::string_view failure_message) {
                 record_measured_failure(state, measured, failure, failure_message);
@@ -541,7 +598,8 @@ int run_execution(std::span<const gentest::Case> kCases, const CliOptions &opt, 
                 if (opt.allure_dir != nullptr) {
                     attachments = make_jitter_allure_attachments(measured, result, opt.jitter_bins);
                 }
-                record_measured_result(state, measured, make_measured_success_result(result.wall_time_s, std::move(attachments)));
+                record_measured_result(state, measured,
+                                       make_measured_success_result(result.wall_time_s, result.logs, std::move(attachments)));
             },
             [&](const gentest::Case &measured, const MeasurementCaseFailure &failure, std::string_view failure_message) {
                 record_measured_failure(state, measured, failure, failure_message);
@@ -629,7 +687,8 @@ int run_execution(std::span<const gentest::Case> kCases, const CliOptions &opt, 
     // Infrastructure and teardown failures take precedence over a skipped result.
     const auto total   = counters.total + bench_status.total + jitter_status.total;
     const auto skipped = counters.skipped + bench_status.skipped + jitter_status.skipped;
-    return total != 0 && skipped == total && counters.xfail == 0 ? opt.skip_return_code : 0;
+    const auto xfail   = counters.xfail + bench_status.xfail + jitter_status.xfail;
+    return total != 0 && skipped == total && xfail == 0 ? opt.skip_return_code : 0;
 }
 
 int write_empty_execution_reports(const CliOptions &opt) {

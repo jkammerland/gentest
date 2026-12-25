@@ -33,6 +33,8 @@ struct BenchResult {
     std::uint64_t       effective_items_per_call  = 0;
     double              measured_call_wall_time_s = 0;
     double              stddev_ns                 = 0;
+
+    std::vector<std::string> logs; // Only available through the per-case success callback.
 };
 
 struct JitterResult {
@@ -62,6 +64,7 @@ struct JitterResult {
     std::size_t                sample_count = 0;
     std::vector<double>        samples_ns; // Only available through the per-case success callback.
     MeasurementSnapshot        measurement;
+    std::vector<std::string>   logs; // Only available through the per-case success callback.
 };
 
 struct BenchReportRow {
@@ -81,7 +84,15 @@ struct TimedRunStatus {
     std::size_t passed  = 0;
     std::size_t skipped = 0;
     std::size_t blocked = 0;
-    std::size_t failed  = 0;
+    std::size_t failed  = 0; // Includes xpass.
+    std::size_t xfail   = 0; // Also counted in skipped.
+    std::size_t xpass   = 0;
+};
+
+struct MeasuredFailureDetail {
+    std::string message;
+    std::string file;
+    unsigned    line = 0;
 };
 
 struct MeasurementCaseFailure {
@@ -94,7 +105,21 @@ struct MeasurementCaseFailure {
     bool                     infra_failure      = false;
     double                   time_s             = 0.0;
     std::string_view         phase{};
+
+    // Failures recorded besides the one in `reason`.
+    std::vector<MeasuredFailureDetail> other_failures;
+
+    // Requests from any phase, and the outcome they lead to once the case has finished.
+    bool        capture_logs    = false;
+    bool        skip_requested  = false;
+    bool        xfail_requested = false;
+    bool        xfail           = false;
+    bool        xpass           = false;
+    std::string xfail_reason;
 };
+
+// The failure text of a case that was expected to fail but passed.
+std::string xpass_message(const MeasurementCaseFailure &failure);
 
 using MeasurementFailureFn = std::function<void(const gentest::Case &, const MeasurementCaseFailure &, std::string_view)>;
 using BenchSuccessFn       = std::function<void(const gentest::Case &, const BenchResult &)>;

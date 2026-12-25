@@ -451,10 +451,11 @@ The JSON document has three members:
 - `report`: `bench`, `jitter`, or `measured` when the run has both kinds.
 - `tables`: one object per table, with `report`, `id`, `title` and `rows`. Each
   row is an object of fields.
-- `issues`: one object per measured case that failed, was skipped or was
-  blocked, plus runner-level failures, with `name`, `file`, `line`, `message`
-  and `infrastructure`. A skipped case's `message` starts with `SKIP` and a
-  blocked case's with `BLOCKED:`. These cases have no table rows.
+- `issues`: one object per failure of a measured case, one per case that was
+  skipped, blocked, failed as expected or passed unexpectedly, plus runner-level
+  failures, with `name`, `file`, `line`, `message` and `infrastructure`. The
+  `message` starts with `SKIP`, `BLOCKED:`, `XFAIL` or `XPASS` for those four
+  outcomes. None of these cases have table rows.
 
 CSV has one line per field under the header `report,table,row,field,type,value`.
 `type` is `string`, `number`, `bool` or `null`, and the issues appear in a table
@@ -563,10 +564,16 @@ lists them.
 
 ## When a measurement fails
 
-A failed check stops measurement of that case. The failure identifies the
-case and phase, for example `benchmark setup failed for strings/concat`.
-Teardown still runs after a failed setup or call. The executable exits with
-`1` and runs the remaining cases unless you pass `--fail-fast`.
+A failed check stops measurement of that case. The first failure identifies the
+case and phase, for example `benchmark setup failed for strings/concat`; other
+failures follow it. In a timed call, the first failed check also ends the call,
+even an `EXPECT_*`. Teardown still runs after a failed setup or call. The
+executable exits with `1` and runs the remaining cases unless you pass
+`--fail-fast`.
+
+[`gentest::xfail()`](assertions.md) in setup, a timed call or teardown applies to
+the whole case, as in a test. A case that fails as expected or passes
+unexpectedly has no results in the tables.
 
 To [record properties](recording.md), use fixture setup or teardown. Recording
 during a timed call fails the case.

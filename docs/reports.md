@@ -164,7 +164,8 @@ retries. When an [embedding program](runner_api.md) passes no program name,
   expected failure adds `xfail` with the reason; a blocked case adds `blocked`
   (`true`) and `blocked_reason`.
 - Parameters: runtime properties, named `gentest.property.<key>`.
-- Attachments: `logs` (the case's captured `gentest::log()` messages),
+- Attachments: `logs` (the case's captured `gentest::log()` messages, for a
+  bench or jitter case from every call, including calibration and warmup),
   `timeline` (its failure messages, in order), runtime records, and the
   measured-case attachments below.
 - Text that is not valid UTF-8 is replaced with U+FFFD.
@@ -215,8 +216,8 @@ case in the first example:
 - The title is the case name. The location is the failing assertion's file and
   line when known, otherwise the case's declaration.
 - The runner annotates each failed assertion or expectation, an exception that
-  ended a case, an XPASS, a blocked async case and a failed bench or jitter
-  case. Cases blocked by a shared fixture and infrastructure errors get no
+  ended a case, an XPASS, a blocked async case and each failure of a bench or
+  jitter case. Cases blocked by a shared fixture and infrastructure errors get no
   annotation.
 - In the message, `%`, carriage return and line feed are percent-encoded. In
   `file` and `title`, `:` and `,` are encoded as well.

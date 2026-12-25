@@ -477,10 +477,17 @@ void many_failures(void *) {
     }
 }
 
-auto many_failures_probe(const char *binary) -> int {
-    const auto  test = test_case("many/failures", &many_failures);
-    const char *args[]{binary, "--no-color"};
-    return gentest::run_cases(std::span{&test, 1}, args);
+auto many_failures_probe(std::vector<const char *> args) -> int {
+    args.erase(args.begin() + 1);
+    std::array cases{test_case("many/failures", &many_failures),
+                     test_case(
+                         "many/measured", +[](void *) {
+                             if (gentest::detail::bench_phase() == gentest::detail::BenchPhase::Teardown) {
+                                 many_failures(nullptr);
+                             }
+                         })};
+    cases[1].is_benchmark = true;
+    return gentest::run_cases(cases, args);
 }
 
 } // namespace
@@ -525,8 +532,8 @@ int main(int argc, char **argv) {
     if (argc > 1 && std::string_view(argv[1]) == "--probe=directory") {
         return directory_probe({argv, argv + argc});
     }
-    if (argc == 2 && std::string_view(argv[1]) == "--probe=many-failures") {
-        return many_failures_probe(argv[0]);
+    if (argc > 1 && std::string_view(argv[1]) == "--probe=many-failures") {
+        return many_failures_probe({argv, argv + argc});
     }
 
     std::vector<const char *> args(argv, argv + argc);
