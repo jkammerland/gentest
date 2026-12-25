@@ -303,7 +303,13 @@ message(STATUS "Check attributes on declarations and definitions...")
 gentest_check_run_or_fail(
   COMMAND "${_clang_tidy}" ${_tidy_common_args} "--checks=-*,gentest-attributes" "${SOURCE_DIR}/attributes.cpp"
   OUTPUT_VARIABLE _attribute_output)
-foreach(_attribute IN ITEMS typo_in_declaration typo_in_definition)
+foreach(_attribute IN ITEMS typo_in_declaration typo_in_definition typo_in_macro)
   _gentest_tidy_assert_contains("${_attribute_output}"
     "unknown gentest attribute '${_attribute}' [gentest-attributes]" "attribute diagnostics")
 endforeach()
+
+# The macro annotates the function on line 13, not the one that follows its definition.
+string(REGEX MATCHALL "attributes[.]hpp:[0-9]+:[0-9]+: [^\n]*typo_in_macro" _macro_diagnostics "${_attribute_output}")
+if(NOT _macro_diagnostics MATCHES "^attributes[.]hpp:13:[0-9]+: [^;\n]*$")
+  message(FATAL_ERROR "Expected one diagnostic for the macro attribute on line 13:\n${_attribute_output}")
+endif()
