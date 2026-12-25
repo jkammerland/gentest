@@ -44,6 +44,7 @@ struct TestContextInfo {
     std::vector<std::shared_ptr<TemporaryDirectoryState>> temporary_directories;
     std::string                                           display_name;
     std::vector<std::string>                              failures;
+    std::vector<std::string>                              hook_failures; // Every failure of blocking async hooks, for shared fixtures.
     struct FailureLoc {
         std::string file;
         unsigned    line = 0;

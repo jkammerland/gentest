@@ -348,6 +348,63 @@ void exit_successfully(void *) {
     }
 }
 
+void fail_connection() {
+    gentest::expect(false, "cannot reach the server");
+    throw std::runtime_error("null handle");
+}
+
+void fail_cleanup() {
+    gentest::expect(false, "first cleanup failure");
+    gentest::expect(false, "second cleanup failure");
+}
+
+struct FailingSetup : gentest::FixtureSetup {
+    void setUp() override { fail_connection(); }
+};
+
+struct FailingAsyncSetup : gentest::AsyncFixtureSetup {
+    gentest::awaitable<void> setUp() override {
+        co_await gentest::async::yield();
+        fail_connection();
+    }
+};
+
+struct FailingCreation {
+    FailingCreation() { fail_connection(); }
+};
+
+struct FailingTeardown : gentest::FixtureTearDown {
+    void tearDown() override { fail_cleanup(); }
+};
+
+struct FailingAsyncTeardown : gentest::AsyncFixtureTearDown {
+    gentest::awaitable<void> tearDown() override {
+        co_await gentest::async::yield();
+        fail_cleanup();
+    }
+};
+
+template <typename Fixture> auto shared_failure_case(std::string_view name) -> gentest::Case {
+    gentest::detail::register_shared_fixture<Fixture>(gentest::detail::SharedFixtureScope::Global, "", name);
+    auto test             = test_case(name, &pass);
+    test.fixture          = name;
+    test.fixture_lifetime = gentest::FixtureLifetime::MemberGlobal;
+    return test;
+}
+
+// A shared fixture phase can fail for several reasons at once.
+auto shared_failures_probe(std::vector<const char *> args) -> int {
+    args.erase(args.begin() + 1);
+    const std::array cases{
+        shared_failure_case<FailingSetup>("shared/setup"),
+        shared_failure_case<FailingAsyncSetup>("shared/async_setup"),
+        shared_failure_case<FailingCreation>("shared/creation"),
+        shared_failure_case<FailingTeardown>("shared/teardown"),
+        shared_failure_case<FailingAsyncTeardown>("shared/async_teardown"),
+    };
+    return gentest::run_cases(cases, args);
+}
+
 // The exit handler of a run must report an exit by code under test, and only that.
 auto exit_probe(const char *binary, std::string_view scenario) -> int {
     const char *args[]{binary, "--no-color"};
@@ -461,6 +518,9 @@ int main(int argc, char **argv) {
     }
     if (argc == 3 && std::string_view(argv[1]) == "--probe=exit") {
         return exit_probe(argv[0], argv[2]);
+    }
+    if (argc > 1 && std::string_view(argv[1]) == "--probe=shared-failures") {
+        return shared_failures_probe({argv, argv + argc});
     }
     if (argc > 1 && std::string_view(argv[1]) == "--probe=directory") {
         return directory_probe({argv, argv + argc});

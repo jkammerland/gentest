@@ -216,6 +216,28 @@ def check_report_paths(binary, directory):
     assert len(list((start / "allure").glob("*-result.json"))) == 1, list(start.iterdir())
 
 
+def check_shared_failures(binary, directory):
+    junit = directory / "shared.xml"
+    result = run(binary, "--probe=shared-failures", "--no-color", "--junit=" + str(junit), expected=1)
+    errors = {name: next(text for text in result.stderr.split("gentest: ") if name in text.partition("\n")[0])
+              for name in ("shared/setup", "shared/async_setup", "shared/creation", "shared/teardown", "shared/async_teardown")}
+    summary = result.stdout.split("Failed tests:\n")[1]
+    system_err = ET.parse(junit).getroot().findtext("system-err")
+
+    # Every failure of a phase is shown, and the message that explains an exception comes first.
+    for name in ("shared/setup", "shared/async_setup", "shared/creation"):
+        assert 0 < errors[name].find("cannot reach the server") < errors[name].find("std::exception: null handle"), errors
+    for name in ("shared/teardown", "shared/async_teardown"):
+        assert 0 < errors[name].find("first cleanup failure") < errors[name].find("second cleanup failure"), errors
+    for text, count in (("cannot reach the server", 3), ("null handle", 3), ("first cleanup failure", 2), ("second cleanup failure", 2)):
+        assert result.stderr.count(text) == summary.count(text) == system_err.count(text) == count, (text, result, system_err)
+
+    # A dependent case names one reason.
+    blocked = re.findall(r"^\[ BLOCKED \] (.+) :: (.+) \(0 ms\)$", result.stdout, re.MULTILINE)
+    assert sorted(name for name, _ in blocked) == ["shared/async_setup", "shared/creation", "shared/setup"], result
+    assert all("std::exception: null handle" in reason for _, reason in blocked), result
+
+
 def check_reruns(binary):
     inventory = json.loads(run(binary, "--list-json").stdout)
     failures = [item["name"] for item in inventory if "/fail[" in item["name"]]
@@ -329,6 +351,7 @@ def main():
         directory = Path(temporary)
         check_reports(binary, directory)
         check_report_paths(binary, directory)
+        check_shared_failures(binary, directory)
         # The executable path itself needs shell quoting as well as case names.
         copied = directory / Path(binary).name
         shutil.copy2(binary, copied)
