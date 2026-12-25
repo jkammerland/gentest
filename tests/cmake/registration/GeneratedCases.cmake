@@ -239,11 +239,24 @@ gentest_add_check_counts(
     PROG gentest_cgr_many_cases
     PASS 4000 FAIL 0 SKIP 0)
 
+# The build is the check: GCC rejects a cast from void to void here.
+_gentest_add_codegen_regression(gentest_cgr_useless_casts useless_casts
+    TESTS
+    SOURCES cases.hpp)
+target_compile_options(gentest_cgr_useless_casts PRIVATE
+    $<$<CXX_COMPILER_ID:GNU>:-Wuseless-cast;-Werror=useless-cast;-Werror=unused-result>)
+gentest_add_check_counts(
+    NAME gentest_codegen_useless_casts_run
+    PROG gentest_cgr_useless_casts
+    PASS 14 FAIL 0 SKIP 0
+    ARGS --kind=test)
+
 set_property(TEST
     gentest_codegen_helper_name_constants_run
     gentest_codegen_x11_macros_run
     gentest_codegen_x11_macros_list
     gentest_codegen_many_cases_run
+    gentest_codegen_useless_casts_run
     APPEND PROPERTY LABELS "codegen")
 
 gentest_add_cmake_script_test(

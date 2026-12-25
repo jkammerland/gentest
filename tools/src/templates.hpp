@@ -374,6 +374,12 @@ inline constexpr std::string_view tu_registration_header = R"CPP(// This file is
 #if !defined(GENTEST_TU_REGISTRATION_HEADER_NO_PREAMBLE)
 {{REGISTRATION_PREAMBLE}}
 #endif
+
+// Wrappers treat every return and parameter type alike, so some casts are no-ops.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wuseless-cast"
+#endif
 {{WRAPPER_SUPPORT_COMMON}}
 {{GLOBAL_WRAPPER_IMPLS}}
 namespace gentest::generated::{{REGISTER_FN}} {
@@ -391,6 +397,10 @@ struct {{REGISTER_FN}}_registrar {
 [[maybe_unused]] const {{REGISTER_FN}}_registrar {{REGISTER_FN}}_instance{};
 } // namespace
 } // namespace gentest::generated::{{REGISTER_FN}}
+
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 )CPP";
 ;
 
