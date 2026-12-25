@@ -750,8 +750,10 @@ std::string method_access_declarations(const MockClassInfo &cls, const std::stri
                                  "{}::gentest_method_{}{}> {{}};\n",
                                  i, protected_access_class(cls, declarations.front(), i, 0), i, usage);
                 if (method.template_prefix.empty()) {
-                    operators.append("        GentestOperator_{} {}({}) {{ return {{}}; }}\n", i, method.method_name,
-                                     type_parts.parameter_types);
+                    // GCC reports a virtual operator as hidden unless the
+                    // qualifiers match as well.
+                    operators.append("        GentestOperator_{} {}({}){} {{ return {{}}; }}\n", i, method.method_name,
+                                     type_parts.parameter_types, cv_ref_qualifiers_for(method.qualifiers));
                     // A direct declaration could override a virtual operator.
                     names.append("        using ::gentest::mock<{}>::GentestOperators::{};\n", fq_type, method.method_name);
                 } else {

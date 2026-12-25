@@ -159,6 +159,16 @@ void interface_protected_virtual() {
 
     EXPECT_EQ(derived(6), 10);
     EXPECT_EQ(derived[7], 11);
+
+    gentest::mock<QualifiedOperators> qualified;
+    EXPECT_CALL(qualified, operator()).times(1).with(1).returns(10);
+    EXPECT_CALL(qualified, operator[]).times(1).with(2).returns(20);
+    EXPECT_CALL(qualified, operator+).times(1).with(3).returns(30);
+
+    QualifiedOperators &operators = qualified;
+    EXPECT_EQ(operators.call(1), 10);
+    EXPECT_EQ(operators.index(2), 20);
+    EXPECT_EQ(operators.add(3), 30);
 }
 
 void interface_non_default_ctor() {

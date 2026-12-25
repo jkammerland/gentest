@@ -16,6 +16,7 @@ using ConsumerServiceMock            = gentest::mock<consumer::Service>;
 using CalculatorMock                 = gentest::mock<mocking::Calculator>;
 using ProcessorMock                  = gentest::mock<mocking::Processor>;
 using DerivedProcessorMock           = gentest::mock<mocking::DerivedProcessor>;
+using QualifiedOperatorsMock         = gentest::mock<mocking::QualifiedOperators>;
 using RefProviderMock                = gentest::mock<mocking::RefProvider>;
 using TickerMock                     = gentest::mock<mocking::Ticker>;
 using NoDefaultMock                  = gentest::mock<mocking::NoDefault>;
