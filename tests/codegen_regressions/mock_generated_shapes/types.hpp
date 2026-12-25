@@ -18,6 +18,17 @@ inline constexpr std::size_t kSlots = 3;
 inline constexpr std::size_t kExtra = 1;
 
 template <typename T> inline constexpr bool kNoThrowCall = !std::is_void_v<T>;
+
+template <class T, class U>
+concept Fits = sizeof(T) <= sizeof(U);
+
+template <class T> struct Holder {
+    T value;
+};
+
+struct Slot {
+    int index;
+};
 } // namespace detail
 
 namespace fixture {
@@ -28,6 +39,8 @@ struct Authorizer {
     virtual bool authorize(const std::string &token)                                         = 0;
     virtual bool refresh(const std::string &token, const std::string &fallback_token)        = 0;
     virtual int  internals(int gentest_mock_state_, int method_name, int id, int args) const = 0;
+};
+
 };
 
 // Function parameter packs in member templates and template constructors.
@@ -159,5 +172,41 @@ template <class T, int Size> struct Grid {
 
     template <class U> int visit(U first, U second = U{2}, int size = 3) { return static_cast<int>(first + second) + size; }
 };
+
+// Values of class-type template parameters.
+template <std::size_t Size> struct FixedString {
+    // NOLINTNEXTLINE(google-explicit-constructor): converts a string literal
+    constexpr FixedString(const char (&literal)[Size]) {
+        for (std::size_t i = 0; i < Size; ++i) {
+            text[i] = literal[i];
+        }
+    }
+    char text[Size]{};
+};
+struct Point {
+    int x;
+    int y;
+};
+struct Marker : Point {
+    Mode       mode;
+    char       tag[2];
+    float      weight;
+    const int *slot;
+    int Point::*axis;
+};
+inline int   slots[3] = {};
+inline Point origin{};
+
+template <FixedString Name> struct Topic {
+    virtual ~Topic()      = default;
+    virtual int publish() = 0;
+};
+template <detail::Slot Value, Marker Mark, int *Element, int &Member, double Rate> struct Probe {
+    virtual ~Probe()                   = default;
+    virtual int measure(const Probe *) = 0;
+};
+using TextTopic = Topic<"a\"b\\\n1">;
+using ValueProbe =
+    Probe<detail::Slot{2}, Marker{{.x = 1, .y = 2}, Mode::Slow, {'a', 'b'}, 1.5F, &slots[2], &Point::y}, &slots[1], origin.y, 0.1>;
 
 } // namespace fixture

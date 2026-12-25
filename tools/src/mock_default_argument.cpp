@@ -15,9 +15,7 @@
 #include <clang/Basic/Version.h>
 #include <clang/Lex/Lexer.h>
 #include <cstddef>
-#include <cstdint>
 #include <fmt/format.h>
-#include <llvm/ADT/APFloat.h>
 #include <llvm/ADT/SmallString.h>
 #include <llvm/ADT/StringRef.h>
 #include <llvm/Support/Casting.h>
@@ -364,49 +362,10 @@ class DefaultArgumentPrinter : public RecursiveASTVisitor<DefaultArgumentPrinter
         return is_name && !type.hasQualifiers() ? text : "::std::type_identity_t<" + text + ">";
     }
 
-    // The mock reads the protected names of its base class, but never private ones.
-    [[nodiscard]] bool is_accessible(const NamedDecl &decl) const {
-        for (const Decl *current = &decl; current != nullptr;) {
-            if (const auto *specialization = llvm::dyn_cast<ClassTemplateSpecializationDecl>(current)) {
-                if (!std::ranges::all_of(specialization->getTemplateArgs().asArray(),
-                                         [&](const TemplateArgument &argument) { return is_accessible(argument); })) {
-                    return false;
-                }
-                current = specialization->getSpecializedTemplate();
-            }
-            const AccessSpecifier access = current->getAccess();
-            if (access == AS_private || (access == AS_protected && !derives_from_target_)) {
-                return false;
-            }
-            const DeclContext *context = current->getDeclContext();
-            current                    = context != nullptr ? Decl::castFromDeclContext(context) : nullptr;
-        }
-        return true;
-    }
-
-    [[nodiscard]] bool is_accessible(const TemplateArgument &argument) const {
-        if (argument.getKind() == TemplateArgument::Pack) {
-            return std::ranges::all_of(argument.pack_elements(), [&](const TemplateArgument &element) { return is_accessible(element); });
-        }
-        return argument.getKind() != TemplateArgument::Type || is_accessible(argument.getAsType());
-    }
+    [[nodiscard]] bool is_accessible(const NamedDecl &decl) const { return can_name_in_mock(decl, ctx_, derives_from_target_); }
 
     [[nodiscard]] bool is_accessible(QualType type) const {
-        while (true) {
-            if (const QualType pointee = type->getPointeeType(); !pointee.isNull()) {
-                type = pointee;
-            } else if (const auto *array = type->getAsArrayTypeUnsafe()) {
-                type = array->getElementType();
-            } else {
-                break;
-            }
-        }
-        if (const auto *function = type->getAs<FunctionProtoType>()) {
-            return is_accessible(function->getReturnType()) &&
-                   std::ranges::all_of(function->param_types(), [&](QualType parameter) { return is_accessible(parameter); });
-        }
-        const auto *tag = type->getAsTagDecl();
-        return tag == nullptr || is_accessible(*tag);
+        return can_print_mock_type(type, ctx_, MockTypeSpelling::Canonical, derives_from_target_);
     }
 
     // Spells the value of a constant expression.
@@ -432,39 +391,15 @@ class DefaultArgumentPrinter : public RecursiveASTVisitor<DefaultArgumentPrinter
             if (type == ctx_.IntTy && value.isNonNegative()) {
                 return std::to_string(value.getZExtValue());
             }
-            literal = print_integer(value);
+            literal = print_mock_integer(value);
         } else if (result.Val.isFloat()) {
-            literal = print_floating(result.Val.getFloat(), type);
+            literal = print_mock_floating(result.Val.getFloat(), type);
         }
         const auto name = print_type(type);
         if (!literal || !name) {
             return std::nullopt;
         }
         return fmt::format("static_cast<{}>({})", *name, *literal);
-    }
-
-    [[nodiscard]] static std::optional<std::string> print_integer(const llvm::APSInt &value) {
-        if (value.isUnsigned()) {
-            return value.getActiveBits() <= 64 ? std::optional(std::to_string(value.getZExtValue()) + "ULL") : std::nullopt;
-        }
-        if (value.getSignificantBits() > 64) {
-            return std::nullopt;
-        }
-        // The literal without its sign would not fit.
-        const auto number = value.getSExtValue();
-        return number == INT64_MIN ? "-9223372036854775807LL - 1" : std::to_string(number) + "LL";
-    }
-
-    // A hexadecimal literal is exact.
-    [[nodiscard]] static std::optional<std::string> print_floating(const llvm::APFloat &value, QualType type) {
-        const auto *builtin = type->getAs<BuiltinType>();
-        if (!value.isFinite() || builtin == nullptr || builtin->getKind() == BuiltinType::Float128 ||
-            builtin->getKind() == BuiltinType::Ibm128) {
-            return std::nullopt;
-        }
-        char           digits[80]; // NOLINT(modernize-avoid-c-arrays): required by APFloat
-        const unsigned length = value.convertToHexString(digits, 0, false, llvm::APFloat::rmNearestTiesToEven);
-        return std::string(digits, length) + (builtin->getKind() == BuiltinType::LongDouble ? "L" : "");
     }
 
     [[nodiscard]] std::optional<std::string> print_literal_call(const UserDefinedLiteral &literal) const {

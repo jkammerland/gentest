@@ -173,6 +173,128 @@ int check_default_arguments() {
     return failures;
 }
 
+// Each parameter of the function has a type with one template argument value.
+int check_template_argument_values() {
+    const auto ast = clang::tooling::buildASTFromCodeWithArgs(R"cpp(
+        namespace detail {
+        enum class Mode { Fast, Slow };
+        struct Point { int x; int y; };
+        struct Marker : Point { Mode mode; char tag[2]; float weight; const int *slot; };
+        union Either { int number; double real; };
+        struct Text { char text[8]; };
+        struct Wide { long long big; unsigned small; bool flag; void *none; int Point::*axis; };
+        struct Outer { struct { int inner; } nested; };
+        int slots[3];
+        Marker marker;
+        } // namespace detail
+        template <auto Value> struct Box {};
+        template <int &Reference> struct Alias {};
+        template <detail::Point *Pointer> struct Base {};
+        void values(Box<detail::Point{1, -2}>, Box<detail::Marker{{1, 2}, detail::Mode::Slow, {'a', 'b'}, 1.5f, &detail::slots[2]}>,
+                    Box<detail::Either{.real = 0.5}>, Box<detail::Text{"a\"\\\n1"}>, Box<detail::Wide{5000000000, 7u, true, nullptr, &detail::Point::y}>, Box<detail::Outer{{3}}>,
+                    Box<&detail::slots[1]>, Box<&detail::marker.weight>, Box<detail::slots + 3>, Alias<detail::marker.y>,
+                    Base<static_cast<detail::Point *>(&detail::marker)>, Box<0.1>, Box<-0.0f>, Box<static_cast<detail::Mode>(7)>);
+    )cpp",
+                                                              {"-std=c++20", "--target=x86_64-unknown-linux-gnu", "-Wno-everything"});
+    if (!ast || ast->getDiagnostics().hasErrorOccurred()) {
+        std::cerr << "FAIL: cannot parse template argument fixture\n";
+        return 1;
+    }
+
+    const std::vector<std::string> expected{
+        "::Box<::detail::Point{1, -2}>",
+        "::Box<::detail::Marker{::detail::Point{1, 2}, ::detail::Mode::Slow, {97, 98}, 0x1.8p0F, &::detail::slots[2]}>",
+        "::Box<::detail::Either{.real = 0x1p-1}>",
+        R"(::Box<::detail::Text{"a\042\134\0121\000\000"}>)",
+        "::Box<::detail::Wide{5000000000LL, 7, true, nullptr, &::detail::Point::y}>",
+        "::Box<::detail::Outer{{3}}>",
+        "::Box<&::detail::slots[1]>",
+        "::Box<&::detail::marker.weight>",
+        "::Box<::detail::slots + 3>",
+        "::Alias<static_cast<::detail::Point &>(::detail::marker).y>",
+        "::Base<&static_cast<::detail::Point &>(::detail::marker)>",
+        "::Box<0x1.999999999999ap-4>",
+        "::Box<-0x0p0F>",
+        "::Box<static_cast<::detail::Mode>(7)>",
+    };
+    const clang::FunctionDecl *function = nullptr;
+    for (const auto *decl : ast->getASTContext().getTranslationUnitDecl()->decls()) {
+        if (const auto *candidate = llvm::dyn_cast<clang::FunctionDecl>(decl); candidate && candidate->getName() == "values") {
+            function = candidate;
+        }
+    }
+    if (function == nullptr || function->getNumParams() != expected.size()) {
+        std::cerr << "FAIL: missing template argument parameters\n";
+        return 1;
+    }
+
+    int failures = 0;
+    for (unsigned i = 0; i < function->getNumParams(); ++i) {
+        const auto text = gentest::codegen::print_mock_type(function->getParamDecl(i)->getType(), ast->getASTContext(),
+                                                            gentest::codegen::MockTypeSpelling::Canonical);
+        if (text != expected[i]) {
+            std::cerr << "FAIL: template argument " << i << ": " << text << '\n';
+            ++failures;
+        }
+    }
+    return failures;
+}
+
+// A mock may use a private type only through a public alias template or a
+// typedef that it replaces, and a protected one only when it derives from the
+// target.
+int check_nameable_types() {
+    const auto ast = clang::tooling::buildASTFromCodeWithArgs(R"cpp(
+        template <class T> struct Box {};
+        class Service {
+            struct Secret { struct Inner {}; };
+            using Number = int;
+          protected:
+            struct Shared {};
+          public:
+            struct Open {};
+            void method(Open, Number, Secret *, Box<Secret>, void (*)(const Secret &), int Secret::*, Secret::Inner, Shared &, Box<Shared[2]>);
+        };
+    )cpp",
+                                                              {"-std=c++20", "-Wno-everything"});
+    if (!ast || ast->getDiagnostics().hasErrorOccurred()) {
+        std::cerr << "FAIL: cannot parse private type fixture\n";
+        return 1;
+    }
+
+    const clang::CXXMethodDecl *method = nullptr;
+    for (const auto *decl : ast->getASTContext().getTranslationUnitDecl()->decls()) {
+        const auto *record = llvm::dyn_cast<clang::CXXRecordDecl>(decl);
+        for (const auto *candidate : record != nullptr ? record->methods() : clang::CXXRecordDecl::method_range{{}, {}}) {
+            if (candidate->getIdentifier() != nullptr && candidate->getName() == "method") {
+                method = candidate;
+            }
+        }
+    }
+    const std::string public_types    = "yynnnnnnn";
+    const std::string protected_types = "yynnnnnyy";
+    if (method == nullptr || method->getNumParams() != public_types.size()) {
+        std::cerr << "FAIL: missing parameters with private types\n";
+        return 1;
+    }
+
+    int failures = 0;
+    for (const bool derives : {false, true}) {
+        std::string nameable;
+        for (const auto *param : method->parameters()) {
+            nameable += gentest::codegen::can_print_mock_type(param->getType(), ast->getASTContext(),
+                                                              gentest::codegen::MockTypeSpelling::Canonical, derives)
+                            ? 'y'
+                            : 'n';
+        }
+        if (nameable != (derives ? protected_types : public_types)) {
+            std::cerr << "FAIL: nameable types (derives: " << derives << "): " << nameable << '\n';
+            ++failures;
+        }
+    }
+    return failures;
+}
+
 } // namespace
 
 int main() {
@@ -230,5 +352,7 @@ int main() {
     failures += check_va_list("arm64-apple-macosx14", {"char *value", "char *const value", "char *&value", "char *const &value",
                                                        "char **value", "void (*value)(char *)", "::Box<char *> value"});
     failures += check_default_arguments();
+    failures += check_template_argument_values();
+    failures += check_nameable_types();
     return failures == 0 ? 0 : 1;
 }

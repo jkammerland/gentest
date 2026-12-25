@@ -177,4 +177,14 @@ void top_level_parameter_qualifiers() {
 #endif
 }
 
+void template_argument_values() {
+    gentest::mock<TextTopic> mock_topic;
+    EXPECT_CALL(mock_topic, publish).times(1).returns(1);
+    gentest::expect_eq(mock_topic.publish(), 1, "string");
+
+    gentest::mock<ValueProbe> mock_probe;
+    EXPECT_CALL(mock_probe, measure).times(1).with(nullptr).returns(2);
+    gentest::expect_eq(mock_probe.measure(nullptr), 2, "class types, references and floating-point values");
+}
+
 } // namespace fixture
