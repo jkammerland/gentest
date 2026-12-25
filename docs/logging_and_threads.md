@@ -112,7 +112,37 @@ before the callback returns.
 In an [async case](async.md), gentest sets the context for the case's own
 coroutines and for results delivered through a continuation. Use a guard on
 worker threads that log or publish progress. While a worker holds a guard,
-gentest waits for it instead of reporting that the case can't resume.
+gentest waits for it instead of reporting that the case can't resume. Start
+waiting only once the worker has its guard:
+
+```cpp
+#include "gentest/async.h"
+#include "gentest/test.h"
+
+#include <future>
+#include <latch>
+
+[[gentest::test]]
+inline gentest::awaitable<> reply_arrives() {
+    gentest::async::manual_event replied;
+    std::latch                   has_guard{1};
+
+    // The future joins the worker when the coroutine is destroyed.
+    auto worker = std::async(std::launch::async, [&, context = gentest::current_context()] {
+        auto guard = gentest::use_context(context);
+        has_guard.count_down();
+        gentest::log("sending the reply");
+        replied.set("reply");
+    });
+
+    has_guard.wait();
+    co_await replied.wait("reply");
+}
+```
+
+Without the latch, the case usually fails with `cannot resume async test`,
+because the runner sees no worker when the case suspends. For a single result,
+[`make_continuation()`](async.md#adapt-a-callback) needs no guard or latch.
 
 ## Context API
 
