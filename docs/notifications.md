@@ -351,7 +351,7 @@ pending progress reports for the same subject. A full observer queue
 Reports from your code never wait. The runner waits up to five seconds for
 half of the queue to be free before it publishes its own records, so a run
 of very short cases does not overflow it. If the monitor stays stuck, the
-run fails with an infrastructure failure.
+run fails with an infrastructure failure and no longer waits.
 
 `gentest_supervise --inactivity-ms` reads a separate queue of 256 records
 every few milliseconds. When it is half full, a progress report replaces the
@@ -366,7 +366,8 @@ framework APIs. Include platform transport headers separately.
   `encodeNotification()` and `decodeNotification()` for the
   [wire format](../include/gentest/notification.h). Each record fits in
   4096 bytes including the header. If its queue is bounded, override
-  `awaitCapacity()` so that the runner can wait for room.
+  `awaitCapacity()` so that the runner can wait for room. Once it returns
+  false, the runner stops waiting for the rest of the run.
 - To track deadlines yourself, feed `WatchdogModel::accept()` and
   `advance()` monotonic time. Schedule the next check with `nextDeadline()`.
   The model retains the first failure but cannot stop a process on its own.

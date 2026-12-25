@@ -561,15 +561,18 @@ void twoSharedFixtureSubjects() {
 
 // A custom transport can hold back the records the runner publishes itself. It
 // must never make the case wait, and a transport that stays full fails the run.
+// Like many custom sinks, this one does not remember an earlier failure.
 struct BoundedSink final : gentest::NotificationSink {
     std::vector<NotificationKind> records;
-    std::size_t                   waits   = 0;
-    bool                          stuck   = false;
-    NotifyResult                  failure = NotifyResult::accepted;
+    std::size_t                   waits         = 0;
+    bool                          stuck         = false;
+    bool                          rejectsReport = false;
+    NotifyResult                  failure       = NotifyResult::accepted;
 
     auto submit(const gentest::Notification &notification) noexcept -> NotifyResult override {
         records.push_back(notification.kind);
-        return NotifyResult::accepted;
+        const bool rejected = rejectsReport && notification.payload == "before";
+        return rejected ? NotifyResult::invalid_record : NotifyResult::accepted;
     }
     void onError(NotifyResult result) noexcept override { failure = result; }
     auto awaitCapacity(std::chrono::milliseconds limit) noexcept -> bool override {
@@ -592,16 +595,27 @@ void runnerRecordsAwaitCapacity() {
     test.is_async = true;
 
     const char *arguments[] = {"framework-events", "--no-color"};
-    for (const bool stuck : {false, true}) {
-        auto sink   = std::make_shared<BoundedSink>();
-        sink->stuck = stuck;
-        const gentest::RunConfiguration configuration{.notifier = gentest::Notifier(sink, {.id = 71, .generation = 3}, 0)};
-        const int                       result = gentest::run_cases({&test, 1}, arguments, configuration);
-        check(stuck ? result != 0 : result == 0, "capacity did not decide the run");
-        check(sink->waits == 3, "expected waits for start, suspension and finish only");
-        check(sink->failure == (stuck ? NotifyResult::queue_overflow : NotifyResult::accepted), "stuck transport was not reported");
-        check(sink->records.size() == (stuck ? 3 : 6), "runner records changed the case's own reports");
-    }
+    const auto  runWith     = [&](const std::shared_ptr<BoundedSink> &sink) {
+        return gentest::run_cases({&test, 1}, arguments, {.notifier = gentest::Notifier(sink, {.id = 71, .generation = 3}, 0)});
+    };
+
+    const auto healthy = std::make_shared<BoundedSink>();
+    check(runWith(healthy) == 0 && healthy->failure == NotifyResult::accepted, "a transport with room failed the run");
+    check(healthy->waits == 3, "expected waits for start, suspension and finish only");
+    check(healthy->records.size() == 6, "runner records changed the case's own reports");
+
+    // Only the first record waits. Later ones are still offered to the transport.
+    const auto stuck = std::make_shared<BoundedSink>();
+    stuck->stuck     = true;
+    check(runWith(stuck) != 0 && stuck->failure == NotifyResult::queue_overflow, "stuck transport was not reported");
+    check(stuck->waits == 1, "a stuck transport held back the run more than once");
+    check(stuck->records.size() == 5, "a stuck transport lost more than the record that waited");
+
+    // A rejected report says nothing about room for the records that follow.
+    const auto rejecting     = std::make_shared<BoundedSink>();
+    rejecting->rejectsReport = true;
+    check(runWith(rejecting) != 0, "a rejected report did not fail the run");
+    check(rejecting->waits == 3 && rejecting->records.size() == 6, "a rejected report made the runner outrun the transport");
 }
 
 unsigned      fixtureTeardowns = 0;

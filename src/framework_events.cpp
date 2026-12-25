@@ -24,6 +24,7 @@ struct FrameworkRunState {
     Notifier                                     notifier;
     std::shared_ptr<FrameworkEventVisitor>       visitor;
     std::atomic<bool>                            failed{false};
+    std::atomic<bool>                            stuck{false};
     std::vector<std::weak_ptr<FrameworkSubject>> subjects;
     std::chrono::nanoseconds                     suspend_progress_interval{};
     bool                                         finished = false;
@@ -66,8 +67,10 @@ class ContextNotificationSink final : public NotificationSink {
         }
         // Reports from the case itself never wait. Records the runner publishes at
         // its own boundaries do, and that leaves room for the reports in between.
+        // A transport that stays full holds back the run once, not at every record.
         if ((in_callback || record.kind == NotificationKind::subject_started || record.kind == NotificationKind::subject_finished) &&
-            !NotificationForwarder::awaitCapacity(upstream_, capacity_limit)) {
+            !run_->stuck.load(std::memory_order_acquire) && !NotificationForwarder::awaitCapacity(upstream_, capacity_limit)) {
+            run_->stuck.store(true, std::memory_order_release);
             onError(NotifyResult::queue_overflow);
             return NotifyResult::queue_overflow;
         }
