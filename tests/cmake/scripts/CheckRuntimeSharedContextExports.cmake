@@ -100,7 +100,8 @@ gentest_check_run_or_fail(
 
 message(STATUS "Build runtime shared context export fixture...")
 gentest_check_run_or_fail(
-  COMMAND "${CMAKE_COMMAND}" --build "${_build_dir}" --config "${_build_config}" --target runtime_shared_context_consumer
+  COMMAND "${CMAKE_COMMAND}" --build "${_build_dir}" --config "${_build_config}"
+    --target runtime_shared_context_consumer runtime_shared_fixture_consumer
   WORKING_DIRECTORY "${_work_dir}"
   STRIP_TRAILING_WHITESPACE)
 
@@ -118,6 +119,13 @@ if(CMAKE_HOST_WIN32)
 endif()
 gentest_check_run_or_fail(
   COMMAND ${_run_command}
+  WORKING_DIRECTORY "${_work_dir}"
+  STRIP_TRAILING_WHITESPACE)
+
+# Both executables have the same output directory, so the DLLs are in place.
+file(READ "${_build_dir}/gentest-fixture-targets/runtime_shared_fixture_consumer/program_${_build_config}.txt" _fixture_prog)
+gentest_check_run_or_fail(
+  COMMAND "${_fixture_prog}"
   WORKING_DIRECTORY "${_work_dir}"
   STRIP_TRAILING_WHITESPACE)
 

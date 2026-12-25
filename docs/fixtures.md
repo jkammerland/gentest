@@ -237,6 +237,11 @@ the shared fixture recorded, followed by the exception, if it threw one.
 Conflicting registrations of one shared fixture, for example with two
 different lifetimes, are an error for the whole run.
 
+Cases in an executable and in a shared library can use the same shared fixture
+and get one instance. The runner recognizes the fixture by its type. In a build
+without RTTI, give the fixture default symbol visibility. A Windows DLL always
+needs RTTI for this.
+
 ## Temporary directories
 
 Take a `gentest::TemporaryDirectory&` parameter for a case that writes files.
