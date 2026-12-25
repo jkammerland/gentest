@@ -3,10 +3,12 @@
 #include "mock_type_printer.hpp"
 
 #include <algorithm>
+#include <clang/AST/ASTConcept.h>
 #include <clang/AST/DeclCXX.h>
 #include <clang/AST/DeclTemplate.h>
 #include <clang/AST/Expr.h>
 #include <clang/AST/ExprCXX.h>
+#include <clang/AST/ExprConcepts.h>
 #include <clang/AST/PrettyPrinter.h>
 #include <clang/AST/RecursiveASTVisitor.h>
 #include <clang/AST/TypeLoc.h>
@@ -14,6 +16,9 @@
 #include <clang/Basic/TargetInfo.h>
 #include <clang/Basic/Version.h>
 #include <clang/Lex/Lexer.h>
+#include <clang/Sema/EnterExpressionEvaluationContext.h>
+#include <clang/Sema/Sema.h>
+#include <clang/Sema/Template.h>
 #include <cstddef>
 #include <cstdint>
 #include <fmt/format.h>
@@ -134,6 +139,44 @@ class DefaultArgumentPrinter : public RecursiveASTVisitor<DefaultArgumentPrinter
         return true;
     }
 
+    // `Small<T>` as a value, a constraint or the requirement of an expression.
+    bool TraverseConceptReference(ConceptReference *reference) {
+        if (auto name = print_name(*reference->getNamedConcept())) {
+            replace_name(name_range(reference->getNestedNameSpecifierLoc(), reference->getConceptNameInfo()), *name);
+        } else {
+            failed_ = true;
+        }
+        if (const auto *arguments = reference->getTemplateArgsAsWritten()) {
+            for (const auto &argument : arguments->arguments()) {
+                TraverseTemplateArgumentLoc(argument);
+            }
+        }
+        return true;
+    }
+
+    // A requirement that fails is an error outside of a template, and only the
+    // parameters of the member template are left here.
+    bool TraverseRequiresExpr(RequiresExpr *expr) {
+        const bool fails = std::ranges::any_of(
+            expr->getRequirements(), [](const auto *requirement) { return !requirement->isDependent() && !requirement->isSatisfied(); });
+        if (fails || !expr->isValueDependent()) {
+            replace(expr->getSourceRange(), fails ? "false" : "true");
+            return true;
+        }
+        return RecursiveASTVisitor::TraverseRequiresExpr(expr);
+    }
+
+    // `typename T::type;` in a requires-expression.
+    bool TraverseConceptTypeRequirement(concepts::TypeRequirement *requirement) {
+        const TypeLoc loc = requirement->getType()->getTypeLoc();
+        if (auto text = print_type(loc.getType())) {
+            replace(loc.getSourceRange(), text->starts_with("typename ") ? *text : "typename ::std::type_identity_t<" + *text + ">");
+        } else {
+            failed_ = true;
+        }
+        return true;
+    }
+
     // Argument-dependent lookup finds the operator, which is not written as a name.
     bool TraverseCXXOperatorCallExpr(CXXOperatorCallExpr *expr) {
         for (Expr *argument : expr->arguments()) {
@@ -180,10 +223,13 @@ class DefaultArgumentPrinter : public RecursiveASTVisitor<DefaultArgumentPrinter
         }
         loc = loc.getUnqualifiedLoc();
         if (loc.getAs<PointerTypeLoc>() || loc.getAs<ReferenceTypeLoc>() || loc.getAs<ArrayTypeLoc>() || loc.getAs<FunctionTypeLoc>() ||
-            loc.getAs<ParenTypeLoc>() || loc.getAs<DecltypeTypeLoc>()) {
+            loc.getAs<ParenTypeLoc>() || loc.getAs<PackExpansionTypeLoc>() || loc.getAs<DecltypeTypeLoc>()) {
             return RecursiveASTVisitor::TraverseTypeLoc(loc);
         }
-        if (loc.getAs<BuiltinTypeLoc>() || loc.getAs<AutoTypeLoc>()) {
+        if (const auto placeholder = loc.getAs<AutoTypeLoc>()) {
+            return !placeholder.isConstrained() || TraverseConceptReference(placeholder.getConceptReference());
+        }
+        if (loc.getAs<BuiltinTypeLoc>()) {
             return true;
         }
 
@@ -199,9 +245,6 @@ class DefaultArgumentPrinter : public RecursiveASTVisitor<DefaultArgumentPrinter
         }
 
         const QualType type = loc.getType();
-        if (type->isDependentType()) {
-            TraverseType(type);
-        }
         if (loc.getAs<TemplateTypeParmTypeLoc>()) {
             return true;
         }
@@ -214,11 +257,6 @@ class DefaultArgumentPrinter : public RecursiveASTVisitor<DefaultArgumentPrinter
         } else {
             failed_ = true;
         }
-        return true;
-    }
-
-    bool VisitTemplateTypeParmType(TemplateTypeParmType *type) {
-        check_template_parameter(type->getIdentifier());
         return true;
     }
 
@@ -363,11 +401,7 @@ class DefaultArgumentPrinter : public RecursiveASTVisitor<DefaultArgumentPrinter
 
     void rewrite_name(const DeclRefExpr &expr) {
         const ValueDecl &decl = *expr.getDecl();
-        if (llvm::isa<NonTypeTemplateParmDecl>(decl)) {
-            check_template_parameter(decl.getIdentifier());
-            return;
-        }
-        if (decl.getParentFunctionOrMethod() != nullptr) {
+        if (llvm::isa<NonTypeTemplateParmDecl>(decl) || decl.getParentFunctionOrMethod() != nullptr) {
             return;
         }
         if (const auto *function = llvm::dyn_cast<FunctionDecl>(&decl); function != nullptr && function->isImplicit()) {
@@ -391,18 +425,6 @@ class DefaultArgumentPrinter : public RecursiveASTVisitor<DefaultArgumentPrinter
         } else {
             failed_ = true;
         }
-    }
-
-    // An uninstantiated default argument still names the parameters of the
-    // class template, which the mock does not have.
-    void check_template_parameter(const IdentifierInfo *name) {
-        if (!param_.hasUninstantiatedDefaultArg() || name == nullptr) {
-            return;
-        }
-        const auto *function = llvm::dyn_cast<FunctionDecl>(param_.getDeclContext());
-        const auto *templ    = function != nullptr ? function->getDescribedFunctionTemplate() : nullptr;
-        failed_ = failed_ || templ == nullptr ||
-                  std::ranges::none_of(*templ->getTemplateParameters(), [&](const NamedDecl *own) { return own->getIdentifier() == name; });
     }
 
     [[nodiscard]] std::optional<std::string> print_name(const NamedDecl &decl) const {
@@ -573,12 +595,97 @@ class DefaultArgumentPrinter : public RecursiveASTVisitor<DefaultArgumentPrinter
     std::vector<TextReplacement> replacements_;
 };
 
+// Hides the errors of a default argument that no call uses.
+class DiagnosticSuppressor {
+  public:
+    explicit DiagnosticSuppressor(DiagnosticsEngine &diagnostics)
+        : diagnostics_(diagnostics), previous_(diagnostics.getSuppressAllDiagnostics()) {
+        diagnostics_.setSuppressAllDiagnostics(true);
+    }
+    DiagnosticSuppressor(const DiagnosticSuppressor &)            = delete;
+    DiagnosticSuppressor &operator=(const DiagnosticSuppressor &) = delete;
+    ~DiagnosticSuppressor() { diagnostics_.setSuppressAllDiagnostics(previous_); }
+
+  private:
+    DiagnosticsEngine &diagnostics_;
+    bool               previous_;
+};
+
+// Finds `requires Small<U>;` in a requires-expression. Clang gives it a value
+// even when only the arguments of the enclosing class template are known.
+class NestedRequirementFinder : public RecursiveASTVisitor<NestedRequirementFinder> {
+  public:
+    // RecursiveASTVisitor dispatch requires this exact callback name.
+    // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method)
+    bool TraverseConceptNestedRequirement(concepts::NestedRequirement *requirement) {
+        return !(found = found || requirement->isDependent());
+    }
+
+    bool found = false;
+};
+
+// Substitutes the arguments of the enclosing class template into the default
+// argument of a member template, whose own parameters stay as they are.
+[[nodiscard]] const Expr *substitute_class_arguments(ParmVarDecl &param, CXXMethodDecl &method, Sema &sema) {
+    const auto             *templ   = method.getDescribedFunctionTemplate();
+    const auto             *pattern = templ != nullptr ? templ->getInstantiatedFromMemberTemplate() : nullptr;
+    NestedRequirementFinder nested;
+    nested.TraverseStmt(param.getUninstantiatedDefaultArg());
+    if (pattern == nullptr || nested.found) {
+        return nullptr;
+    }
+
+    const auto                             arguments = sema.getTemplateInstantiationArgs(method.getParent());
+    const Sema::ContextRAII                context(sema, &method);
+    const EnterExpressionEvaluationContext evaluation(sema, Sema::ExpressionEvaluationContext::PotentiallyEvaluatedIfUsed, &param);
+    const Sema::InstantiatingTemplate      instantiation(sema, param.getLocation(), &param, arguments.getInnermost());
+    if (instantiation.isInvalid()) {
+        return nullptr;
+    }
+
+    // The default argument can name parameters, as in `decltype(value){}`.
+    LocalInstantiationScope scope(sema);
+    unsigned                index = 0;
+    for (const ParmVarDecl *written : pattern->getTemplatedDecl()->parameters()) {
+        if (written->isParameterPack()) {
+            if (const auto count = sema.getNumArgumentsInExpansion(written->getType(), arguments)) {
+                scope.MakeInstantiatedLocalArgPack(written);
+                for (unsigned i = 0; i < *count; ++i) {
+                    scope.InstantiatedLocalPackArg(written, method.getParamDecl(index++));
+                }
+                continue;
+            }
+        }
+        scope.InstantiatedLocal(written, method.getParamDecl(index++));
+    }
+    const ExprResult result = sema.SubstExpr(param.getUninstantiatedDefaultArg(), arguments);
+    return result.isInvalid() ? nullptr : result.get();
+}
+
+// Clang instantiates the default arguments of class template members only when
+// a call uses them. Returns nothing for one that no call can use.
+[[nodiscard]] const Expr *resolve_default_argument(const ParmVarDecl &param, Sema *sema) {
+    if (!param.hasUninstantiatedDefaultArg()) {
+        return param.getDefaultArg();
+    }
+    auto *method = const_cast<CXXMethodDecl *>(llvm::dyn_cast<CXXMethodDecl>(param.getDeclContext()));
+    if (method == nullptr || sema == nullptr) {
+        return nullptr;
+    }
+
+    auto                      &written = const_cast<ParmVarDecl &>(param);
+    const DiagnosticSuppressor suppressor(sema->getDiagnostics());
+    if (method->isDependentContext()) {
+        return substitute_class_arguments(written, *method, *sema);
+    }
+    return sema->InstantiateDefaultArgument(method->getLocation(), method, &written) ? nullptr : param.getDefaultArg();
+}
+
 } // namespace
 
-std::optional<std::string> print_mock_default_argument(const ParmVarDecl &param, const ASTContext &ctx, bool derives_from_target) {
-    // Clang does not instantiate the default arguments of a member template
-    // together with its class template.
-    const Expr *expr = param.hasUninstantiatedDefaultArg() ? param.getUninstantiatedDefaultArg() : param.getDefaultArg();
+std::optional<std::string> print_mock_default_argument(const ParmVarDecl &param, const ASTContext &ctx, bool derives_from_target,
+                                                       Sema *sema) {
+    const Expr *expr = resolve_default_argument(param, sema);
     return expr != nullptr ? DefaultArgumentPrinter(param, ctx, derives_from_target).print(*expr) : std::nullopt;
 }
 

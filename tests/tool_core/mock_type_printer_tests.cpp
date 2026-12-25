@@ -80,7 +80,7 @@ int check_literal_operators(const std::string &target, const std::vector<std::st
 
     int failures = 0;
     for (unsigned i = 0; i < method->getNumParams(); ++i) {
-        const auto text = gentest::codegen::print_mock_default_argument(*method->getParamDecl(i), ast->getASTContext(), true);
+        const auto text = gentest::codegen::print_mock_default_argument(*method->getParamDecl(i), ast->getASTContext(), true, nullptr);
         if (text != expected[i]) {
             std::cerr << "FAIL: " << target << " literal operator " << i << ": " << text.value_or("(none)") << '\n';
             ++failures;
@@ -118,7 +118,7 @@ int check_pointer_constant(const std::string &target, std::string_view expected)
     // Only a mock that derives from the target can keep the macro.
     int failures = 0;
     for (const bool derives : {true, false}) {
-        const auto text = gentest::codegen::print_mock_default_argument(*method->getParamDecl(0), ast->getASTContext(), derives);
+        const auto text = gentest::codegen::print_mock_default_argument(*method->getParamDecl(0), ast->getASTContext(), derives, nullptr);
         if (text != (derives ? "NO_HANDLE" : expected)) {
             std::cerr << "FAIL: " << target << " pointer constant: " << text.value_or("(none)") << '\n';
             ++failures;
@@ -167,6 +167,7 @@ int check_default_arguments() {
         constexpr int kOne = 1;
         constexpr int twice(int value) { return value * 2; }
         int runtime();
+        template <class T> concept Small = sizeof(T) < 4;
         class Service {
             static constexpr int kPrivate = -3;
             static constexpr double kHalf = 0.5;
@@ -187,7 +188,9 @@ int check_default_arguments() {
                         int p29 = __builtin_ffs(4), int p30 = [](Color color) { int local = kOne; return local; }(Color::Red),
                         Handler p31 = HANDLER, Pointer p32 = NO_POINTER, detail::Slot p33 = SLOT, detail::Slot p34 = HIDDEN_SLOT,
                         Named p35 = NAMED(kOne), Named p36 = NAMED(kPublic), Named p37 = NAMED(4), int Service::*p38 = &Service::field,
-                        int p39 = ALIASED, int p40 = USED);
+                        int p39 = ALIASED, int p40 = USED,
+                        bool p41 = Small<Color>, bool p42 = requires(Color color) { { color } -> Small; },
+                        int p43 = [](Small auto... values) { return kOne; }('a'));
         };
         } // namespace app
     )cpp",
@@ -258,6 +261,9 @@ int check_default_arguments() {
         std::nullopt,
         "ALIASED",
         "USED",
+        "::app::Small<::app::Color>",
+        "false",
+        "[](::app::Small auto... values) { return ::app::kOne; }('a')",
     };
     if (method == nullptr || method->getNumParams() != expected.size()) {
         std::cerr << "FAIL: missing parameters with default arguments\n";
@@ -271,7 +277,8 @@ int check_default_arguments() {
     int                failures   = 0;
     for (unsigned i = 0; i < method->getNumParams(); ++i) {
         for (const bool derives : {true, false}) {
-            const auto text = gentest::codegen::print_mock_default_argument(*method->getParamDecl(i), ast->getASTContext(), derives);
+            const auto text =
+                gentest::codegen::print_mock_default_argument(*method->getParamDecl(i), ast->getASTContext(), derives, nullptr);
             const auto want = (i == kProtected || i == kMember) && !derives ? std::nullopt : expected[i];
             if (text != want) {
                 std::cerr << "FAIL: default argument " << i << ": " << text.value_or("(none)") << '\n';

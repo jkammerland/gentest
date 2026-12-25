@@ -135,6 +135,7 @@ void default_arguments() {
     EXPECT_CALL(mock_scheduler, macros).times(1).with(4, Mode::Slow).returns(3);
     EXPECT_CALL(mock_scheduler, literals).times(1).with(5ms, 5ms, "a\"b").returns(4);
     EXPECT_CALL(mock_scheduler, restricted).times(1).with(3, 4, 1).returns(5);
+    EXPECT_CALL(mock_scheduler, constraints).times(1).with(true, false).returns(6);
     // NOLINTNEXTLINE(performance-no-int-to-ptr)
     EXPECT_CALL(mock_scheduler, pointers).times(1).with(SIG_IGN, FIXTURE_NO_HANDLE).returns(7);
     std::string idle;
@@ -147,15 +148,27 @@ void default_arguments() {
     gentest::expect_eq(mock_scheduler.macros(), 3, "macros");
     gentest::expect_eq(mock_scheduler.literals(), 4, "user-defined literals");
     gentest::expect_eq(mock_scheduler.restricted(), 5, "private and protected constants");
+    gentest::expect_eq(mock_scheduler.constraints(), 6, "concepts");
     gentest::expect_eq(mock_scheduler.pointers(), 7, "pointer constants");
     gentest::expect_eq(mock_scheduler.named(), 7, "macro that uses the text of its argument");
     gentest::expect_eq(idle, "kIdle", "text of a macro argument");
 
-    gentest::mock<Grid<Mode, 6>> mock_grid;
+    using MockGrid = Grid<Mode, 6>;
+    gentest::mock<MockGrid> mock_grid;
     EXPECT_CALL(mock_grid, cells).times(1).with(Mode::Fast, 6, 6 * static_cast<int>(sizeof(Mode))).returns(6);
     EXPECT_CALL(mock_grid, visit<int>).times(1).with(1, 2, 3).returns(7);
+    int row = 0;
+    EXPECT_CALL(mock_grid, members<int>).times(1).invokes([&](int, Mode value, MockGrid::Axis axis, int margin, MockGrid::Cell cell) {
+        row = cell.row;
+        return value == Mode::Fast && axis == MockGrid::Axis::Column ? margin : -1;
+    });
+    EXPECT_CALL(mock_grid, dependent<char>).times(1).with('a', Mode::Slow, false, true).returns(8);
     gentest::expect_eq(mock_grid.cells(), 6, "class template");
     gentest::expect_eq(mock_grid.visit<int>(1), 7, "member template of a class template");
+    gentest::expect_eq(mock_grid.members(1), 2, "members of the class template");
+    gentest::expect_eq(row, 1, "nested class of the class template");
+    gentest::expect_eq(mock_grid.dependent('a'), 8, "parameters of both templates");
+    gentest::expect_eq(gentest::mock<MockGrid>(5).origin, 215, "constructor template of a class template");
 }
 
 void top_level_parameter_qualifiers() {

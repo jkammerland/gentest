@@ -694,6 +694,7 @@ A mock repeats the default arguments of its methods and constructors.
   is a constant
 - passes a name from your namespace to a macro that also uses it as text
   (`#name`)
+- doesn't compile with the arguments of the mocked class template
 
 Pass the argument, or call the method through the base class.
 

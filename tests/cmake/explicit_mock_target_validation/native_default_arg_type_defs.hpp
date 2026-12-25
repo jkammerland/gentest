@@ -4,7 +4,8 @@
 
 namespace fixture::validation::mocks {
 
-using TypeDefaultArgServiceMock    = gentest::mock<TypeDefaultArgService>;
-using PrivateDefaultArgServiceMock = gentest::mock<PrivateDefaultArgService>;
+using TypeDefaultArgServiceMock         = gentest::mock<TypeDefaultArgService>;
+using PrivateDefaultArgServiceMock      = gentest::mock<PrivateDefaultArgService>;
+using UnrepeatableDefaultArgServiceMock = gentest::mock<UnrepeatableDefaultArgService<DefaultArgToken>>;
 
 } // namespace fixture::validation::mocks

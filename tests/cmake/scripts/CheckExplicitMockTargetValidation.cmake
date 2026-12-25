@@ -538,7 +538,11 @@ _gentest_expect_build_success("${_native_default_arg_namespace_build_dir}" "expl
 _gentest_expect_run_success("${_native_default_arg_namespace_build_dir}" "explicit_validation_native_default_arg_namespace_consumer")
 _gentest_expect_configure_success("native_default_arg_type_surface" _native_default_arg_type_build_dir)
 _gentest_expect_build_success("${_native_default_arg_type_build_dir}" "explicit_validation_native_default_arg_type_consumer"
-  "warning: the mock of fixture::validation::PrivateDefaultArgService::value has no default argument for 'second'")
+  "warning: the mock of fixture::validation::PrivateDefaultArgService::value has no default argument for 'second'"
+  "warning: the mock of fixture::validation::UnrepeatableDefaultArgService<fixture::validation::DefaultArgToken>::label has no default argument for 'label'"
+  "warning: the mock of fixture::validation::UnrepeatableDefaultArgService<fixture::validation::DefaultArgToken>::field has no default argument for 'member'"
+  "warning: the mock of fixture::validation::UnrepeatableDefaultArgService<fixture::validation::DefaultArgToken>::construct has no default argument for 'value'"
+  "warning: the mock of fixture::validation::UnrepeatableDefaultArgService<fixture::validation::DefaultArgToken>::lookup has no default argument for 'limit'")
 _gentest_expect_run_success("${_native_default_arg_type_build_dir}" "explicit_validation_native_default_arg_type_consumer")
 _gentest_expect_configure_success("native_ambiguous_zero_arg_ctor_surface" _native_ambiguous_zero_arg_ctor_build_dir)
 _gentest_expect_build_success("${_native_ambiguous_zero_arg_ctor_build_dir}" "explicit_validation_native_ambiguous_zero_arg_ctor_consumer")

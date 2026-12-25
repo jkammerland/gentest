@@ -151,6 +151,9 @@ enum class Mode { Fast, Slow };
 using Buffer = int *;
 using Handle = void *;
 
+template <class T>
+concept Number = std::integral<T> || std::floating_point<T>;
+
 namespace limits {
 inline constexpr int kDepth = 2;
 } // namespace limits
@@ -181,6 +184,7 @@ class Scheduler {
     virtual int literals(std::chrono::milliseconds wait = 5ms, std::chrono::milliseconds delay = FIXTURE_DELAY,
                          std::string_view name = "a\"b"sv)                                                         = 0;
     virtual int restricted(int value = kPrivate, int sum = kPrivate + 1, int lane = static_cast<int>(Lane::Right)) = 0;
+    virtual int constraints(bool number = Number<int>, bool other = Number<Mode>)                                  = 0;
 
     // Constants that C headers define as numbers converted to pointers.
     // NOLINTNEXTLINE(performance-no-int-to-ptr)
@@ -196,14 +200,31 @@ class Scheduler {
 
 // The arguments of the class template replace its parameters.
 template <class T, int Size> struct Grid {
+    using value_type = T;
+    enum class Axis { Row, Column };
+    struct Cell {
+        T   value{};
+        int row = 1;
+    };
+    static constexpr int kMargin = 2;
+
+    Grid() = default;
+    template <class U>
+    explicit Grid(U start, Axis axis = Axis::Column, int margin = kMargin)
+        : origin(static_cast<int>(start) + static_cast<int>(axis) * 10 + margin * 100) {}
     virtual ~Grid()                                                                                  = default;
     virtual int cells(T value = T{}, int size = Size, int area = Size * static_cast<int>(sizeof(T))) = 0;
 
     template <class U> int visit(U first, U second = U{2}, int size = 3) { return static_cast<int>(first + second) + size; }
-};
+    template <class U> int members(U, value_type value = value_type{}, Axis axis = Axis::Column, int margin = kMargin, Cell = Cell{}) {
+        return static_cast<int>(value) + static_cast<int>(axis) + margin;
+    }
+    template <class U> int dependent(U, T value = T::Slow, bool wide = (sizeof(U) > sizeof(T)), bool number = Number<U>) {
+        return static_cast<int>(value) + static_cast<int>(wide) + static_cast<int>(number);
+    }
 
-template <class T>
-concept Number = std::integral<T> || std::floating_point<T>;
+    int origin = 0;
+};
 
 // Constraints on member templates. The mock accepts the same arguments.
 struct Meter {

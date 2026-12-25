@@ -351,13 +351,7 @@ struct CallableParameters {
             continue;
         }
 
-        // Clang instantiates the default arguments of a class template member
-        // only when a call uses them.
-        if (param->hasUninstantiatedDefaultArg() && !function.isDependentContext() && sema != nullptr) {
-            (void)sema->InstantiateDefaultArgument(function.getLocation(), const_cast<FunctionDecl *>(&function),
-                                                   const_cast<ParmVarDecl *>(param));
-        }
-        if (auto text = print_mock_default_argument(*param, ctx, derives_from_target)) {
+        if (auto text = print_mock_default_argument(*param, ctx, derives_from_target, sema)) {
             info.default_arg = std::move(*text);
             continue;
         }
