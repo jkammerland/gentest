@@ -303,17 +303,25 @@ class AsyncCompositionState : public std::enable_shared_from_this<AsyncCompositi
                     });
             }
             auto &awaiter = std::get<Index>(state_.inputs_)->awaiter();
-            using Suspend = decltype(awaiter.await_suspend(handle));
+            auto  suspend = [&]() -> decltype(auto) {
+                // Without this location a directly joined future would report this file.
+                if constexpr (requires { awaiter.await_suspend(handle, state_.loc_); }) {
+                    return awaiter.await_suspend(handle, state_.loc_);
+                } else {
+                    return awaiter.await_suspend(handle);
+                }
+            };
+            using Suspend = decltype(suspend());
             if constexpr (std::is_void_v<Suspend>) {
-                awaiter.await_suspend(handle);
+                suspend();
                 return std::noop_coroutine();
             } else if constexpr (std::same_as<Suspend, bool>) {
-                if (awaiter.await_suspend(handle)) {
+                if (suspend()) {
                     return std::noop_coroutine();
                 }
                 return handle;
             } else {
-                return awaiter.await_suspend(handle);
+                return suspend();
             }
         }
 

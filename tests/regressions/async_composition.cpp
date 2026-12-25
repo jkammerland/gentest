@@ -263,6 +263,55 @@ void compositionsCaptureCallerLocation() {
     }
 }
 
+// Awaiting a future directly reports the awaiting line, inside a composition the
+// composition's line, and an explicit wait() keeps the line it was created on.
+void futuresCaptureCallerLocation() {
+    gentest::async::promise<int>  value;
+    gentest::async::promise<void> done;
+    gentest::async::promise<int>  joined;
+    gentest::async::promise<int>  named;
+    std::source_location          expected_value;
+    std::source_location          expected_void;
+    std::source_location          expected_joined;
+    std::source_location          expected_named;
+    auto                          operation = [&]() -> gentest::awaitable<> {
+        auto value_future  = value.get_future();
+        auto done_future   = done.get_future();
+        auto joined_future = joined.get_future();
+        auto named_future  = named.get_future();
+        // clang-format off
+        expected_value = std::source_location::current(); (void)co_await value_future;
+        expected_void = std::source_location::current(); co_await std::move(done_future);
+        expected_joined = std::source_location::current(); (void)co_await gentest::async::when_all(std::move(joined_future), voidValue());
+        expected_named = std::source_location::current(); auto wait = named_future.wait();
+        // clang-format on
+        (void)co_await wait;
+    };
+    auto      task = operation();
+    Scheduler scheduler;
+    scheduler.start(task);
+
+    const auto latest = [&](const std::source_location &expected) {
+        require(!scheduler.blocked_at.empty(), "future did not suspend");
+        const auto &actual = scheduler.blocked_at.back();
+        return actual.line() == expected.line() && std::string_view(actual.file_name()) == expected.file_name();
+    };
+    scheduler.pump();
+    require(latest(expected_value), "future<T> reported a location other than its co_await");
+    value.set_value(1);
+    scheduler.pump();
+    require(latest(expected_void), "future<void> reported a location other than its co_await");
+    done.set_value();
+    scheduler.pump();
+    require(latest(expected_joined), "a joined future reported a location other than its composition");
+    joined.set_value(2);
+    scheduler.pump();
+    require(latest(expected_named), "an explicit wait() lost its own location");
+    named.set_value(3);
+    scheduler.pump();
+    requireDone(task);
+}
+
 void readyFormsAndOwningResults() {
     auto operation = []() -> gentest::awaitable<> {
         unsigned       member_lookups = 0;
@@ -1004,6 +1053,7 @@ int main() {
         {.name = "empty composition is immediately ready", .run = &emptyCompositionIsImmediatelyReady},
         {.name = "ready forms and owning results", .run = &readyFormsAndOwningResults},
         {.name = "compositions capture caller location", .run = &compositionsCaptureCallerLocation},
+        {.name = "futures capture caller location", .run = &futuresCaptureCallerLocation},
         {.name = "cancelled waits can be awaited again", .run = &cancelledWaitsCanBeAwaitedAgain},
         {.name = "braced results convert like return", .run = &bracedResultsConvertLikeReturn},
         {.name = "named composition releases inputs", .run = &namedCompositionReleasesInputs},
