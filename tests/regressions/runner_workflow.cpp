@@ -7,6 +7,7 @@
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <latch>
 #include <memory>
 #include <semaphore>
@@ -395,6 +396,21 @@ auto exit_probe(const char *binary, std::string_view scenario) -> int {
     return gentest::run_cases(cases, args);
 }
 
+// Leaves the run in another directory, which no longer exists where the platform allows that.
+auto directory_probe(std::vector<const char *> args) -> int {
+    args.erase(args.begin() + 1);
+    const auto leave = +[](void *) {
+        gentest::record_property("left", true);
+        std::filesystem::create_directory("elsewhere");
+        std::filesystem::current_path("elsewhere");
+#if !defined(_WIN32)
+        std::filesystem::remove(std::filesystem::current_path());
+#endif
+    };
+    const auto test = test_case("directory/leaves", leave);
+    return gentest::run_cases(std::span{&test, 1}, args);
+}
+
 // Every message is recorded twice, so the summary must also remove repeats.
 void many_failures(void *) {
     for (int repeat = 0; repeat < 2; ++repeat) {
@@ -445,6 +461,9 @@ int main(int argc, char **argv) {
     }
     if (argc == 3 && std::string_view(argv[1]) == "--probe=exit") {
         return exit_probe(argv[0], argv[2]);
+    }
+    if (argc > 1 && std::string_view(argv[1]) == "--probe=directory") {
+        return directory_probe({argv, argv + argc});
     }
     if (argc == 2 && std::string_view(argv[1]) == "--probe=many-failures") {
         return many_failures_probe(argv[0]);

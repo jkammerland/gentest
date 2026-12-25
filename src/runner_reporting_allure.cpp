@@ -162,7 +162,7 @@ AllureReport::AllureReport(RunAccumulator &acc, const ReportConfig &cfg, bool &r
     if (cfg.allure_dir == nullptr) {
         return;
     }
-    auto            directory = argumentPath(cfg.allure_dir, cfg.utf8_paths);
+    auto            directory = cfg.report_path(cfg.allure_dir);
     std::error_code ec;
     std::filesystem::create_directories(directory, ec);
     if (ec) {

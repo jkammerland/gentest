@@ -16,11 +16,13 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
 #include <fmt/format.h>
 #include <map>
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -318,12 +320,15 @@ std::string_view machine_measured_report_format_name(const CliOptions &opt) {
     return opt.measured_report_format == MeasuredReportFormat::Json ? std::string_view("json") : std::string_view("csv");
 }
 
+// Call this before the first case, which can change the working directory.
 auto report_config(const CliOptions &opt) -> ReportConfig {
-    return {.junit_path  = opt.junit_path,
-            .allure_dir  = opt.allure_dir,
-            .executable  = opt.executable,
-            .records_dir = opt.records_dir,
-            .utf8_paths  = opt.utf8_paths};
+    std::error_code ec;
+    return {.junit_path      = opt.junit_path,
+            .allure_dir      = opt.allure_dir,
+            .executable      = opt.executable,
+            .records_dir     = opt.records_dir,
+            .utf8_paths      = opt.utf8_paths,
+            .start_directory = std::filesystem::current_path(ec)};
 }
 
 // An invocation that fails before any case runs still replaces requested reports, so a
@@ -461,6 +466,7 @@ int run_execution(std::span<const gentest::Case> kCases, const CliOptions &opt, 
     const auto &test_idxs   = selection.test_idxs;
     const auto &bench_idxs  = selection.bench_idxs;
     const auto &jitter_idxs = selection.jitter_idxs;
+    const auto  reports     = report_config(opt);
 
     OrchestratorState state{};
     state.color_output   = opt.color_output;
@@ -564,7 +570,6 @@ int run_execution(std::span<const gentest::Case> kCases, const CliOptions &opt, 
         }
     }
 
-    const auto reports = report_config(opt);
     prepare_record_reports(state.acc, *recording_run.session, reports);
     if (state.record_results) {
         const bool ran_any_case = !selection.idxs.empty();

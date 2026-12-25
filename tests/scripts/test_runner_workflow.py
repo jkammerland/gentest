@@ -201,6 +201,21 @@ def check_reports(binary, directory):
     assert signature(root) == signature(ET.parse(ordinary_junit).getroot()), result
 
 
+def check_report_paths(binary, directory):
+    # A relative path means the directory in which the run started, not where a case left it.
+    start = directory / "start"
+    (start / "junit").mkdir(parents=True)
+    result = subprocess.run(target_command(os.path.abspath(binary), "--probe=directory", "--junit=junit/report.xml", "--allure-dir=allure",
+                                           "--records=records", "--no-color"),
+                            cwd=start, capture_output=True, text=True, env=ENV, timeout=30)
+    assert result.returncode == 0, result
+    root = ET.parse(start / "junit" / "report.xml").getroot()
+    index = root.find(".//property[@name='gentest.records']").attrib["value"]
+    assert json.loads((start / "junit" / index).read_text(encoding="utf-8"))["cases"][0]["name"] == "directory/leaves", index
+    assert len(list((start / "records").glob("run-*"))) == 1, list(start.iterdir())
+    assert len(list((start / "allure").glob("*-result.json"))) == 1, list(start.iterdir())
+
+
 def check_reruns(binary):
     inventory = json.loads(run(binary, "--list-json").stdout)
     failures = [item["name"] for item in inventory if "/fail[" in item["name"]]
@@ -313,6 +328,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="gentest runner ' quoted ") as temporary:
         directory = Path(temporary)
         check_reports(binary, directory)
+        check_report_paths(binary, directory)
         # The executable path itself needs shell quoting as well as case names.
         copied = directory / Path(binary).name
         shutil.copy2(binary, copied)

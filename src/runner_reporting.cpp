@@ -230,7 +230,7 @@ void emit_github_annotations(const RunAccumulator &acc, FILE *stream) {
 }
 
 bool write_reports(RunAccumulator &acc, const ReportConfig &cfg) {
-    const auto   junit_path  = cfg.junit_path ? argumentPath(cfg.junit_path, cfg.utf8_paths) : std::filesystem::path{};
+    const auto   junit_path  = cfg.junit_path ? cfg.report_path(cfg.junit_path) : std::filesystem::path{};
     bool         report_ok   = true;
     bool         junit_ready = cfg.junit_path != nullptr;
     AllureReport allure(acc, cfg, report_ok);

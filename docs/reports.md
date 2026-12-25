@@ -224,7 +224,9 @@ case in the first example:
 ## When reports are written
 
 The runner writes JUnit and Allure files when the run ends, after shared
-fixture teardown:
+fixture teardown. Relative paths in `--junit`, `--allure-dir` and `--records`
+start at the directory in which the run started, even if a case changes the
+working directory.
 
 - A run that selects no cases writes them too; the JUnit file then has
   `tests="0"`.
