@@ -22,7 +22,6 @@ set(_build_dir "${_work_dir}/build")
 set(_cache_args
   "-DGENTEST_SOURCE_DIR=${GENTEST_SOURCE_DIR}"
   "-DGENTEST_CODEGEN_EXECUTABLE=${PROG}"
-  "-DCMAKE_MAKE_PROGRAM=${_ninja}"
   "-DCMAKE_CXX_COMPILER=${CXX_COMPILER}"
   "-DCMAKE_BUILD_TYPE=RelWithDebInfo")
 if(DEFINED TOOLCHAIN_FILE AND NOT "${TOOLCHAIN_FILE}" STREQUAL "")
@@ -30,6 +29,11 @@ if(DEFINED TOOLCHAIN_FILE AND NOT "${TOOLCHAIN_FILE}" STREQUAL "")
 endif()
 if(DEFINED GENTEST_CODEGEN_HOST_CLANG AND NOT "${GENTEST_CODEGEN_HOST_CLANG}" STREQUAL "")
   list(APPEND _cache_args "-DGENTEST_CODEGEN_HOST_CLANG=${GENTEST_CODEGEN_HOST_CLANG}")
+endif()
+_gentest_resolve_nearest_build_root(_outer_build_dir "${BUILD_ROOT}")
+gentest_read_cache_value("${_outer_build_dir}/CMakeCache.txt" fmt_DIR _fmt_found _fmt_dir)
+if(_fmt_found AND _fmt_dir)
+  list(APPEND _cache_args "-Dfmt_DIR=${_fmt_dir}")
 endif()
 
 set(_failures "")
@@ -47,7 +51,7 @@ function(_gentest_expect_text label text)
 endfunction()
 
 execute_process(
-  COMMAND "${CMAKE_COMMAND}" -G Ninja -S "${SOURCE_DIR}" -B "${_build_dir}" ${_cache_args}
+  COMMAND "${CMAKE_COMMAND}" -G Ninja -S "${SOURCE_DIR}" -B "${_build_dir}" "-DCMAKE_MAKE_PROGRAM=${_ninja}" ${_cache_args}
   RESULT_VARIABLE _configure_rc
   OUTPUT_VARIABLE _configure_out
   ERROR_VARIABLE _configure_err)
@@ -85,27 +89,61 @@ foreach(_source IN LISTS MOCK_SOURCES)
 endforeach()
 _gentest_expect_text("mock anchor" "${_anchor_text}" PRESENT "int explicit_mock_anchor_" ABSENT "__")
 
-foreach(_name IN ITEMS ORDERED UNIT)
-  execute_process(
-    COMMAND "${CMAKE_COMMAND}" --build "${_build_dir}" --target "${${_name}_CODEGEN}"
-    RESULT_VARIABLE _build_rc
-    OUTPUT_VARIABLE _build_out
-    ERROR_VARIABLE _build_out)
+# Codegen waits for each producer. It must not wait for gentest itself, which
+# generates no headers, or for libraries that wait for codegen.
+function(_gentest_expect_codegen_order target)
+  list(GET ${target}_OUTPUTS 0 _output)
+  cmake_path(RELATIVE_PATH _output BASE_DIRECTORY "${_build_dir}")
+  gentest_check_run_or_fail(COMMAND "${_ninja}" -C "${_build_dir}" -t query "${_output}" OUTPUT_VARIABLE _query)
+  string(REGEX MATCHALL "\\|\\| [^\r\n]+" _order_only "${_query}")
+  _gentest_expect_text("${target} order-only dependencies" "${_order_only}" ${ARGN})
+  set(_failures "${_failures}" PARENT_SCOPE)
+endfunction()
+set(_gentest_libraries gentest_runtime gentest_main gentest_notifications libgentest)
+_gentest_expect_codegen_order(ordered PRESENT direct_producer forwarded_producer imported_producer
+  ABSENT reader ${_gentest_libraries})
+_gentest_expect_codegen_order(cyclic PRESENT direct_producer ABSENT cyclic_ ${_gentest_libraries})
+_gentest_expect_codegen_order(package_tests PRESENT external_build wrapped_producer ABSENT ${_gentest_libraries})
+_gentest_expect_codegen_order(package_mocks PRESENT external_build ABSENT ${_gentest_libraries})
+
+function(_gentest_build_codegen build_dir)
+  foreach(_name IN ITEMS ordered unit_tests package_tests package_mocks)
+    execute_process(
+      COMMAND "${CMAKE_COMMAND}" --build "${build_dir}" --target "${${_name}_CODEGEN}"
+      RESULT_VARIABLE _build_rc
+      OUTPUT_VARIABLE _build_out
+      ERROR_VARIABLE _build_out)
+    if(NOT _build_rc EQUAL 0)
+      string(APPEND _failures "${build_dir}: ${${_name}_CODEGEN}: clean build failed\n${_build_out}\n")
+    endif()
+  endforeach()
+  set(_failures "${_failures}" PARENT_SCOPE)
+endfunction()
+_gentest_build_codegen("${_build_dir}")
+
+foreach(_name IN ITEMS ordered unit_tests package_tests)
   set(_registrations "")
-  if(NOT _build_rc EQUAL 0)
-    string(APPEND _failures "${${_name}_CODEGEN}: clean build failed\n${_build_out}\n")
-  else()
-    foreach(_output IN LISTS ${_name}_OUTPUTS)
-      if(_output MATCHES "[.]header_registration[.]gentest[.]cpp$")
-        file(READ "${_output}" _text)
-        string(APPEND _registrations "${_text}")
-      endif()
-    endforeach()
-  endif()
+  foreach(_output IN LISTS ${_name}_OUTPUTS)
+    if(_output MATCHES "[.]header_registration[.]gentest[.]cpp$" AND EXISTS "${_output}")
+      file(READ "${_output}" _text)
+      string(APPEND _registrations "${_text}")
+    endif()
+  endforeach()
   set(_${_name}_registrations "${_registrations}")
 endforeach()
-_gentest_expect_text("ordered registration" "${_ORDERED_registrations}" PRESENT "ordered/case")
-_gentest_expect_text("unit registration" "${_UNIT_registrations}" PRESENT "unit/case" "unit/extra" ABSENT "parent/case")
+_gentest_expect_text("ordered registration" "${_ordered_registrations}" PRESENT "ordered/case")
+_gentest_expect_text("unit registration" "${_unit_tests_registrations}"
+  PRESENT "unit/case" "unit/extra" ABSENT "parent/case")
+_gentest_expect_text("package registration" "${_package_tests_registrations}" PRESENT "package/case")
+
+# Makefiles order whole targets instead of single commands.
+find_program(_make NAMES make gmake)
+if(_make AND NOT CMAKE_HOST_WIN32)
+  gentest_check_run_or_fail(
+    COMMAND "${CMAKE_COMMAND}" -G "Unix Makefiles" -S "${SOURCE_DIR}" -B "${_work_dir}/make"
+      "-DCMAKE_MAKE_PROGRAM=${_make}" ${_cache_args})
+  _gentest_build_codegen("${_work_dir}/make")
+endif()
 
 # The registration source declares the cases again, so it needs the definition too.
 file(READ "${_build_dir}/compile_commands.json" _compdb)

@@ -1764,17 +1764,15 @@ function(_gentest_define_codegen_rules target)
     set(_gentest_import_objects "${_gentest_import_objects}" PARENT_SCOPE)
 endfunction()
 
-# Collect the targets reached from <target>'s LINK_LIBRARIES. <followed> names
-# the properties read on each of them. Generator expressions are not resolved.
-function(_gentest_collect_linked_targets target followed out)
+# Collect the targets reached from <target>'s LINK_LIBRARIES through the links
+# that each one passes on. Generator expressions are not resolved.
+function(_gentest_collect_linked_targets target out)
     get_filename_component(gentest_source_dir "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../.." ABSOLUTE)
     set(result "")
     set(visited "${target}")
     get_property(queue TARGET ${target} PROPERTY LINK_LIBRARIES)
-    if("INTERFACE_LINK_LIBRARIES" IN_LIST followed AND "LINK_LIBRARIES" IN_LIST followed)
-        get_property(interface_links TARGET ${target} PROPERTY INTERFACE_LINK_LIBRARIES)
-        list(APPEND queue ${interface_links})
-    endif()
+    get_property(reached TARGET ${target} PROPERTY GENTEST_CODEGEN_REACHED_TARGETS)
+    list(APPEND queue ${reached})
 
     while(NOT "${queue}" STREQUAL "")
         list(POP_FRONT queue library)
@@ -1793,17 +1791,68 @@ function(_gentest_collect_linked_targets target followed out)
         # An in-tree gentest runtime generates no headers for tests to include.
         # Waiting for it would only delay codegen.
         get_target_property(library_source_dir "${library}" SOURCE_DIR)
-        if(library_source_dir STREQUAL gentest_source_dir)
+        if(library_source_dir STREQUAL gentest_source_dir OR library_source_dir STREQUAL "${gentest_source_dir}/src")
             continue()
         endif()
 
         list(APPEND result "${library}")
-        foreach(property IN LISTS followed)
-            get_property(links TARGET "${library}" PROPERTY ${property})
-            list(APPEND queue ${links})
-        endforeach()
+        get_property(links TARGET "${library}" PROPERTY INTERFACE_LINK_LIBRARIES)
+        list(APPEND queue ${links})
     endwhile()
     set(${out} "${result}" PARENT_SCOPE)
+endfunction()
+
+# Remove the <libraries> that already wait for <codegen_target>. Static
+# libraries may link each other in a cycle, but CMake rejects a cycle that
+# passes through the codegen target. One walk serves all libraries, because
+# large projects have many of them.
+function(_gentest_remove_codegen_dependents codegen_target libraries out)
+    set(properties LINK_LIBRARIES INTERFACE_LINK_LIBRARIES MANUALLY_ADDED_DEPENDENCIES)
+    foreach(library IN LISTS libraries)
+        set("gentest_visited_${library}" TRUE)
+    endforeach()
+    set(queue "${libraries}")
+    while(NOT "${queue}" STREQUAL "")
+        list(POP_FRONT queue current)
+        set(links "")
+        foreach(property IN LISTS properties)
+            get_property(entries TARGET "${current}" PROPERTY ${property})
+            list(APPEND links ${entries})
+        endforeach()
+        list(REMOVE_DUPLICATES links)
+        foreach(link IN LISTS links)
+            # Every target named in a generator expression counts. One that is
+            # not linked can only leave out an ordering, never break configuration.
+            set(names "${link}")
+            if(link MATCHES "[<>]")
+                string(REGEX MATCHALL "[A-Za-z0-9_.+-]+(::[A-Za-z0-9_.+-]+)*" names "${link}")
+            endif()
+            foreach(name IN LISTS names)
+                if(NOT TARGET "${name}")
+                    continue()
+                endif()
+                get_target_property(aliased "${name}" ALIASED_TARGET)
+                if(aliased)
+                    set(name "${aliased}")
+                endif()
+                list(APPEND "gentest_dependents_${name}" "${current}")
+                if(NOT DEFINED "gentest_visited_${name}")
+                    set("gentest_visited_${name}" TRUE)
+                    list(APPEND queue "${name}")
+                endif()
+            endforeach()
+        endforeach()
+    endwhile()
+
+    # Go back from the codegen target to everything that depends on it.
+    set(queue "${codegen_target}")
+    while(NOT "${queue}" STREQUAL "")
+        list(POP_FRONT queue current)
+        list(REMOVE_ITEM libraries "${current}")
+        list(APPEND queue ${gentest_dependents_${current}})
+        unset("gentest_dependents_${current}")
+    endwhile()
+    set(${out} "${libraries}" PARENT_SCOPE)
 endfunction()
 
 # A linked target may generate a header that the tests include. The codegen
@@ -1812,21 +1861,23 @@ endfunction()
 # the producer is not enough. This adds build order, not a rerun on each relink.
 function(_gentest_order_codegen_after_linked_targets target)
     get_target_property(codegen_target ${target} GENTEST_CODEGEN_DEP_TARGET)
-    get_target_property(type ${target} TYPE)
-    _gentest_collect_linked_targets(${target} INTERFACE_LINK_LIBRARIES libraries)
+    get_target_property(codegen_dir ${codegen_target} SOURCE_DIR)
+    _gentest_collect_linked_targets(${target} libraries)
+    _gentest_remove_codegen_dependents(${codegen_target} "${libraries}" libraries)
     foreach(library IN LISTS libraries)
         get_target_property(imported "${library}" IMPORTED)
-        if(imported)
-            continue()
-        endif()
-
-        # CMake lets static libraries link each other in a cycle, but rejects
-        # a cycle that passes through the codegen target.
-        if(type STREQUAL "STATIC_LIBRARY")
-            _gentest_collect_linked_targets("${library}" "LINK_LIBRARIES;INTERFACE_LINK_LIBRARIES" reached)
-            if(target IN_LIST reached)
+        get_target_property(global "${library}" IMPORTED_GLOBAL)
+        if(imported AND NOT global)
+            # The codegen target has to see the import too. CMake follows the
+            # add_dependencies() of an imported target to what builds it.
+            if(NOT CMAKE_CURRENT_SOURCE_DIR STREQUAL codegen_dir)
                 continue()
             endif()
+        elseif(NOT CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
+            # Links added later could still turn this into a cycle. Leave it to
+            # the last step, which may not see the import that leads here.
+            set_property(TARGET ${target} APPEND PROPERTY GENTEST_CODEGEN_REACHED_TARGETS "${library}")
+            continue()
         endif()
         add_dependencies(${codegen_target} "${library}")
     endforeach()
@@ -2200,6 +2251,10 @@ function(gentest_attach_codegen target)
     else()
         _gentest_collect_target_scan_files(${target} "${GENTEST_FILE_SET}" _gentest_scan_files)
         set_property(TARGET ${target} PROPERTY GENTEST_CODEGEN_SCAN_FILES "${_gentest_scan_files}")
+    endif()
+    if(NOT CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
+        # The top-level directory does not see what find_package() imports here.
+        cmake_language(EVAL CODE "cmake_language(DEFER CALL _gentest_order_codegen_after_linked_targets [[${target}]])")
     endif()
     cmake_language(EVAL CODE "cmake_language(DEFER DIRECTORY [[${CMAKE_SOURCE_DIR}]]
         CALL _gentest_finalize_codegen [[${target}]] ${_gentest_scans_target_files} [[${GENTEST_FILE_SET}]])")

@@ -124,16 +124,26 @@ generator reads the header as text. To share one precompiled header with
 ### Generated headers
 
 Code generation waits for the targets that `my_tests` links, so a linked
-library can generate a header that your tests include. List any other
-producer in `DEPENDS`:
+library can generate a header that your tests include. For an imported
+library, name the target that builds it:
+
+```cmake
+add_library(ext::service INTERFACE IMPORTED)
+add_dependencies(ext::service service_build)
+target_link_libraries(my_tests PRIVATE ext::service)
+```
+
+List any other producer in `DEPENDS`:
 
 ```cmake
 add_custom_target(generate_tables COMMAND make_tables tables.hpp)
 gentest_attach_codegen(my_tests DEPENDS generate_tables)
 ```
 
-A library linked through a generator expression, such as
-`$<BUILD_INTERFACE:tables>`, also belongs in `DEPENDS`.
+`DEPENDS` also needs the producer of a library that you link through a
+generator expression, such as `$<BUILD_INTERFACE:tables>`, or import in a
+directory other than the one that calls `gentest_attach_codegen()`, unless it
+is a parent directory or the import is `GLOBAL`.
 
 ### Tests in a library
 
