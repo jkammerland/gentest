@@ -77,9 +77,14 @@ template <typename Input> class AsyncCompositionInput {
 
     auto awaiter() noexcept -> Awaiter & { return awaiter_.get(); }
 
-    auto ready() -> bool {
+    auto ready(const std::source_location &loc) -> bool {
         if (!checked_) {
-            ready_   = static_cast<bool>(awaiter().await_ready());
+            // Without this location a directly joined future would report this file.
+            if constexpr (requires { awaiter().await_ready(loc); }) {
+                ready_ = static_cast<bool>(awaiter().await_ready(loc));
+            } else {
+                ready_ = static_cast<bool>(awaiter().await_ready());
+            }
             checked_ = true;
         }
         return ready_;
@@ -287,13 +292,13 @@ class AsyncCompositionState : public std::enable_shared_from_this<AsyncCompositi
 
     // Defer tuple indexing until this helper is instantiated. MSVC otherwise
     // checks get<0> in ready's discarded timed branch for an empty when_all.
-    template <std::size_t Index> auto input_ready() -> bool { return std::get<Index>(inputs_)->ready(); }
+    template <std::size_t Index> auto input_ready() -> bool { return std::get<Index>(inputs_)->ready(loc_); }
 
     template <std::size_t Index> class ObservedAwaiter {
       public:
         explicit ObservedAwaiter(Self &state) noexcept : state_(state) {}
 
-        auto await_ready() -> bool { return std::get<Index>(state_.inputs_)->ready(); }
+        auto await_ready() -> bool { return std::get<Index>(state_.inputs_)->ready(state_.loc_); }
 
         template <typename Promise> auto await_suspend(std::coroutine_handle<Promise> handle) -> std::coroutine_handle<> {
             if constexpr (timed) {
@@ -312,25 +317,17 @@ class AsyncCompositionState : public std::enable_shared_from_this<AsyncCompositi
                     });
             }
             auto &awaiter = std::get<Index>(state_.inputs_)->awaiter();
-            auto  suspend = [&]() -> decltype(auto) {
-                // Without this location a directly joined future would report this file.
-                if constexpr (requires { awaiter.await_suspend(handle, state_.loc_); }) {
-                    return awaiter.await_suspend(handle, state_.loc_);
-                } else {
-                    return awaiter.await_suspend(handle);
-                }
-            };
-            using Suspend = decltype(suspend());
+            using Suspend = decltype(awaiter.await_suspend(handle));
             if constexpr (std::is_void_v<Suspend>) {
-                suspend();
+                awaiter.await_suspend(handle);
                 return std::noop_coroutine();
             } else if constexpr (std::same_as<Suspend, bool>) {
-                if (suspend()) {
+                if (awaiter.await_suspend(handle)) {
                     return std::noop_coroutine();
                 }
                 return handle;
             } else {
-                return suspend();
+                return awaiter.await_suspend(handle);
             }
         }
 
@@ -364,7 +361,7 @@ class AsyncCompositionState : public std::enable_shared_from_this<AsyncCompositi
             if constexpr (timed) {
                 // The runner may not enter this prepared adapter until after
                 // the deadline. Do not register a pending backend at that point.
-                if (!std::get<Index>(state->inputs_)->ready() && Clock::now() >= state->deadline_) {
+                if (!std::get<Index>(state->inputs_)->ready(state->loc_) && Clock::now() >= state->deadline_) {
                     state->select_timeout();
                     co_return;
                 }

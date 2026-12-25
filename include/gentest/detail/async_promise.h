@@ -415,20 +415,21 @@ template <typename T> class future {
 
         ~awaitable() { unregister(); }
 
-        [[nodiscard]] auto await_ready() const -> bool {
+        // co_await on the future itself has no wait() call to record a location.
+        // The awaiting expression supplies it here, or the enclosing composition.
+        // GCC 15.2 crashes on a default argument of await_suspend().
+        [[nodiscard]] auto await_ready(const std::source_location &loc = std::source_location::current()) -> bool {
+            if (direct_) {
+                loc_ = loc;
+            }
             cancellation_.check();
             return state_->is_ready();
         }
 
-        // co_await on the future itself has no wait() call to record a location.
-        // The awaiting expression supplies it here, or the enclosing composition.
-        void await_suspend(std::coroutine_handle<> handle, const std::source_location &loc = std::source_location::current()) {
+        void await_suspend(std::coroutine_handle<> handle) {
             auto *scheduler = detail::current_async_scheduler();
             if (!scheduler) {
                 std::abort();
-            }
-            if (direct_) {
-                loc_ = loc;
             }
             scheduler->suspension_point(handle, SuspensionKind::future, loc_);
             scheduler->begin_wait(handle);
@@ -627,20 +628,21 @@ template <> class future<void> {
 
         ~awaitable() { unregister(); }
 
-        [[nodiscard]] auto await_ready() const -> bool {
+        // co_await on the future itself has no wait() call to record a location.
+        // The awaiting expression supplies it here, or the enclosing composition.
+        // GCC 15.2 crashes on a default argument of await_suspend().
+        [[nodiscard]] auto await_ready(const std::source_location &loc = std::source_location::current()) -> bool {
+            if (direct_) {
+                loc_ = loc;
+            }
             cancellation_.check();
             return state_->is_ready();
         }
 
-        // co_await on the future itself has no wait() call to record a location.
-        // The awaiting expression supplies it here, or the enclosing composition.
-        void await_suspend(std::coroutine_handle<> handle, const std::source_location &loc = std::source_location::current()) {
+        void await_suspend(std::coroutine_handle<> handle) {
             auto *scheduler = detail::current_async_scheduler();
             if (!scheduler) {
                 std::abort();
-            }
-            if (direct_) {
-                loc_ = loc;
             }
             scheduler->suspension_point(handle, SuspensionKind::future, loc_);
             scheduler->begin_wait(handle);
