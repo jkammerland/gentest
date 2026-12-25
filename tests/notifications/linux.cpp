@@ -95,6 +95,10 @@ struct Observer : gentest::NotificationObserver {
         std::this_thread::sleep_for(delay);
     }
     void onExpired(const gentest::WatchdogFailure &failure) override { expired = failure; }
+    void awaitRecords(std::size_t count) {
+        std::unique_lock lock(mutex);
+        require(ready.wait_for(lock, 3s, [&] { return sequences.size() >= count; }), "observer did not receive every record");
+    }
     void awaitEntry() {
         std::unique_lock lock(mutex);
         require(ready.wait_for(lock, 3s, [&] { return entered; }), "observer did not receive start");
@@ -451,6 +455,32 @@ void failedMonitorCase() {
             "the producer's reaction replaced the original failure");
 }
 
+// A process can outlive the monitor that watched it. Records that the monitor
+// has taken stay accepted, and only a later one fails.
+void retiredMonitorCase(bool reportsLater) {
+    auto                    channel = gentest::LinuxNotificationChannel::create();
+    auto                    sink    = gentest::LinuxNotificationSink::attach(channel.releaseProducer(), identity);
+    const gentest::Notifier notifier(sink, identity, 1);
+    {
+        auto                     observer = std::make_shared<Observer>();
+        gentest::WatchdogMonitor monitor(channel.releaseMonitor(), identity, {.inactivityTimeout = 1min}, observer);
+        monitor.start();
+        require(notifier.start("request") == gentest::NotifyResult::accepted && notifier.finish() == gentest::NotifyResult::accepted,
+                "watched request rejected");
+        observer->awaitRecords(2);
+        monitor.finish();
+        monitor.close();
+        require(!monitor.outcome().failure, "finished monitor failed");
+    }
+    std::this_thread::sleep_for(50ms); // lets the idle writer see the hangup
+    require(sink->status() == gentest::NotifyResult::accepted, "a finished monitor failed the producer");
+
+    if (reportsLater) {
+        static_cast<void>(notifier.notify("late", "record"));
+    }
+    require(sink->close() != reportsLater, "close() did not tell whether every record was received");
+}
+
 // Every record finds the observer queue full. That has to slow the producer
 // down, not fail the watchdog or hide a subject that has stalled.
 void slowObserverCase(bool stalled) {
@@ -483,6 +513,7 @@ void slowObserverCase(bool stalled) {
     if (stalled) {
         require(failure && failure->code == gentest::WatchdogFailureCode::inactivity && failure->subject == 2,
                 "slow observer changed the verdict on a stalled subject");
+        require(failure->detail.find("observer had fallen behind") != std::string::npos, "verdict did not mention the slow observer");
         require(observer->expired && observer->expired->subject == 2, "full observer queue lost the expiry");
         return;
     }
@@ -492,9 +523,9 @@ void slowObserverCase(bool stalled) {
     require(observer->sequences.size() == sent && observer->sequences.back() == sent, "slow observer missed records");
 }
 
-// The queue holds everything here. The verdict still has to mention an observer
-// that lags, because waiting for one delays the records behind it.
-void laggingObserverCase() {
+// The queue holds everything here. No record waits for the observer, so the
+// verdict must not blame it.
+void busyObserverCase() {
     auto channel    = gentest::LinuxNotificationChannel::create();
     auto observer   = std::make_shared<Observer>();
     observer->block = true;
@@ -510,12 +541,12 @@ void laggingObserverCase() {
 
     const auto failure = monitor.outcome().failure;
     if (!completed || !failure) {
-        throw std::runtime_error("lagging observer kept a stalled subject alive");
+        throw std::runtime_error("busy observer kept a stalled subject alive");
     }
-    require(failure->code == gentest::WatchdogFailureCode::inactivity && failure->sequence == 4, "lagging observer changed the verdict");
-    require(failure->detail.find("observer had fallen behind") != std::string::npos, "verdict did not mention the lagging observer");
+    require(failure->code == gentest::WatchdogFailureCode::inactivity && failure->sequence == 4, "busy observer changed the verdict");
+    require(failure->detail.find("observer") == std::string::npos, "verdict blamed an observer that nothing waited for");
     require(observer->sequences.size() == 4 && observer->expired && observer->expired->detail == failure->detail,
-            "lagging observer lost records or the expiry");
+            "busy observer lost records or the expiry");
 }
 
 // Identical progress for one subject occupies a single queue slot while it is
@@ -983,9 +1014,11 @@ int main() {
         overloadCase();
         capacityCase();
         failedMonitorCase();
+        retiredMonitorCase(false);
+        retiredMonitorCase(true);
         slowObserverCase(false);
         slowObserverCase(true);
-        laggingObserverCase();
+        busyObserverCase();
         progressCoalescingCase(64);
         progressCoalescingCase(512);
         forkReuseCase(false);

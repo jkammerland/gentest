@@ -477,8 +477,10 @@ class Dispatcher {
         if (!observer_)
             return true;
         std::unique_lock lock(mutex_);
-        if (queue_.full())
+        if (queue_.full()) {
+            waited_ = true;
             drained_.wait_for(lock, observerWait, [&] { return failed_ || !queue_.full(); });
+        }
         if (failed_ || !queue_.push(record))
             return false;
         changed_.notify_one();
@@ -487,9 +489,10 @@ class Dispatcher {
 
     bool failed() const noexcept { return failed_; }
 
-    bool behind() {
+    // Whether a record had to wait for a callback.
+    bool waited() {
         std::lock_guard lock(mutex_);
-        return !queue_.hasCapacity();
+        return waited_;
     }
 
     void close(const WatchdogFailure *failure) {
@@ -537,6 +540,7 @@ class Dispatcher {
     Records                               queue_;
     std::atomic<bool>                     failed_{};
     bool                                  done_{};
+    bool                                  waited_{};
     const WatchdogFailure                *failure_{};
     std::thread                           worker_;
 };
@@ -569,7 +573,7 @@ class Monitor {
             enforce(now);
             // Waiting for a slow observer can cause the other failures too.
             if (outcome_.failure && !stopping_ && outcome_.failure->code != WatchdogFailureCode::observation_failure &&
-                !outcome_.failure->detail.empty() && dispatcher_.behind())
+                !outcome_.failure->detail.empty() && dispatcher_.waited())
                 outcome_.failure->detail += "; the notification observer had fallen behind";
 
             if (outcome_.processExited && (outcome_.transportClosed || wouldBlock)) {

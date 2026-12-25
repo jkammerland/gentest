@@ -330,8 +330,22 @@ struct LinuxNotificationSink::State {
         }
     }
 
+    // A monitor that fails sends one byte before it disconnects. One that has
+    // finished just goes away, which is an error only for a record that follows.
+    bool monitorFailed() const noexcept {
+        char failed = 0;
+        for (;;) {
+            const auto received = ::recv(descriptors.socket, &failed, 1, MSG_DONTWAIT);
+            // The socket reports a reset once before it returns what the monitor sent.
+            if (received >= 0 || (errno != EINTR && errno != ECONNRESET)) {
+                return received > 0;
+            }
+        }
+    }
+
     void run() noexcept {
         std::uint64_t sequence{0};
+        bool          monitorGone = false;
         for (;;) {
             EncodedNotification record;
             bool                haveRecord = false;
@@ -356,11 +370,21 @@ struct LinuxNotificationSink::State {
                 break;
             }
             if (!haveRecord) {
-                // A hangup means that the monitor failed or is gone. Watch for it
-                // here too, or a run with little left to report could miss it.
-                pollfd waiting[2]{{.fd = wake, .events = POLLIN, .revents = 0}, {.fd = descriptors.socket, .events = 0, .revents = 0}};
-                if ((::poll(waiting, 2, -1) < 0 && errno != EINTR) || waiting[1].revents != 0) {
-                    fault(NotifyResult::transport_error);
+                // Watch for a hangup here too, or a run with little left to report
+                // could miss that the monitor has failed.
+                pollfd waiting[2]{{.fd = wake, .events = POLLIN, .revents = 0},
+                                  {.fd = monitorGone ? -1 : descriptors.socket, .events = 0, .revents = 0}};
+                if (::poll(waiting, 2, -1) < 0) {
+                    if (errno != EINTR) {
+                        fault(NotifyResult::transport_error);
+                    }
+                    continue;
+                }
+                if (waiting[1].revents != 0) {
+                    monitorGone = true;
+                    if (monitorFailed()) {
+                        fault(NotifyResult::transport_error);
+                    }
                 }
                 drainEvent(wake);
                 continue;
@@ -618,7 +642,8 @@ struct WatchdogMonitor::State {
     std::size_t                           observerCount{0};
     std::optional<WatchdogFailure>        observerExpiry;
     bool                                  observerClosing{false};
-    bool                                  observerBehind{false};
+    bool                                  observerBehind{false}; // for the last record
+    bool                                  observerWaited{false}; // for any record
     std::atomic<bool>                     observerFault{false};
 
     State(NotificationDescriptors &owned, ProducerIdentity identity, WatchdogConfig policy, std::shared_ptr<NotificationObserver> callback,
@@ -693,6 +718,7 @@ struct WatchdogMonitor::State {
             std::unique_lock lock(observerMutex);
             observerBehind = observerCount == observerQueue.size();
             if (observerBehind) {
+                observerWaited = true;
                 observerDrained.wait_for(lock, observerWait, [&] { return observerCount != observerQueue.size() || observerFault.load(); });
             }
             if (observerCount == observerQueue.size() || observerFault.load()) {
@@ -763,7 +789,7 @@ struct WatchdogMonitor::State {
             // Waiting for a slow observer can cause the other failures too.
             {
                 std::lock_guard lock(observerMutex);
-                if (observerCount > observerQueue.size() / 2 && !terminal.detail.empty()) {
+                if (observerWaited && !terminal.detail.empty()) {
                     terminal.detail += "; the notification observer had fallen behind";
                 }
             }
@@ -800,7 +826,11 @@ struct WatchdogMonitor::State {
 
     // A failed monitor reads no more records. Fail the producer at once, because a
     // run that is stopping has no time to wait for room or for its last records.
-    void disconnectProducer() noexcept { ::shutdown(descriptors.socket, SHUT_RDWR); }
+    void disconnectProducer() noexcept {
+        const char failed = 1;
+        static_cast<void>(::send(descriptors.socket, &failed, 1, MSG_DONTWAIT | MSG_NOSIGNAL));
+        ::shutdown(descriptors.socket, SHUT_RDWR);
+    }
 
     void run() noexcept {
         try {

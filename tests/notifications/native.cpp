@@ -129,6 +129,7 @@ int runChild(std::string_view mode, NativeNotificationEndpoint endpoint) {
 struct Observer final : NotificationObserver {
     NativeProcessHandle            process{};
     bool                           block{};
+    std::chrono::milliseconds      delay{};
     std::uint64_t                  received{};
     std::string                    label;
     std::optional<WatchdogFailure> failure;
@@ -137,6 +138,7 @@ struct Observer final : NotificationObserver {
         require(event.producer == identity && event.sequence == ++received, "incorrect record ordering");
         if (event.kind == NotificationKind::progress)
             label = event.payload;
+        std::this_thread::sleep_for(delay);
         if (!block || received != 1)
             return;
         // Hold the callback until the watched process exits. No reaping and
@@ -172,16 +174,18 @@ NativeWatchdogOutcome watch(std::span<char *> executable, std::string_view mode)
 #endif
     auto observer     = std::make_shared<Observer>();
     observer->process = child.get();
-    observer->block   = mode == "observer" || mode == "stall" || mode == "other-subject";
+    observer->block   = mode == "observer" || mode == "stall";
 
     NativeWatchdogOptions options;
     if (mode == "silent")
         options.startupTimeout = 500ms;
     if (mode == "observer")
         options.observerCapacity = 1;
-    // The other three records of this child fill most of the queue, not all of it.
-    if (mode == "other-subject")
-        options.observerCapacity = 4;
+    // The third record of this child waits for the first callback.
+    if (mode == "other-subject") {
+        options.observerCapacity = 1;
+        observer->delay          = 100ms;
+    }
     if (mode == "work")
         options.workTimeout = 500ms;
     if (mode == "cleanup" || mode == "after-close")
