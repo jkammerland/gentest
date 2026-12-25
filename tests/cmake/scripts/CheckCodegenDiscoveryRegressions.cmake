@@ -43,9 +43,14 @@ function(_gentest_cdr_scan case_name)
     set(CDR_COMPILER "${_clangxx}")
     set(_compiled "${_header}")
   endif()
+  set(_separator)
+  if("--driver-mode=cl" IN_LIST CDR_FLAGS)
+    # This driver reads a path such as /Users/me/cases.cpp as its option /U.
+    set(_separator --)
+  endif()
   gentest_fixture_make_compdb_entry(_entry
     DIRECTORY "${_work}" FILE "${_compiled}"
-    ARGUMENTS ${CDR_COMPILER} -std=c++20 ${CDR_FLAGS} -c "${_compiled}")
+    ARGUMENTS ${CDR_COMPILER} -std=c++20 ${CDR_FLAGS} -c ${_separator} "${_compiled}")
   gentest_fixture_write_compdb("${_work}/compile_commands.json" "${_entry}")
 
   set(_clang_args)
