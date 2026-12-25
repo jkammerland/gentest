@@ -143,10 +143,12 @@ add_custom_target(generate_tables COMMAND make_tables tables.hpp)
 gentest_attach_codegen(my_tests DEPENDS generate_tables)
 ```
 
-`DEPENDS` also needs the producer of a library that you link through a
-generator expression, such as `$<BUILD_INTERFACE:tables>`, or import in a
-directory other than the one that calls `gentest_attach_codegen()`, unless it
-is a parent directory or the import is `GLOBAL`.
+A linked library still needs an entry in `DEPENDS` in two cases:
+
+- You link it through a generator expression, such as `$<BUILD_INTERFACE:tables>`.
+- The directory that calls `gentest_attach_codegen()` cannot see the imported
+  library. Name its producer, such as `service_build`. Only the directory that
+  imports a library and those below it see it, unless it is `GLOBAL`.
 
 ### Tests in a library
 
