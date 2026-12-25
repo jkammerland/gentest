@@ -187,10 +187,15 @@ function(_gentest_expect_build_failure test_case expected_substring)
       "--- stdout ---\n${_configure_out}\n--- stderr ---\n${_configure_err}")
   endif()
 
-  # Every rejection below is a gentest_codegen diagnostic, so build only the
+  # Most rejections are gentest_codegen diagnostics, so build only the
   # fixture's codegen steps; the runtime and fmt are not needed to reach them.
+  # A third argument names the target whose sources must not compile.
+  set(_build_target explicit_validation_codegen)
+  if(ARGC GREATER 2)
+    set(_build_target "${ARGV2}")
+  endif()
   execute_process(
-    COMMAND "${CMAKE_COMMAND}" --build "${_build_dir}" --target explicit_validation_codegen
+    COMMAND "${CMAKE_COMMAND}" --build "${_build_dir}" --target "${_build_target}"
     RESULT_VARIABLE _build_rc
     OUTPUT_VARIABLE _build_out
     ERROR_VARIABLE _build_err
@@ -497,6 +502,11 @@ _gentest_expect_build_failure("native_deleted_default_ctor_rejected"
   "target has no accessible constructors")
 _gentest_expect_build_failure("native_final_pure_method_rejected"
   "gentest::mock cannot mock final pure virtual methods")
+_gentest_expect_build_failure("native_unrelated_return_types_rejected"
+  "because their return types are unrelated")
+_gentest_expect_build_failure("native_unintercepted_method_rejected"
+  "gentest::mock<T> does not intercept this method"
+  explicit_validation_native_unintercepted_method_consumer)
 _gentest_expect_build_failure("native_const_record_ctor_rejected"
   "target has no accessible constructors")
 endif()

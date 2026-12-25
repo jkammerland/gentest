@@ -345,6 +345,17 @@ struct MockCtorInfo {
     bool                           is_noexcept = false;
 };
 
+// One declaration that a call to a mocked method reaches: the method itself, or
+// a virtual method of a base class that the mock overrides with it.
+struct MockMethodDeclarationInfo {
+    // Globally qualified (`::ns::Base`). Empty when generated code cannot name
+    // the class; the method is then selected through the target.
+    std::string declaring_class;
+    std::string return_type;
+    bool        is_protected = false;
+    bool        is_noexcept  = false;
+};
+
 // Discovered member function suitable for mocking.
 //
 // `return_type` is globally qualified like MockParamInfo::type. Pointers and
@@ -366,7 +377,12 @@ struct MockMethodInfo {
     bool                           is_variadic            = false;
     bool                           is_overloaded_operator = false;
     bool                           is_conversion_operator = false;
-    MockMethodQualifiers           qualifiers;
+    // Lookup of the name in the target is ambiguous, as when two bases declare it.
+    bool                 has_ambiguous_name = false;
+    MockMethodQualifiers qualifiers;
+    // The captured declaration first, then the base declarations it stands for.
+    // Their return types and exception specifications may differ from the mock's.
+    std::vector<MockMethodDeclarationInfo> declarations;
 };
 
 struct MockNamespaceScopeInfo {
@@ -410,6 +426,8 @@ struct MockClassInfo {
     std::vector<std::string>            unhidden_method_names;
     std::vector<MockCtorInfo>           constructors;
     std::vector<MockMethodInfo>         methods;
+    // Methods that the target declares final, which the mock cannot override.
+    std::vector<MockMethodInfo> final_methods;
 };
 
 } // namespace gentest::codegen

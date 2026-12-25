@@ -108,12 +108,27 @@ _gentest_add_codegen_regression(gentest_cgr_mock_method_identity mock_method_ide
 gentest_add_check_counts(
     NAME gentest_codegen_mock_method_identity_runs
     PROG gentest_cgr_mock_method_identity
-    PASS 3 FAIL 0 SKIP 0)
+    PASS 8 FAIL 0 SKIP 0)
 gentest_add_check_death(
     NAME gentest_codegen_mock_method_identity_foreign_signature
     PROG gentest_cgr_mock_method_identity
     REQUIRED_SUBSTRING "was configured for a different method signature"
     ARGS --include-death --run=fixture/mock_method_identity/foreign_signature_death)
+gentest_add_check_death(
+    NAME gentest_codegen_mock_method_identity_inherited_non_virtual
+    PROG gentest_cgr_mock_method_identity
+    REQUIRED_SUBSTRING "gentest::mock<::fixture::FrontDoor> does not intercept this method"
+    ARGS --include-death --run=fixture/mock_method_identity/inherited_non_virtual_death)
+gentest_add_check_death(
+    NAME gentest_codegen_mock_method_identity_final_method
+    PROG gentest_cgr_mock_method_identity
+    REQUIRED_SUBSTRING "gentest::mock<::fixture::FrontDoor> does not intercept this method"
+    ARGS --include-death --run=fixture/mock_method_identity/final_method_death)
+gentest_add_check_death(
+    NAME gentest_codegen_mock_method_identity_covariant_base_pointer
+    PROG gentest_cgr_mock_method_identity
+    REQUIRED_SUBSTRING "gentest::mock<::fixture::Factory> overrides this method with a different return type"
+    ARGS --include-death --run=fixture/mock_method_identity/covariant_base_pointer_death)
 
 _gentest_add_codegen_regression(gentest_cgr_mock_generated_shapes mock_generated_shapes
     TESTS

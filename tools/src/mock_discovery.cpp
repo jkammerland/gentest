@@ -21,10 +21,12 @@
 #include <clang/Basic/FileEntry.h>
 #include <clang/Basic/SourceManager.h>
 #include <clang/Lex/Lexer.h>
+#include <clang/Sema/Lookup.h>
 #include <clang/Sema/Sema.h>
 #include <filesystem>
 #include <fmt/format.h>
 #include <fstream>
+#include <iterator>
 #include <llvm/ADT/SmallPtrSet.h>
 #include <llvm/ADT/StringRef.h>
 #include <string>
@@ -622,6 +624,9 @@ struct CallableTemplateInfo {
     return key;
 }
 
+// Identifies the methods that one member function of the mock overrides. The
+// exception specification never takes part in overloading, and the return type
+// only does for member templates.
 [[nodiscard]] std::string method_signature_key(const MockMethodInfo &method) {
     std::string key;
     key.reserve(method.method_name.size() + method.parameters.size() * 32 + 32);
@@ -633,10 +638,11 @@ struct CallableTemplateInfo {
     }
     key += static_cast<char>('0' + static_cast<int>(method.qualifiers.cv));
     key += static_cast<char>('0' + static_cast<int>(method.qualifiers.ref));
-    key += method.qualifiers.is_noexcept ? 'N' : 'n';
     key += method.template_prefix;
     key += '\0';
-    key += method.return_type;
+    if (!method.template_prefix.empty()) {
+        key += method.return_type;
+    }
     return key;
 }
 
@@ -835,6 +841,65 @@ struct ExceptionSpecResult {
         .ref         = ref_qualifier_kind(method.getRefQualifier()),
         .is_noexcept = is_noexcept,
     };
+}
+
+[[nodiscard]] bool is_publicly_nameable(const TagDecl &tag);
+
+[[nodiscard]] bool is_publicly_nameable(QualType type) {
+    while (!type->getPointeeType().isNull()) {
+        type = type->getPointeeType();
+    }
+    const auto *tag = type->getAsTagDecl();
+    return tag == nullptr || is_publicly_nameable(*tag);
+}
+
+[[nodiscard]] bool is_publicly_nameable(const TemplateArgument &argument) {
+    if (argument.getKind() == TemplateArgument::Pack) {
+        return std::ranges::all_of(argument.pack_elements(), [](const TemplateArgument &element) { return is_publicly_nameable(element); });
+    }
+    return argument.getKind() != TemplateArgument::Type || is_publicly_nameable(argument.getAsType());
+}
+
+// True when generated code outside every class can write the name of `tag`.
+[[nodiscard]] bool is_publicly_nameable(const TagDecl &tag) {
+    const NamedDecl *decl = &tag;
+    while (decl != nullptr) {
+        if (const auto *specialization = llvm::dyn_cast<ClassTemplateSpecializationDecl>(decl)) {
+            if (!std::ranges::all_of(specialization->getTemplateArgs().asArray(),
+                                     [](const TemplateArgument &argument) { return is_publicly_nameable(argument); })) {
+                return false;
+            }
+            decl = specialization->getSpecializedTemplate();
+        }
+        if (decl->getAccess() == AS_private || decl->getAccess() == AS_protected) {
+            return false;
+        }
+        decl = llvm::dyn_cast<CXXRecordDecl>(decl->getDeclContext());
+    }
+    return true;
+}
+
+// Describes a virtual method by the class that declares it. Naming it through
+// the target fails when the target hides the name or inherits it twice.
+[[nodiscard]] MockMethodDeclarationInfo inherited_declaration(const CXXMethodDecl &method, const ASTContext &ctx, bool is_noexcept) {
+    MockMethodDeclarationInfo info;
+    if (is_publicly_nameable(*method.getParent())) {
+        info.declaring_class = print_type(method.getThisType()->getPointeeType().getUnqualifiedType(), ctx);
+    }
+    info.return_type  = print_return_type(method.getReturnType(), ctx, false);
+    info.is_protected = method.getAccess() == AS_protected;
+    info.is_noexcept  = is_noexcept;
+    return info;
+}
+
+// True when `derived` is a covariant replacement for the class pointer or
+// reference `base`.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+[[nodiscard]] bool returns_derived_class(QualType derived, QualType base) {
+    const auto *derived_record = derived->getPointeeCXXRecordDecl();
+    const auto *base_record    = base->getPointeeCXXRecordDecl();
+    return derived_record != nullptr && base_record != nullptr && derived_record->hasDefinition() &&
+           derived_record->isDerivedFrom(base_record);
 }
 
 [[nodiscard]] std::string unsupported_native_mock_method_reason(const CXXMethodDecl &method) {
@@ -1333,8 +1398,29 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
         return;
     }
 
+    // Adds the base methods that `method` overrides, directly or through others.
+    auto capture_overridden = [&](const CXXMethodDecl &method, MockMethodInfo &method_info) {
+        llvm::SmallPtrSet<const CXXMethodDecl *, 8> visited;
+        std::vector<const CXXMethodDecl *>          pending(method.begin_overridden_methods(), method.end_overridden_methods());
+        while (!pending.empty()) {
+            const auto *overridden = pending.back();
+            pending.pop_back();
+            if (!visited.insert(overridden->getCanonicalDecl()).second) {
+                continue;
+            }
+            pending.insert(pending.end(), overridden->begin_overridden_methods(), overridden->end_overridden_methods());
+
+            const auto spec        = resolve_noexcept(*overridden, sema_, use_loc);
+            auto       declaration = inherited_declaration(*overridden, ctx, spec.is_noexcept);
+            if (!spec.failed && !declaration.declaring_class.empty() && is_supported_access(overridden->getAccess())) {
+                method_info.declarations.push_back(std::move(declaration));
+            }
+        }
+    };
+
     llvm::SmallPtrSet<const CXXMethodDecl *, 32> captured_method_decls;
     std::vector<std::string>                     captured_method_signatures;
+    std::vector<const CXXMethodDecl *>           captured_methods; // parallel to info.methods until those are sorted
     std::vector<std::string>                     unhidden_method_names;
     std::vector<std::string>                     inaccessible_method_names;
     auto                                         capture_method = [&](const CXXMethodDecl *method) {
@@ -1370,6 +1456,30 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
                 report(*result.SourceManager, use_loc, message);
             }
             unhidden_method_names.push_back(method->getNameAsString());
+            const auto spec = resolve_noexcept(*method, sema_, use_loc);
+            const bool is_nameable =
+                method->getAccess() == AS_public && is_publicly_nameable(method->getReturnType()) &&
+                std::ranges::all_of(method->parameters(), [](const ParmVarDecl *param) { return is_publicly_nameable(param->getType()); });
+            if (method->getParent() == definition_record && is_nameable && !spec.failed) {
+                MockMethodInfo final_method;
+                final_method.qualified_name = method->getQualifiedNameAsString();
+                final_method.method_name    = method->getNameAsString();
+                final_method.return_type    = print_return_type(method->getReturnType(), ctx, false);
+                final_method.is_virtual     = true;
+                final_method.is_final       = true;
+                final_method.qualifiers     = capture_method_qualifiers(*method, spec.is_noexcept);
+                for (unsigned i = 0; i < method->getNumParams(); ++i) {
+                    MockParamInfo param;
+                    param.type = print_type(without_top_level_qualifiers(method->getParamDecl(i)->getType(), ctx), ctx);
+                    final_method.parameters.push_back(std::move(param));
+                }
+                final_method.declarations.push_back(MockMethodDeclarationInfo{
+                    .declaring_class = "::" + info.qualified_name,
+                    .return_type     = final_method.return_type,
+                    .is_noexcept     = spec.is_noexcept,
+                });
+                info.final_methods.push_back(std::move(final_method));
+            }
             return;
         }
         if (const std::string reason = unsupported_native_mock_method_reason(*method); !reason.empty()) {
@@ -1407,12 +1517,51 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
         method_info.template_params        = std::move(template_info.params);
         method_info.parameters             = capture_callable_parameters(*method, ctx);
 
+        // Record every declaration that a call to the mocked method can go through.
+        if (method->getParent() == definition_record) {
+            method_info.declarations.push_back(MockMethodDeclarationInfo{
+                .declaring_class = "::" + info.qualified_name,
+                .return_type     = method_info.return_type,
+                .is_protected    = method_info.is_protected,
+                .is_noexcept     = method_spec.is_noexcept,
+            });
+        } else {
+            method_info.declarations.push_back(inherited_declaration(*method, ctx, method_spec.is_noexcept));
+        }
+        capture_overridden(*method, method_info);
+
         const std::string signature = method_signature_key(method_info);
-        if (std::ranges::find(captured_method_signatures, signature) != captured_method_signatures.end()) {
+        const auto        existing  = std::ranges::find(captured_method_signatures, signature);
+        if (existing == captured_method_signatures.end()) {
+            captured_method_signatures.push_back(signature);
+            captured_methods.push_back(method);
+            info.methods.push_back(std::move(method_info));
             return;
         }
-        captured_method_signatures.push_back(signature);
-        info.methods.push_back(std::move(method_info));
+        if (is_template) {
+            return;
+        }
+
+        // Two bases declare the method and the target overrides neither. One
+        // member of the mock overrides both, so it needs the strictest
+        // exception specification and the most derived return type.
+        const auto  index         = static_cast<std::size_t>(existing - captured_method_signatures.begin());
+        auto       &merged        = info.methods[index];
+        const auto *merged_method = captured_methods[index];
+        if (returns_derived_class(method->getReturnType(), merged_method->getReturnType())) {
+            merged.return_type      = method_info.return_type;
+            captured_methods[index] = method;
+        } else if (method_info.return_type != merged.return_type &&
+                   !returns_derived_class(merged_method->getReturnType(), method->getReturnType())) {
+            had_error_ = true;
+            report(sm, use_loc,
+                   fmt::format("gentest::mock<{}>: no method can override both {} and {}, because their return types are unrelated",
+                               info.qualified_name, merged_method->getQualifiedNameAsString(), method->getQualifiedNameAsString()));
+            return;
+        }
+        merged.qualifiers.is_noexcept = merged.qualifiers.is_noexcept || method_spec.is_noexcept;
+        merged.is_protected           = merged.is_protected && method_info.is_protected;
+        std::ranges::move(method_info.declarations, std::back_inserter(merged.declarations));
     };
 
     for (const auto *method : definition_record->methods()) {
@@ -1451,6 +1600,16 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
     }
     if (had_error_) {
         return;
+    }
+
+    // `&Target::name` cannot be formed when the lookup finds two bases.
+    if (sema_ != nullptr) {
+        for (std::size_t i = 0; i < info.methods.size(); ++i) {
+            LookupResult lookup(*sema_, captured_methods[i]->getDeclName(), use_loc, Sema::LookupMemberName);
+            lookup.suppressDiagnostics();
+            sema_->LookupQualifiedName(lookup, const_cast<CXXRecordDecl *>(definition_record));
+            info.methods[i].has_ambiguous_name = lookup.isAmbiguous();
+        }
     }
 
     std::vector<std::string> captured_method_names;

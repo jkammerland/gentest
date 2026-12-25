@@ -54,3 +54,31 @@ _gentest_expect_schema_value(
   "mock.unhidden_method_names.items.type"
   "string"
   "$defs" mock properties unhidden_method_names items type)
+_gentest_expect_schema_value(
+  "method.has_ambiguous_name.type"
+  "boolean"
+  "$defs" method properties has_ambiguous_name type)
+_gentest_expect_schema_value(
+  "method.declarations.items.$ref"
+  "#/$defs/method_declaration"
+  "$defs" method properties declarations items "$ref")
+_gentest_expect_schema_value(
+  "method_declaration.declaring_class.type"
+  "string"
+  "$defs" method_declaration properties declaring_class type)
+_gentest_expect_schema_value(
+  "method_declaration.return_type.type"
+  "string"
+  "$defs" method_declaration properties return_type type)
+_gentest_expect_schema_value(
+  "method_declaration.is_protected.type"
+  "boolean"
+  "$defs" method_declaration properties is_protected type)
+_gentest_expect_schema_value(
+  "method_declaration.is_noexcept.type"
+  "boolean"
+  "$defs" method_declaration properties is_noexcept type)
+_gentest_expect_schema_value(
+  "mock.final_methods.items.$ref"
+  "#/$defs/method"
+  "$defs" mock properties final_methods items "$ref")

@@ -41,4 +41,85 @@ struct InheritedService : InheritedBase {
     virtual int visible(int value) = 0;
 };
 
+struct Circle {};
+struct Square {};
+
+struct Visitor {
+    virtual ~Visitor() = default;
+    virtual int visit(const Circle &) { return 1; }
+    virtual int visit(const Square &) { return 2; }
+    int         run_hook(int value) { return hook(value); }
+
+  protected:
+    virtual int hook(int value) { return value; }
+    virtual int hook(long value) { return static_cast<int>(value) + 1; }
+};
+
+// Overriding one overload hides the other. The mock still intercepts both.
+struct CircleVisitor : Visitor {
+    int visit(const Circle &) override { return 10; }
+
+  protected:
+    int hook(long value) override { return static_cast<int>(value) + 2; }
+};
+
+struct Reader {
+    virtual ~Reader()          = default;
+    virtual int  size()        = 0;
+    virtual void close()       = 0;
+    virtual int  seek(int pos) = 0;
+};
+
+struct Writer {
+    virtual ~Writer()             = default;
+    virtual void close() noexcept = 0;
+    virtual int  seek(long pos)   = 0;
+    virtual int  write(int value) = 0;
+};
+
+// close() overrides both bases with one member. seek() is ambiguous.
+struct ReadWriter : Reader, Writer {};
+
+struct Shape {
+    virtual ~Shape() = default;
+    int sides        = 0;
+};
+struct Polygon : Shape {};
+
+struct ShapeFactory {
+    virtual ~ShapeFactory()              = default;
+    virtual Shape *make(int sides) const = 0;
+};
+struct PolygonFactory {
+    virtual ~PolygonFactory()              = default;
+    virtual Polygon *make(int sides) const = 0;
+};
+struct Factory : ShapeFactory, PolygonFactory {};
+
+struct Logger {
+    virtual ~Logger()                            = default;
+    virtual int            log(const char *text) = 0;
+    virtual int            level() const         = 0;
+    template <class T> int log(const T &value) { return static_cast<int>(value); }
+    template <class T> int level() const { return static_cast<int>(sizeof(T)); }
+};
+
+struct Door {
+    virtual ~Door()     = default;
+    virtual int open()  = 0;
+    virtual int close() = 0;
+    int         knock() { return 7; }
+};
+
+// Overrides open(), declares close() final and inherits a non-virtual method.
+class FrontDoor : public Door {
+    struct Key {};
+
+  public:
+    int                    open() override { return 1; }
+    int                    close() final { return 2; }
+    virtual int            unlock(const Key *) final { return 4; }
+    template <class T> int lock(T) { return 3; }
+};
+
 } // namespace fixture

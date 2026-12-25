@@ -7,4 +7,9 @@ namespace fixture::mocks {
 using StreamMock           = gentest::mock<fixture::IStream>;
 using BothMock             = gentest::mock<fixture::IBoth>;
 using InheritedServiceMock = gentest::mock<fixture::InheritedService>;
+using CircleVisitorMock    = gentest::mock<fixture::CircleVisitor>;
+using ReadWriterMock       = gentest::mock<fixture::ReadWriter>;
+using FactoryMock          = gentest::mock<fixture::Factory>;
+using LoggerMock           = gentest::mock<fixture::Logger>;
+using FrontDoorMock        = gentest::mock<fixture::FrontDoor>;
 } // namespace fixture::mocks

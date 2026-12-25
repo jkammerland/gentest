@@ -466,6 +466,11 @@ int main() {
         cls.methods[0].is_overloaded_operator    = true;
         cls.methods[0].is_conversion_operator    = true;
         cls.methods[0].parameters[0].default_arg = "fixture::kDefault";
+        cls.methods[0].has_ambiguous_name        = true;
+        cls.methods[0].declarations              = {
+            {.declaring_class = "::fixture::ServiceBase", .return_type = "int", .is_protected = true, .is_noexcept = true}};
+        cls.final_methods                = {compute_method()};
+        cls.final_methods[0].method_name = "sealed";
 
         const auto  manifest_path = std::filesystem::temp_directory_path() / "gentest_mock_manifest_roundtrip.json";
         std::string write_error;
@@ -495,7 +500,17 @@ int main() {
                 t.expect(method.is_overloaded_operator, "mock manifest preserves overloaded operators");
                 t.expect(method.is_conversion_operator, "mock manifest preserves conversion operators");
                 t.expect(method.parameters[0].default_arg == "fixture::kDefault", "mock manifest preserves parameter default args");
+                t.expect(method.has_ambiguous_name, "mock manifest preserves ambiguous method names");
+                t.expect(method.declarations.size() == 1, "mock manifest preserves the declarations a method stands for");
+                if (method.declarations.size() == 1) {
+                    const auto &declaration = method.declarations.front();
+                    t.expect(declaration.declaring_class == "::fixture::ServiceBase" && declaration.return_type == "int" &&
+                                 declaration.is_protected && declaration.is_noexcept,
+                             "mock manifest preserves every member of a declaration");
+                }
             }
+            t.expect(round_tripped.final_methods.size() == 1 && round_tripped.final_methods.front().method_name == "sealed",
+                     "mock manifest preserves the final methods of the target");
         }
     }
 
@@ -534,6 +549,64 @@ int main() {
             t.excludes(impl->content, "method_constant_identity<static_cast<",
                        "inherited method identity avoids a base-to-derived template argument");
         }
+    }
+
+    {
+        // The target can hide an inherited method, so name it through the class
+        // that declares it.
+        MockClassInfo cls             = service_mock_without_ref_qualifier();
+        cls.methods[0].qualified_name = "fixture::ServiceBase::compute";
+        cls.methods[0].declarations   = {
+            {.declaring_class = "::fixture::ServiceBase", .return_type = "::std::pair<int, int>", .is_noexcept = false},
+            {.declaring_class = "::fixture::ServiceRoot", .return_type = "::std::pair<int, int>", .is_protected = true}};
+        const MockRenderResult result = gentest::codegen::render::render_mocks(mock_options(), {cls});
+        t.expect(result.error.empty(), "native backend renders a method with a declaring class");
+        const MockGeneratedFile *registry = find_file(result, "public_mocks_registry.hpp");
+        const MockGeneratedFile *impl     = find_file(result, "public_mocks_inline.hpp");
+        t.expect(registry != nullptr && impl != nullptr, "native backend emits files for a method with a declaring class");
+        if (registry != nullptr && impl != nullptr) {
+            t.contains(impl->content,
+                       "method_constant_identity<static_cast<::std::pair<int, int> (::fixture::ServiceBase::*)(::std::vector<int>) "
+                       "const>(&::fixture::ServiceBase::compute)>()",
+                       "inherited method is selected in its declaring class with its own exception specification");
+            t.excludes(impl->content, "&::fixture::Service::compute", "inherited method is not looked up in the target");
+            t.contains(registry->content, "struct GentestInherited_0_1 : ::fixture::ServiceRoot {",
+                       "protected base declaration is selected in a class derived from its own class");
+        }
+    }
+
+    {
+        // Only a target with member templates accepts a pointer that no
+        // method matches, and never one to a final method.
+        MockClassInfo          cls    = service_mock_without_ref_qualifier();
+        const MockRenderResult strict = gentest::codegen::render::render_mocks(mock_options(), {cls});
+        const auto             has    = [&](const MockRenderResult &result, std::string_view text) {
+            const MockGeneratedFile *file = find_file(result, "public_mocks_registry.hpp");
+            return file != nullptr && file->content.find(text) != std::string::npos;
+        };
+        t.expect(has(strict, "reject_method<Method>()") && has(strict, "reject_method_pointer(\"::fixture::Service\")"),
+                 "a method that is not intercepted is rejected");
+        t.expect(!has(strict, "is_member_of<"), "a target without member templates accepts only its own methods");
+
+        MockMethodInfo sealed;
+        sealed.qualified_name = "fixture::Service::sealed";
+        sealed.method_name    = "sealed";
+        sealed.return_type    = "int";
+        sealed.declarations   = {{.declaring_class = "::fixture::Service", .return_type = "int"}};
+        cls.final_methods     = {sealed};
+        MockMethodInfo generic;
+        generic.qualified_name  = "fixture::Service::generic";
+        generic.method_name     = "generic";
+        generic.return_type     = "void";
+        generic.template_prefix = "template <class T>";
+        generic.template_params = {{.kind = gentest::codegen::TemplateParamKind::Type, .name = "T", .usage_spelling = "T"}};
+        generic.parameters      = {MockParamInfo{.type = "T", .name = "value"}};
+        cls.methods.push_back(generic);
+        const MockRenderResult lenient = gentest::codegen::render::render_mocks(mock_options(), {cls});
+        t.expect(has(lenient, "is_member_of<decltype(Method), ::fixture::Service>") &&
+                     has(lenient, "!::gentest::detail::mocking::same_method<Method, static_cast<int (::fixture::Service::*)()>("
+                                  "&::fixture::Service::sealed)>()"),
+                 "a target with member templates accepts its instantiations but not its final methods");
     }
 
     {

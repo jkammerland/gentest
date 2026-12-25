@@ -630,6 +630,24 @@ elseif(TEST_CASE STREQUAL "native_final_pure_method_rejected")
 
     add_executable(explicit_validation_native_unsupported_consumer native_unsupported_consumer.cpp)
     target_link_libraries(explicit_validation_native_unsupported_consumer PRIVATE explicit_validation_native_final_pure)
+elseif(TEST_CASE STREQUAL "native_unrelated_return_types_rejected")
+    gentest_add_mocks(explicit_validation_native_unrelated_return_types
+        DEFS
+            ${CMAKE_CURRENT_SOURCE_DIR}/native_unrelated_return_types_defs.hpp
+        OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated"
+        HEADER_NAME public/native_unsupported.hpp)
+
+    add_executable(explicit_validation_native_unsupported_consumer native_unsupported_consumer.cpp)
+    target_link_libraries(explicit_validation_native_unsupported_consumer PRIVATE explicit_validation_native_unrelated_return_types)
+elseif(TEST_CASE STREQUAL "native_unintercepted_method_rejected")
+    gentest_add_mocks(explicit_validation_native_unintercepted_method
+        DEFS
+            ${CMAKE_CURRENT_SOURCE_DIR}/native_unintercepted_method_defs.hpp
+        OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated"
+        HEADER_NAME public/native_unsupported.hpp)
+
+    add_library(explicit_validation_native_unintercepted_method_consumer OBJECT native_unintercepted_method_consumer.cpp)
+    target_link_libraries(explicit_validation_native_unintercepted_method_consumer PRIVATE explicit_validation_native_unintercepted_method)
 elseif(TEST_CASE STREQUAL "native_const_record_ctor_rejected")
     gentest_add_mocks(explicit_validation_native_const_record_ctor
         DEFS

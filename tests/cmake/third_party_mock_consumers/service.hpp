@@ -47,9 +47,16 @@ struct WorkflowBase {
     virtual ~WorkflowBase()                              = default;
     virtual int                      inherited(int seed) = 0;
     virtual DeepAlias<aliases::Text> label() const       = 0;
+    virtual int                      cancel(const int)   = 0;
 };
 
-struct InheritedWorkflow : WorkflowBase {
+struct Cancellable {
+    virtual ~Cancellable()                 = default;
+    virtual int cancel(const int) noexcept = 0;
+};
+
+// One member of the mock overrides cancel() in both bases.
+struct InheritedWorkflow : WorkflowBase, Cancellable {
     virtual ~InheritedWorkflow()                         = default;
     virtual int finish(DeepAlias<aliases::IntPair> pair) = 0;
 };

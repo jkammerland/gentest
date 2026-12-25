@@ -215,6 +215,19 @@ json::Object qualifiers_object(const MockMethodQualifiers &qualifiers) {
     };
 }
 
+json::Array method_declaration_array(const std::vector<MockMethodDeclarationInfo> &declarations) {
+    json::Array out;
+    for (const auto &declaration : declarations) {
+        out.push_back(json::Object{
+            {.K = "declaring_class", .V = declaration.declaring_class},
+            {.K = "return_type", .V = declaration.return_type},
+            {.K = "is_protected", .V = declaration.is_protected},
+            {.K = "is_noexcept", .V = declaration.is_noexcept},
+        });
+    }
+    return out;
+}
+
 json::Object method_object(const MockMethodInfo &method) {
     return json::Object{
         {.K = "qualified_name", .V = method.qualified_name},
@@ -231,7 +244,9 @@ json::Object method_object(const MockMethodInfo &method) {
         {.K = "is_variadic", .V = method.is_variadic},
         {.K = "is_overloaded_operator", .V = method.is_overloaded_operator},
         {.K = "is_conversion_operator", .V = method.is_conversion_operator},
+        {.K = "has_ambiguous_name", .V = method.has_ambiguous_name},
         {.K = "qualifiers", .V = qualifiers_object(method.qualifiers)},
+        {.K = "declarations", .V = method_declaration_array(method.declarations)},
     };
 }
 
@@ -278,6 +293,7 @@ json::Object mock_object(const MockClassInfo &mock) {
         {.K = "unhidden_method_names", .V = string_array(mock.unhidden_method_names)},
         {.K = "constructors", .V = ctor_array(mock.constructors)},
         {.K = "methods", .V = method_array(mock.methods)},
+        {.K = "final_methods", .V = method_array(mock.final_methods)},
     };
     if (mock.attachment_insertion_offset.has_value()) {
         out["attachment_insertion_offset"] = static_cast<std::int64_t>(*mock.attachment_insertion_offset);
@@ -453,6 +469,31 @@ bool parse_qualifiers(const json::Object &obj, MockMethodQualifiers &out, std::s
     return true;
 }
 
+bool parse_method_declarations(const json::Object &obj, std::vector<MockMethodDeclarationInfo> &out, std::string &error) {
+    const auto *array = obj.getArray("declarations");
+    if (array == nullptr) {
+        return true;
+    }
+    out.clear();
+    out.reserve(array->size());
+    for (const auto &entry : *array) {
+        const auto *declaration_obj = entry.getAsObject();
+        if (declaration_obj == nullptr) {
+            error = "invalid object entry in 'declarations'";
+            return false;
+        }
+        MockMethodDeclarationInfo declaration;
+        if (!require_string(*declaration_obj, "declaring_class", declaration.declaring_class, error) ||
+            !require_string(*declaration_obj, "return_type", declaration.return_type, error) ||
+            !optional_bool(*declaration_obj, "is_protected", declaration.is_protected, error) ||
+            !optional_bool(*declaration_obj, "is_noexcept", declaration.is_noexcept, error)) {
+            return false;
+        }
+        out.push_back(std::move(declaration));
+    }
+    return true;
+}
+
 bool parse_method(const json::Object &obj, MockMethodInfo &out, std::string &error) {
     if (!require_string(obj, "qualified_name", out.qualified_name, error) || !require_string(obj, "method_name", out.method_name, error) ||
         !require_string(obj, "return_type", out.return_type, error) || !parse_params(obj, "parameters", out.parameters, error) ||
@@ -462,7 +503,9 @@ bool parse_method(const json::Object &obj, MockMethodInfo &out, std::string &err
         !optional_bool(obj, "is_virtual", out.is_virtual, error) || !optional_bool(obj, "is_pure_virtual", out.is_pure_virtual, error) ||
         !optional_bool(obj, "is_final", out.is_final, error) || !optional_bool(obj, "is_variadic", out.is_variadic, error) ||
         !optional_bool(obj, "is_overloaded_operator", out.is_overloaded_operator, error) ||
-        !optional_bool(obj, "is_conversion_operator", out.is_conversion_operator, error)) {
+        !optional_bool(obj, "is_conversion_operator", out.is_conversion_operator, error) ||
+        !optional_bool(obj, "has_ambiguous_name", out.has_ambiguous_name, error) ||
+        !parse_method_declarations(obj, out.declarations, error)) {
         return false;
     }
     const auto *qualifiers = obj.getObject("qualifiers");
@@ -473,8 +516,8 @@ bool parse_method(const json::Object &obj, MockMethodInfo &out, std::string &err
     return parse_qualifiers(*qualifiers, out.qualifiers, error);
 }
 
-bool parse_methods(const json::Object &obj, std::vector<MockMethodInfo> &out, std::string &error) {
-    const auto *array = obj.getArray("methods");
+bool parse_methods(const json::Object &obj, llvm::StringRef key, std::vector<MockMethodInfo> &out, std::string &error) {
+    const auto *array = obj.getArray(key);
     if (array == nullptr) {
         return true;
     }
@@ -483,7 +526,7 @@ bool parse_methods(const json::Object &obj, std::vector<MockMethodInfo> &out, st
     for (const auto &entry : *array) {
         const auto *method_obj = entry.getAsObject();
         if (method_obj == nullptr) {
-            error = "invalid object entry in 'methods'";
+            error = "invalid object entry in '" + key.str() + "'";
             return false;
         }
         MockMethodInfo method;
@@ -545,7 +588,7 @@ bool parse_mock(const json::Object &obj, MockClassInfo &out, std::string &error)
         !optional_bool(obj, "has_accessible_default_ctor", out.has_accessible_default_ctor, error) ||
         !optional_bool(obj, "has_virtual_destructor", out.has_virtual_destructor, error) ||
         !string_vector(obj, "unhidden_method_names", out.unhidden_method_names, error) || !parse_ctors(obj, out.constructors, error) ||
-        !parse_methods(obj, out.methods, error)) {
+        !parse_methods(obj, "methods", out.methods, error) || !parse_methods(obj, "final_methods", out.final_methods, error)) {
         if (error.empty()) {
             error = "invalid mock definition_kind '" + definition_kind + "'";
         }

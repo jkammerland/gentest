@@ -71,6 +71,12 @@ int main() {
         if (workflow->label() != "inherited") {
             return 1;
         }
+
+        REQUIRE_CALL(mock, cancel(89)).TIMES(2).RETURN(1);
+        if (static_cast<fixture::third_party::WorkflowBase *>(workflow)->cancel(89) != 1 ||
+            static_cast<fixture::third_party::Cancellable *>(workflow)->cancel(89) != 1) {
+            return 1;
+        }
     }
 
     return 0;
