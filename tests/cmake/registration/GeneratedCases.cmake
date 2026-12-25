@@ -137,11 +137,11 @@ _gentest_add_codegen_regression(gentest_cgr_mock_strict_warnings mock_strict_war
     MOCK_HEADER mock_strict_warnings_mocks.hpp
     SOURCES cases.cpp cases.hpp)
 target_compile_options(gentest_cgr_mock_strict_warnings PRIVATE
-    $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Werror=deprecated-declarations>)
+    $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Werror=deprecated-declarations$<SEMICOLON>-Werror=non-virtual-dtor>)
 gentest_add_check_counts(
     NAME gentest_codegen_mock_strict_warnings_runs
     PROG gentest_cgr_mock_strict_warnings
-    PASS 2 FAIL 0 SKIP 0)
+    PASS 3 FAIL 0 SKIP 0)
 
 _gentest_add_codegen_regression(gentest_cgr_mock_generated_shapes mock_generated_shapes
     TESTS

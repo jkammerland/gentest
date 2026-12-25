@@ -9,13 +9,16 @@ namespace gentest::codegen::tpl::mocks {
 //
 // A mock names every method that it intercepts. The compiler would report the
 // deprecated ones here, although only the code under test or the test uses them.
+// The helper structs that reach a protected method are never created, so they
+// need no virtual destructor.
 inline constexpr std::string_view lint_off = R"CPP(// NOLINTBEGIN
 #if defined(__clang__) || defined(__GNUC__)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#pragma GCC diagnostic ignored "-Wnon-virtual-dtor"
 #elif defined(_MSC_VER)
 #pragma warning(push)
-#pragma warning(disable : 4996)
+#pragma warning(disable : 4996 4265)
 #endif
 )CPP";
 inline constexpr std::string_view lint_on  = R"CPP(#if defined(__clang__) || defined(__GNUC__)

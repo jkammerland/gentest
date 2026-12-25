@@ -33,4 +33,14 @@ void unavailable_methods() {
     gentest::expect_eq(mock_disk.copy(1), 41, "member template next to an unavailable final method");
 }
 
+void non_virtual_destructor() {
+    gentest::mock<Subscription> mock_subscription;
+    EXPECT_CALL(mock_subscription, notify).times(1);
+    EXPECT_CALL(mock_subscription, filter).times(1).returns(50);
+    Subscription &subscription = mock_subscription;
+    subscription.notify(1);
+    subscription.Subscription::notify(2);
+    gentest::expect_eq(subscription.last, 50, "protected method of a class without a virtual destructor");
+}
+
 } // namespace fixture

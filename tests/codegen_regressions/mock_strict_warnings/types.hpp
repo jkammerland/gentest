@@ -61,6 +61,20 @@ struct Disk : Volume {
 
 #undef FIXTURE_UNAVAILABLE
 
+// Only a derived class destroys an Observer, so its destructor is not virtual.
+struct Observer {
+    virtual void notify(int value) = 0;
+
+  protected:
+    ~Observer() = default;
+    virtual int filter(int value) { return value; }
+};
+struct Subscription : Observer {
+    virtual ~Subscription() = default;
+    void notify(int value) override { last = filter(value); }
+    int  last = 0;
+};
+
 } // namespace fixture
 
 // Clang and GCC get the same setting on the command line. Here it leaves out
