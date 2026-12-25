@@ -78,7 +78,10 @@ inline void finalize_call_phase_failure(const std::shared_ptr<gentest::detail::T
     std::scoped_lock lk(ctxinfo->mtx);
     if (!ctxinfo->failures.empty()) {
         gentest::detail::record_bench_error(ctxinfo->failures.front());
-        append_other_failures(*ctxinfo, gentest::detail::pending_bench_error_storage().value(), failure);
+        // An exception that ended the call was recorded first and stays the reported error.
+        if (const auto &reported = gentest::detail::pending_bench_error_storage()) {
+            append_other_failures(*ctxinfo, *reported, failure);
+        }
     } else if (ctxinfo->runtime_skip_requested.load(std::memory_order_relaxed)) {
         gentest::detail::record_bench_error(ctxinfo->runtime_skip_reason.empty() ? std::string(default_skip_reason)
                                                                                  : ctxinfo->runtime_skip_reason);

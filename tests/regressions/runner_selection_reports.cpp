@@ -187,7 +187,8 @@ void slow_first_call(void *) {
 
 // One-time work in the first call must not end calibration at one call per epoch.
 int check_calibration_slow_first_call() {
-    using Counts         = std::vector<std::size_t>;
+    using Counts = std::vector<std::size_t>;
+    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
     const auto calibrate = [](FakeEpochs &epochs, double min_epoch_time_s, std::size_t warmup_epochs) {
         gentest::runner::BenchConfig config;
         config.min_epoch_time_s = min_epoch_time_s;

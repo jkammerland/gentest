@@ -168,14 +168,14 @@ void jitter_deferred(DeferredMismatch &fixture, bool skip_after);
 
 // Records two failures in each phase that `phases` names, and one message per phase.
 struct SeveralFailures : gentest::FixtureTearDown {
-    int  phases = 0;
-    void tearDown() override;
+    unsigned phases = 0;
+    void     tearDown() override;
 };
 
 [[using gentest: bench("bench_several"), bench_once, parameters(phases, 0, 1, 2, 3)]]
-void bench_several(SeveralFailures &fixture, int phases);
+void bench_several(SeveralFailures &fixture, unsigned phases);
 [[using gentest: jitter("jitter_several"), parameters(phases, 0, 1, 2, 3)]]
-void jitter_several(SeveralFailures &fixture, int phases);
+void jitter_several(SeveralFailures &fixture, unsigned phases);
 
 // Setup expects a failure, and `phase` decides where the case fails: nowhere (0), in the call (1) or in teardown (2).
 struct ExpectedFailure : gentest::FixtureSetup, gentest::FixtureTearDown {

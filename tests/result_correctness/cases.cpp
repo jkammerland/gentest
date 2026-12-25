@@ -213,10 +213,10 @@ void bench_deferred(DeferredMismatch &fixture, bool skip_after) { fixture.mismat
 void jitter_deferred(DeferredMismatch &fixture, bool skip_after) { fixture.mismatchOnFourthCall(skip_after); }
 
 namespace {
-void run_several(SeveralFailures &fixture, int phases) {
+void run_several(SeveralFailures &fixture, unsigned phases) {
     fixture.phases = phases;
     gentest::log("call message");
-    if ((phases & 1) != 0) {
+    if ((phases & 1U) != 0) {
         // The failed check ends the timed call, and the mock then reports its unmet expectation.
         gentest::mock<mocking::Calculator> calculator;
         gentest::expect(calculator, &mocking::Calculator::reset).times(1);
@@ -227,14 +227,14 @@ void run_several(SeveralFailures &fixture, int phases) {
 
 void SeveralFailures::tearDown() {
     gentest::log("teardown message");
-    if ((phases & 2) != 0) {
+    if ((phases & 2U) != 0) {
         gentest::expect(false, "first teardown failure");
         gentest::expect(false, "second teardown failure");
     }
 }
 
-void bench_several(SeveralFailures &fixture, int phases) { run_several(fixture, phases); }
-void jitter_several(SeveralFailures &fixture, int phases) { run_several(fixture, phases); }
+void bench_several(SeveralFailures &fixture, unsigned phases) { run_several(fixture, phases); }
+void jitter_several(SeveralFailures &fixture, unsigned phases) { run_several(fixture, phases); }
 
 namespace {
 void run_expected_failure(ExpectedFailure &fixture, int phase) {

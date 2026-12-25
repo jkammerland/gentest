@@ -47,8 +47,8 @@ std::string escape_markdown_cell(std::string_view value) {
 }
 
 std::string escape_csv_cell(std::string_view text) {
-    const std::string value = repair_utf8(text);
-    const bool        quote =
+    std::string value = repair_utf8(text);
+    const bool  quote =
         value.find_first_of(",\"\n\r") != std::string::npos || (!value.empty() && (value.front() == ' ' || value.back() == ' '));
     if (!quote) {
         return value;
