@@ -875,7 +875,17 @@ template <typename T> class [[nodiscard]] awaitable final : public detail::Async
 
         [[nodiscard]] constexpr auto initial_suspend() const noexcept -> std::suspend_always { return {}; }
         [[nodiscard]] constexpr auto final_suspend() const noexcept -> detail::final_resume_awaiter { return {}; }
-        void                         unhandled_exception() noexcept { exception = std::current_exception(); }
+
+        // MSVC calls this without exceptions too. The exception must then leave the
+        // coroutine, as with other compilers: storing it would complete the frame
+        // without destroying its locals.
+        void unhandled_exception() {
+            auto error = std::current_exception();
+            if (!frame->catches_exceptions()) {
+                std::rethrow_exception(std::move(error));
+            }
+            exception = std::move(error);
+        }
     };
 
     awaitable() = default;
