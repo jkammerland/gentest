@@ -1589,9 +1589,9 @@ gentest::awaitable<void> live_direct_async_waits() { co_await live_direct_done.w
 namespace async {
 
 void live_direct_sync_prints() {
-    std::puts("direct line 1");
-    std::puts("direct line 2");
-    std::fflush(stdout);
+    (void)std::puts("direct line 1");
+    (void)std::puts("direct line 2");
+    (void)std::fflush(stdout);
     live_direct_done.set("sync case printed");
 }
 
