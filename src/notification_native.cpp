@@ -59,7 +59,9 @@ int transfer(Handle value, std::span<std::byte> bytes, bool send) noexcept {
     if (send ? WriteFile(value, bytes.data(), length, &count, nullptr) : ReadFile(value, bytes.data(), length, &count, nullptr))
         return static_cast<int>(count);
     switch (GetLastError()) {
-    case ERROR_NO_DATA: return 0;
+    // The same code means an empty pipe when reading and a closed peer when
+    // writing. A full pipe accepts a short write instead of failing.
+    case ERROR_NO_DATA: return send ? disconnected : 0;
     case ERROR_BROKEN_PIPE:
     case ERROR_PIPE_NOT_CONNECTED: return disconnected;
     default: return ioError;
