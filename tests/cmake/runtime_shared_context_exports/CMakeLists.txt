@@ -20,10 +20,17 @@ target_link_libraries(runtime_shared_context_consumer PRIVATE gentest)
 target_compile_features(runtime_shared_context_consumer PRIVATE cxx_std_20)
 
 # Hidden symbols give the library and the executable separate fixture callbacks.
-# The library has no type information, which fixtures must not need.
+# The library has no type information, which fixtures must not need. Microsoft's
+# standard library has no std::any with -fno-rtti, only with the form of /GR-.
 add_library(gentest_library_cases SHARED library_cases.cpp)
 target_compile_definitions(gentest_library_cases PRIVATE LIBRARY_CASES_BUILD)
-target_compile_options(gentest_library_cases PRIVATE $<IF:$<BOOL:${MSVC}>,/GR-,-fno-rtti>)
+if(MSVC)
+    target_compile_options(gentest_library_cases PRIVATE /GR-)
+elseif(CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC")
+    target_compile_options(gentest_library_cases PRIVATE -fno-rtti-data)
+else()
+    target_compile_options(gentest_library_cases PRIVATE -fno-rtti)
+endif()
 target_link_libraries(gentest_library_cases PRIVATE gentest)
 
 add_executable(runtime_shared_fixture_consumer

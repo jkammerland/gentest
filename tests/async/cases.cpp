@@ -1630,10 +1630,10 @@ struct RecordForeignRelease {
     ~RecordForeignRelease() { foreign_rethrow_events.emplace_back(name); }
 };
 
-static test_support::ForeignTask finished_foreign_task() { co_return; }
-
+// It does not suspend before it throws. On Windows, optimized Clang builds destroy
+// the locals of a coroutine twice if it did.
 static test_support::ForeignTask failing_foreign_task() {
-    co_await finished_foreign_task();
+    co_await std::suspend_never{};
     throw std::runtime_error("failure in a foreign coroutine");
 }
 
