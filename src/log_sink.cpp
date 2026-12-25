@@ -126,6 +126,8 @@ auto remove_sink(std::size_t id) noexcept -> bool {
 
 namespace detail {
 
+void prepareLogSinks() { (void)registry(); }
+
 void write_default_stdout_log(std::string_view message) noexcept {
     auto &state = default_stdout_writer_state();
     if (state.writer) {

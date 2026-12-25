@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cerrno>
 #include <cstdlib>
 #include <exception>
@@ -227,7 +228,7 @@ struct CaptureState {
     std::recursive_mutex scopes;
     std::mutex           console;
     int                  original_stdout = -1;
-    int                  original_stderr = -1;
+    std::atomic<int>     original_stderr = -1; // An exit handler can read it without the lock.
 };
 
 auto captureState() -> CaptureState & {
@@ -346,16 +347,22 @@ auto frameworkStdout() -> std::ostream & {
     return output;
 }
 
-void writeFrameworkStderrLine(std::string_view message) {
-    auto                 &state = captureState();
-    const std::lock_guard lock(state.console);
-    if (state.original_stderr < 0) {
+// The caller holds the console lock, except in an exiting process that cannot get it.
+static void writeStderrLine(const CaptureState &state, std::string_view message) {
+    const int fd = state.original_stderr;
+    if (fd < 0) {
         fmt::print(stderr, "{}\n", message);
         return;
     }
 
     const auto line = fmt::format("{}\n", message);
-    (void)writeConsoleBytes(state.original_stderr, line.data(), static_cast<std::streamsize>(line.size()));
+    (void)writeConsoleBytes(fd, line.data(), static_cast<std::streamsize>(line.size()));
+}
+
+void writeFrameworkStderrLine(std::string_view message) {
+    auto                 &state = captureState();
+    const std::lock_guard lock(state.console);
+    writeStderrLine(state, message);
 }
 
 auto frameworkTerminalSize() -> std::pair<std::size_t, std::size_t> {
@@ -377,13 +384,22 @@ auto frameworkTerminalSize() -> std::pair<std::size_t, std::size_t> {
 #endif
 }
 
-void prepareFrameworkOutput() { (void)captureState(); }
+void prepareFrameworkOutput() {
+    (void)captureState();
+    (void)frameworkStdout();
+    prepareLogSinks();
+}
 
 [[noreturn]] void failProcessExit(std::string_view message) noexcept {
     // Ending the process below skips the flush that a normal exit does.
     (void)flushOutput();
+
+    // Never wait for this lock. This thread holds it if a signal handler interrupted a log call and exits, and another
+    // thread can hold it in a blocked write.
+    auto                  &state = captureState();
+    const std::unique_lock lock(state.console, std::try_to_lock);
     try {
-        writeFrameworkStderrLine(message);
+        writeStderrLine(state, message);
     } catch (...) { (void)std::fputs("gentest: fatal: the process exited during the test run.\n", stderr); }
     (void)std::fflush(stderr);
 

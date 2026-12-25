@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <iostream>
 #include <latch>
 #include <memory>
 #include <semaphore>
@@ -16,6 +17,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #if !defined(_WIN32)
@@ -405,6 +407,36 @@ auto shared_failures_probe(std::vector<const char *> args) -> int {
     return gentest::run_cases(cases, args);
 }
 
+// Exits in the middle of a log write, while the runner holds its console lock. A signal handler can do the same.
+class ExitingBuffer final : public std::stringbuf {
+    auto sync() -> int override {
+        if (!std::exchange(exited_, true)) {
+            exit_successfully(nullptr);
+        }
+        return 0;
+    }
+
+    bool exited_ = false;
+};
+
+void exit_during_log_write(void *) {
+    ExitingBuffer buffer;
+    auto         *previous = std::cout.rdbuf(&buffer);
+    gentest::log("interrupted message");
+    (void)std::cout.rdbuf(previous);
+}
+
+// The runner must not destroy the sinks of an unfinished run, because other threads can still log.
+struct NoisySink final : gentest::LogSink {
+    ~NoisySink() override { (void)std::fputs("log sink destroyed\n", stderr); }
+    void write(std::string_view) noexcept override {}
+};
+
+void exit_with_log_sink(void *) {
+    (void)gentest::add_log_sink(std::make_shared<NoisySink>());
+    exit_successfully(nullptr);
+}
+
 // The exit handler of a run must report an exit by code under test, and only that.
 auto exit_probe(const char *binary, std::string_view scenario) -> int {
     const char *args[]{binary, "--no-color"};
@@ -427,6 +459,12 @@ auto exit_probe(const char *binary, std::string_view scenario) -> int {
     }
     if (scenario == "bench") {
         cases[1].is_benchmark = true;
+    }
+    if (scenario == "log-sink") {
+        cases[1].fn = &exit_with_log_sink;
+    }
+    if (scenario == "log-write") {
+        cases[1].fn = &exit_during_log_write;
     }
 #if !defined(_WIN32)
     if (scenario == "forked-child") {

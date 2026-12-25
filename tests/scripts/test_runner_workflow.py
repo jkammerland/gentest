@@ -123,6 +123,12 @@ def check_process_exit(binary):
         assert "[ FAIL ] exit/a_fails" in result.stderr and "buffered output" in result.stdout, (scenario, result)
         assert ("exit/c_later" in result.stdout) == (scenario == "bench") and "Summary:" not in result.stdout, (scenario, result)
 
+    # An exit during a log write must not wait for the lock that the write holds.
+    for scenario in ("log-sink", "log-write"):
+        result = run(binary, "--probe=exit", scenario, expected=1)
+        assert "gentest: fatal: the process called std::exit() in exit/b_exits.\n" in result.stderr, (scenario, result)
+        assert "buffered output" in result.stdout and "log sink destroyed" not in result.stderr, (scenario, result)
+
     # A finished run leaves later exits alone.
     after = run(binary, "--probe=exit", "after-run", expected=5)
     assert "fatal" not in after.stderr, after
