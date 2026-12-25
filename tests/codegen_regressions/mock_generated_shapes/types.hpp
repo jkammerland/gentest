@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstddef>
+#include <memory>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -65,6 +66,24 @@ struct Slots {
     // parses Windows sources with the same _MSC_VER-defining command line.
     template <class T> void call(void (*callback)(T) noexcept(detail::kNoThrowCall<T>), T value) { callback(value); }
 #endif
+};
+
+// Top-level qualifiers on by-value parameters, which are not part of the
+// function type.
+struct Ledger {
+    using Count = const int;
+
+    Ledger(const std::string account, Count opening) : account(account), balance(opening) {}
+    virtual ~Ledger()                                                                      = default;
+    virtual int post(const int amount, const std::string note, char *const buffer)         = 0;
+    virtual int adopt(const std::unique_ptr<int> entry, void (*const done)(int), Count id) = 0;
+
+    int                         plain(const int amount) { return amount; }
+    template <class T> int      record(const T value, T *const out) { return static_cast<int>(value) + (out != nullptr ? 1 : 0); }
+    template <class... Ts> void record_all(const Ts... values) { ((void)values, ...); }
+
+    std::string account;
+    int         balance = 0;
 };
 
 } // namespace fixture

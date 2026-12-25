@@ -5,6 +5,7 @@
 #include "public/mock_generated_shapes_mocks.hpp"
 
 #include <array>
+#include <memory>
 #include <string>
 
 namespace fixture {
@@ -79,6 +80,35 @@ void qualified_expressions() {
 #if !defined(_MSC_VER)
     mock_slots.call<int>([](int) noexcept {}, 100);
     gentest::expect_eq(sum, 116, "dependent noexcept-specifiers resolve inside namespace gentest");
+#endif
+}
+
+void top_level_parameter_qualifiers() {
+    gentest::mock<Ledger> mock_ledger("cash", 5);
+    gentest::expect_eq(mock_ledger.account, "cash", "const constructor argument");
+    gentest::expect_eq(mock_ledger.balance, 5, "constructor argument whose alias is const");
+
+    char buffer = 'a';
+    EXPECT_CALL(mock_ledger, post).times(1).with(3, "rent", &buffer).returns(4);
+    EXPECT_CALL(mock_ledger, adopt).times(1).invokes([](std::unique_ptr<int> entry, void (*)(int), int id) { return *entry + id; });
+    EXPECT_CALL(mock_ledger, plain).times(1).with(6).returns(7);
+    EXPECT_CALL(mock_ledger, record<int>).times(1).with(8, nullptr).returns(9);
+
+    Ledger &ledger = mock_ledger;
+    gentest::expect_eq(ledger.post(3, "rent", &buffer), 4, "virtual method");
+    gentest::expect_eq(ledger.adopt(std::make_unique<int>(40), nullptr, 2), 42, "const move-only argument is handed to the action");
+    gentest::expect_eq(mock_ledger.plain(6), 7, "non-virtual method");
+    gentest::expect_eq(mock_ledger.record<int>(8, nullptr), 9, "member template");
+
+#if defined(__clang__)
+    // GCC rejects the address of a member template with a const parameter pack.
+    gentest::mock<Ledger> mock_pack("cash", 5);
+    int                   count = 0;
+    gentest::expect<&Ledger::record_all<int, long>>(mock_pack, "::fixture::Ledger::record_all<int, long>")
+        .times(1)
+        .invokes([&](int first, long second) { count = first + static_cast<int>(second); });
+    mock_pack.record_all(1, 2L);
+    gentest::expect_eq(count, 3, "const parameter pack");
 #endif
 }
 

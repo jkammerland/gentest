@@ -536,12 +536,24 @@ void apply_default_argument_replacements(std::string &text, std::vector<DefaultA
     return llvm::StringRef(text).trim().str();
 }
 
+// Top-level qualifiers (`const int`, `int *__restrict`) are not part of the
+// function type. The mock drops them, because dispatch moves by-value arguments
+// into an expectation that is typed on the function's own parameter types.
+[[nodiscard]] QualType without_top_level_qualifiers(QualType type, const ASTContext &ctx) {
+    if (const auto *expansion = type->getAs<PackExpansionType>()) {
+        const QualType pattern = expansion->getPattern().getUnqualifiedType();
+        return const_cast<ASTContext &>(ctx).getPackExpansionType(pattern, expansion->getNumExpansions());
+    }
+    return type.getUnqualifiedType();
+}
+
 [[nodiscard]] MockParamInfo build_param_info(const ParmVarDecl &param, const ASTContext &ctx, bool is_template, unsigned index) {
-    MockParamInfo info;
-    const auto    spelling = is_template ? MockTypeSpelling::AsWritten : MockTypeSpelling::Canonical;
-    info.type              = print_mock_type(param.getType(), ctx, spelling);
-    info.pass_style        = classify_param_pass_style(param);
-    info.default_arg       = print_default_argument(param, ctx);
+    MockParamInfo  info;
+    const auto     spelling = is_template ? MockTypeSpelling::AsWritten : MockTypeSpelling::Canonical;
+    const QualType type     = without_top_level_qualifiers(param.getType(), ctx);
+    info.type               = print_mock_type(type, ctx, spelling);
+    info.pass_style         = classify_param_pass_style(param);
+    info.default_arg        = print_default_argument(param, ctx);
     if (!param.getNameAsString().empty()) {
         info.name = param.getNameAsString();
     } else {
@@ -549,7 +561,7 @@ void apply_default_argument_replacements(std::string &text, std::vector<DefaultA
     }
     // The name belongs inside the declarator for pointers and references to
     // functions or arrays: `void (*cb)(int)`, `const int (&values)[3]`.
-    info.declaration = print_mock_type(param.getType(), ctx, spelling, info.name);
+    info.declaration = print_mock_type(type, ctx, spelling, info.name);
     return info;
 }
 

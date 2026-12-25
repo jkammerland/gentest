@@ -16,4 +16,7 @@ void operator_templates();
 [[using gentest: test("mock_generated_shapes/qualified_expressions")]]
 void qualified_expressions();
 
+[[using gentest: test("mock_generated_shapes/top_level_parameter_qualifiers")]]
+void top_level_parameter_qualifiers();
+
 } // namespace fixture
