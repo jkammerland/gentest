@@ -1582,6 +1582,23 @@ gentest::awaitable<void> waiter_lifetime_process_exit_unresumable() {
 
 namespace async {
 
+gentest::awaitable<void> live_direct_async_waits() { co_await live_direct_done.wait("sync case printed"); }
+
+} // namespace async
+
+namespace async {
+
+void live_direct_sync_prints() {
+    std::puts("direct line 1");
+    std::puts("direct line 2");
+    std::fflush(stdout);
+    live_direct_done.set("sync case printed");
+}
+
+} // namespace async
+
+namespace async {
+
 gentest::awaitable<void> blocked_never_with_late_worker() {
     const auto    context = gentest::get_current_context();
     JoiningThread worker(std::thread([context] {

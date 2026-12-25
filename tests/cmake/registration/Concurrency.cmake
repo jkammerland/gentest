@@ -472,6 +472,13 @@ gentest_add_cmake_script_test(
     DEFINES "EXPECT_TEARDOWN_LOG=unresumable teardown log")
 
 gentest_add_cmake_script_test(
+    NAME async_live_keeps_sync_output
+    PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
+    SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckAsyncLiveTerminal.cmake"
+    ARGS --filter=async/live_direct/* --kind=test --no-color
+    DEFINES "EXPECT_SYNC_OUTPUT=1")
+
+gentest_add_cmake_script_test(
     NAME async_live_slow_terminal_rendering
     PROG $<TARGET_FILE:${PROJECT_NAME}_async_live_slow_tests>
     SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckAsyncLiveTerminal.cmake"
@@ -593,7 +600,7 @@ gentest_add_check_counts(
     NAME async_inventory
     PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
     LIST
-    CASES 125
+    CASES 127
     ARGS --kind=test)
 
 gentest_add_cmake_script_test(

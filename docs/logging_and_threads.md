@@ -239,6 +239,11 @@ none). A finished row keeps only the count, such as `:: 2 log(s)`. Sinks you add
 receive every message. To keep every message in the terminal, turn the live
 view off.
 
+The view redraws its rows in place. While async cases are waiting, use
+`gentest::log()`: text that an async case, a worker thread or a child process
+writes straight to stdout or stderr can be overwritten. A synchronous case can
+print directly, because the rows are hidden while it runs.
+
 The live view runs only with `--output=full` (the default) and
 `--log-output=all`. These environment variables also control it:
 

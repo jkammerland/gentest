@@ -75,6 +75,7 @@ inline std::atomic<bool>            fail_fast_cancel_adopted_skip_worker_started
 inline std::atomic<bool>            fail_fast_cancel_adopted_skip_worker_done{true};
 inline gentest::async::manual_event cancel_never;
 
+inline gentest::async::manual_event live_direct_done;
 inline gentest::async::future<int>  released_future;
 inline gentest::async::manual_event released_event;
 inline bool                         fail_fast_yield_poll_flag = false;
@@ -1002,6 +1003,12 @@ gentest::awaitable<void> outcome_skip_after_failure_is_fail_after_suspend();
 
 [[using gentest: test("waiter_lifetime/process_exit_unresumable")]]
 gentest::awaitable<void> waiter_lifetime_process_exit_unresumable();
+
+[[using gentest: test("live_direct/00_async_waits")]]
+gentest::awaitable<void> live_direct_async_waits();
+
+[[using gentest: test("live_direct/01_sync_prints")]]
+void live_direct_sync_prints();
 
 [[using gentest: test("blocked/never_with_late_worker")]]
 gentest::awaitable<void> blocked_never_with_late_worker();

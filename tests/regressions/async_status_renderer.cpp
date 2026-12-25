@@ -1,5 +1,6 @@
 #include "../../src/runner_async_status_renderer.h"
 
+#include <algorithm>
 #include <iostream>
 #include <sstream>
 #include <string>
@@ -126,6 +127,41 @@ auto visible_width(std::string_view text) -> std::size_t {
         i += length;
     }
     return width;
+}
+
+// The final screen and scrollback for the sequences that the renderer uses.
+auto screen(std::string_view output) -> std::vector<std::string> {
+    std::vector<std::string> rows(1);
+    std::size_t              row    = 0;
+    std::size_t              column = 0;
+    for (std::size_t i = 0; i < output.size(); ++i) {
+        if (output[i] == '\033') {
+            std::size_t count = 0;
+            i += 2;
+            while (output[i] < '@') {
+                count = output[i] >= '0' && output[i] <= '9' ? count * 10 + static_cast<std::size_t>(output[i] - '0') : count;
+                ++i;
+            }
+            if (output[i] == 'A') {
+                row -= std::min(row, count);
+            } else if (output[i] == 'B') {
+                row = std::min(rows.size() - 1, row + count);
+            } else if (output[i] == 'K') {
+                rows[row].clear();
+            }
+        } else if (output[i] == '\r') {
+            column = 0;
+        } else if (output[i] == '\n') {
+            column = 0;
+            if (++row == rows.size()) {
+                rows.emplace_back();
+            }
+        } else {
+            rows[row].resize(std::max(rows[row].size(), column + 1), ' ');
+            rows[row][column++] = output[i];
+        }
+    }
+    return rows;
 }
 
 bool is_valid_utf8(std::string_view text) {
@@ -454,6 +490,94 @@ int main() {
     }
     if (!contains(terminal_output, "\033[?25hafter\n")) {
         return fail("terminal finish should leave normal output at the local cursor position", terminal_output);
+    }
+
+    // A short terminal shows the latest rows, and a clipped row keeps its last logs.
+    std::ostringstream                   short_out;
+    gentest::runner::AsyncStatusRenderer short_terminal(short_out, gentest::runner::AsyncStatusRenderer::Mode::Terminal, false,
+                                                        {.width = 80, .height = 5});
+    for (std::size_t id = 0; id < 10; ++id) {
+        short_terminal.add_case(id, "row" + std::to_string(id));
+    }
+    if (const auto rows = short_terminal.render_snapshot_for_test();
+        rows != "[ SUSPENDED ] row6\n[ SUSPENDED ] row7\n[ SUSPENDED ] row8\n[ SUSPENDED ] row9\n") {
+        return fail("a short terminal should fill up with the latest rows", rows);
+    }
+
+    const std::vector<std::string> short_logs{"log 1", "log 2", "log 3"};
+    short_terminal.update_logs(7, short_logs, 3);
+    short_terminal.mark_final(8, gentest::runner::AsyncLiveStatus::Pass, {}, 1);
+    if (const auto rows = short_terminal.render_snapshot_for_test();
+        rows != "[ SUSPENDED ] row7 :: 3 log(s)\nlog 2\nlog 3\n[ SUSPENDED ] row9\n") {
+        return fail("a short terminal should show the latest rows", rows);
+    }
+    short_terminal.update_logs(9, short_logs, 3);
+    if (const auto rows = short_terminal.render_snapshot_for_test(); rows != "[ SUSPENDED ] row9 :: 3 log(s)\nlog 1\nlog 2\nlog 3\n") {
+        return fail("the last row should keep its logs in a short terminal", rows);
+    }
+    short_terminal.finish();
+
+    // An interrupted run cannot restore the terminal, so every redraw must.
+    std::ostringstream                   cursor_out;
+    gentest::runner::AsyncStatusRenderer cursor(cursor_out, gentest::runner::AsyncStatusRenderer::Mode::Terminal, false,
+                                                {.width = 80, .height = 12});
+    if (contains(cursor_out.str(), "\033[?25l")) {
+        return fail("the terminal cursor should stay visible until the first redraw", cursor_out.str());
+    }
+    cursor.add_case(0, "async/live/cursor");
+    cursor.log("a line above the row");
+    if (count_occurrences(cursor_out.str(), "\033[?25l") != 2 || !cursor_out.str().ends_with("\033[?25h")) {
+        return fail("each redraw should leave the terminal cursor visible", cursor_out.str());
+    }
+    cursor.finish();
+
+    // A final row and its result line share one redraw.
+    std::ostringstream                   combined_out;
+    gentest::runner::AsyncStatusRenderer combined(combined_out, gentest::runner::AsyncStatusRenderer::Mode::Terminal, false,
+                                                  {.width = 80, .height = 12});
+    combined.add_case(0, "async/live/done");
+    combined.add_case(1, "async/live/waiting");
+    const auto before_combined = combined_out.str().size();
+    combined.result_line(combined.mark_final(0, gentest::runner::AsyncLiveStatus::Pass, {}, 5,
+                                             gentest::runner::AsyncStatusRenderer::FinalRedraw::WithResultLine));
+    const auto combined_output = combined_out.str().substr(before_combined);
+    if (count_occurrences(combined_output, "async/live/waiting") != 1 || count_occurrences(combined_output, "async/live/done") != 1) {
+        return fail("a completed case should redraw the live block once", combined_output);
+    }
+    combined.finish();
+
+    // Output that bypasses the renderer must neither be erased nor leave rows behind.
+    std::ostringstream                   direct_out;
+    gentest::runner::AsyncStatusRenderer direct(direct_out, gentest::runner::AsyncStatusRenderer::Mode::Terminal, false,
+                                                {.width = 80, .height = 12});
+    direct.add_case(0, "async/live/first");
+    direct.add_case(1, "async/live/second");
+    direct.log("draws both rows");
+    {
+        const gentest::runner::AsyncStatusRenderer::DirectOutputScope scope(direct);
+        direct_out << "direct line 1\ndirect line 2\n";
+        direct.log("framework log");
+        direct.mark_running(1);
+        direct_out << "direct line 3\n";
+    }
+    direct.result_line("[ PASS ] sync/case");
+    const auto direct_screen = screen(direct_out.str());
+    direct.finish();
+    const std::vector<std::string> expected_screen{"draws both rows",
+                                                   "direct line 1",
+                                                   "direct line 2",
+                                                   "framework log",
+                                                   "direct line 3",
+                                                   "[ PASS ] sync/case",
+                                                   "[ SUSPENDED ] async/live/first",
+                                                   "[  RUNNING  ] async/live/second",
+                                                   ""};
+    if (direct_screen != expected_screen) {
+        std::string actual;
+        for (const auto &line : direct_screen) {
+            actual += line + '\n';
+        }
+        return fail("direct output should stay above the redrawn rows", actual);
     }
 
     std::ostringstream                   control_log_out;
