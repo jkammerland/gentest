@@ -936,9 +936,10 @@ int main() {
     // literals are text and must not hide later directives.
     {
         using gentest::codegen::scan::strip_comments_for_line_scan;
-        bool        in_block_comment = false;
-        const auto  strip            = [&](std::string_view line) { return strip_comments_for_line_scan(line, in_block_comment); };
-        std::string out              = strip(R"(#define GLOB_PATTERN "src/*.cpp")");
+        gentest::codegen::scan::LineScanState state;
+        const bool                           &in_block_comment = state.in_block_comment;
+        const auto                            strip = [&](std::string_view line) { return strip_comments_for_line_scan(line, state); };
+        std::string                           out   = strip(R"(#define GLOB_PATTERN "src/*.cpp")");
         t.expect(out == R"(#define GLOB_PATTERN "src/*.cpp")", "block-comment opener inside a string literal is kept");
         t.expect(!in_block_comment, "string literal does not open a block comment");
         t.expect(strip("export module demo.cases;") == "export module demo.cases;", "module declaration after a glob literal is visible");
@@ -955,6 +956,55 @@ int main() {
         t.expect(strip("int big = 1'000'000; /* gone */ int w;") == "int big = 1'000'000;  int w;",
                  "digit separators do not open a character literal");
         t.expect(!in_block_comment, "no block comment remains open");
+
+        // The text of a raw string continues across lines.
+        t.expect(strip(R"outer(auto v = u8R"x(open; /* text)outer") == R"outer(auto v = u8R"x(open; /* text)outer", "raw string opens");
+        t.expect(strip("export module fake; // text").empty(), "raw string text is no code");
+        t.expect(strip("#if 0 )\" )y\"").empty(), "raw string text is no directive");
+        t.expect(strip(R"outer(done)x"; int w; // gone)outer") == "; int w; ", "code after a raw string is visible");
+        t.expect(strip(R"outer(R"(a)" + R"(b)outer") == R"outer(R"(a)" + R"(b)outer", "a second raw string stays open");
+        t.expect(strip(")\" + FOR\"(\"; int v; // gone") == " + FOR\"(\"; int v; ", "a name that ends in R starts no raw string");
+        t.expect(state.raw_string_terminator.empty() && !in_block_comment, "no literal or comment remains open");
+    }
+
+    // Module declarations are found behind a byte order mark, with attributes
+    // and after text that only looks like one.
+    {
+        namespace scan = gentest::codegen::scan;
+        t.expect(scan::parse_named_module_name_from_scan_line(R"(export module demo.cases:part [[deprecated("a;b")]];)") ==
+                     "demo.cases:part",
+                 "module attributes follow the name");
+        t.expect(scan::parse_imported_module_name_from_scan_line("import demo.dep [[vendor::hint]];") == "demo.dep",
+                 "import attributes follow the name");
+        t.expect(scan::split_scan_statements(R"(auto text = "a; module top;"; module real;)") ==
+                     std::vector<std::string>{R"(auto text = "a; module top;";)", "module real;"},
+                 "semicolons in literals end no statement");
+
+        const auto first_name = [](std::string_view text) {
+            scan::ScanStreamState      state;
+            std::optional<std::string> name;
+            for (std::size_t begin = 0; begin < text.size() && !name;) {
+                const auto end = std::min(text.find('\n', begin), text.size());
+                for (const auto &statement :
+                     scan::split_scan_statements(scan::process_scan_physical_line(text.substr(begin, end - begin), state).stripped)) {
+                    name = name ? name : scan::parse_named_module_name_from_scan_line(statement);
+                }
+                begin = end + 1;
+            }
+            return name;
+        };
+        t.expect(first_name("\xEF\xBB\xBF"
+                            "export module marked;\n") == "marked",
+                 "byte order mark before a module declaration");
+        t.expect(first_name("#define TEXT R\"(\nmodule top;\n)\"\nexport module real;\n") == "real", "raw string in a directive");
+        t.expect(!first_name("auto text = R\"v(\nmodule top;\n)v\";\n"), "raw string text declares no module");
+
+        const std::string marked = "\xEF\xBB\xBF"
+                                   "export module marked [[deprecated(\"x\")]]; import other;\nint value;\n";
+        t.expect(scan::normalize_scan_module_preamble_source(marked) ==
+                     "\xEF\xBB\xBF"
+                     "export module marked [[deprecated(\"x\")]];\nimport other;\nint value;\n",
+                 "preamble rewriting keeps the byte order mark and attributes");
     }
 
     // Regression: every narrow-string escape is decoded for names; unknown

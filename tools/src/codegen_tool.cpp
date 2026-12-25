@@ -2069,10 +2069,10 @@ std::optional<std::filesystem::path> resolve_wrapped_source_from_codegen_shim(co
         return std::nullopt;
     }
 
-    std::string line;
-    bool        in_block_comment = false;
+    std::string                           line;
+    gentest::codegen::scan::LineScanState open_text;
     while (std::getline(in, line)) {
-        const auto header = parse_include_header_from_scan_line(strip_comments_for_line_scan(line, in_block_comment));
+        const auto header = parse_include_header_from_scan_line(strip_comments_for_line_scan(line, open_text));
         if (!header.has_value()) {
             continue;
         }
@@ -2087,10 +2087,10 @@ bool source_contains_codegen_markers(const std::filesystem::path &path) {
         return true;
     }
 
-    std::string line;
-    bool        in_block_comment = false;
+    std::string                           line;
+    gentest::codegen::scan::LineScanState open_text;
     while (std::getline(in, line)) {
-        const auto stripped = strip_comments_for_line_scan(line, in_block_comment);
+        const auto stripped = strip_comments_for_line_scan(line, open_text);
         // This only decides whether a wrapped main.cpp can be skipped.  It
         // must err on the side of parsing: standard attributes permit
         // whitespace around both `using` and the namespace separator.

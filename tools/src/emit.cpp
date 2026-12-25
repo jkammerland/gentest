@@ -57,6 +57,7 @@ using gentest::codegen::scan::parse_include_header_from_scan_line;
 using gentest::codegen::scan::parse_named_module_name_from_scan_line;
 using gentest::codegen::scan::process_scan_physical_line;
 using gentest::codegen::scan::ScanStreamState;
+using gentest::codegen::scan::skip_utf8_bom;
 using gentest::codegen::scan::split_scan_statements;
 using gentest::codegen::scan::strip_comments_for_line_scan;
 using gentest::codegen::scan::trim_ascii_copy;
@@ -336,8 +337,9 @@ std::optional<ModuleGlobalFragmentInsertLocation> find_module_global_fragment_in
                         .synthesize_global_fragment = false,
                     };
                 }
+                // Nothing may precede a byte order mark.
                 return ModuleGlobalFragmentInsertLocation{
-                    .offset                     = 0,
+                    .offset                     = text.size() - skip_utf8_bom(text).size(),
                     .synthesize_global_fragment = true,
                 };
             }
