@@ -34,9 +34,10 @@ class ManualCiTests(unittest.TestCase):
         cls.reusable = {name: text for name, text in cls.workflows.items()
                         if re.search(r"(?m)^  workflow_call:", events_block(text))}
 
-    def test_automatic_events_run_only_lint_and_metadata_prompt(self):
+    def test_automatic_events_run_only_lint_and_full_ci_requests(self):
+        # GitHub refuses to start pull_request_target workflows in this repository.
         expected = {"pull_request": {"lint.yml"}, "push": {"lint.yml"},
-                    "pull_request_target": {"full_ci_prompt.yml"}, "issue_comment": {"full_ci_request.yml"}}
+                    "pull_request_target": set(), "issue_comment": {"full_ci_request.yml"}}
         for event, expected_files in expected.items():
             with self.subTest(event=event):
                 actual = {name for name, text in self.workflows.items()
@@ -78,10 +79,9 @@ class ManualCiTests(unittest.TestCase):
                 prefixes.append(match[1])
                 self.assertIn("cancel-in-progress: true", text)
         self.assertEqual(len(prefixes), len(set(prefixes)))
-        for name in ("full_ci_prompt.yml", "full_ci_request.yml"):
-            text = self.workflows[name]
-            self.assertIn("group: full-ci-control-", text)
-            self.assertNotIn("cancel-in-progress: true", text)
+        request = self.workflows["full_ci_request.yml"]
+        self.assertIn("group: full-ci-control-", request)
+        self.assertNotIn("cancel-in-progress: true", request)
 
     def test_trusted_definitions_pass_pinned_commits_through_every_call(self):
         request = jobs(self.workflows["full_ci_request.yml"])
@@ -121,18 +121,14 @@ class ManualCiTests(unittest.TestCase):
                     self.assertIn("persist-credentials: false", block)
 
     def test_metadata_jobs_never_execute_candidate_code_or_poll(self):
-        for name in ("full_ci_prompt.yml", "full_ci_request.yml"):
-            text = self.workflows[name]
-            self.assertNotIn("ref: ${{ inputs.candidate_sha", text)
-            self.assertNotIn("ref: ${{ needs.request.outputs.candidate_sha", text)
-            self.assertNotIn("github.event.comment.body", text)
-            self.assertNotIn("workflow_dispatch", events_block(text))
         request = self.workflows["full_ci_request.yml"]
+        self.assertNotIn("ref: ${{ inputs.candidate_sha", request)
+        self.assertNotIn("ref: ${{ needs.request.outputs.candidate_sha", request)
+        self.assertNotIn("github.event.comment.body", request)
+        self.assertNotIn("workflow_dispatch", events_block(request))
         self.assertIn("types: [created, edited]", events_block(request))
         self.assertIn("needs: [request, full]", request)
         self.assertIn("CI_RESULT: ${{ needs.full.result }}", request)
-        prompt = self.workflows["full_ci_prompt.yml"]
-        self.assertIn("types: [opened, synchronize, reopened, ready_for_review, edited]", events_block(prompt))
         controller = (ROOT / "scripts/full_ci.py").read_text()
         self.assertNotIn("author_association", controller)
         self.assertNotIn("sleep(", controller)

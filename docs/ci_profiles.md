@@ -8,9 +8,17 @@ and pushes to `master`, including drafts and documentation changes.
 
 ## Request full CI for a pull request
 
-With write access, tick **Run full CI for this revision** in the bot
-comment or post `/full-ci` on its own line. Full CI tests the proposed
-merge, including for pull requests from forks. The result is informational.
+With write access, post this comment on the pull request, with no other
+text.
+
+```text
+/full-ci
+```
+
+A bot comment links to the run and shows its result. To run again, tick **Run
+full CI for this revision** there or repeat the command. Full CI tests the
+proposed merge, including for pull requests from forks. The result is
+informational.
 
 If the branch or its base changes, request a run for the new revision.
 Check the **Requested full CI** summary if a request is declined.
@@ -110,14 +118,13 @@ uses `RelWithDebInfo`; Linux and macOS also check exact `MinSizeRel` imports.
 
 ## Trust and permissions
 
-- The pull-request metadata workflows (`full_ci_prompt.yml`,
-  `full_ci_request.yml`) run controller code (`scripts/full_ci.py`) from the
-  default branch and never run candidate code. A change to the controller in a
-  pull request takes effect only after it is merged.
-- The `issue_comment` workflow, `full_ci_request.yml`, calls `ci.yml` and,
-  through it, the workflows under [What full CI runs](#what-full-ci-runs) as
-  local reusable workflows, so their definitions also come from the trusted
-  default-branch revision.
+- The `issue_comment` workflow, `full_ci_request.yml`, runs controller code
+  (`scripts/full_ci.py`) from the default branch and never runs candidate code
+  with it. A change to the controller in a pull request takes effect only after
+  it is merged.
+- `full_ci_request.yml` calls `ci.yml` and, through it, the workflows under
+  [What full CI runs](#what-full-ci-runs) as local reusable workflows, so their
+  definitions also come from the trusted default-branch revision.
 - Each called workflow checks out the frozen candidate commit explicitly, with
   `persist-credentials: false`. Matrix selection and LLVM provisioning run from
   the trusted workflow revision before any candidate code.

@@ -147,23 +147,6 @@ def ensure_prompt(api: GitHub, number: int, pr: dict) -> tuple[dict, dict]:
     return comment, state
 
 
-def prompt(api: GitHub, event: dict) -> str:
-    if event.get("action") == "edited" and "base" not in event.get("changes", {}):
-        return "No base change."
-    number = event["pull_request"]["number"]
-    pr = api.call("GET", f"pulls/{number}")
-    if pr["state"] != "open" or snapshot(pr) != snapshot(event["pull_request"]):
-        return "Obsolete PR event ignored."
-
-    comment, state = ensure_prompt(api, number, pr)
-    latest = api.call("GET", f"pulls/{number}")
-    if latest["state"] != "open" or snapshot(latest) != snapshot(pr):
-        return "PR changed before prompt publication."
-    if (state["head"], state["base"]) != snapshot(pr):
-        save(api, comment, waiting(number, pr, comment["id"]), "The revision changed; request full CI again.")
-    return "Full CI prompt is current."
-
-
 def checked(body: str) -> bool | None:
     matches = re.findall(rf"^- \[([ xX])\] {CHECKBOX}$", body.replace("\r\n", "\n"), re.MULTILINE)
     if len(matches) != 1:
@@ -255,14 +238,12 @@ def report(api: GitHub, number: int, head: str, base: str, merge: str, run_id: i
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("prompt", "request", "report"))
+    parser.add_argument("mode", choices=("request", "report"))
     args = parser.parse_args()
     api = GitHub(os.environ["GITHUB_REPOSITORY"], os.environ["GH_TOKEN"], os.environ.get("GITHUB_API_URL", "https://api.github.com"))
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
     run_id = int(os.environ["GITHUB_RUN_ID"])
-    if args.mode == "prompt":
-        result = {"message": prompt(api, event)}
-    elif args.mode == "request":
+    if args.mode == "request":
         result = request_run(api, event, run_id)
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
             for name, value in result.items():
