@@ -271,6 +271,8 @@ using WriteInt = void (app::Logger::*)(int);
 gentest::expect(logger, static_cast<WriteInt>(&app::Logger::write));
 ```
 
+The cast may omit `noexcept`.
+
 A pointer to a base-class method selects its override in the mock:
 `gentest::expect(logger, &app::Sink::flush)`.
 

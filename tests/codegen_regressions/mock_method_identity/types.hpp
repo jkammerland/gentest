@@ -126,6 +126,17 @@ struct Bell {
     static int ring(int times = 1) { return times; }
 };
 
+// A cast that selects one of these overloads can omit noexcept.
+struct Valve {
+    virtual ~Valve() = default;
+    virtual int turn(int steps) const noexcept { return steps; }
+    virtual int turn(long steps) const noexcept { return static_cast<int>(steps); }
+    int         flush(int liters) noexcept { return liters; }
+    int         flush(long liters) noexcept { return static_cast<int>(liters); }
+    static int  limit(int size) noexcept { return size; }
+    static int  limit(long size) noexcept { return static_cast<int>(size); }
+};
+
 struct Alarm {
     virtual ~Alarm()      = default;
     virtual int trigger() = 0;

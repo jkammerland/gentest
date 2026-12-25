@@ -131,6 +131,18 @@ void base_pointer_names_override() {
     gentest::expect_eq(mock_bell.ring(), 14, "static method with a default argument");
 }
 
+void cast_without_noexcept() {
+    gentest::mock<Valve> mock_valve;
+    gentest::expect<static_cast<int (Valve::*)(int) const>(&Valve::turn)>(mock_valve, "Valve::turn").times(1).with(1).returns(10);
+    gentest::expect<static_cast<int (Valve::*)(long)>(&Valve::flush)>(mock_valve, "Valve::flush").times(1).with(2L).returns(20);
+    gentest::expect<static_cast<int (*)(int)>(&Valve::limit)>(mock_valve, "Valve::limit").times(1).with(3).returns(30);
+
+    const Valve &valve = mock_valve;
+    gentest::expect_eq(valve.turn(1), 10, "virtual method");
+    gentest::expect_eq(mock_valve.flush(2L), 20, "non-virtual method");
+    gentest::expect_eq(mock_valve.limit(3), 30, "static method");
+}
+
 void restricted_bases() {
     gentest::mock<SafeDoor> mock_safe;
     EXPECT_CALL(mock_safe, open).times(1).returns(1);

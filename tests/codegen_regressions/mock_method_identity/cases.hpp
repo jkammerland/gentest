@@ -28,6 +28,9 @@ void member_template_overload();
 [[using gentest: test("mock_method_identity/base_pointer_names_override")]]
 void base_pointer_names_override();
 
+[[using gentest: test("mock_method_identity/cast_without_noexcept")]]
+void cast_without_noexcept();
+
 [[using gentest: test("mock_method_identity/restricted_bases")]]
 void restricted_bases();
 

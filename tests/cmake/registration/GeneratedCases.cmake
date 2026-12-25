@@ -108,7 +108,7 @@ _gentest_add_codegen_regression(gentest_cgr_mock_method_identity mock_method_ide
 gentest_add_check_counts(
     NAME gentest_codegen_mock_method_identity_runs
     PROG gentest_cgr_mock_method_identity
-    PASS 10 FAIL 0 SKIP 0)
+    PASS 11 FAIL 0 SKIP 0)
 gentest_add_check_death(
     NAME gentest_codegen_mock_method_identity_foreign_signature
     PROG gentest_cgr_mock_method_identity
