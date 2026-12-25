@@ -125,6 +125,9 @@ class Sink final : public NotificationSink {
         store(mapping_.data->failed, 1);
         NotificationForwarder::onError(upstream_, error);
     }
+    auto awaitCapacity(std::chrono::milliseconds limit) noexcept -> bool override {
+        return NotificationForwarder::awaitCapacity(upstream_, limit);
+    }
     auto submit(const Notification &event) noexcept -> NotifyResult override {
 #if !defined(_WIN32)
         // A fork inherits the mapping but has a private copy of the reservation counter.

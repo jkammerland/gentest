@@ -331,6 +331,11 @@ options. `accepted` means queued locally. Keep the receiver running while
 for errors such as `queue_overflow`. The Linux sink can combine identical
 pending progress reports for the same subject.
 
+Reports from your code never wait. The runner waits up to five seconds for
+half of the queue to be free before it publishes its own records, so a run
+of very short cases does not overflow it. If the monitor stays stuck, the
+run fails with an infrastructure failure.
+
 For a custom transport, include `<gentest/notification.h>` and link
 `gentest::notifications`. `import gentest;` exports the portable and
 framework APIs. Include platform transport headers separately.
@@ -339,7 +344,8 @@ framework APIs. Include platform transport headers separately.
   and assign increasing sequence numbers per producer generation. Use
   `encodeNotification()` and `decodeNotification()` for the
   [wire format](../include/gentest/notification.h). Each record fits in
-  4096 bytes including the header.
+  4096 bytes including the header. If its queue is bounded, override
+  `awaitCapacity()` so that the runner can wait for room.
 - To track deadlines yourself, feed `WatchdogModel::accept()` and
   `advance()` monotonic time. Schedule the next check with `nextDeadline()`.
   The model retains the first failure but cannot stop a process on its own.

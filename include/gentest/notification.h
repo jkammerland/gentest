@@ -60,6 +60,13 @@ class NotificationSink {
     // Validation can fail before admission. Sinks can latch that failure even
     // when an application ignores the returned status.
     virtual void onError(NotifyResult) noexcept {}
+
+    // The runner calls this before its own records, because a burst of short
+    // cases can outrun a transport that submit() must not wait for. A sink with
+    // a bounded queue waits here for at most the limit until it has room to
+    // spare, and returns whether it does. It returns true at once after an error,
+    // which submit() then reports.
+    [[nodiscard]] virtual auto awaitCapacity([[maybe_unused]] std::chrono::milliseconds limit) noexcept -> bool { return true; }
 };
 
 enum class WatchdogFailureCode {

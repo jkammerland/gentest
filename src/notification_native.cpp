@@ -20,6 +20,7 @@
 #include <cerrno>
 #include <csignal>
 #include <fcntl.h>
+#include <poll.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -67,6 +68,9 @@ int transfer(Handle value, std::span<std::byte> bytes, bool send) noexcept {
     default: return ioError;
     }
 }
+
+// A PIPE_NOWAIT handle has no readiness to wait for.
+void awaitReady(Handle, bool) noexcept { std::this_thread::sleep_for(1ms); }
 
 class Process {
   public:
@@ -125,6 +129,13 @@ int transfer(Handle value, std::span<std::byte> bytes, bool send) noexcept {
     if (count < 0)
         return errno == EAGAIN || errno == EWOULDBLOCK ? 0 : ioError;
     return count == 0 ? disconnected : static_cast<int>(count);
+}
+
+// Resume as soon as the peer reads or writes. The bound lets the caller check
+// its deadlines, process and stop flag.
+void awaitReady(Handle value, bool send) noexcept {
+    pollfd descriptor{.fd = value, .events = static_cast<short>(send ? POLLOUT : POLLIN), .revents = 0};
+    (void)::poll(&descriptor, 1, 1);
 }
 
 class Process {
@@ -228,6 +239,7 @@ class Records {
   public:
     explicit Records(std::size_t capacity) : records_(capacity) {}
     bool empty() const noexcept { return size_ == 0; }
+    bool hasCapacity() const noexcept { return size_ <= records_.size() / 2; }
     bool push(const EncodedNotification &record) noexcept {
         if (size_ == records_.size())
             return false;
@@ -261,6 +273,7 @@ struct NativeNotificationSink::State {
     std::condition_variable    changed;
     Records                    pending;
     std::uint64_t              sequence{};
+    std::size_t                awaitingCapacity{};
     std::atomic<NotifyResult>  result{NotifyResult::accepted};
     std::atomic<bool>          abort{};
     bool                       closing{}, stop{};
@@ -290,7 +303,7 @@ struct NativeNotificationSink::State {
             if (sent < 0)
                 return false;
             if (sent == 0)
-                std::this_thread::sleep_for(1ms);
+                awaitReady(endpoint.get(), true);
             bytes = bytes.subspan(static_cast<std::size_t>(sent));
         }
         return bytes.empty();
@@ -305,6 +318,8 @@ struct NativeNotificationSink::State {
                 if (pending.empty())
                     break;
                 record = pending.pop();
+                if (awaitingCapacity != 0 && pending.hasCapacity())
+                    changed.notify_all();
             }
             auto length = prefix(static_cast<unsigned>(record.size));
             if (!writeAll(length) || !writeAll(std::span(record.bytes).first(record.size)))
@@ -384,6 +399,18 @@ void NativeNotificationSink::onError(NotifyResult result) noexcept {
         state_->fail(result);
         state_->changed.notify_all();
     }
+}
+
+bool NativeNotificationSink::awaitCapacity(std::chrono::milliseconds limit) noexcept {
+    auto &state = *state_;
+    if (state.forked())
+        return true;
+    std::unique_lock lock(state.mutex);
+    ++state.awaitingCapacity;
+    const bool available = state.changed.wait_for(
+        lock, limit, [&] { return state.pending.hasCapacity() || state.done || state.result != NotifyResult::accepted; });
+    --state.awaitingCapacity;
+    return available;
 }
 
 NotifyResult NativeNotificationSink::status() const noexcept {
@@ -539,8 +566,11 @@ class Monitor {
                     break;
                 }
             }
-            if (wouldBlock || outcome_.transportClosed)
+            // A closed or failed stream stays ready, so waiting on it would spin.
+            if (outcome_.transportClosed || (wouldBlock && outcome_.failure))
                 std::this_thread::sleep_for(1ms);
+            else if (wouldBlock)
+                awaitReady(stream_, false);
         }
         dispatcher_.close(outcome_.failure ? &*outcome_.failure : nullptr);
         if (dispatcher_.failed())

@@ -388,6 +388,34 @@ void overloadCase() {
     require(!sink->close(), "faulted producer reported successful drain");
 }
 
+// Runner records wait for a monitor that is behind. They must not wait for one
+// that is stuck or gone.
+void capacityCase() {
+    auto                    channel = gentest::LinuxNotificationChannel::create();
+    auto                    sink    = gentest::LinuxNotificationSink::attach(channel.releaseProducer(), identity, 4);
+    const gentest::Notifier notifier(sink, identity, 1);
+    const std::string       payload(3000, 'x');
+    require(sink->awaitCapacity(0ms), "empty queue has no capacity");
+
+    // Nothing reads yet. The socket fills up, then half of the queue.
+    int accepted = 0;
+    while (sink->awaitCapacity(100ms)) {
+        require(notifier.notify("bulk", payload) == gentest::NotifyResult::accepted, "queue with capacity rejected a record");
+        require(++accepted < 10000, "unread socket never filled");
+    }
+    require(sink->status() == gentest::NotifyResult::accepted, "waiting for capacity faulted the sink");
+    require(notifier.notify("bulk", payload) == gentest::NotifyResult::accepted, "runner records left no room for a report");
+
+    // Losing the monitor ends the wait at once and leaves the error to submit().
+    std::thread monitor([&] {
+        std::this_thread::sleep_for(50ms);
+        closeDescriptors(channel.releaseMonitor());
+    });
+    const bool  ended = sink->awaitCapacity(10s);
+    monitor.join();
+    require(ended && notifier.progress() == gentest::NotifyResult::transport_error, "lost monitor kept a runner record waiting");
+}
+
 // Identical progress for one subject occupies a single queue slot while it is
 // pending, so repetition alone cannot overflow. Nothing reads during the flood:
 // the socket fills, the writer stalls, and the result is independent of timing.
@@ -851,6 +879,7 @@ int main() {
         malformedCase(true, false);
         malformedCase(false, true);
         overloadCase();
+        capacityCase();
         progressCoalescingCase(64);
         progressCoalescingCase(512);
         forkReuseCase(false);
