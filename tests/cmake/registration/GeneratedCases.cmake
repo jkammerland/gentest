@@ -282,11 +282,52 @@ gentest_add_check_counts(
     PROG gentest_cgr_reused_precompiled_header
     PASS 3 FAIL 0 SKIP 0)
 
+# The arguments of this many files do not fit on a Windows command line. Most
+# files have no case, so their registrations take no time to compile.
+set(_gentest_cgr_many_files "")
+foreach(_index RANGE 40)
+    set(_gentest_cgr_case "")
+    if(_index EQUAL 0 OR _index EQUAL 40)
+        set(_gentest_cgr_case "[[using gentest: test(\"many_files/${_index}\")]] inline void case_${_index}() {}\n")
+    endif()
+    set(_gentest_cgr_file "${CMAKE_CURRENT_BINARY_DIR}/generated/many_files/suite_${_index}.hpp")
+    file(CONFIGURE OUTPUT "${_gentest_cgr_file}" CONTENT "#pragma once\n${_gentest_cgr_case}" @ONLY)
+    list(APPEND _gentest_cgr_many_files "${_gentest_cgr_file}")
+endforeach()
+add_executable(gentest_cgr_many_files)
+target_compile_features(gentest_cgr_many_files PRIVATE cxx_std_20)
+target_link_libraries(gentest_cgr_many_files PRIVATE gentest::gentest_main)
+block()
+    # Every host takes the Windows path here.
+    set(CMAKE_HOST_WIN32 TRUE)
+    gentest_attach_codegen(gentest_cgr_many_files SOURCES ${_gentest_cgr_many_files})
+endblock()
+add_dependencies(gentest_test_suites gentest_cgr_many_files)
+gentest_add_check_counts(
+    NAME gentest_codegen_many_files_run
+    PROG gentest_cgr_many_files
+    PASS 2 FAIL 0 SKIP 0)
+if(CMAKE_GENERATOR STREQUAL "Ninja")
+    gentest_add_cmake_script_test(
+        NAME gentest_codegen_many_files_command_length
+        NO_EMULATOR
+        PROG ${CMAKE_COMMAND}
+        SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/cmake/scripts/CheckCodegenCommandLength.cmake"
+        DEFINES
+            "BUILD_FILE=${CMAKE_BINARY_DIR}/build.ninja"
+            "TARGET_NAME=gentest_cgr_many_files")
+    set_property(TEST gentest_codegen_many_files_command_length APPEND PROPERTY LABELS "codegen")
+endif()
+unset(_gentest_cgr_many_files)
+unset(_gentest_cgr_file)
+unset(_gentest_cgr_case)
+
 set_property(TEST
     gentest_codegen_helper_name_constants_run
     gentest_codegen_x11_macros_run
     gentest_codegen_x11_macros_list
     gentest_codegen_many_cases_run
+    gentest_codegen_many_files_run
     gentest_codegen_useless_casts_run
     gentest_codegen_precompiled_header_run
     gentest_codegen_reused_precompiled_header_run

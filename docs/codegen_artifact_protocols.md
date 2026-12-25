@@ -15,6 +15,9 @@ these protocols; to use one of those, see
   (`--compdb <dir>`, the directory that holds `compile_commands.json`) or
   compiler arguments after `--`. With a database, the arguments after `--` are
   added to each command.
+- Windows limits the length of a command. To pass more arguments, write the
+  options and input files to a response file and pass `@<file>`. Keep `--` and
+  the compiler arguments on the command line.
 - Don't parse C++ sources to classify modules, find mocks, or decide what to
   register. Codegen does that.
 - Treat the manifests codegen writes as outputs to check, not as input for

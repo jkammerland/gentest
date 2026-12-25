@@ -327,6 +327,12 @@ def incremental_mode(commands: str, expected_generators: int, build_dir: Path | 
         # A Ninja rule can chain setup, generation and depfile conversion.
         for command in line.split(" && "):
             args = command.split(" -- ", 1)[0].split()
+
+            # Windows builds pass the generator arguments in a response file.
+            for arg in args[1:]:
+                if arg.strip('"').startswith("@") and arg.strip('"').endswith(".rsp"):
+                    text = Path(arg.strip('"')[1:]).read_text(encoding="utf-8")
+                    args.extend(line.strip('"') for line in text.splitlines())
             if "gentest_codegen" in command and ("--output-dir" in args or "--tu-out-dir" in args):
                 modes.append("--incremental" in args)
     if len(modes) != expected_generators or len(set(modes)) != 1:

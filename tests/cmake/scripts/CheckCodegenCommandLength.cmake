@@ -1,0 +1,17 @@
+# Checks that the codegen command of TARGET_NAME fits on a cmd.exe line.
+foreach(_required IN ITEMS BUILD_FILE TARGET_NAME)
+  if(NOT DEFINED ${_required} OR "${${_required}}" STREQUAL "")
+    message(FATAL_ERROR "CheckCodegenCommandLength.cmake: ${_required} not set")
+  endif()
+endforeach()
+
+file(STRINGS "${BUILD_FILE}" _commands REGEX "^  COMMAND = .*gentest_codegen.*${TARGET_NAME}.* -- ")
+if(NOT _commands)
+  message(FATAL_ERROR "'${BUILD_FILE}' has no codegen command for ${TARGET_NAME}")
+endif()
+foreach(_command IN LISTS _commands)
+  string(LENGTH "${_command}" _length)
+  if(_length GREATER 8191)
+    message(FATAL_ERROR "The codegen command of ${TARGET_NAME} has ${_length} characters; cmd.exe accepts 8,191")
+  endif()
+endforeach()

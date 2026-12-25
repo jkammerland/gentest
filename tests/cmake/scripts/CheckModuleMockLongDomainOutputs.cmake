@@ -52,6 +52,7 @@ function(_gentest_extract_codegen_command_text build_ninja_text build_dir expect
     endif()
     file(READ "${_launcher_path}" _command_text)
   endif()
+  gentest_append_codegen_response_files(_command_text "${build_dir}")
 
   set(${out_var} "${_command_text}" PARENT_SCOPE)
 endfunction()
