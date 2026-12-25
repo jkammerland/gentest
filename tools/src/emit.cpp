@@ -566,6 +566,65 @@ std::string include_literal_relative_to(const fs::path &including_file, const fs
     return include_literal_for_path(included_file);
 }
 
+bool names_same_file(const fs::path &lhs, const fs::path &rhs) {
+    std::error_code ec;
+    return fs::equivalent(lhs, rhs, ec) && !ec;
+}
+
+bool is_include_root(const std::vector<std::string> &clang_args, const fs::path &directory) {
+    const auto names_directory = [&](std::string_view root) { return !root.empty() && names_same_file(fs::path(root), directory); };
+    for (std::size_t i = 0; i < clang_args.size(); ++i) {
+        const std::string_view arg = clang_args[i];
+        for (const std::string_view flag : {"-iquote", "-isystem", "-I"}) {
+            if (!arg.starts_with(flag)) {
+                continue;
+            }
+            if (names_directory(arg.size() > flag.size() ? arg.substr(flag.size())
+                                                         : (i + 1 < clang_args.size() ? std::string_view{clang_args[i + 1]} : ""))) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// `suffix` is the part of `header` that starts at the directory of the relative
+// `context_source`. Another directory of the same name can hold a different
+// file, so extend the suffix until it names the header below the root that the
+// context's path starts from. Returns an empty string when no suffix does.
+std::string checked_context_include(const CollectorOptions &opts, const fs::path &scan_source, const fs::path &context_source,
+                                    const std::string &header, std::size_t suffix) {
+    std::error_code   ec;
+    const std::string shortened   = header.substr(suffix);
+    const std::string source_path = fs::absolute(scan_source, ec).lexically_normal().generic_string();
+    const std::string source_tail = "/" + context_source.lexically_normal().generic_string();
+    if (ec || !source_path.ends_with(source_tail)) {
+        return shortened;
+    }
+
+    const fs::path root      = source_path.substr(0, source_path.size() - source_tail.size() + 1);
+    const bool     ambiguous = fs::exists(root / shortened, ec);
+    if (ambiguous && names_same_file(root / shortened, header)) {
+        return shortened;
+    }
+
+    // A generated header lies below another include root, such as Bazel's output tree.
+    if (!ambiguous && is_include_root(opts.clang_args, suffix > 1 ? header.substr(0, suffix - 1) : "/")) {
+        return shortened;
+    }
+
+    for (std::size_t begin = suffix; begin > 1;) {
+        const auto slash = header.rfind('/', begin - 2);
+        begin            = slash == std::string::npos ? 0 : slash + 1;
+
+        const fs::path candidate = header.substr(begin);
+        if (candidate.is_relative() && names_same_file(root / candidate, header)) {
+            return candidate.generic_string();
+        }
+    }
+    return ambiguous ? std::string{} : shortened;
+}
+
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 std::string additive_header_include(const CollectorOptions &opts, std::size_t scan_index, const fs::path &registration_output,
                                     const fs::path &scan_source, const fs::path &header) {
@@ -585,7 +644,10 @@ std::string additive_header_include(const CollectorOptions &opts, std::size_t sc
                     return include_literal_for_path(normalized_header);
                 }
                 if (const auto marker = normalized_header.rfind("/" + context_marker); marker != std::string::npos) {
-                    return include_literal_for_path(normalized_header.substr(marker + 1));
+                    const std::string include = checked_context_include(opts, scan_source, context_source, normalized_header, marker + 1);
+                    if (!include.empty()) {
+                        return include_literal_for_path(include);
+                    }
                 }
             }
         }

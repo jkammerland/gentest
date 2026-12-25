@@ -81,9 +81,12 @@ target, compiled with the same flags.
   source contains just a comment, so the tests are registered once.
 - Codegen spells each header include as follows. When the source part of
   `--compile-context-id` is a relative path and the header's path contains
-  that source's directory, the include starts at that directory. Otherwise,
+  that source's directory, the include starts at that directory. If that would
+  name another file, as for `sub/tests/a.hpp` beside `tests/cases.cpp`, the
+  include starts further up, at `sub/`. Otherwise,
   when `--source-root` is relative, the include is relative to it. Otherwise it
-  is relative to the generated source. CMake passes absolute ids and an
+  is relative to the generated source, or absolute when a symlink between the
+  two makes a relative path ambiguous. CMake passes absolute ids and an
   absolute source root, so its includes are relative to the generated source.
   In the example the generated source includes `"tests/cases.hpp"`, so the
   arguments contain `-I.`.

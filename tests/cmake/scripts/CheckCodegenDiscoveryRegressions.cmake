@@ -604,6 +604,39 @@ namespace inc {
     CODEGEN_ARGS --quiet-clang --compile-context-id "demo_target:src/cases.hpp")
   _gentest_cdr_expect_success("whole path component")
   _gentest_cdr_expect_registered("whole path component" "#include \"src/cases.hpp\"")
+
+  # Another directory with the name of the source's directory holds a different
+  # header, whether or not the two files share a name.
+  set(_annotated [=[
+#pragma once
+namespace @_space@ {
+[[using gentest: test("included")]] inline void included() {}
+} // namespace @_space@
+]=])
+  foreach(_file IN ITEMS "tests/a.hpp|near" "sub/tests/a.hpp|same_name" "sub/tests/b.hpp|other_name" "gen/tests/c.hpp|include_root")
+    string(REPLACE "|" ";" _file "${_file}")
+    list(GET _file 1 _space)
+    list(GET _file 0 _file)
+    string(CONFIGURE "${_annotated}" _header_text @ONLY)
+    gentest_fixture_write_file("${_root}/repeated_directory/${_file}" "${_header_text}")
+  endforeach()
+  foreach(_source_root IN ITEMS "" "--source-root;.")
+    _gentest_cdr_scan(repeated_directory HEADER "tests/cases.hpp" CONTENT [=[
+#pragma once
+#include "a.hpp"
+#include "../sub/tests/a.hpp"
+#include "../sub/tests/b.hpp"
+#include "../gen/tests/c.hpp"
+]=]
+      FLAGS "-I${_root}/repeated_directory/gen"
+      CLANG_ARGS -std=c++20 "-I${_root}/repeated_directory/gen"
+      CODEGEN_ARGS --quiet-clang ${_source_root} --compile-context-id "demo_target:tests/cases.hpp")
+    _gentest_cdr_expect_success("repeated directory name")
+    _gentest_cdr_expect_registered("repeated directory name"
+      "#include \"tests/a.hpp\"" "#include \"sub/tests/a.hpp\"" "#include \"sub/tests/b.hpp\"" "#include \"tests/c.hpp\"")
+    _gentest_cdr_expect_count("repeated directory name" "#include \"tests/" 2)
+  endforeach()
+
   # Both locations should be relative, while the include retains its original spelling.
   set(_locations [=[
 #pragma once
