@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <csignal>
+#include <cstdlib>
 #include <filesystem>
 #include <gentest/process.h>
 #include <iostream>
@@ -158,6 +159,43 @@ sys.stdout.buffer.write(b"root")
     require(retired.success() && retired.standardOutput.bytes == "root" && !retired.standardOutput.truncated, "inherited pipes");
 }
 
+// A test can change the environment or directory in a scope that ends right
+// after the constructor. The child must start with the scoped values.
+void checkInheritance(const std::filesystem::path &root) {
+    struct Scope {
+        std::filesystem::path previous = std::filesystem::current_path();
+
+        explicit Scope(const std::filesystem::path &directory) {
+            require(assign("on"), "cannot set the scoped variable");
+            std::filesystem::current_path(directory);
+        }
+        ~Scope() {
+            std::error_code ignored;
+            std::filesystem::current_path(previous, ignored);
+            assign("");
+        }
+        Scope(const Scope &)            = delete;
+        Scope &operator=(const Scope &) = delete;
+
+        static bool assign(const char *value) {
+#ifdef _WIN32
+            return ::_putenv_s("SCOPED", value) == 0;
+#else
+            return (*value ? ::setenv("SCOPED", value, 1) : ::unsetenv("SCOPED")) == 0;
+#endif
+        }
+    };
+
+    const auto program = "import os, pathlib, sys\n"
+                         "scoped = os.environ.get('SCOPED') == 'on' and pathlib.Path.cwd().samefile(sys.argv[1])\n"
+                         "raise SystemExit(0 if scoped else 3)";
+    const auto launch  = [&] {
+        const Scope scope(root);
+        return Process({.command = {PROCESS_PYTHON, "-c", program, utf8(root)}});
+    };
+    require(launch().wait().success(), "child missed the environment or directory of its constructor");
+}
+
 void check(const std::filesystem::path &root) {
     auto       ready   = root / "ready";
     auto       stop    = root / "stop";
@@ -225,6 +263,7 @@ int main(int argc, char **argv) {
         return 2;
     try {
         checkDeadlines();
+        checkInheritance(argv[1]);
         check(argv[1]);
         checkStreams(argv[1], std::stoul(argv[2]), argv[3]);
     } catch (const std::exception &error) {
