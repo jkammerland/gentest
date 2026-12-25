@@ -4,6 +4,7 @@
 
 #include <span>
 #include <string>
+#include <string_view>
 
 namespace gentest::runner {
 
@@ -17,6 +18,9 @@ class FailureLogScope {
   private:
     bool previous_ = false;
 };
+
+// Writes a complete report. Returns false when stdout did not take all of it.
+bool write_stdout(std::string_view text) noexcept;
 
 bool capture_failure_logs() noexcept;
 void print_failure_logs(std::span<const std::string> logs);

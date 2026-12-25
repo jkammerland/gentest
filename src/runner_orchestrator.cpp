@@ -348,10 +348,21 @@ int reject_machine_measured_report_unmeasured_selection(const CliOptions &opt) {
                          machine_measured_report_format_name(opt)));
 }
 
+bool report_stdout_result(bool written, std::string_view what) {
+    if (!written)
+        fmt::print(stderr, "error: failed to write the {} to stdout\n", what);
+    return written;
+}
+
+// Scripts read listings, so a truncated one must not look complete.
+int finish_listing() { return report_stdout_result(std::fflush(stdout) == 0 && std::ferror(stdout) == 0, "listing") ? 0 : 1; }
+
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-void print_empty_machine_measured_report(const CliOptions &opt, bool include_bench_report, bool include_jitter_report) {
-    gentest::runner::print_measured_report(std::span<const BenchReportRow>{}, std::span<const JitterReportRow>{}, opt,
-                                           std::span<const MeasuredReportIssue>{}, include_bench_report, include_jitter_report);
+bool print_empty_machine_measured_report(const CliOptions &opt, bool include_bench_report, bool include_jitter_report) {
+    return report_stdout_result(
+        gentest::runner::print_measured_report(std::span<const BenchReportRow>{}, std::span<const JitterReportRow>{}, opt,
+                                               std::span<const MeasuredReportIssue>{}, include_bench_report, include_jitter_report),
+        "measured report");
 }
 
 std::vector<MeasuredReportIssue> collect_measured_report_issues(const RunAccumulator                &acc,
@@ -574,6 +585,7 @@ int run_execution(std::span<const gentest::Case> kCases, const CliOptions &opt, 
         gentest::runner::emit_github_annotations(state.acc, machine_measured_report ? stderr : stdout);
     }
 
+    bool       report_printed          = true;
     const bool selected_measured_cases = !bench_idxs.empty() || !jitter_idxs.empty();
     const bool ran_measured_cases      = bench_status.total != 0 || jitter_status.total != 0;
     if (ran_measured_cases || (machine_measured_report && measured_only_selection && selected_measured_cases)) {
@@ -582,8 +594,9 @@ int run_execution(std::span<const gentest::Case> kCases, const CliOptions &opt, 
             (bench_status.total != 0) || (machine_measured_report && measured_only_selection && !bench_idxs.empty());
         const bool include_jitter_report =
             (jitter_status.total != 0) || (machine_measured_report && measured_only_selection && !jitter_idxs.empty());
-        gentest::runner::print_measured_report(bench_report_rows, jitter_report_rows, opt, issues, include_bench_report,
-                                               include_jitter_report);
+        report_printed = report_stdout_result(gentest::runner::print_measured_report(bench_report_rows, jitter_report_rows, opt, issues,
+                                                                                     include_bench_report, include_jitter_report),
+                                              "measured report");
         // Without a blank line, Markdown reads the summary as another table row.
         if (opt.measured_report_format == MeasuredReportFormat::Markdown)
             fmt::print("\n");
@@ -603,7 +616,7 @@ int run_execution(std::span<const gentest::Case> kCases, const CliOptions &opt, 
     print_failure_reruns(opt, kCases, selection.idxs, state.acc.failure_items);
 
     const bool ok = (counters.failures == 0) && (counters.blocked == 0) && bench_status.ok && jitter_status.ok && fixture_guard.ok() &&
-                    state.acc.infra_errors.empty();
+                    state.acc.infra_errors.empty() && report_printed;
     if (!ok)
         return 1;
 
@@ -700,18 +713,18 @@ int run_from_options(std::span<const gentest::Case> kCases, const CliOptions &op
         tags.erase(duplicates.begin(), duplicates.end());
         for (const auto &tag : tags)
             fmt::print("{}\n", tag);
-        return 0;
+        return finish_listing();
     }
     case Mode::ListTests:
         for (const auto &t : kCases)
             fmt::print("{}\n", t.name);
-        return 0;
+        return finish_listing();
     case Mode::ListMeta:
         for (const auto &test : kCases) {
             const std::string sections = format_list_sections(test);
             fmt::print("{}{} ({}:{})\n", test.name, sections, test.file, test.line);
         }
-        return 0;
+        return finish_listing();
     case Mode::ListJson:
         fmt::print("[\n");
         for (std::size_t i = 0; i < kCases.size(); ++i) {
@@ -719,19 +732,19 @@ int run_from_options(std::span<const gentest::Case> kCases, const CliOptions &op
             fmt::print("  {}{}\n", json_case, i + 1 == kCases.size() ? "" : ",");
         }
         fmt::print("]\n");
-        return 0;
+        return finish_listing();
     case Mode::ListDeath:
         for (const auto &test : kCases) {
             if (test.is_death && !test.should_skip) {
                 fmt::print("{}\n", test.name);
             }
         }
-        return 0;
+        return finish_listing();
     case Mode::ListBenches:
         for (const auto &t : kCases)
             if (t.is_benchmark || t.is_jitter)
                 fmt::print("{}\n", t.name);
-        return 0;
+        return finish_listing();
     case Mode::ListSelected:
     case Mode::Execute: break;
     }
@@ -782,10 +795,11 @@ int run_from_options(std::span<const gentest::Case> kCases, const CliOptions &op
         if (excluded)
             fmt::print(stderr, "[ SKIP ] {} :: excluded by case selection\n", opt.run_name);
 
+        bool report_printed = true;
         if (machine_measured_report) {
             if (opt.kind == KindFilter::Test)
                 return reject_machine_measured_report_unmeasured_selection(opt);
-            print_empty_machine_measured_report(opt, opt.kind != KindFilter::Jitter, opt.kind != KindFilter::Bench);
+            report_printed = print_empty_machine_measured_report(opt, opt.kind != KindFilter::Jitter, opt.kind != KindFilter::Bench);
         } else if (!excluded) {
             switch (opt.kind) {
             case KindFilter::Test: fmt::print("Executed 0 test(s).\n"); break;
@@ -798,6 +812,8 @@ int run_from_options(std::span<const gentest::Case> kCases, const CliOptions &op
         // A report write failure takes precedence over a discovery skip.
         if (const int rc = write_empty_execution_reports(opt); rc != 0)
             return rc;
+        if (!report_printed)
+            return 1;
         return excluded ? opt.skip_return_code : 0;
     }
     case SelectionStatus::DeathExcludedRun:
@@ -816,9 +832,10 @@ int run_from_options(std::span<const gentest::Case> kCases, const CliOptions &op
                 return reject_machine_measured_report_unmeasured_selection(opt);
             }
             fmt::print(stderr, "Note: excluded {} death test(s). Use --include-death to run them.\n", selection.filtered_death);
-            print_empty_machine_measured_report(opt, !death_included_selection.bench_idxs.empty(),
-                                                !death_included_selection.jitter_idxs.empty());
-            return write_empty_execution_reports(opt);
+            const bool report_printed = print_empty_machine_measured_report(opt, !death_included_selection.bench_idxs.empty(),
+                                                                            !death_included_selection.jitter_idxs.empty());
+            const int  rc             = write_empty_execution_reports(opt);
+            return report_printed ? rc : 1;
         }
         fmt::print("Executed 0 case(s). (death tests excluded; use --include-death)\n");
         return write_empty_execution_reports(opt);
@@ -829,7 +846,7 @@ int run_from_options(std::span<const gentest::Case> kCases, const CliOptions &op
     if (opt.mode == Mode::ListSelected) {
         for (const auto index : selection.idxs)
             fmt::print("{}\n", kCases[index].name);
-        return 0;
+        return finish_listing();
     }
 
     if (machine_measured_report && !selection.test_idxs.empty()) {

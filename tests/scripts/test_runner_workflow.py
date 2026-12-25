@@ -91,6 +91,16 @@ def check_output(binary):
     assert "blocked 1;" in blocked.stdout, blocked
 
 
+def check_empty_report_on_full_disk(binary):
+    # A machine report without rows still has to reach its reader.
+    empty = ["--kind=bench", "--exclude=*", "--report-format=json"]
+    assert json.loads(run(binary, *empty).stdout)["issues"] == []
+    if os.path.exists("/dev/full"):
+        with open("/dev/full", "wb") as full:
+            result = subprocess.run(target_command(binary, *empty), stdout=full, stderr=subprocess.PIPE, text=True, env=ENV, timeout=30)
+        assert result.returncode == 1 and "error: failed to write the measured report to stdout" in result.stderr, result
+
+
 def check_many_failures(binary):
     # The timeout in run() also rejects a summary that compares every pair of failures.
     result = run(binary, "--probe=many-failures", expected=1)
@@ -263,6 +273,7 @@ def main():
     binary = sys.argv[1]
     check_output(binary)
     check_many_failures(binary)
+    check_empty_report_on_full_disk(binary)
     check_fixture_logs(binary)
     check_invalid_options(binary)
     run(binary, "--probe=debugger")

@@ -1,14 +1,17 @@
 #include "runner_json.h"
 #include "runner_measured_report.h"
 #include "runner_measured_report_data.h"
+#include "runner_output.h"
 #include "runner_text.h"
 
 #include <cstddef>
 #include <fmt/format.h>
 #include <initializer_list>
-#include <iostream>
 #include <iterator>
+#include <locale>
+#include <ostream>
 #include <span>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <tabulate/table.hpp>
@@ -62,7 +65,7 @@ std::string escape_csv_cell(std::string_view text) {
     return fmt::to_string(out);
 }
 
-void print_table_report(std::span<const ReportTable> tables) {
+void print_table_report(std::ostream &out, std::span<const ReportTable> tables) {
     for (std::size_t table_idx = 0; table_idx < tables.size(); ++table_idx) {
         const auto &table_data = tables[table_idx];
         Table       table;
@@ -77,42 +80,42 @@ void print_table_report(std::span<const ReportTable> tables) {
             table.add_row(Row_t(row.begin(), row.end()));
         }
         if (table_idx != 0) {
-            std::cout << "\n";
+            out << "\n";
         }
-        std::cout << table_data.title << "\n";
+        out << table_data.title << "\n";
         for (const auto &warning : table_data.warnings) {
-            std::cout << "WARNING: " << warning << "\n";
+            out << "WARNING: " << warning << "\n";
         }
-        std::cout << table << "\n";
+        out << table << "\n";
     }
 }
 
-void print_markdown_report(std::span<const ReportTable> tables) {
+void print_markdown_report(std::ostream &out, std::span<const ReportTable> tables) {
     for (std::size_t table_idx = 0; table_idx < tables.size(); ++table_idx) {
         const auto &table = tables[table_idx];
         if (table_idx != 0) {
-            std::cout << "\n";
+            out << "\n";
         }
-        std::cout << "## " << escape_markdown_cell(table.title) << "\n\n";
+        out << "## " << escape_markdown_cell(table.title) << "\n\n";
         for (const auto &warning : table.warnings) {
-            std::cout << "> **Warning:** " << escape_markdown_cell(warning) << "\n\n";
+            out << "> **Warning:** " << escape_markdown_cell(warning) << "\n\n";
         }
-        std::cout << '|';
+        out << '|';
         for (const auto &header : table.headers) {
-            std::cout << ' ' << escape_markdown_cell(header) << " |";
+            out << ' ' << escape_markdown_cell(header) << " |";
         }
-        std::cout << "\n|";
+        out << "\n|";
         for (std::size_t col = 0; col < table.headers.size(); ++col) {
             const bool right = col < table.right_align.size() && table.right_align[col];
-            std::cout << (right ? " ---: |" : " --- |");
+            out << (right ? " ---: |" : " --- |");
         }
-        std::cout << "\n";
+        out << "\n";
         for (const auto &row : table.rows) {
-            std::cout << '|';
+            out << '|';
             for (const auto &cell : row) {
-                std::cout << ' ' << escape_markdown_cell(cell) << " |";
+                out << ' ' << escape_markdown_cell(cell) << " |";
             }
-            std::cout << "\n";
+            out << "\n";
         }
     }
 }
@@ -127,20 +130,20 @@ std::string_view machine_kind_name(MachineValueKind kind) {
     return "string";
 }
 
-void print_csv_record(std::initializer_list<std::string_view> cells) {
+void print_csv_record(std::ostream &out, std::initializer_list<std::string_view> cells) {
     bool first = true;
     for (std::string_view cell : cells) {
         if (!first) {
-            std::cout << ',';
+            out << ',';
         }
         first = false;
-        std::cout << escape_csv_cell(cell);
+        out << escape_csv_cell(cell);
     }
-    std::cout << "\n";
+    out << "\n";
 }
 
-void print_csv_report(std::span<const ReportTable> tables, std::span<const MeasuredReportIssue> issues) {
-    print_csv_record({"report", "table", "row", "field", "type", "value"});
+void print_csv_report(std::ostream &out, std::span<const ReportTable> tables, std::span<const MeasuredReportIssue> issues) {
+    print_csv_record(out, {"report", "table", "row", "field", "type", "value"});
     for (const auto &table : tables) {
         const auto  table_id = table.id.empty() ? table.title : table.id;
         const auto  report   = table.report.empty() ? std::string_view("measured") : std::string_view(table.report);
@@ -148,7 +151,7 @@ void print_csv_report(std::span<const ReportTable> tables, std::span<const Measu
         for (std::size_t row_idx = 0; row_idx < table.machine_rows.size(); ++row_idx) {
             row_index = fmt::format("{}", row_idx);
             for (const auto &field : table.machine_rows[row_idx].fields) {
-                print_csv_record({report, table_id, row_index, field.key, machine_kind_name(field.kind), field.value});
+                print_csv_record(out, {report, table_id, row_index, field.key, machine_kind_name(field.kind), field.value});
             }
         }
     }
@@ -157,88 +160,93 @@ void print_csv_report(std::span<const ReportTable> tables, std::span<const Measu
         const auto  row   = fmt::format("{}", issue_idx);
         const auto  line  = fmt::format("{}", issue.line);
         const auto  infra = issue.infrastructure ? std::string_view("true") : std::string_view("false");
-        print_csv_record({"measured", "issues", row, "name", "string", issue.name});
-        print_csv_record({"measured", "issues", row, "file", "string", issue.file});
-        print_csv_record({"measured", "issues", row, "line", "number", line});
-        print_csv_record({"measured", "issues", row, "message", "string", issue.message});
-        print_csv_record({"measured", "issues", row, "infrastructure", "bool", infra});
+        print_csv_record(out, {"measured", "issues", row, "name", "string", issue.name});
+        print_csv_record(out, {"measured", "issues", row, "file", "string", issue.file});
+        print_csv_record(out, {"measured", "issues", row, "line", "number", line});
+        print_csv_record(out, {"measured", "issues", row, "message", "string", issue.message});
+        print_csv_record(out, {"measured", "issues", row, "infrastructure", "bool", infra});
     }
 }
 
-void print_json_field_value(const MachineField &field) {
+void print_json_field_value(std::ostream &out, const MachineField &field) {
     switch (field.kind) {
-    case MachineValueKind::String: std::cout << json_string(field.value); break;
+    case MachineValueKind::String: out << json_string(field.value); break;
     case MachineValueKind::Number:
-    case MachineValueKind::Bool: std::cout << field.value; break;
-    case MachineValueKind::Null: std::cout << "null"; break;
+    case MachineValueKind::Bool: out << field.value; break;
+    case MachineValueKind::Null: out << "null"; break;
     }
 }
 
-void print_json_report(std::string_view report_name, std::span<const ReportTable> tables, std::span<const MeasuredReportIssue> issues) {
-    std::cout << R"({"report":)" << json_string(report_name) << R"(,"tables":[)";
+void print_json_report(std::ostream &out, std::string_view report_name, std::span<const ReportTable> tables,
+                       std::span<const MeasuredReportIssue> issues) {
+    out << R"({"report":)" << json_string(report_name) << R"(,"tables":[)";
     for (std::size_t table_idx = 0; table_idx < tables.size(); ++table_idx) {
         const auto &table = tables[table_idx];
         if (table_idx != 0) {
-            std::cout << ',';
+            out << ',';
         }
         const auto table_id = table.id.empty() ? std::string_view(table.title) : std::string_view(table.id);
         const auto report   = table.report.empty() ? std::string_view("measured") : std::string_view(table.report);
-        std::cout << R"({"report":)" << json_string(report) << R"(,"id":)" << json_string(table_id) << R"(,"title":)"
-                  << json_string(table.title) << R"(,"rows":[)";
+        out << R"({"report":)" << json_string(report) << R"(,"id":)" << json_string(table_id) << R"(,"title":)" << json_string(table.title)
+            << R"(,"rows":[)";
         for (std::size_t row_idx = 0; row_idx < table.machine_rows.size(); ++row_idx) {
             if (row_idx != 0) {
-                std::cout << ',';
+                out << ',';
             }
-            std::cout << '{';
+            out << '{';
             const auto &row = table.machine_rows[row_idx];
             for (std::size_t field_idx = 0; field_idx < row.fields.size(); ++field_idx) {
                 if (field_idx != 0) {
-                    std::cout << ',';
+                    out << ',';
                 }
                 const auto &field = row.fields[field_idx];
-                std::cout << json_string(field.key) << ':';
-                print_json_field_value(field);
+                out << json_string(field.key) << ':';
+                print_json_field_value(out, field);
             }
-            std::cout << '}';
+            out << '}';
         }
-        std::cout << "]}";
+        out << "]}";
     }
-    std::cout << R"(],"issues":[)";
+    out << R"(],"issues":[)";
     for (std::size_t issue_idx = 0; issue_idx < issues.size(); ++issue_idx) {
         const auto &issue = issues[issue_idx];
         if (issue_idx != 0) {
-            std::cout << ',';
+            out << ',';
         }
-        std::cout << R"({"name":)" << json_string(issue.name) << R"(,"file":)" << json_string(issue.file) << R"(,"line":)" << issue.line
-                  << R"(,"message":)" << json_string(issue.message) << R"(,"infrastructure":)" << (issue.infrastructure ? "true" : "false")
-                  << "}";
+        out << R"({"name":)" << json_string(issue.name) << R"(,"file":)" << json_string(issue.file) << R"(,"line":)" << issue.line
+            << R"(,"message":)" << json_string(issue.message) << R"(,"infrastructure":)" << (issue.infrastructure ? "true" : "false")
+            << "}";
     }
-    std::cout << "]}\n";
+    out << "]}\n";
 }
 
-void print_report(std::string_view report_name, std::span<const ReportTable> tables, MeasuredReportFormat format,
+bool print_report(std::string_view report_name, std::span<const ReportTable> tables, MeasuredReportFormat format,
                   std::span<const MeasuredReportIssue> issues = {}) {
+    // Format away from std::cout, whose flags and locale a case may have changed.
+    std::ostringstream out;
+    out.imbue(std::locale::classic());
     switch (format) {
-    case MeasuredReportFormat::Table: print_table_report(tables); break;
-    case MeasuredReportFormat::Markdown: print_markdown_report(tables); break;
-    case MeasuredReportFormat::Csv: print_csv_report(tables, issues); break;
-    case MeasuredReportFormat::Json: print_json_report(report_name, tables, issues); break;
+    case MeasuredReportFormat::Table: print_table_report(out, tables); break;
+    case MeasuredReportFormat::Markdown: print_markdown_report(out, tables); break;
+    case MeasuredReportFormat::Csv: print_csv_report(out, tables, issues); break;
+    case MeasuredReportFormat::Json: print_json_report(out, report_name, tables, issues); break;
     }
+    return write_stdout(out.str());
 }
 
 } // namespace
 
-void print_bench_report(std::span<const BenchReportRow> rows, const CliOptions &opt) {
+bool print_bench_report(std::span<const BenchReportRow> rows, const CliOptions &opt) {
     auto tables = measured::build_bench_report_tables(rows, opt);
-    print_report("bench", tables, opt.measured_report_format);
+    return print_report("bench", tables, opt.measured_report_format);
 }
 
-void print_jitter_report(std::span<const JitterReportRow> rows, const CliOptions &opt) {
+bool print_jitter_report(std::span<const JitterReportRow> rows, const CliOptions &opt) {
     auto tables = measured::build_jitter_report_tables(rows, opt);
-    print_report("jitter", tables, opt.measured_report_format);
+    return print_report("jitter", tables, opt.measured_report_format);
 }
 
-void print_measured_report(std::span<const BenchReportRow> bench_rows, std::span<const JitterReportRow> jitter_rows, const CliOptions &opt,
+bool print_measured_report(std::span<const BenchReportRow> bench_rows, std::span<const JitterReportRow> jitter_rows, const CliOptions &opt,
                            std::span<const MeasuredReportIssue> issues, bool include_bench_report, bool include_jitter_report) {
     include_bench_report  = include_bench_report || !bench_rows.empty();
     include_jitter_report = include_jitter_report || !jitter_rows.empty();
@@ -259,7 +267,7 @@ void print_measured_report(std::span<const BenchReportRow> bench_rows, std::span
     } else if (!include_bench_report && include_jitter_report) {
         report_name = "jitter";
     }
-    print_report(report_name, tables, opt.measured_report_format, issues);
+    return print_report(report_name, tables, opt.measured_report_format, issues);
 }
 
 } // namespace gentest::runner
