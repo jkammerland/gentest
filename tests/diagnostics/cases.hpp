@@ -11,6 +11,8 @@ namespace diagnostics_tests {
 [[using gentest: test]] void padded_array_matcher();
 [[using gentest: test]] void distinct_pointer_failure();
 [[using gentest: test]] void text_mismatch_without_hint();
+[[using gentest: test]] void bit_field_operands();
+[[using gentest: test]] void bit_field_failure();
 [[using gentest: test]] void scoped_failure();
 [[using gentest: test]] void scope_unwinding();
 [[using gentest: test]] void fatal_matcher();

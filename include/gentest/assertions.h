@@ -7,6 +7,7 @@
 #include <source_location>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 
 namespace gentest {
@@ -72,6 +73,16 @@ template <typename T> inline bool operator!=(const Approx &lhs, const T &rhs) { 
 
 } // namespace approx
 
+namespace detail {
+
+// Comparison checks take numbers and enumerators by value because a reference
+// to non-const cannot bind to a bit-field. Other operands are forwarded.
+template <typename T>
+inline constexpr bool scalar_operand = std::is_arithmetic_v<std::remove_cvref_t<T>> || std::is_enum_v<std::remove_cvref_t<T>>;
+template <typename L, typename R> inline constexpr bool scalar_operands = scalar_operand<L> && scalar_operand<R>;
+
+} // namespace detail
+
 template <typename T, typename Matcher>
 inline void expect_that(const T &value, Matcher &&matcher, std::string_view message = {},
                         const std::source_location &location = std::source_location::current()) {
@@ -119,7 +130,17 @@ inline void expect_false(bool condition, std::string_view message = {}, const st
 
 // Record a non-fatal failure if `lhs == rhs` does not hold; execution continues.
 inline void expect_eq(auto &&lhs, auto &&rhs, std::string_view message = {},
-                      const std::source_location &loc = std::source_location::current()) {
+                      const std::source_location &loc = std::source_location::current())
+    requires(!::gentest::detail::scalar_operands<decltype(lhs), decltype(rhs)>)
+{
+    ::gentest::detail::require_owner_context("assertion/expectation called");
+    if (!(lhs == rhs)) {
+        ::gentest::detail::record_failure(::gentest::detail::comparison_failure_text("EXPECT_EQ", loc, message, lhs, rhs), loc);
+    }
+}
+inline void expect_eq(auto lhs, auto rhs, std::string_view message = {}, const std::source_location &loc = std::source_location::current())
+    requires(::gentest::detail::scalar_operands<decltype(lhs), decltype(rhs)>)
+{
     ::gentest::detail::require_owner_context("assertion/expectation called");
     if (!(lhs == rhs)) {
         ::gentest::detail::record_failure(::gentest::detail::comparison_failure_text("EXPECT_EQ", loc, message, lhs, rhs), loc);
@@ -128,7 +149,17 @@ inline void expect_eq(auto &&lhs, auto &&rhs, std::string_view message = {},
 
 // Record a non-fatal failure if `lhs != rhs` does not hold; execution continues.
 inline void expect_ne(auto &&lhs, auto &&rhs, std::string_view message = {},
-                      const std::source_location &loc = std::source_location::current()) {
+                      const std::source_location &loc = std::source_location::current())
+    requires(!::gentest::detail::scalar_operands<decltype(lhs), decltype(rhs)>)
+{
+    ::gentest::detail::require_owner_context("assertion/expectation called");
+    if (!(lhs != rhs)) {
+        ::gentest::detail::record_failure(::gentest::detail::comparison_failure_text("EXPECT_NE", loc, message, lhs, rhs), loc);
+    }
+}
+inline void expect_ne(auto lhs, auto rhs, std::string_view message = {}, const std::source_location &loc = std::source_location::current())
+    requires(::gentest::detail::scalar_operands<decltype(lhs), decltype(rhs)>)
+{
     ::gentest::detail::require_owner_context("assertion/expectation called");
     if (!(lhs != rhs)) {
         ::gentest::detail::record_failure(::gentest::detail::comparison_failure_text("EXPECT_NE", loc, message, lhs, rhs), loc);
@@ -137,7 +168,17 @@ inline void expect_ne(auto &&lhs, auto &&rhs, std::string_view message = {},
 
 // Record a non-fatal failure if `lhs < rhs` does not hold; execution continues.
 inline void expect_lt(auto &&lhs, auto &&rhs, std::string_view message = {},
-                      const std::source_location &loc = std::source_location::current()) {
+                      const std::source_location &loc = std::source_location::current())
+    requires(!::gentest::detail::scalar_operands<decltype(lhs), decltype(rhs)>)
+{
+    ::gentest::detail::require_owner_context("assertion/expectation called");
+    if (!(lhs < rhs)) {
+        ::gentest::detail::record_failure(::gentest::detail::comparison_failure_text("EXPECT_LT", loc, message, lhs, rhs), loc);
+    }
+}
+inline void expect_lt(auto lhs, auto rhs, std::string_view message = {}, const std::source_location &loc = std::source_location::current())
+    requires(::gentest::detail::scalar_operands<decltype(lhs), decltype(rhs)>)
+{
     ::gentest::detail::require_owner_context("assertion/expectation called");
     if (!(lhs < rhs)) {
         ::gentest::detail::record_failure(::gentest::detail::comparison_failure_text("EXPECT_LT", loc, message, lhs, rhs), loc);
@@ -146,7 +187,17 @@ inline void expect_lt(auto &&lhs, auto &&rhs, std::string_view message = {},
 
 // Record a non-fatal failure if `lhs <= rhs` does not hold; execution continues.
 inline void expect_le(auto &&lhs, auto &&rhs, std::string_view message = {},
-                      const std::source_location &loc = std::source_location::current()) {
+                      const std::source_location &loc = std::source_location::current())
+    requires(!::gentest::detail::scalar_operands<decltype(lhs), decltype(rhs)>)
+{
+    ::gentest::detail::require_owner_context("assertion/expectation called");
+    if (!(lhs <= rhs)) {
+        ::gentest::detail::record_failure(::gentest::detail::comparison_failure_text("EXPECT_LE", loc, message, lhs, rhs), loc);
+    }
+}
+inline void expect_le(auto lhs, auto rhs, std::string_view message = {}, const std::source_location &loc = std::source_location::current())
+    requires(::gentest::detail::scalar_operands<decltype(lhs), decltype(rhs)>)
+{
     ::gentest::detail::require_owner_context("assertion/expectation called");
     if (!(lhs <= rhs)) {
         ::gentest::detail::record_failure(::gentest::detail::comparison_failure_text("EXPECT_LE", loc, message, lhs, rhs), loc);
@@ -155,7 +206,17 @@ inline void expect_le(auto &&lhs, auto &&rhs, std::string_view message = {},
 
 // Record a non-fatal failure if `lhs > rhs` does not hold; execution continues.
 inline void expect_gt(auto &&lhs, auto &&rhs, std::string_view message = {},
-                      const std::source_location &loc = std::source_location::current()) {
+                      const std::source_location &loc = std::source_location::current())
+    requires(!::gentest::detail::scalar_operands<decltype(lhs), decltype(rhs)>)
+{
+    ::gentest::detail::require_owner_context("assertion/expectation called");
+    if (!(lhs > rhs)) {
+        ::gentest::detail::record_failure(::gentest::detail::comparison_failure_text("EXPECT_GT", loc, message, lhs, rhs), loc);
+    }
+}
+inline void expect_gt(auto lhs, auto rhs, std::string_view message = {}, const std::source_location &loc = std::source_location::current())
+    requires(::gentest::detail::scalar_operands<decltype(lhs), decltype(rhs)>)
+{
     ::gentest::detail::require_owner_context("assertion/expectation called");
     if (!(lhs > rhs)) {
         ::gentest::detail::record_failure(::gentest::detail::comparison_failure_text("EXPECT_GT", loc, message, lhs, rhs), loc);
@@ -164,7 +225,17 @@ inline void expect_gt(auto &&lhs, auto &&rhs, std::string_view message = {},
 
 // Record a non-fatal failure if `lhs >= rhs` does not hold; execution continues.
 inline void expect_ge(auto &&lhs, auto &&rhs, std::string_view message = {},
-                      const std::source_location &loc = std::source_location::current()) {
+                      const std::source_location &loc = std::source_location::current())
+    requires(!::gentest::detail::scalar_operands<decltype(lhs), decltype(rhs)>)
+{
+    ::gentest::detail::require_owner_context("assertion/expectation called");
+    if (!(lhs >= rhs)) {
+        ::gentest::detail::record_failure(::gentest::detail::comparison_failure_text("EXPECT_GE", loc, message, lhs, rhs), loc);
+    }
+}
+inline void expect_ge(auto lhs, auto rhs, std::string_view message = {}, const std::source_location &loc = std::source_location::current())
+    requires(::gentest::detail::scalar_operands<decltype(lhs), decltype(rhs)>)
+{
     ::gentest::detail::require_owner_context("assertion/expectation called");
     if (!(lhs >= rhs)) {
         ::gentest::detail::record_failure(::gentest::detail::comparison_failure_text("EXPECT_GE", loc, message, lhs, rhs), loc);
@@ -198,7 +269,18 @@ inline void require_false(bool condition, std::string_view message = {},
 // - Exceptions enabled: throws `gentest::assertion`
 // - Exceptions disabled: terminates via `std::terminate()`
 inline void require_eq(auto &&lhs, auto &&rhs, std::string_view message = {},
-                       const std::source_location &loc = std::source_location::current()) {
+                       const std::source_location &loc = std::source_location::current())
+    requires(!::gentest::detail::scalar_operands<decltype(lhs), decltype(rhs)>)
+{
+    ::gentest::detail::require_owner_context("assertion/expectation called");
+    if (!(lhs == rhs)) {
+        ::gentest::detail::fatal_assertion("ASSERT_EQ", ::gentest::detail::comparison_failure_text("ASSERT_EQ", loc, message, lhs, rhs),
+                                           loc, "gentest::require_eq");
+    }
+}
+inline void require_eq(auto lhs, auto rhs, std::string_view message = {}, const std::source_location &loc = std::source_location::current())
+    requires(::gentest::detail::scalar_operands<decltype(lhs), decltype(rhs)>)
+{
     ::gentest::detail::require_owner_context("assertion/expectation called");
     if (!(lhs == rhs)) {
         ::gentest::detail::fatal_assertion("ASSERT_EQ", ::gentest::detail::comparison_failure_text("ASSERT_EQ", loc, message, lhs, rhs),
@@ -210,7 +292,18 @@ inline void require_eq(auto &&lhs, auto &&rhs, std::string_view message = {},
 // - Exceptions enabled: throws `gentest::assertion`
 // - Exceptions disabled: terminates via `std::terminate()`
 inline void require_ne(auto &&lhs, auto &&rhs, std::string_view message = {},
-                       const std::source_location &loc = std::source_location::current()) {
+                       const std::source_location &loc = std::source_location::current())
+    requires(!::gentest::detail::scalar_operands<decltype(lhs), decltype(rhs)>)
+{
+    ::gentest::detail::require_owner_context("assertion/expectation called");
+    if (!(lhs != rhs)) {
+        ::gentest::detail::fatal_assertion("ASSERT_NE", ::gentest::detail::comparison_failure_text("ASSERT_NE", loc, message, lhs, rhs),
+                                           loc, "gentest::require_ne");
+    }
+}
+inline void require_ne(auto lhs, auto rhs, std::string_view message = {}, const std::source_location &loc = std::source_location::current())
+    requires(::gentest::detail::scalar_operands<decltype(lhs), decltype(rhs)>)
+{
     ::gentest::detail::require_owner_context("assertion/expectation called");
     if (!(lhs != rhs)) {
         ::gentest::detail::fatal_assertion("ASSERT_NE", ::gentest::detail::comparison_failure_text("ASSERT_NE", loc, message, lhs, rhs),
@@ -222,7 +315,18 @@ inline void require_ne(auto &&lhs, auto &&rhs, std::string_view message = {},
 // - Exceptions enabled: throws `gentest::assertion`
 // - Exceptions disabled: terminates via `std::terminate()`
 inline void require_lt(auto &&lhs, auto &&rhs, std::string_view message = {},
-                       const std::source_location &loc = std::source_location::current()) {
+                       const std::source_location &loc = std::source_location::current())
+    requires(!::gentest::detail::scalar_operands<decltype(lhs), decltype(rhs)>)
+{
+    ::gentest::detail::require_owner_context("assertion/expectation called");
+    if (!(lhs < rhs)) {
+        ::gentest::detail::fatal_assertion("ASSERT_LT", ::gentest::detail::comparison_failure_text("ASSERT_LT", loc, message, lhs, rhs),
+                                           loc, "gentest::require_lt");
+    }
+}
+inline void require_lt(auto lhs, auto rhs, std::string_view message = {}, const std::source_location &loc = std::source_location::current())
+    requires(::gentest::detail::scalar_operands<decltype(lhs), decltype(rhs)>)
+{
     ::gentest::detail::require_owner_context("assertion/expectation called");
     if (!(lhs < rhs)) {
         ::gentest::detail::fatal_assertion("ASSERT_LT", ::gentest::detail::comparison_failure_text("ASSERT_LT", loc, message, lhs, rhs),
@@ -234,7 +338,18 @@ inline void require_lt(auto &&lhs, auto &&rhs, std::string_view message = {},
 // - Exceptions enabled: throws `gentest::assertion`
 // - Exceptions disabled: terminates via `std::terminate()`
 inline void require_le(auto &&lhs, auto &&rhs, std::string_view message = {},
-                       const std::source_location &loc = std::source_location::current()) {
+                       const std::source_location &loc = std::source_location::current())
+    requires(!::gentest::detail::scalar_operands<decltype(lhs), decltype(rhs)>)
+{
+    ::gentest::detail::require_owner_context("assertion/expectation called");
+    if (!(lhs <= rhs)) {
+        ::gentest::detail::fatal_assertion("ASSERT_LE", ::gentest::detail::comparison_failure_text("ASSERT_LE", loc, message, lhs, rhs),
+                                           loc, "gentest::require_le");
+    }
+}
+inline void require_le(auto lhs, auto rhs, std::string_view message = {}, const std::source_location &loc = std::source_location::current())
+    requires(::gentest::detail::scalar_operands<decltype(lhs), decltype(rhs)>)
+{
     ::gentest::detail::require_owner_context("assertion/expectation called");
     if (!(lhs <= rhs)) {
         ::gentest::detail::fatal_assertion("ASSERT_LE", ::gentest::detail::comparison_failure_text("ASSERT_LE", loc, message, lhs, rhs),
@@ -246,7 +361,18 @@ inline void require_le(auto &&lhs, auto &&rhs, std::string_view message = {},
 // - Exceptions enabled: throws `gentest::assertion`
 // - Exceptions disabled: terminates via `std::terminate()`
 inline void require_gt(auto &&lhs, auto &&rhs, std::string_view message = {},
-                       const std::source_location &loc = std::source_location::current()) {
+                       const std::source_location &loc = std::source_location::current())
+    requires(!::gentest::detail::scalar_operands<decltype(lhs), decltype(rhs)>)
+{
+    ::gentest::detail::require_owner_context("assertion/expectation called");
+    if (!(lhs > rhs)) {
+        ::gentest::detail::fatal_assertion("ASSERT_GT", ::gentest::detail::comparison_failure_text("ASSERT_GT", loc, message, lhs, rhs),
+                                           loc, "gentest::require_gt");
+    }
+}
+inline void require_gt(auto lhs, auto rhs, std::string_view message = {}, const std::source_location &loc = std::source_location::current())
+    requires(::gentest::detail::scalar_operands<decltype(lhs), decltype(rhs)>)
+{
     ::gentest::detail::require_owner_context("assertion/expectation called");
     if (!(lhs > rhs)) {
         ::gentest::detail::fatal_assertion("ASSERT_GT", ::gentest::detail::comparison_failure_text("ASSERT_GT", loc, message, lhs, rhs),
@@ -258,7 +384,18 @@ inline void require_gt(auto &&lhs, auto &&rhs, std::string_view message = {},
 // - Exceptions enabled: throws `gentest::assertion`
 // - Exceptions disabled: terminates via `std::terminate()`
 inline void require_ge(auto &&lhs, auto &&rhs, std::string_view message = {},
-                       const std::source_location &loc = std::source_location::current()) {
+                       const std::source_location &loc = std::source_location::current())
+    requires(!::gentest::detail::scalar_operands<decltype(lhs), decltype(rhs)>)
+{
+    ::gentest::detail::require_owner_context("assertion/expectation called");
+    if (!(lhs >= rhs)) {
+        ::gentest::detail::fatal_assertion("ASSERT_GE", ::gentest::detail::comparison_failure_text("ASSERT_GE", loc, message, lhs, rhs),
+                                           loc, "gentest::require_ge");
+    }
+}
+inline void require_ge(auto lhs, auto rhs, std::string_view message = {}, const std::source_location &loc = std::source_location::current())
+    requires(::gentest::detail::scalar_operands<decltype(lhs), decltype(rhs)>)
+{
     ::gentest::detail::require_owner_context("assertion/expectation called");
     if (!(lhs >= rhs)) {
         ::gentest::detail::fatal_assertion("ASSERT_GE", ::gentest::detail::comparison_failure_text("ASSERT_GE", loc, message, lhs, rhs),
@@ -277,8 +414,15 @@ inline void assert_false(bool condition, std::string_view message = {}, const st
 }
 
 inline void assert_eq(auto &&lhs, auto &&rhs, std::string_view message = {},
-                      const std::source_location &loc = std::source_location::current()) {
+                      const std::source_location &loc = std::source_location::current())
+    requires(!::gentest::detail::scalar_operands<decltype(lhs), decltype(rhs)>)
+{
     require_eq(std::forward<decltype(lhs)>(lhs), std::forward<decltype(rhs)>(rhs), message, loc);
+}
+inline void assert_eq(auto lhs, auto rhs, std::string_view message = {}, const std::source_location &loc = std::source_location::current())
+    requires(::gentest::detail::scalar_operands<decltype(lhs), decltype(rhs)>)
+{
+    require_eq(lhs, rhs, message, loc);
 }
 
 // Uppercase assertion-style APIs (gtest-like) as inline functions (no macros).
@@ -324,33 +468,69 @@ inline void EXPECT_FALSE(bool condition, std::string_view message = {}, const st
 }
 
 template <class L, class R>
+    requires(!::gentest::detail::scalar_operands<L, R>)
 inline void EXPECT_EQ(L &&lhs, R &&rhs, std::string_view message = {}, const std::source_location &loc = std::source_location::current()) {
     expect_eq(std::forward<L>(lhs), std::forward<R>(rhs), message, loc);
 }
+template <class L, class R>
+    requires(::gentest::detail::scalar_operands<L, R>)
+inline void EXPECT_EQ(L lhs, R rhs, std::string_view message = {}, const std::source_location &loc = std::source_location::current()) {
+    expect_eq(lhs, rhs, message, loc);
+}
 
 template <class L, class R>
+    requires(!::gentest::detail::scalar_operands<L, R>)
 inline void EXPECT_NE(L &&lhs, R &&rhs, std::string_view message = {}, const std::source_location &loc = std::source_location::current()) {
     expect_ne(std::forward<L>(lhs), std::forward<R>(rhs), message, loc);
 }
+template <class L, class R>
+    requires(::gentest::detail::scalar_operands<L, R>)
+inline void EXPECT_NE(L lhs, R rhs, std::string_view message = {}, const std::source_location &loc = std::source_location::current()) {
+    expect_ne(lhs, rhs, message, loc);
+}
 
 template <class L, class R>
+    requires(!::gentest::detail::scalar_operands<L, R>)
 inline void EXPECT_LT(L &&lhs, R &&rhs, std::string_view message = {}, const std::source_location &loc = std::source_location::current()) {
     expect_lt(std::forward<L>(lhs), std::forward<R>(rhs), message, loc);
 }
+template <class L, class R>
+    requires(::gentest::detail::scalar_operands<L, R>)
+inline void EXPECT_LT(L lhs, R rhs, std::string_view message = {}, const std::source_location &loc = std::source_location::current()) {
+    expect_lt(lhs, rhs, message, loc);
+}
 
 template <class L, class R>
+    requires(!::gentest::detail::scalar_operands<L, R>)
 inline void EXPECT_LE(L &&lhs, R &&rhs, std::string_view message = {}, const std::source_location &loc = std::source_location::current()) {
     expect_le(std::forward<L>(lhs), std::forward<R>(rhs), message, loc);
 }
-
 template <class L, class R>
-inline void EXPECT_GT(L &&lhs, R &&rhs, std::string_view message = {}, const std::source_location &loc = std::source_location::current()) {
-    expect_gt(std::forward<L>(lhs), std::forward<R>(rhs), message, loc);
+    requires(::gentest::detail::scalar_operands<L, R>)
+inline void EXPECT_LE(L lhs, R rhs, std::string_view message = {}, const std::source_location &loc = std::source_location::current()) {
+    expect_le(lhs, rhs, message, loc);
 }
 
 template <class L, class R>
+    requires(!::gentest::detail::scalar_operands<L, R>)
+inline void EXPECT_GT(L &&lhs, R &&rhs, std::string_view message = {}, const std::source_location &loc = std::source_location::current()) {
+    expect_gt(std::forward<L>(lhs), std::forward<R>(rhs), message, loc);
+}
+template <class L, class R>
+    requires(::gentest::detail::scalar_operands<L, R>)
+inline void EXPECT_GT(L lhs, R rhs, std::string_view message = {}, const std::source_location &loc = std::source_location::current()) {
+    expect_gt(lhs, rhs, message, loc);
+}
+
+template <class L, class R>
+    requires(!::gentest::detail::scalar_operands<L, R>)
 inline void EXPECT_GE(L &&lhs, R &&rhs, std::string_view message = {}, const std::source_location &loc = std::source_location::current()) {
     expect_ge(std::forward<L>(lhs), std::forward<R>(rhs), message, loc);
+}
+template <class L, class R>
+    requires(::gentest::detail::scalar_operands<L, R>)
+inline void EXPECT_GE(L lhs, R rhs, std::string_view message = {}, const std::source_location &loc = std::source_location::current()) {
+    expect_ge(lhs, rhs, message, loc);
 }
 
 inline void ASSERT_TRUE(bool condition, std::string_view message = {}, const std::source_location &loc = std::source_location::current()) {
@@ -362,33 +542,69 @@ inline void ASSERT_FALSE(bool condition, std::string_view message = {}, const st
 }
 
 template <class L, class R>
+    requires(!::gentest::detail::scalar_operands<L, R>)
 inline void ASSERT_EQ(L &&lhs, R &&rhs, std::string_view message = {}, const std::source_location &loc = std::source_location::current()) {
     require_eq(std::forward<L>(lhs), std::forward<R>(rhs), message, loc);
 }
+template <class L, class R>
+    requires(::gentest::detail::scalar_operands<L, R>)
+inline void ASSERT_EQ(L lhs, R rhs, std::string_view message = {}, const std::source_location &loc = std::source_location::current()) {
+    require_eq(lhs, rhs, message, loc);
+}
 
 template <class L, class R>
+    requires(!::gentest::detail::scalar_operands<L, R>)
 inline void ASSERT_NE(L &&lhs, R &&rhs, std::string_view message = {}, const std::source_location &loc = std::source_location::current()) {
     require_ne(std::forward<L>(lhs), std::forward<R>(rhs), message, loc);
 }
+template <class L, class R>
+    requires(::gentest::detail::scalar_operands<L, R>)
+inline void ASSERT_NE(L lhs, R rhs, std::string_view message = {}, const std::source_location &loc = std::source_location::current()) {
+    require_ne(lhs, rhs, message, loc);
+}
 
 template <class L, class R>
+    requires(!::gentest::detail::scalar_operands<L, R>)
 inline void ASSERT_LT(L &&lhs, R &&rhs, std::string_view message = {}, const std::source_location &loc = std::source_location::current()) {
     require_lt(std::forward<L>(lhs), std::forward<R>(rhs), message, loc);
 }
+template <class L, class R>
+    requires(::gentest::detail::scalar_operands<L, R>)
+inline void ASSERT_LT(L lhs, R rhs, std::string_view message = {}, const std::source_location &loc = std::source_location::current()) {
+    require_lt(lhs, rhs, message, loc);
+}
 
 template <class L, class R>
+    requires(!::gentest::detail::scalar_operands<L, R>)
 inline void ASSERT_LE(L &&lhs, R &&rhs, std::string_view message = {}, const std::source_location &loc = std::source_location::current()) {
     require_le(std::forward<L>(lhs), std::forward<R>(rhs), message, loc);
 }
-
 template <class L, class R>
-inline void ASSERT_GT(L &&lhs, R &&rhs, std::string_view message = {}, const std::source_location &loc = std::source_location::current()) {
-    require_gt(std::forward<L>(lhs), std::forward<R>(rhs), message, loc);
+    requires(::gentest::detail::scalar_operands<L, R>)
+inline void ASSERT_LE(L lhs, R rhs, std::string_view message = {}, const std::source_location &loc = std::source_location::current()) {
+    require_le(lhs, rhs, message, loc);
 }
 
 template <class L, class R>
+    requires(!::gentest::detail::scalar_operands<L, R>)
+inline void ASSERT_GT(L &&lhs, R &&rhs, std::string_view message = {}, const std::source_location &loc = std::source_location::current()) {
+    require_gt(std::forward<L>(lhs), std::forward<R>(rhs), message, loc);
+}
+template <class L, class R>
+    requires(::gentest::detail::scalar_operands<L, R>)
+inline void ASSERT_GT(L lhs, R rhs, std::string_view message = {}, const std::source_location &loc = std::source_location::current()) {
+    require_gt(lhs, rhs, message, loc);
+}
+
+template <class L, class R>
+    requires(!::gentest::detail::scalar_operands<L, R>)
 inline void ASSERT_GE(L &&lhs, R &&rhs, std::string_view message = {}, const std::source_location &loc = std::source_location::current()) {
     require_ge(std::forward<L>(lhs), std::forward<R>(rhs), message, loc);
+}
+template <class L, class R>
+    requires(::gentest::detail::scalar_operands<L, R>)
+inline void ASSERT_GE(L lhs, R rhs, std::string_view message = {}, const std::source_location &loc = std::source_location::current()) {
+    require_ge(lhs, rhs, message, loc);
 }
 
 // Callable exception assertions. `import gentest;` consumers use these function

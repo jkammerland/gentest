@@ -76,7 +76,7 @@ inline void expect_true(bool condition, std::type_identity_t<detail::FormatWithL
 }
 
 template <class L, class R, class... A>
-    requires detail::format_message_arguments<A...>
+    requires(detail::format_message_arguments<A...> && !detail::scalar_operands<L, R>)
 inline void expect_eq(L &&lhs, R &&rhs, std::type_identity_t<detail::FormatWithLocation<A...>> fmt_str, A &&...a) {
     ::gentest::detail::require_owner_context("assertion/expectation called");
     if (!(lhs == rhs))
@@ -85,7 +85,7 @@ inline void expect_eq(L &&lhs, R &&rhs, std::type_identity_t<detail::FormatWithL
 }
 
 template <class L, class R, class... A>
-    requires detail::format_message_arguments<A...>
+    requires(detail::format_message_arguments<A...> && !detail::scalar_operands<L, R>)
 inline void expect_ne(L &&lhs, R &&rhs, std::type_identity_t<detail::FormatWithLocation<A...>> fmt_str, A &&...a) {
     ::gentest::detail::require_owner_context("assertion/expectation called");
     if (!(lhs != rhs))
@@ -102,7 +102,7 @@ inline void require(bool condition, std::type_identity_t<detail::FormatWithLocat
 }
 
 template <class L, class R, class... A>
-    requires detail::format_message_arguments<A...>
+    requires(detail::format_message_arguments<A...> && !detail::scalar_operands<L, R>)
 inline void require_eq(L &&lhs, R &&rhs, std::type_identity_t<detail::FormatWithLocation<A...>> fmt_str, A &&...a) {
     ::gentest::detail::require_owner_context("assertion/expectation called");
     if (!(lhs == rhs))
@@ -111,12 +111,59 @@ inline void require_eq(L &&lhs, R &&rhs, std::type_identity_t<detail::FormatWith
 }
 
 template <class L, class R, class... A>
-    requires detail::format_message_arguments<A...>
+    requires(detail::format_message_arguments<A...> && !detail::scalar_operands<L, R>)
 inline void require_ne(L &&lhs, R &&rhs, std::type_identity_t<detail::FormatWithLocation<A...>> fmt_str, A &&...a) {
     ::gentest::detail::require_owner_context("assertion/expectation called");
     if (!(lhs != rhs))
         require_ne(std::forward<L>(lhs), std::forward<R>(rhs), std::string_view(detail::format_message(fmt_str, std::forward<A>(a)...)),
                    fmt_str.location);
+}
+
+// Numbers and enumerators are taken by value here too, so that a bit-field can be compared.
+template <class L, class R, class... A>
+    requires(detail::format_message_arguments<A...> && detail::scalar_operands<L, R>)
+inline void expect_eq(L lhs, R rhs, std::type_identity_t<detail::FormatWithLocation<A...>> fmt_str, A &&...a) {
+    ::gentest::detail::require_owner_context("assertion/expectation called");
+    if (!(lhs == rhs)) {
+        const auto message = detail::format_message(fmt_str, std::forward<A>(a)...);
+        ::gentest::detail::record_failure(::gentest::detail::comparison_failure_text("EXPECT_EQ", fmt_str.location, message, lhs, rhs),
+                                          fmt_str.location);
+    }
+}
+
+template <class L, class R, class... A>
+    requires(detail::format_message_arguments<A...> && detail::scalar_operands<L, R>)
+inline void expect_ne(L lhs, R rhs, std::type_identity_t<detail::FormatWithLocation<A...>> fmt_str, A &&...a) {
+    ::gentest::detail::require_owner_context("assertion/expectation called");
+    if (!(lhs != rhs)) {
+        const auto message = detail::format_message(fmt_str, std::forward<A>(a)...);
+        ::gentest::detail::record_failure(::gentest::detail::comparison_failure_text("EXPECT_NE", fmt_str.location, message, lhs, rhs),
+                                          fmt_str.location);
+    }
+}
+
+template <class L, class R, class... A>
+    requires(detail::format_message_arguments<A...> && detail::scalar_operands<L, R>)
+inline void require_eq(L lhs, R rhs, std::type_identity_t<detail::FormatWithLocation<A...>> fmt_str, A &&...a) {
+    ::gentest::detail::require_owner_context("assertion/expectation called");
+    if (!(lhs == rhs)) {
+        const auto message = detail::format_message(fmt_str, std::forward<A>(a)...);
+        ::gentest::detail::fatal_assertion("ASSERT_EQ",
+                                           ::gentest::detail::comparison_failure_text("ASSERT_EQ", fmt_str.location, message, lhs, rhs),
+                                           fmt_str.location, "gentest::require_eq");
+    }
+}
+
+template <class L, class R, class... A>
+    requires(detail::format_message_arguments<A...> && detail::scalar_operands<L, R>)
+inline void require_ne(L lhs, R rhs, std::type_identity_t<detail::FormatWithLocation<A...>> fmt_str, A &&...a) {
+    ::gentest::detail::require_owner_context("assertion/expectation called");
+    if (!(lhs != rhs)) {
+        const auto message = detail::format_message(fmt_str, std::forward<A>(a)...);
+        ::gentest::detail::fatal_assertion("ASSERT_NE",
+                                           ::gentest::detail::comparison_failure_text("ASSERT_NE", fmt_str.location, message, lhs, rhs),
+                                           fmt_str.location, "gentest::require_ne");
+    }
 }
 
 namespace asserts {
@@ -126,12 +173,12 @@ inline void EXPECT_TRUE(bool condition, std::type_identity_t<::gentest::detail::
     ::gentest::expect_true<A...>(condition, fmt_str, std::forward<A>(a)...);
 }
 template <class L, class R, class... A>
-    requires ::gentest::detail::format_message_arguments<A...>
+    requires(::gentest::detail::format_message_arguments<A...> && !::gentest::detail::scalar_operands<L, R>)
 inline void EXPECT_EQ(L &&lhs, R &&rhs, std::type_identity_t<::gentest::detail::FormatWithLocation<A...>> fmt_str, A &&...a) {
     ::gentest::expect_eq<L, R, A...>(std::forward<L>(lhs), std::forward<R>(rhs), fmt_str, std::forward<A>(a)...);
 }
 template <class L, class R, class... A>
-    requires ::gentest::detail::format_message_arguments<A...>
+    requires(::gentest::detail::format_message_arguments<A...> && !::gentest::detail::scalar_operands<L, R>)
 inline void EXPECT_NE(L &&lhs, R &&rhs, std::type_identity_t<::gentest::detail::FormatWithLocation<A...>> fmt_str, A &&...a) {
     ::gentest::expect_ne<L, R, A...>(std::forward<L>(lhs), std::forward<R>(rhs), fmt_str, std::forward<A>(a)...);
 }
@@ -142,14 +189,34 @@ inline void ASSERT_TRUE(bool condition, std::type_identity_t<::gentest::detail::
     ::gentest::require<A...>(condition, fmt_str, std::forward<A>(a)...);
 }
 template <class L, class R, class... A>
-    requires ::gentest::detail::format_message_arguments<A...>
+    requires(::gentest::detail::format_message_arguments<A...> && !::gentest::detail::scalar_operands<L, R>)
 inline void ASSERT_EQ(L &&lhs, R &&rhs, std::type_identity_t<::gentest::detail::FormatWithLocation<A...>> fmt_str, A &&...a) {
     ::gentest::require_eq<L, R, A...>(std::forward<L>(lhs), std::forward<R>(rhs), fmt_str, std::forward<A>(a)...);
 }
 template <class L, class R, class... A>
-    requires ::gentest::detail::format_message_arguments<A...>
+    requires(::gentest::detail::format_message_arguments<A...> && !::gentest::detail::scalar_operands<L, R>)
 inline void ASSERT_NE(L &&lhs, R &&rhs, std::type_identity_t<::gentest::detail::FormatWithLocation<A...>> fmt_str, A &&...a) {
     ::gentest::require_ne<L, R, A...>(std::forward<L>(lhs), std::forward<R>(rhs), fmt_str, std::forward<A>(a)...);
+}
+template <class L, class R, class... A>
+    requires(::gentest::detail::format_message_arguments<A...> && ::gentest::detail::scalar_operands<L, R>)
+inline void EXPECT_EQ(L lhs, R rhs, std::type_identity_t<::gentest::detail::FormatWithLocation<A...>> fmt_str, A &&...a) {
+    ::gentest::expect_eq<L, R, A...>(lhs, rhs, fmt_str, std::forward<A>(a)...);
+}
+template <class L, class R, class... A>
+    requires(::gentest::detail::format_message_arguments<A...> && ::gentest::detail::scalar_operands<L, R>)
+inline void EXPECT_NE(L lhs, R rhs, std::type_identity_t<::gentest::detail::FormatWithLocation<A...>> fmt_str, A &&...a) {
+    ::gentest::expect_ne<L, R, A...>(lhs, rhs, fmt_str, std::forward<A>(a)...);
+}
+template <class L, class R, class... A>
+    requires(::gentest::detail::format_message_arguments<A...> && ::gentest::detail::scalar_operands<L, R>)
+inline void ASSERT_EQ(L lhs, R rhs, std::type_identity_t<::gentest::detail::FormatWithLocation<A...>> fmt_str, A &&...a) {
+    ::gentest::require_eq<L, R, A...>(lhs, rhs, fmt_str, std::forward<A>(a)...);
+}
+template <class L, class R, class... A>
+    requires(::gentest::detail::format_message_arguments<A...> && ::gentest::detail::scalar_operands<L, R>)
+inline void ASSERT_NE(L lhs, R rhs, std::type_identity_t<::gentest::detail::FormatWithLocation<A...>> fmt_str, A &&...a) {
+    ::gentest::require_ne<L, R, A...>(lhs, rhs, fmt_str, std::forward<A>(a)...);
 }
 } // namespace asserts
 
