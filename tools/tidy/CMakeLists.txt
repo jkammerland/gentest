@@ -188,10 +188,16 @@ unset(_gentest_tidy_target_ok)
 # A clang-tidy that does not use the shared libclang-cpp contains Clang itself and
 # exports it to plugins. Another copy in the plugin has its own check registry.
 # The package can still provide that shared library, as LLVM's release archives do.
+#
+# A clang-tidy that uses libclang-cpp still contains the check registry. On macOS,
+# a plugin that links the static libraries always uses its own copies of both.
 set(_gentest_tidy_uses_host_symbols FALSE)
 if(NOT WIN32 AND DEFINED CLANG_LINK_CLANG_DYLIB AND NOT CLANG_LINK_CLANG_DYLIB)
     set(_gentest_tidy_uses_host_symbols TRUE)
     set(_gentest_tidy_link_targets fmt::fmt)
+elseif(APPLE AND CLANG_LINK_CLANG_DYLIB AND TARGET clang-cpp AND TARGET LLVM)
+    set(_gentest_tidy_uses_host_symbols TRUE)
+    set(_gentest_tidy_link_targets fmt::fmt clang-cpp LLVM)
 endif()
 
 add_library(gentest_tidy MODULE
