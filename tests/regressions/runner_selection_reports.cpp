@@ -1,6 +1,7 @@
 // Regression checks for runner selection, CLI validation and report writers.
 // Each mode is registered as its own CTest entry so one failure stays isolated.
 #include "../../src/runner_cli.h"
+#include "../../src/runner_measured_calibration.h"
 #include "../../src/runner_measured_executor.h"
 #include "../../src/runner_replay.h"
 #include "../../src/runner_reporting.h"
@@ -10,9 +11,11 @@
 #include "gentest/runner.h"
 
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <iterator>
 #include <locale>
@@ -20,6 +23,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -160,6 +164,111 @@ int check_calibration_cap() {
     if (g_failures != 0)
         std::cerr << "iters_per_epoch=" << result.iters_per_epoch << " calibration_iters=" << result.calibration_iters
                   << " calls=" << g_bench_calls << '\n';
+    return g_failures == 0 ? 0 : 1;
+}
+
+// Records each epoch of a body that costs 2 ns per call, after a first call with one-time work.
+struct FakeEpochs {
+    double                   first_call_s = 0.0;
+    std::vector<std::size_t> counts       = {};
+
+    double operator()(std::size_t iterations, std::size_t &completed, bool &) {
+        const bool first = counts.empty();
+        counts.push_back(iterations);
+        completed = iterations;
+        return (first ? first_call_s : 0.0) + static_cast<double>(iterations) * 2e-9;
+    }
+};
+
+void slow_first_call(void *) {
+    if (gentest::detail::bench_phase() == gentest::detail::BenchPhase::Call && g_bench_calls++ == 0)
+        std::this_thread::sleep_for(std::chrono::milliseconds(60));
+}
+
+// One-time work in the first call must not end calibration at one call per epoch.
+int check_calibration_slow_first_call() {
+    using Counts         = std::vector<std::size_t>;
+    const auto calibrate = [](FakeEpochs &epochs, double min_epoch_time_s, std::size_t warmup_epochs) {
+        gentest::runner::BenchConfig config;
+        config.min_epoch_time_s = min_epoch_time_s;
+        return gentest::runner::detail::calibrate_epoch_iterations(config, warmup_epochs, std::ref(epochs));
+    };
+
+    // 4 calls reach 8 ns. The check epoch is the first warmup epoch, so nothing runs twice.
+    FakeEpochs warm;
+    const auto accepted = calibrate(warm, 8e-9, 3);
+    expect(warm.counts == Counts{1, 2, 4, 4} && accepted.iterations == 4, "an ordinary body is checked once");
+    expect(accepted.total_calls == 7 && accepted.warmup_epochs == 1 && accepted.warmup_elapsed_s > 0.0, "the check counts as warmup");
+
+    FakeEpochs lazy{.first_call_s = 0.015};
+    const auto rejected = calibrate(lazy, 8e-9, 3);
+    expect(lazy.counts == Counts{1, 1, 2, 4, 4} && rejected.iterations == 4, "a slow first call does not end calibration");
+    expect(rejected.total_calls == 8 && rejected.warmup_epochs == 1, "a rejected check counts as calibration");
+    expect(rejected.elapsed_s < 1e-8, "the reported epoch leaves out the one-time work");
+
+    FakeEpochs no_warmup{.first_call_s = 0.015};
+    const auto separate = calibrate(no_warmup, 8e-9, 0);
+    expect(no_warmup.counts == lazy.counts && separate.total_calls == 12, "without warmup the check counts as calibration");
+    expect(separate.warmup_epochs == 0 && separate.warmup_elapsed_s == 0.0, "without warmup no warmup is reported");
+
+    // The first epoch takes 3 ns and its check 2 ns. Only a check below half the minimum is too short.
+    FakeEpochs close{.first_call_s = 1e-9};
+    expect(calibrate(close, 2.5e-9, 1).iterations == 1 && close.counts == Counts{1, 1}, "a slightly shorter check is accepted");
+    FakeEpochs immediate{.first_call_s = 0.015};
+    expect(calibrate(immediate, 0.0, 1).warmup_epochs == 0 && immediate.counts == Counts{1}, "no minimum means no check");
+
+    // The same through the executor, with real time.
+    Case bench         = make_case("regressions/slow_first_call/bench");
+    bench.fn           = &slow_first_call;
+    bench.is_benchmark = true;
+    Case jitter        = make_case("regressions/slow_first_call/jitter");
+    jitter.fn          = &slow_first_call;
+    jitter.is_jitter   = true;
+    const std::array                 benches{bench};
+    const std::array                 jitters{jitter};
+    const std::array<std::size_t, 1> indices{0};
+
+    CliOptions options;
+    options.bench_cfg.min_epoch_time_s = 0.02;
+    options.bench_cfg.measure_epochs   = 1;
+
+    const auto on_failure = [](const Case &, const gentest::runner::MeasurementCaseFailure &, std::string_view) {
+        expect(false, "the measurement completes");
+    };
+    gentest::runner::BenchResult bench_result;
+    (void)gentest::runner::run_selected_benches(
+        benches, indices, options, false, [&](const Case &, const gentest::runner::BenchResult &measured) { bench_result = measured; },
+        on_failure);
+    expect(bench_result.iters_per_epoch > 1, "the benchmark repeats its body");
+
+    g_bench_calls = 0;
+    gentest::runner::JitterResult jitter_result;
+    (void)gentest::runner::run_selected_jitters(
+        jitters, indices, options, false, [&](const Case &, const gentest::runner::JitterResult &measured) { jitter_result = measured; },
+        on_failure);
+    expect(jitter_result.batch_mode && jitter_result.sample_count == 64, "the jitter case batches its short calls");
+    return g_failures == 0 ? 0 : 1;
+}
+
+// Every read takes 10 ns.
+struct SteppingClock {
+    using duration                  = std::chrono::nanoseconds;
+    using rep                       = duration::rep;
+    using period                    = duration::period;
+    using time_point                = std::chrono::time_point<SteppingClock>;
+    static constexpr bool is_steady = true;
+
+    static time_point now() {
+        static duration elapsed{0};
+        elapsed += duration{10};
+        return time_point{elapsed};
+    }
+};
+
+// A sample contains the cost of one clock read, not of the two that surround the call.
+int check_clock_read() {
+    const auto estimate = gentest::runner::detail::estimate_clock_read<SteppingClock>(4);
+    expect(estimate.samples == 4 && estimate.mean_ns >= 10.0 && estimate.mean_ns < 10.1, "the estimate is one clock read");
     return g_failures == 0 ? 0 : 1;
 }
 
@@ -517,6 +626,10 @@ int main(int argc, char **argv) {
         return check_wildcard_utf8();
     if (mode == "calibration-cap")
         return check_calibration_cap();
+    if (mode == "calibration-slow-first-call")
+        return check_calibration_slow_first_call();
+    if (mode == "clock-read")
+        return check_clock_read();
     if (mode == "replay-quoting")
         return check_replay_quoting();
     if (mode == "failure-path-trim")

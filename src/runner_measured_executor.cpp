@@ -6,6 +6,7 @@
 #include "runner_case_invoker.h"
 #include "runner_context_scope.h"
 #include "runner_fixture_runtime.h"
+#include "runner_measured_calibration.h"
 #include "runner_measured_call.h"
 #include "runner_measured_format.h"
 #include "runner_measured_report.h"
@@ -29,20 +30,7 @@
 namespace gentest::runner {
 namespace {
 
-struct OverheadEstimate {
-    double      mean_ns   = 0.0;
-    double      stddev_ns = 0.0;
-    std::size_t samples   = 0;
-};
-
-struct CalibratedEpoch {
-    std::size_t iterations      = 1;
-    std::size_t completed       = 0;
-    double      elapsed_s       = 0.0;
-    bool        had_assert      = false;
-    std::size_t total_calls     = 0;
-    double      total_elapsed_s = 0;
-};
+using detail::OverheadEstimate;
 
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 double run_epoch_calls(const gentest::Case &c, void *ctx, std::size_t iters, std::size_t &iterations_done, bool &had_assert_fail,
@@ -62,22 +50,11 @@ double run_epoch_calls(const gentest::Case &c, void *ctx, std::size_t iters, std
         [] {}, had_assert_fail, failure);
 }
 
-CalibratedEpoch calibrate_epoch_iterations(const gentest::Case &c, void *ctx, const BenchConfig &cfg, MeasurementCaseFailure &failure) {
-    CalibratedEpoch calibration{};
-    while (true) {
-        calibration.elapsed_s = run_epoch_calls(c, ctx, calibration.iterations, calibration.completed, calibration.had_assert, failure);
-        calibration.total_calls += calibration.completed;
-        calibration.total_elapsed_s += calibration.elapsed_s;
-        if (calibration.had_assert || calibration.elapsed_s >= cfg.min_epoch_time_s) {
-            return calibration;
-        }
-        // Check the cap before doubling: the returned count must be one that was executed
-        // and timed, never the next untried doubling.
-        if (calibration.iterations > cfg.max_calibration_iterations / 2) {
-            return calibration;
-        }
-        calibration.iterations *= 2;
-    }
+detail::CalibratedEpoch calibrate(const gentest::Case &c, void *ctx, const BenchConfig &cfg, std::size_t warmup_epochs,
+                                  MeasurementCaseFailure &failure) {
+    return detail::calibrate_epoch_iterations(cfg, warmup_epochs, [&](std::size_t iters, std::size_t &completed, bool &had_assert) {
+        return run_epoch_calls(c, ctx, iters, completed, had_assert, failure);
+    });
 }
 
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
@@ -150,31 +127,6 @@ double run_jitter_batch_epoch_calls(const gentest::Case &c, void *ctx, std::size
         count_partial_batch, had_assert_fail, failure);
 }
 // NOLINTEND(bugprone-easily-swappable-parameters)
-
-OverheadEstimate estimate_timer_overhead_per_iter(std::size_t sample_count) {
-    using clock = std::chrono::steady_clock;
-    OverheadEstimate est{};
-    if (sample_count == 0)
-        return est;
-    constexpr std::size_t repeat = 128;
-    std::vector<double>   samples;
-    samples.reserve(sample_count);
-    for (std::size_t i = 0; i < sample_count; ++i) {
-        auto start = clock::now();
-        for (std::size_t r = 0; r < repeat; ++r) {
-            (void)clock::now();
-            (void)clock::now();
-        }
-        auto         end = clock::now();
-        const double ns  = ns_from_s(std::chrono::duration<double>(end - start).count()) / static_cast<double>(repeat);
-        samples.push_back(ns);
-    }
-    const auto stats = gentest::detail::compute_sample_stats(samples);
-    est.mean_ns      = stats.mean;
-    est.stddev_ns    = stats.stddev;
-    est.samples      = stats.count;
-    return est;
-}
 
 OverheadEstimate estimate_timer_overhead_batch(std::size_t sample_count, std::size_t batch_iters) {
     using clock = std::chrono::steady_clock;
@@ -276,16 +228,17 @@ BenchResult run_bench(const gentest::Case &c, void *ctx, const BenchConfig &cfg,
         return br;
     }
 
-    auto       calibration = calibrate_epoch_iterations(c, ctx, cfg, failure);
+    const auto warmup      = c.benchmark.warmup_epochs.value_or(cfg.warmup_epochs);
+    auto       calibration = calibrate(c, ctx, cfg, warmup, failure);
     auto       iters       = calibration.iterations;
     auto       done        = calibration.completed;
     auto       had_assert  = calibration.had_assert;
     const auto calib_s     = calibration.total_elapsed_s;
     br.calibration_time_s  = calib_s;
     br.calibration_iters   = calibration.total_calls;
+    br.warmup_time_s       = calibration.warmup_elapsed_s;
     if (!had_assert) {
-        br.warmup_time_s =
-            run_warmup_epochs(c, ctx, iters, c.benchmark.warmup_epochs.value_or(cfg.warmup_epochs), done, had_assert, failure);
+        br.warmup_time_s += run_warmup_epochs(c, ctx, iters, warmup - calibration.warmup_epochs, done, had_assert, failure);
     }
 
     std::vector<double> epoch_ns;
@@ -331,7 +284,7 @@ BenchResult run_bench(const gentest::Case &c, void *ctx, const BenchConfig &cfg,
 
 JitterResult run_jitter(const gentest::Case &c, void *ctx, const BenchConfig &cfg, MeasurementCaseFailure &failure) {
     JitterResult jr{};
-    auto         calibration = calibrate_epoch_iterations(c, ctx, cfg, failure);
+    auto         calibration = calibrate(c, ctx, cfg, cfg.warmup_epochs, failure);
     std::size_t  iters       = calibration.iterations;
     bool         had_assert  = calibration.had_assert;
     std::size_t  done        = calibration.completed;
@@ -339,18 +292,19 @@ JitterResult run_jitter(const gentest::Case &c, void *ctx, const BenchConfig &cf
     const double calib_s     = calibration.elapsed_s;
     jr.calibration_time_s    = calibration.total_elapsed_s;
     jr.calibration_iters     = calibration.total_calls;
+    jr.warmup_time_s         = calibration.warmup_elapsed_s;
 
     const std::size_t      calib_iters        = done ? done : iters;
     const double           real_ns_per_iter   = (calib_iters > 0) ? (ns_from_s(calib_s) / static_cast<double>(calib_iters)) : 0.0;
     constexpr std::size_t  kOverheadSamples   = 256;
-    const OverheadEstimate per_iter_overhead  = estimate_timer_overhead_per_iter(kOverheadSamples);
+    const OverheadEstimate clock_read         = detail::estimate_clock_read(kOverheadSamples);
+    const double           two_reads_ns       = clock_read.mean_ns * 2;
     constexpr double       kOverheadThreshold = 10.0;
-    const bool             use_batch          = (real_ns_per_iter > 0.0) && (per_iter_overhead.mean_ns > 0.0) &&
-                                                (real_ns_per_iter < per_iter_overhead.mean_ns * kOverheadThreshold);
+    const bool use_batch = (real_ns_per_iter > 0.0) && (two_reads_ns > 0.0) && (real_ns_per_iter < two_reads_ns * kOverheadThreshold);
 
     std::size_t      batch_samples = 1;
     std::size_t      batch_iters   = 1;
-    OverheadEstimate overhead      = per_iter_overhead;
+    OverheadEstimate overhead      = clock_read;
     if (use_batch) {
         batch_samples = std::min<std::size_t>(64, iters);
         if (batch_samples == 0)
@@ -364,7 +318,7 @@ JitterResult run_jitter(const gentest::Case &c, void *ctx, const BenchConfig &cf
     jr.overhead_sd_ns   = overhead.stddev_ns;
 
     if (!had_assert) {
-        jr.warmup_time_s = run_warmup_epochs(c, ctx, iters, cfg.warmup_epochs, done, had_assert, failure);
+        jr.warmup_time_s += run_warmup_epochs(c, ctx, iters, cfg.warmup_epochs - calibration.warmup_epochs, done, had_assert, failure);
     }
     if (!had_assert) {
         auto start_all = std::chrono::steady_clock::now();

@@ -114,7 +114,9 @@ call. A mixed table labels the maximum `Max sample`.
 
 `Jitter debug` shows `Mode`, the timing loop that ran (`batch` or `per-call`),
 and the estimated timing overhead per call (`Overhead/call`, and `Overhead %` of
-the median). The overhead is reported, not subtracted.
+the median). For `per-call` that is the cost of one clock read, because a sample
+starts inside the first read and ends inside the second. The overhead is
+reported, not subtracted.
 
 Each jitter case also gets a histogram with `--jitter-bins=N` equal-width bins
 (default 10, at most 10000) from the smallest to the largest sample, per item.
@@ -139,8 +141,11 @@ The runner uses `std::chrono::steady_clock` and includes the cost of the
 wrapper, loop and clock reads.
 
 1. **Calibrate.** Start with one call and double the calls per epoch until
-   an epoch takes at least `--bench-min-epoch-time-s`.
-2. **Warm up.** Run `--bench-warmup` epochs and discard their samples.
+   an epoch takes at least `--bench-min-epoch-time-s`. A second epoch checks
+   the count: if it takes less than half that time, for example because the first
+   call built a cache, doubling continues.
+2. **Warm up.** Run `--bench-warmup` epochs and discard their samples. The check
+   epoch is the first of them. With no warmup it counts as calibration.
 3. **Measure.** Collect `--bench-epochs` epochs and meet the minimum total
    time. Once the minimum is met, the maximum time can stop a slow case
    before it reaches the requested epoch count.

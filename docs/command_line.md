@@ -122,7 +122,7 @@ them.
 | `--time-unit=<unit>` | `auto` (default) picks a unit for each table cell; `ns` prints nanoseconds. |
 | `--bench-epochs=N` | Number of measured epochs per case (at least 1, default 12). |
 | `--bench-warmup=N` | Warmup epochs before measuring (default 1). |
-| `--bench-min-epoch-time-s=<sec>` | Calibration doubles the calls per epoch until one epoch takes at least this long (default 0.01). |
+| `--bench-min-epoch-time-s=<sec>` | Calibration doubles the calls per epoch until one epoch takes at least this long (default 0.01). A second epoch [checks the count](benchmarks.md#how-measurement-works). With 0, every epoch is one call. |
 | `--bench-min-total-time-s=<sec>` | Keeps measuring until this much measured time has accumulated, even past `--bench-epochs` (default 0). |
 | `--bench-max-total-time-s=<sec>` | Stops measuring a case after this much time once the minimum total is reached, even before `--bench-epochs` (default 1; 0 removes the limit). |
 | `--jitter-bins=N` | Histogram bins in jitter reports (1 to 10000, default 10). |
