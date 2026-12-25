@@ -133,11 +133,13 @@ CaseResult finish_invoke_result_impl(TestRunContext &state, const gentest::Case 
         rr.logs             = ctxinfo->logs;
         event_lines         = ctxinfo->event_lines;
         event_kinds         = ctxinfo->event_kinds;
-        should_skip         = runtime_skipped && ctxinfo->runtime_skip_requested.load(std::memory_order_relaxed);
         runtime_skip_reason = ctxinfo->runtime_skip_reason;
         runtime_skip_kind   = ctxinfo->runtime_skip_kind;
-        is_xfail            = ctxinfo->xfail_requested;
-        xfail_reason        = ctxinfo->xfail_reason;
+        // A case built without exceptions reports an unavailable shared fixture and returns.
+        should_skip  = (runtime_skipped || runtime_skip_kind == gentest::detail::TestContextInfo::RuntimeSkipKind::SharedFixtureInfra) &&
+                       ctxinfo->runtime_skip_requested.load(std::memory_order_relaxed);
+        is_xfail     = ctxinfo->xfail_requested;
+        xfail_reason = ctxinfo->xfail_reason;
     }
 
     // Finish directories after teardown has recorded any failures or exceptions.

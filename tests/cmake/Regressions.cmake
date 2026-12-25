@@ -232,6 +232,21 @@ gentest_add_suite(regression_shared_fixture_setup_skip
     OUTPUT_DIR regressions/shared_fixture_setup_skip
     NO_CTEST)
 
+gentest_add_suite(regression_shared_fixture_setup_failure_noexceptions
+    TARGET gentest_regression_shared_fixture_setup_failure_noexceptions
+    CASES ${CMAKE_CURRENT_SOURCE_DIR}/regressions/shared_fixture_setup_failure_noexceptions.cpp
+    OUTPUT_DIR regressions/shared_fixture_setup_failure_noexceptions
+    NO_CTEST)
+target_compile_options(gentest_regression_shared_fixture_setup_failure_noexceptions
+    PRIVATE
+        $<$<STREQUAL:${CMAKE_CXX_COMPILER_FRONTEND_VARIANT},MSVC>:/EHs-c->
+        $<$<NOT:$<STREQUAL:${CMAKE_CXX_COMPILER_FRONTEND_VARIANT},MSVC>>:-fno-exceptions>)
+target_compile_definitions(gentest_regression_shared_fixture_setup_failure_noexceptions
+    PRIVATE
+        FMT_USE_EXCEPTIONS=0
+        FMT_EXCEPTIONS=0
+        _HAS_EXCEPTIONS=0)
+
 gentest_add_suite(regression_shared_fixture_setup_skip_bench_jitter
     TARGET gentest_regression_shared_fixture_setup_skip_bench_jitter
     CASES ${CMAKE_CURRENT_SOURCE_DIR}/regressions/shared_fixture_setup_skip_bench_jitter.cpp
