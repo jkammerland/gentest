@@ -955,6 +955,50 @@ void cancelledWaitsCanBeAwaitedAgain() {
     require(values == std::vector<int>{5, 7}, "a retried wait lost its value");
 }
 
+// Awaiters that add to a gentest wait usually declare these members const.
+template <typename Wait> struct WrappedFuture {
+    Wait wait;
+
+    auto await_ready() const -> bool { return wait.await_ready(); }
+    void await_suspend(std::coroutine_handle<> handle) { wait.await_suspend(handle); }
+    auto await_resume() { return wait.await_resume(); }
+};
+template <typename Wait> WrappedFuture(Wait) -> WrappedFuture<Wait>;
+
+template <typename Wait> struct WrappedPause {
+    Wait wait;
+
+    auto await_ready() const -> bool { return wait.await_ready(); }
+    void await_suspend(std::coroutine_handle<> handle) { wait.await_suspend(handle); }
+    void await_resume() const { wait.await_resume(); }
+};
+template <typename Wait> WrappedPause(Wait) -> WrappedPause<Wait>;
+
+void waitsCanBeWrapped() {
+    gentest::async::promise<int>  producer;
+    gentest::async::promise<void> signal;
+    auto                          future   = producer.get_future();
+    auto                          signaled = signal.get_future();
+    int                           received = 0;
+
+    auto operation = [&]() -> gentest::awaitable<> {
+        co_await WrappedPause{gentest::async::yield()};
+        co_await WrappedPause{gentest::async::sleep_until(TimePoint::min())};
+        co_await WrappedFuture{signaled.wait()};
+        received = co_await WrappedFuture{future.wait()};
+    };
+    auto      task = operation();
+    Scheduler scheduler;
+    scheduler.start(task);
+    scheduler.pump();
+    signal.set_value();
+    scheduler.pump();
+    producer.set_value(7);
+    scheduler.pump();
+    requireDone(task);
+    require(received == 7, "a wrapped wait lost its value");
+}
+
 template <typename Operation> auto rejectsReuse(Operation operation) -> bool {
     auto      task = operation();
     Scheduler scheduler;
@@ -1151,6 +1195,7 @@ int main() {
         {.name = "compositions capture caller location", .run = &compositionsCaptureCallerLocation},
         {.name = "futures capture caller location", .run = &futuresCaptureCallerLocation},
         {.name = "cancelled waits can be awaited again", .run = &cancelledWaitsCanBeAwaitedAgain},
+        {.name = "waits can be wrapped", .run = &waitsCanBeWrapped},
         {.name = "consumed operations report reuse", .run = &consumedOperationsReportReuse},
         {.name = "intact results can be read again", .run = &intactResultsCanBeReadAgain},
         {.name = "braced results convert like return", .run = &bracedResultsConvertLikeReturn},

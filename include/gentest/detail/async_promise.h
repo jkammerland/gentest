@@ -418,7 +418,7 @@ template <typename T> class future {
         // co_await on the future itself has no wait() call to record a location.
         // The awaiting expression supplies it here, or the enclosing composition.
         // GCC 15.2 crashes on a default argument of await_suspend().
-        [[nodiscard]] auto await_ready(const std::source_location &loc = std::source_location::current()) -> bool {
+        [[nodiscard]] auto await_ready(const std::source_location &loc = std::source_location::current()) const -> bool {
             if (direct_) {
                 loc_ = loc;
             }
@@ -462,7 +462,7 @@ template <typename T> class future {
 
         std::shared_ptr<detail::AsyncPromiseSharedState<T>> state_;
         std::string                                         reason_;
-        std::source_location                                loc_;
+        mutable std::source_location                        loc_;
         std::shared_ptr<detail::AsyncPromiseWaitState>      wait_state_;
         bool                                                registered_ = false;
         bool                                                direct_     = false;
@@ -631,7 +631,7 @@ template <> class future<void> {
         // co_await on the future itself has no wait() call to record a location.
         // The awaiting expression supplies it here, or the enclosing composition.
         // GCC 15.2 crashes on a default argument of await_suspend().
-        [[nodiscard]] auto await_ready(const std::source_location &loc = std::source_location::current()) -> bool {
+        [[nodiscard]] auto await_ready(const std::source_location &loc = std::source_location::current()) const -> bool {
             if (direct_) {
                 loc_ = loc;
             }
@@ -675,7 +675,7 @@ template <> class future<void> {
 
         std::shared_ptr<detail::AsyncPromiseSharedState<void>> state_;
         std::string                                            reason_;
-        std::source_location                                   loc_;
+        mutable std::source_location                           loc_;
         std::shared_ptr<detail::AsyncPromiseWaitState>         wait_state_;
         bool                                                   registered_ = false;
         bool                                                   direct_     = false;

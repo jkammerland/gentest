@@ -407,7 +407,7 @@ class yield_awaitable {
         scheduler->yield_at(handle, loc_);
     }
 
-    void await_resume() { cancellation_.finish(); }
+    void await_resume() const { cancellation_.finish(); }
 
   private:
     std::source_location          loc_;
@@ -449,7 +449,7 @@ class sleep_awaitable {
         scheduler->schedule_timer(deadline_, token_);
     }
 
-    void await_resume() { cancellation_.finish(); }
+    void await_resume() const { cancellation_.finish(); }
 
     ~sleep_awaitable() {
         if (token_) {

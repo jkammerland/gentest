@@ -44,8 +44,9 @@ class AsyncWaitCancellation {
     void check() const { report(false); }
 
     // Ends one wait and reports its cancellation. The callback goes first, so a
-    // late stop request cannot mark a later wait on the same object.
-    void finish() {
+    // late stop request cannot mark a later wait on the same object. It is const
+    // because awaiters that wrap a wait can have a const await_resume().
+    void finish() const {
         callback_.reset();
         const auto cancelled = std::exchange(cancelled_, {});
         report(cancelled && cancelled->load(std::memory_order_acquire));
@@ -64,9 +65,9 @@ class AsyncWaitCancellation {
         }
     }
 
-    std::optional<std::stop_token>                             override_;
-    std::shared_ptr<std::atomic_bool>                          cancelled_;
-    std::unique_ptr<std::stop_callback<std::function<void()>>> callback_;
+    std::optional<std::stop_token>                                     override_;
+    mutable std::shared_ptr<std::atomic_bool>                          cancelled_;
+    mutable std::unique_ptr<std::stop_callback<std::function<void()>>> callback_;
 };
 
 } // namespace gentest::detail
