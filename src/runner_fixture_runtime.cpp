@@ -144,17 +144,19 @@ void reset_shared_fixture_run_state(SharedFixtureRegistry &reg) {
     }
 }
 
-// Two files can each have a type with this name in an unnamed namespace. Clang's type_info compares those as equal.
-bool is_private_type(const std::type_info &type) {
-    const std::string_view name = type.name();
-    return name.find("_GLOBAL__N_") != std::string_view::npos || name.find("`anonymous") != std::string_view::npos;
+// Some standard libraries compare type_info by address, which differs between images that hide their symbols, so
+// compare names. Two files can each have a type with one name in an unnamed namespace. Those are different types.
+bool is_same_fixture_type(const std::type_info &lhs, const std::type_info &rhs) {
+    const std::string_view name = lhs.name();
+    const bool is_private       = name.find("_GLOBAL__N_") != std::string_view::npos || name.find("`anonymous") != std::string_view::npos;
+    return !is_private && name == rhs.name();
 }
 
 bool shared_fixture_callbacks_match(const SharedFixtureEntry &entry, gentest::detail::SharedFixtureCreateFn create,
                                     gentest::detail::SharedFixturePhaseFn setup, gentest::detail::SharedFixturePhaseFn teardown,
                                     const std::type_info *type) {
-    // Each image that hides its symbols has its own callbacks, but the type compares equal across images.
-    if (entry.type != nullptr && type != nullptr && *entry.type == *type && !is_private_type(*type))
+    // Each image that hides its symbols has its own callbacks for the same type.
+    if (entry.type != nullptr && type != nullptr && is_same_fixture_type(*entry.type, *type))
         return true;
     return entry.create == create && entry.setup == setup && entry.teardown == teardown;
 }
