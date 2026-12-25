@@ -30,6 +30,9 @@
 // IMPORTANT: Partials are fed into fmt::format, so any literal braces that
 // must appear in the generated C++ need to be doubled here (e.g. function
 // bodies, initializer lists, random_device{{}}).
+//
+// Generated code follows the test headers. Do not name an enumerator None: Xlib
+// defines it as a macro. BenchPhase{} is the phase outside a measured call.
 
 #pragma once
 
@@ -106,7 +109,7 @@ template <typename T>
     std::string msg = "fixture allocation failed for '";
     msg.append(fixture).append("'");
     if (!reason.empty()) msg.append(": ").append(reason);
-    if (::gentest::detail::bench_phase() != ::gentest::detail::BenchPhase::None) {
+    if (::gentest::detail::bench_phase() != ::gentest::detail::BenchPhase{}) {
         ::gentest::detail::record_bench_error(std::move(msg));
         return;
     }
@@ -401,7 +404,7 @@ inline constexpr std::string_view wrapper_free_test = R"FMT(static void {w}(void
 inline constexpr std::string_view wrapper_free = R"FMT(static void {w}(void* ctx_) {{
     (void)ctx_;
     const auto phase = ::gentest::detail::bench_phase();
-    if (phase != ::gentest::detail::BenchPhase::None) {{
+    if (phase != ::gentest::detail::BenchPhase{{}}) {{
         if (phase == ::gentest::detail::BenchPhase::Call) {{
             {invoke}
         }}
@@ -423,7 +426,7 @@ inline constexpr std::string_view wrapper_free_fixtures_measured_prefix = R"FMT(
 static void {w}(void* ctx_) {{
     (void)ctx_;
     const auto phase = ::gentest::detail::bench_phase();
-    if (phase != ::gentest::detail::BenchPhase::None) {{
+    if (phase != ::gentest::detail::BenchPhase{{}}) {{
         auto& bench_state = {w}_bench_state();
         if (phase == ::gentest::detail::BenchPhase::Setup) {{
             bench_state = {{}};
@@ -463,7 +466,7 @@ inline constexpr std::string_view wrapper_free_fixtures = R"FMT({decls}{inits}{s
 inline constexpr std::string_view wrapper_ephemeral = R"FMT(static void {w}(void* ctx_) {{
     (void)ctx_;
     const auto phase = ::gentest::detail::bench_phase();
-    if (phase != ::gentest::detail::BenchPhase::None) {{
+    if (phase != ::gentest::detail::BenchPhase{{}}) {{
         struct BenchState {{
             ::gentest::detail::FixtureHandle<{fixture}> fx_{{::gentest::detail::FixtureHandle<{fixture}>::empty()}};
             bool teardown_armed = false;
@@ -515,7 +518,7 @@ inline constexpr std::string_view wrapper_stateful = R"FMT(static void {w}(void*
         return;
     }}
     const auto phase = ::gentest::detail::bench_phase();
-    if (phase != ::gentest::detail::BenchPhase::None) {{
+    if (phase != ::gentest::detail::BenchPhase{{}}) {{
         if (phase == ::gentest::detail::BenchPhase::Setup) {{
             return;
         }}

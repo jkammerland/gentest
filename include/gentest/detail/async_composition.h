@@ -5,6 +5,10 @@
 #include <array>
 #include <tuple>
 
+// Xlib defines None as a macro.
+#pragma push_macro("None")
+#undef None
+
 namespace gentest::detail {
 
 // Match the language's member, ADL, and direct-awaiter resolution order.
@@ -630,3 +634,5 @@ template <typename Awaitable, typename Rep, typename Period>
 }
 
 } // namespace gentest::async
+
+#pragma pop_macro("None")

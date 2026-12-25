@@ -44,10 +44,14 @@ class blocked_exception : public std::runtime_error {
     std::string reason_;
 };
 
+// Xlib defines None as a macro.
+#pragma push_macro("None")
+#undef None
 enum class CurrentContextRole : unsigned char {
     None,
     Owner,
     Adopted,
 };
+#pragma pop_macro("None")
 
 } // namespace gentest::detail

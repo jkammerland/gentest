@@ -18,6 +18,10 @@
 
 namespace gentest {
 
+// Xlib defines None as a macro.
+#pragma push_macro("None")
+#undef None
+
 // Runtime-visible test case description used by generated code and by runtime
 // registry snapshots. This is a source contract, not a stable binary ABI:
 // rebuild generated/manual registrations with the runtime they link against.
@@ -27,6 +31,7 @@ enum class FixtureLifetime {
     MemberSuite,
     MemberGlobal,
 };
+#pragma pop_macro("None")
 
 // Keep the public aggregate field order stable for generated/manual designated
 // initializers; the padding check is not worth the churn across that surface.

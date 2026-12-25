@@ -96,12 +96,12 @@ TraitArrays render_trait_arrays(const std::vector<TestCaseInfo> &cases, const st
 namespace {
 std::string_view fixture_lifetime_literal(FixtureLifetime lt) {
     switch (lt) {
-    case FixtureLifetime::None: return "gentest::FixtureLifetime::None";
+    case FixtureLifetime::None: return "{}";
     case FixtureLifetime::MemberEphemeral: return "gentest::FixtureLifetime::MemberEphemeral";
     case FixtureLifetime::MemberSuite: return "gentest::FixtureLifetime::MemberSuite";
     case FixtureLifetime::MemberGlobal: return "gentest::FixtureLifetime::MemberGlobal";
     }
-    return "gentest::FixtureLifetime::None";
+    return "{}";
 }
 
 FixtureLifetime shared_fixture_lifetime(FixtureScope scope) {
@@ -698,7 +698,7 @@ static void append_wrapper(std::string &out, const WrapperSpec &spec, const Wrap
         out += "static void " + spec.wrapper_name + "(void* ctx_) {\n";
         out += "    (void)ctx_;\n";
         out += "    const auto phase = ::gentest::detail::bench_phase();\n";
-        out += "    if (phase != ::gentest::detail::BenchPhase::None) {\n";
+        out += "    if (phase != ::gentest::detail::BenchPhase{}) {\n";
         out += "        struct BenchState {\n";
         out += "            ::gentest::detail::FixtureHandle<" + spec.callee + "> fx_{::gentest::detail::FixtureHandle<" + spec.callee +
                ">::empty()};\n";
@@ -780,7 +780,7 @@ static void append_wrapper(std::string &out, const WrapperSpec &spec, const Wrap
         out += "        return;\n";
         out += "    }\n";
         out += "    const auto phase = ::gentest::detail::bench_phase();\n";
-        out += "    if (phase != ::gentest::detail::BenchPhase::None) {\n";
+        out += "    if (phase != ::gentest::detail::BenchPhase{}) {\n";
         out += "        struct BenchState {\n";
         out += bench_decls;
         out += bench_setup_flags;

@@ -111,7 +111,7 @@ int main() {
             "|SS={should_skip}|FX={fixture}|LT={lifetime}|SU={suite}|IPC={items_per_call}|O={owner}\n");
         t.contains(rendered, "N=suite/plain|W=::kCaseInvoke_0|F=plain.cpp|L=17|B=false|J=false|BASE=false",
                    "render_case_entries renders plain case");
-        t.contains(rendered, "SK={}|SS=false|FX={}|LT=gentest::FixtureLifetime::None|SU=\"suite\"|IPC=1ULL|O={}",
+        t.contains(rendered, "SK={}|SS=false|FX={}|LT={}|SU=\"suite\"|IPC=1ULL|O={}",
                    "render_case_entries renders empty skip and fixture fields");
         t.contains(rendered, "N=bench/case|W=::kCaseInvoke_1|F=bench.cpp|L=23|B=true|J=true|BASE=true",
                    "render_case_entries renders measured flags");

@@ -215,6 +215,21 @@ gentest_add_check_counts(
     PROG gentest_cgr_helper_name_constants
     PASS 4 FAIL 0 SKIP 0)
 
+# Xlib macros reach the generated code, or precede the gentest headers.
+_gentest_add_codegen_regression(gentest_cgr_x11_macros x11_macros
+    TESTS
+    SOURCES cases.hpp macros_first.hpp)
+gentest_add_check_counts(
+    NAME gentest_codegen_x11_macros_run
+    PROG gentest_cgr_x11_macros
+    PASS 7 FAIL 0 SKIP 0
+    ARGS --kind=test)
+gentest_add_check_counts(
+    NAME gentest_codegen_x11_macros_list
+    PROG gentest_cgr_x11_macros
+    LIST
+    CASES 10)
+
 # One target registers more cases than a single constant-evaluated table holds.
 _gentest_add_codegen_regression(gentest_cgr_many_cases many_cases
     TESTS
@@ -226,6 +241,8 @@ gentest_add_check_counts(
 
 set_property(TEST
     gentest_codegen_helper_name_constants_run
+    gentest_codegen_x11_macros_run
+    gentest_codegen_x11_macros_list
     gentest_codegen_many_cases_run
     APPEND PROPERTY LABELS "codegen")
 
