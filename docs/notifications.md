@@ -277,6 +277,11 @@ stop eventfd passed to `setProcessOwner(pidfd, stopEventFd)`. After
 the targets registered with `addEscalationPidfd()`. Set `shutdownCutoff`
 (default 2 s) longer than the grace period.
 
+A failed monitor also disconnects the producer. The sink's `status()` becomes
+`transport_error` and it rejects further records without waiting, so a run
+that handles the stop request has the whole grace period for teardown and
+reports.
+
 ## Diagnose a failed run
 
 Start with `WatchdogFailure::code` and `detail`. For a stalled subject,

@@ -356,8 +356,10 @@ struct LinuxNotificationSink::State {
                 break;
             }
             if (!haveRecord) {
-                pollfd waiting{.fd = wake, .events = POLLIN, .revents = 0};
-                if (::poll(&waiting, 1, -1) < 0 && errno != EINTR) {
+                // A hangup means that the monitor failed or is gone. Watch for it
+                // here too, or a run with little left to report could miss it.
+                pollfd waiting[2]{{.fd = wake, .events = POLLIN, .revents = 0}, {.fd = descriptors.socket, .events = 0, .revents = 0}};
+                if ((::poll(waiting, 2, -1) < 0 && errno != EINTR) || waiting[1].revents != 0) {
                     fault(NotifyResult::transport_error);
                 }
                 drainEvent(wake);
@@ -772,10 +774,15 @@ struct WatchdogMonitor::State {
         }
     }
 
+    // A failed monitor reads no more records. Fail the producer at once, because a
+    // run that is stopping has no time to wait for room or for its last records.
+    void disconnectProducer() noexcept { ::shutdown(descriptors.socket, SHUT_RDWR); }
+
     void run() noexcept {
         try {
             supervise();
         } catch (...) {
+            disconnectProducer();
             // Allocation failures must not bypass process enforcement.
             {
                 std::lock_guard lock(mutex);
@@ -947,6 +954,7 @@ struct WatchdogMonitor::State {
             }
             if (model.failure()) {
                 recordFailure(*model.failure());
+                disconnectProducer();
                 stopping = true;
             }
             if (processExited && (receiveDrained || stopping)) {
