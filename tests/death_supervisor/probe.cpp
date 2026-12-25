@@ -45,6 +45,11 @@ void diagnostic(void *) {
 }
 
 void stall(void *) {
+    // Log more than the supervisor repeats, ending with the useful line.
+    const std::string noise(1000, '.');
+    for (int i = 0; i < 200; ++i)
+        (void)std::fprintf(stderr, "entry %d%s\n", i, noise.c_str());
+    (void)std::fputs("lock held by thread 7\n", stderr);
     (void)gentest::currentNotifier().progress("waiting for input");
     for (;;)
         std::this_thread::sleep_for(1s);

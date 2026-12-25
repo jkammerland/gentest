@@ -42,7 +42,8 @@ gentest_supervise \
 ```
 
 `--expect` checks stdout and stderr. A timeout, a normal assertion failure
-or a crash outside the body fails the test. A skip returns 77.
+or a crash outside the body fails the test. The supervisor then prints the
+child's output, limited to the last 64 KiB after a timeout. A skip returns 77.
 
 Progress renews the one-second inactivity deadline. The five-second limit still applies.
 See [reporting progress and quiet periods](notifications.md#report-progress-from-a-case).
