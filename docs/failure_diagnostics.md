@@ -124,7 +124,7 @@ The matchers are in `gentest::match`:
 | `Eq(x)` | equals `x` |
 | `Ge(x)`, `Gt(x)`, `Le(x)`, `Lt(x)` | is `>= x`, `> x`, `<= x` or `< x` |
 | `InRange(lo, hi)` | is in the closed range `[lo, hi]` |
-| `Near(x, eps)` | differs from `x` by at most `eps` |
+| `Near(x, eps)` | equals `x` or differs from it by at most `eps` |
 | `StartsWith(s)`, `EndsWith(s)`, `StrContains(s)` | is a string with that prefix, suffix or substring; a null character pointer never matches |
 | `AllOf(m...)` | matches every matcher, checked in order up to the first mismatch; `AllOf()` matches everything |
 | `AnyOf(m...)` | matches at least one matcher, checked in order up to the first match; `AnyOf()` matches nothing |

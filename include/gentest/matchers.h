@@ -227,7 +227,10 @@ template <typename V, typename E> struct NearFactory {
         const Eps       e   = eps;
         ap.test             = [exp, e](const T &a) {
             using std::abs;
-            return abs(static_cast<long double>(a) - static_cast<long double>(exp)) <= static_cast<long double>(e);
+            const auto actual = static_cast<long double>(a);
+            const auto target = static_cast<long double>(exp);
+            // Equal infinities have no finite difference.
+            return actual == target || abs(actual - target) <= static_cast<long double>(e);
         };
         ap.describe = [exp, e](const T &a) {
             return fmt::format("expected near {} ± {}, got {}", ::gentest::detail::matching::format_match_value(exp),
