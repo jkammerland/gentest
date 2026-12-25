@@ -67,13 +67,10 @@ class Scheduler final : public gentest::detail::AsyncScheduler {
     void schedule_timer(TimePoint deadline, const Token &token) override { timers_.emplace_back(deadline, token); }
     void cancel_waiters(std::coroutine_handle<> handle) noexcept override { core_.cancel_waiters(handle); }
 
+    // The newest timer, so a wait that starts again is found by its deadline too.
     auto timer_at(TimePoint deadline) const -> Token {
-        for (const auto &[scheduled, token] : timers_) {
-            if (scheduled == deadline) {
-                return token;
-            }
-        }
-        return {};
+        const auto timer = std::find_if(timers_.rbegin(), timers_.rend(), [&](const auto &entry) { return entry.first == deadline; });
+        return timer == timers_.rend() ? Token{} : timer->second;
     }
 
     void start(gentest::detail::AsyncTask &task) {
@@ -858,6 +855,29 @@ void pendingFutureTimeoutPreservesValue() {
     require(second.await_resume() == 71, "canceled future waiter consumed a later producer value");
 }
 
+void bracedResultsConvertLikeReturn() {
+    struct Aggregate {
+        int first  = 0;
+        int second = 0;
+    };
+    auto operation = []() -> gentest::awaitable<> {
+        auto empty     = []() -> gentest::awaitable<std::vector<int>> { co_return {}; };
+        auto pair      = []() -> gentest::awaitable<std::pair<int, std::string>> { co_return {1, "two"}; };
+        auto aggregate = []() -> gentest::awaitable<Aggregate> { co_return {.first = 3, .second = 4}; };
+        auto moved     = []() -> gentest::awaitable<std::unique_ptr<int>> { co_return std::make_unique<int>(5); };
+        require((co_await empty()).empty(), "co_return {} did not value-initialize the result");
+        require(co_await pair() == std::pair<int, std::string>{1, "two"}, "co_return lost a braced pair");
+        const auto values = co_await aggregate();
+        require(values.first == 3 && values.second == 4, "co_return lost designated initializers");
+        require(*co_await moved() == 5, "co_return lost a move-only value");
+    };
+    auto      task = operation();
+    Scheduler scheduler;
+    scheduler.start(task);
+    scheduler.pump();
+    requireDone(task);
+}
+
 void inheritedStopPrecedesReadyBuiltins() {
     auto operation = []() -> gentest::awaitable<> {
         gentest::async::event<int> event;
@@ -935,6 +955,7 @@ int main() {
         {.name = "empty composition is immediately ready", .run = &emptyCompositionIsImmediatelyReady},
         {.name = "ready forms and owning results", .run = &readyFormsAndOwningResults},
         {.name = "compositions capture caller location", .run = &compositionsCaptureCallerLocation},
+        {.name = "braced results convert like return", .run = &bracedResultsConvertLikeReturn},
         {.name = "named composition releases inputs", .run = &namedCompositionReleasesInputs},
         {.name = "ordinary suspension forms and ordered join", .run = &suspensionFormsAndOrderedJoin},
         {.name = "group owner release during result extraction", .run = &releasingGroupOwnerDuringExtraction},

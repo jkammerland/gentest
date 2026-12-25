@@ -833,8 +833,11 @@ struct final_resume_awaiter {
 };
 
 template <typename T> struct AsyncTaskResult {
-    std::optional<T>           value;
-    template <typename U> void return_value(U &&result) { value.emplace(std::forward<U>(result)); }
+    std::optional<T> value;
+    bool             consumed = false;
+
+    // The default argument lets a braced list initialize T, as it does in return.
+    template <typename U = T> void return_value(U &&result) { value.emplace(std::forward<U>(result)); }
 };
 
 template <> struct AsyncTaskResult<void> {

@@ -38,7 +38,11 @@ inline auto yield_and_return() -> awaitable<> {
 
 In [this example](../examples/async/01_awaitables.hpp), `yield()` gives
 other ready tests a turn. Awaiting `answer()` starts it and returns its
-value or rethrows its exception. Gentest discards the test's own return value.
+value or rethrows its exception. Without `co_await` it never runs, which
+compilers report as a discarded result. Gentest discards the test's own return value.
+
+`co_return` accepts a braced list. Unlike `return`, it also calls explicit
+constructors: `co_return 5;` in an `awaitable<std::vector<int>>` returns five zeros.
 
 To pause without blocking other tests, use `sleep_for()` for a duration or
 `sleep_until()` for a deadline on `std::chrono::steady_clock`.
