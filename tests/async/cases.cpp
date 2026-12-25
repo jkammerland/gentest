@@ -1656,6 +1656,27 @@ gentest::awaitable<void> blocked_never_with_late_worker() {
 
 namespace async {
 
+// Each job is a new thread. The system usually gives it the id of the job before it.
+gentest::awaitable<void> blocked_never_with_sequential_workers() {
+    const auto    context = gentest::get_current_context();
+    JoiningThread supervisor(std::thread([context] {
+        while (!context.stop_requested()) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        for (const auto *message : {"first job after the cancellation", "second job after the cancellation"}) {
+            const JoiningThread job(std::thread([&context, message] {
+                auto lease = gentest::set_current_context(context);
+                gentest::log(message);
+            }));
+        }
+    }));
+    co_await cancel_never.wait("nothing sets this event");
+}
+
+} // namespace async
+
+namespace async {
+
 // Destroying this case drops a promise and sets an event that later cases await.
 gentest::awaitable<void> blocked_owner_releases_others() {
     struct SetOnDestroy {

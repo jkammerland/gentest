@@ -325,6 +325,16 @@ gentest_add_cmake_script_test(
         "FORBID_SUBSTRING=without an active test context")
 
 gentest_add_cmake_script_test(
+    NAME async_unresumable_admits_sequential_workers
+    PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
+    SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckNoSubstring.cmake"
+    ARGS --run=async/blocked/never_with_sequential_workers --kind=test --no-color
+    DEFINES
+        "EXPECT_RC=1"
+        "REQUIRED_SUBSTRINGS=[ FAIL ] async/blocked/never_with_sequential_workers|first job after the cancellation|second job after the cancellation"
+        "FORBID_SUBSTRING=without an active test context")
+
+gentest_add_cmake_script_test(
     NAME async_unresumable_setup_admits_late_worker
     PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
     SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckNoSubstring.cmake"
@@ -620,7 +630,7 @@ gentest_add_check_counts(
     NAME async_inventory
     PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
     LIST
-    CASES 130
+    CASES 131
     ARGS --kind=test)
 
 gentest_add_cmake_script_test(

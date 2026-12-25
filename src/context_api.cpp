@@ -2,9 +2,10 @@
 #include "gentest/detail/runtime_context.h"
 
 #include <algorithm>
+#include <atomic>
+#include <cstdint>
 #include <mutex>
 #include <string>
-#include <thread>
 #include <vector>
 
 namespace gentest {
@@ -26,11 +27,18 @@ namespace {
     return detail::CurrentContextAccess::get(context);
 }
 
+// A new thread can get the std::thread::id of one that has ended. This number is never reused.
+auto this_thread_number() -> std::uint64_t {
+    static std::atomic<std::uint64_t> next{0};
+    thread_local const std::uint64_t  number = next.fetch_add(1, std::memory_order_relaxed);
+    return number;
+}
+
 // A canceled body can own a worker that has started but holds no guard yet. The
 // frame joins that worker, so its first guard is valid until the frame is gone.
 auto admits_first_guard(const detail::TestContextInfo &ctx) -> bool {
     const auto &released = ctx.released_after_cancel;
-    return ctx.admits_first_guards && std::ranges::find(released, std::this_thread::get_id()) == released.end();
+    return ctx.admits_first_guards && std::ranges::find(released, this_thread_number()) == released.end();
 }
 
 auto acquire_adopted_context(const CurrentContext &context) -> bool {
@@ -63,7 +71,7 @@ auto acquire_adopted_context(const CurrentContext &context) -> bool {
     const auto                 &ctx = context_info(context);
     std::lock_guard<std::mutex> lk(ctx->adopted_mtx);
     if (admits_first_guard(*ctx))
-        ctx->released_after_cancel.push_back(std::this_thread::get_id());
+        ctx->released_after_cancel.push_back(this_thread_number());
 
     // Publish the last worker and the zero count together to the owning batch.
     // Other wake listeners can delay notification past the next fail-fast decision.

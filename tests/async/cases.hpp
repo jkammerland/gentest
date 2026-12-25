@@ -1029,6 +1029,9 @@ void live_direct_sync_prints();
 [[using gentest: test("blocked/never_with_late_worker")]]
 gentest::awaitable<void> blocked_never_with_late_worker();
 
+[[using gentest: test("blocked/never_with_sequential_workers")]]
+gentest::awaitable<void> blocked_never_with_sequential_workers();
+
 [[using gentest: test("blocked/released_by_destruction/00_owner")]]
 gentest::awaitable<void> blocked_owner_releases_others();
 
