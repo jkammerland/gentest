@@ -12,6 +12,7 @@
 #include <gentest/notification_linux.h>
 #include <iostream>
 #include <mutex>
+#include <optional>
 #include <poll.h>
 #include <set>
 #include <stdexcept>
@@ -75,6 +76,9 @@ struct Observer : gentest::NotificationObserver {
     bool                       entered{false};
     bool                       released{false};
     bool                       throws{false};
+    std::chrono::milliseconds  delay{0};
+
+    std::optional<gentest::WatchdogFailure> expired;
 
     void onNotification(const gentest::Notification &notification) override {
         std::unique_lock lock(mutex);
@@ -87,8 +91,10 @@ struct Observer : gentest::NotificationObserver {
         if (block) {
             ready.wait(lock, [&] { return released; });
         }
+        lock.unlock();
+        std::this_thread::sleep_for(delay);
     }
-    void onExpired(const gentest::WatchdogFailure &) override {}
+    void onExpired(const gentest::WatchdogFailure &failure) override { expired = failure; }
     void awaitEntry() {
         std::unique_lock lock(mutex);
         require(ready.wait_for(lock, 3s, [&] { return entered; }), "observer did not receive start");
@@ -217,6 +223,10 @@ void processCase(ChildMode mode, bool freeze, bool slowObserver, bool throwingOb
                                      std::to_string(throwingObserver) + " expected=" + std::to_string(static_cast<int>(expected)) +
                                      " actual=" + std::to_string(static_cast<int>(result.failure->code)) +
                                      " child_status=" + std::to_string(status) + " detail=" + result.failure->detail);
+        }
+        if (slowObserver || throwingObserver) {
+            require(result.failure->detail.find(slowObserver ? "queue overflowed" : "threw") != std::string::npos,
+                    "observation failure did not name its cause");
         }
         require(result.killSent && WIFSIGNALED(status) && WTERMSIG(status) == SIGKILL, "stuck child was not killed through pidfd");
     }
@@ -439,6 +449,73 @@ void failedMonitorCase() {
     const auto failure = monitor.outcome().failure;
     require(failure && failure->code == gentest::WatchdogFailureCode::invalid_record && failure->detail == "original failure",
             "the producer's reaction replaced the original failure");
+}
+
+// Every record finds the observer queue full. That has to slow the producer
+// down, not fail the watchdog or hide a subject that has stalled.
+void slowObserverCase(bool stalled) {
+    auto channel    = gentest::LinuxNotificationChannel::create();
+    auto observer   = std::make_shared<Observer>();
+    observer->delay = 1ms;
+    gentest::WatchdogMonitor monitor(channel.releaseMonitor(), identity, {.inactivityTimeout = stalled ? 300ms : 10s}, observer,
+                                     {.observerCapacity = 2});
+    monitor.start();
+    auto                    sink = gentest::LinuxNotificationSink::attach(channel.releaseProducer(), identity);
+    const gentest::Notifier busy(sink, identity, 1);
+    const gentest::Notifier quiet(sink, identity, 2);
+    require(quiet.start("quiet") == gentest::NotifyResult::accepted && busy.start("busy") == gentest::NotifyResult::accepted,
+            "observed starts rejected");
+    std::size_t sent = 2;
+    while (stalled ? sink->status() == gentest::NotifyResult::accepted : sent != 500) {
+        require(sink->awaitCapacity(10s), "slow observer blocked the producer");
+        const auto result = busy.progress("record " + std::to_string(sent));
+        require(stalled || result == gentest::NotifyResult::accepted, "slow observer failed the producer");
+        require(++sent != 100000, "a busy subject hid the stalled one");
+    }
+    if (!stalled) {
+        require(sink->close(10s), "slow observer kept the producer from draining");
+        monitor.disarm();
+        monitor.finish();
+    }
+    monitor.close();
+
+    const auto failure = monitor.outcome().failure;
+    if (stalled) {
+        require(failure && failure->code == gentest::WatchdogFailureCode::inactivity && failure->subject == 2,
+                "slow observer changed the verdict on a stalled subject");
+        require(observer->expired && observer->expired->subject == 2, "full observer queue lost the expiry");
+        return;
+    }
+    if (failure) {
+        throw std::runtime_error("slow observer failed the watchdog: " + failure->detail);
+    }
+    require(observer->sequences.size() == sent && observer->sequences.back() == sent, "slow observer missed records");
+}
+
+// The queue holds everything here. The verdict still has to mention an observer
+// that lags, because waiting for one delays the records behind it.
+void laggingObserverCase() {
+    auto channel    = gentest::LinuxNotificationChannel::create();
+    auto observer   = std::make_shared<Observer>();
+    observer->block = true;
+    gentest::WatchdogMonitor monitor(channel.releaseMonitor(), identity, {.inactivityTimeout = 200ms}, observer, {.observerCapacity = 4});
+    monitor.start();
+    for (std::uint64_t sequence = 1; sequence <= 4; ++sequence) {
+        sendRecord(channel.producer().socket,
+                   sequence == 1 ? gentest::NotificationKind::subject_started : gentest::NotificationKind::progress, sequence);
+    }
+    const bool completed = monitor.waitFor(5s);
+    observer->release();
+    monitor.close();
+
+    const auto failure = monitor.outcome().failure;
+    if (!completed || !failure) {
+        throw std::runtime_error("lagging observer kept a stalled subject alive");
+    }
+    require(failure->code == gentest::WatchdogFailureCode::inactivity && failure->sequence == 4, "lagging observer changed the verdict");
+    require(failure->detail.find("observer had fallen behind") != std::string::npos, "verdict did not mention the lagging observer");
+    require(observer->sequences.size() == 4 && observer->expired && observer->expired->detail == failure->detail,
+            "lagging observer lost records or the expiry");
 }
 
 // Identical progress for one subject occupies a single queue slot while it is
@@ -906,6 +983,9 @@ int main() {
         overloadCase();
         capacityCase();
         failedMonitorCase();
+        slowObserverCase(false);
+        slowObserverCase(true);
+        laggingObserverCase();
         progressCoalescingCase(64);
         progressCoalescingCase(512);
         forkReuseCase(false);

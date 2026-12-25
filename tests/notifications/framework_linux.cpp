@@ -218,21 +218,37 @@ void shortCasesCannotOutrunReader(bool async) {
     check(received.progress >= 3 * ShortSuite::count, "short cases lost application progress");
 }
 
+// Falls behind every few records, like a callback that writes a log.
+struct SlowObserver final : gentest::NotificationObserver {
+    std::uint64_t received = 0;
+    bool          ordered  = true;
+
+    void onNotification(const gentest::Notification &notification) override {
+        ordered = ordered && notification.sequence == ++received;
+        if (received % 64 == 0) {
+            std::this_thread::sleep_for(1ms);
+        }
+    }
+    void onExpired(const gentest::WatchdogFailure &) override {}
+};
+
 // The same suite against the real monitor with default options everywhere.
-void shortCasesSatisfyWatchdog() {
+void shortCasesSatisfyWatchdog(const std::shared_ptr<SlowObserver> &observer) {
     auto                     channel = gentest::LinuxNotificationChannel::create();
-    gentest::WatchdogMonitor monitor(channel.releaseMonitor(), identity, {.inactivityTimeout = 10s});
+    gentest::WatchdogMonitor monitor(channel.releaseMonitor(), identity, {.inactivityTimeout = 10s}, observer);
     monitor.start();
     auto             sink = gentest::LinuxNotificationSink::attach(channel.releaseProducer(), identity);
     const ShortSuite suite(false);
-    const int        rc = suite.run({.notifier = gentest::Notifier(sink, identity, 0)});
+    const int        rc     = suite.run({.notifier = gentest::Notifier(sink, identity, 0)});
+    const bool       closed = sink->close();
     monitor.finish();
-    const bool closed = sink->close();
     monitor.close();
     if (const auto failure = monitor.outcome().failure) {
         throw std::runtime_error("short cases failed the watchdog: " + failure->detail);
     }
     check(rc == 0 && closed, "watched short cases failed a passing run");
+    // Each case has a start, three reports and a finish.
+    check(!observer || (observer->ordered && observer->received >= 5 * ShortSuite::count), "the observer missed records of short cases");
 }
 
 std::atomic<bool> stopRequested{false};
@@ -346,7 +362,8 @@ int main() {
         yieldLoopCannotOverflow(std::nullopt);
         shortCasesCannotOutrunReader(false);
         shortCasesCannotOutrunReader(true);
-        shortCasesSatisfyWatchdog();
+        shortCasesSatisfyWatchdog(nullptr);
+        shortCasesSatisfyWatchdog(std::make_shared<SlowObserver>());
         failedWatchdogAllowsCleanup(256);
         failedWatchdogAllowsCleanup(4096);
         watchdogSemantics(false);

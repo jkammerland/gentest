@@ -90,7 +90,8 @@ struct WatchdogMonitorOutcome {
 };
 
 // No application callback executes on the enforcement thread. Observer callbacks
-// are serialized on a separate bounded dispatcher and must return promptly.
+// are serialized on a separate bounded dispatcher and must return promptly. When
+// its queue is full, enforcement waits up to 250 ms before observation fails.
 class WatchdogMonitor {
   public:
     WatchdogMonitor(NotificationDescriptors descriptors, ProducerIdentity producer, WatchdogConfig config,

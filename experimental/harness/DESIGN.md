@@ -163,8 +163,8 @@ and reports progress automatically when the framework suspends. The default
 - **Observers.** `Program::notificationObserver` optionally supplies a shared
   `NotificationObserver`. Its callbacks run one at a time on a bounded
   dispatcher, not the enforcement thread, and must return promptly: a callback
-  exception or a full queue fails the session. An observer can't prevent
-  process termination.
+  that throws, or blocks while its queue is full, fails the session. An observer
+  can't prevent process termination.
 - **Descriptors and environment.** A watchdog uses two of the program's eight
   inherited descriptor mappings, leaving six for `inheritedFds`. The session
   picks unused descriptor numbers and owns `GENTEST_NOTIFY_FDS` and

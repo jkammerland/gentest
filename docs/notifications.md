@@ -297,9 +297,16 @@ indicates the launcher needs to check for a surviving child.
 For live diagnostics, pass a `gentest::NotificationObserver` to the monitor.
 Copy any data you need from `onNotification()` before returning.
 `onExpired()` receives the failure. Callbacks run serially on a separate
-thread. A full observer queue or an exception fails observation. A blocked
-callback cannot delay enforcement, but it can delay the monitor's return.
-Never call `close()` from a callback.
+thread and must return promptly. Never call `close()` from a callback.
+
+When the observer queue is full, the monitor waits up to 250 ms for a callback
+to return, which slows the producer down. A callback that throws or blocks for
+longer fails observation. A blocked callback delays enforcement by at most that
+wait, but it can delay the monitor's return.
+
+If callbacks stay slower than the reports, another limit can fail first, such
+as the producer's queue or its `close()` timeout. `detail` then adds that the
+observer had fallen behind.
 
 ## Framework events
 
@@ -338,7 +345,8 @@ Set the producer capacity in `attach()` and `observerCapacity` in the monitor
 options. `accepted` means queued locally. Keep the receiver running while
 `close()` drains the producer (default 1 s). Check the sink's `status()`
 for errors such as `queue_overflow`. The Linux sink can combine identical
-pending progress reports for the same subject.
+pending progress reports for the same subject. A full observer queue
+[holds the monitor back](#diagnose-a-failed-run) before it fails the run.
 
 Reports from your code never wait. The runner waits up to five seconds for
 half of the queue to be free before it publishes its own records, so a run

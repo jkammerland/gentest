@@ -585,10 +585,9 @@ Notifier notifierFromEnvironment(std::uint64_t subject) {
 }
 
 struct WatchdogMonitor::State {
-    struct ObserverEvent {
-        EncodedNotification            record;
-        std::optional<WatchdogFailure> failure;
-    };
+    // The longest wait for a callback to return while the observer queue is full.
+    // It also bounds how late a deadline can be enforced.
+    static constexpr std::chrono::milliseconds observerWait{250};
 
     NotificationDescriptors               descriptors;
     const ProducerIdentity                producer;
@@ -613,10 +612,13 @@ struct WatchdogMonitor::State {
     std::thread                           dispatcher;
     std::mutex                            observerMutex;
     std::condition_variable               observerReady;
-    std::vector<ObserverEvent>            observerQueue;
+    std::condition_variable               observerDrained;
+    std::vector<EncodedNotification>      observerQueue;
     std::size_t                           observerHead{0};
     std::size_t                           observerCount{0};
+    std::optional<WatchdogFailure>        observerExpiry;
     bool                                  observerClosing{false};
+    bool                                  observerBehind{false};
     std::atomic<bool>                     observerFault{false};
 
     State(NotificationDescriptors &owned, ProducerIdentity identity, WatchdogConfig policy, std::shared_ptr<NotificationObserver> callback,
@@ -659,79 +661,93 @@ struct WatchdogMonitor::State {
         }
     }
 
-    void reportObserverFailure() noexcept {
-        observerFault.store(true);
-        signalEvent(wake);
-        // This also records a late callback failure after normal process exit.
-        std::lock_guard lock(mutex);
-        if (!result.failure) {
-            result.failure.emplace();
-            result.failure->producer = producer;
-            result.failure->code     = WatchdogFailureCode::observation_failure;
+    void reportObserverFailure(const char *reason) noexcept {
+        // Record the reason before the monitor can see the fault. This also
+        // records a late callback failure after normal process exit.
+        {
+            std::lock_guard lock(mutex);
+            if (!result.failure) {
+                result.failure.emplace();
+                result.failure->producer = producer;
+                result.failure->code     = WatchdogFailureCode::observation_failure;
+                try {
+                    result.failure->detail = reason;
+                } catch (...) { result.failure->code = WatchdogFailureCode::resource_exhausted; }
+            }
         }
+        {
+            std::lock_guard lock(observerMutex);
+            observerFault.store(true);
+        }
+        observerDrained.notify_one();
+        signalEvent(wake);
     }
 
+    // Wait for a slow callback, so that the full socket and the runner's own wait
+    // slow the producer down. Only a callback that blocks fails observation.
     bool enqueue(const EncodedNotification &record) {
         if (!observer) {
             return true;
         }
         {
-            std::lock_guard lock(observerMutex);
+            std::unique_lock lock(observerMutex);
+            observerBehind = observerCount == observerQueue.size();
+            if (observerBehind) {
+                observerDrained.wait_for(lock, observerWait, [&] { return observerCount != observerQueue.size() || observerFault.load(); });
+            }
             if (observerCount == observerQueue.size() || observerFault.load()) {
                 return false;
             }
-            auto &event  = observerQueue[(observerHead + observerCount) % observerQueue.size()];
-            event.record = record;
-            event.failure.reset();
+            observerQueue[(observerHead + observerCount) % observerQueue.size()] = record;
             ++observerCount;
         }
         observerReady.notify_one();
         return true;
     }
 
+    // The queue can be full now, but no more records follow the failure.
     void enqueueFailure(const WatchdogFailure &failure) {
         if (!observer || observerFault.load()) {
             return;
         }
         {
             std::lock_guard lock(observerMutex);
-            if (observerCount == observerQueue.size()) {
-                observerFault.store(true);
-                return;
-            }
-            auto &event   = observerQueue[(observerHead + observerCount) % observerQueue.size()];
-            event.failure = failure;
-            ++observerCount;
+            observerExpiry = failure;
         }
         observerReady.notify_one();
     }
 
     void dispatch() noexcept {
         for (;;) {
-            ObserverEvent event;
+            EncodedNotification            record;
+            std::optional<WatchdogFailure> expiry;
             {
                 std::unique_lock lock(observerMutex);
-                observerReady.wait(lock, [&] { return observerClosing || observerCount != 0; });
-                if (observerCount == 0) {
+                observerReady.wait(lock, [&] { return observerClosing || observerCount != 0 || observerExpiry; });
+                if (observerCount != 0) {
+                    record       = observerQueue[observerHead];
+                    observerHead = (observerHead + 1) % observerQueue.size();
+                    --observerCount;
+                } else if (observerExpiry) {
+                    expiry = std::exchange(observerExpiry, std::nullopt);
+                } else {
                     return;
                 }
-                event        = std::move(observerQueue[observerHead]);
-                observerHead = (observerHead + 1) % observerQueue.size();
-                --observerCount;
             }
+            observerDrained.notify_one();
             try {
-                if (event.failure) {
-                    observer->onExpired(*event.failure);
+                if (expiry) {
+                    observer->onExpired(*expiry);
                 } else {
                     Notification notification;
-                    if (decodeNotification(event.record.view(), notification) != NotifyResult::accepted) {
-                        reportObserverFailure();
+                    if (decodeNotification(record.view(), notification) != NotifyResult::accepted) {
+                        reportObserverFailure("notification observer received an invalid record");
                         return;
                     }
                     observer->onNotification(notification);
                 }
             } catch (...) {
-                reportObserverFailure();
+                reportObserverFailure("notification observer threw");
                 return;
             }
         }
@@ -742,16 +758,24 @@ struct WatchdogMonitor::State {
             static_cast<void>(model.fail(std::move(failure)));
         }
         if (model.failure()) {
+            auto terminal    = *model.failure();
             bool newlyFailed = false;
+            // Waiting for a slow observer can cause the other failures too.
+            {
+                std::lock_guard lock(observerMutex);
+                if (observerCount > observerQueue.size() / 2 && !terminal.detail.empty()) {
+                    terminal.detail += "; the notification observer had fallen behind";
+                }
+            }
             {
                 std::lock_guard lock(mutex);
                 if (!result.failure) {
-                    result.failure = *model.failure();
+                    result.failure = terminal;
                     newlyFailed    = true;
                 }
             }
             if (newlyFailed) {
-                enqueueFailure(*model.failure());
+                enqueueFailure(terminal);
             }
         }
     }
@@ -912,8 +936,12 @@ struct WatchdogMonitor::State {
                         idleDeadline = deadlineAfter(now, config.inactivityTimeout);
                     }
                     if (!enqueue(record)) {
-                        reportObserverFailure();
+                        reportObserverFailure("notification observer blocked until its queue overflowed");
                         recordFailure(failureFor(producer, WatchdogFailureCode::observation_failure, "bounded observer queue overflowed"));
+                        break;
+                    }
+                    // Enforce deadlines between any two waits for the observer.
+                    if (observerBehind) {
                         break;
                     }
                 }

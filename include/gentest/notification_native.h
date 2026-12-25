@@ -85,8 +85,9 @@ struct NativeWatchdogOutcome {
 };
 
 // Enforce on the calling thread until exit or the shutdown cutoff. Callbacks
-// drain on another thread and must return before this function returns. The
-// launcher retains ownership. On POSIX it must keep the child waitable, with
+// drain on another thread and must return before this function returns. When
+// their queue is full, enforcement waits up to 250 ms before observation fails.
+// The launcher retains ownership. On POSIX it must keep the child waitable, with
 // no other waiter, until this function returns. On Windows pass a real process
 // handle with query, synchronize and terminate rights. Always check exit status.
 [[nodiscard]] NativeWatchdogOutcome monitorNativeProcess(NativeNotificationEndpoint endpoint, NativeProcessHandle process,
