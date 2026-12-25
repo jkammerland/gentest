@@ -513,7 +513,8 @@ void slowObserverCase(bool stalled) {
     if (stalled) {
         require(failure && failure->code == gentest::WatchdogFailureCode::inactivity && failure->subject == 2,
                 "slow observer changed the verdict on a stalled subject");
-        require(failure->detail.find("observer had fallen behind") != std::string::npos, "verdict did not mention the slow observer");
+        require(failure && failure->detail.find("observer had fallen behind") != std::string::npos,
+                "verdict did not mention the slow observer");
         require(observer->expired && observer->expired->subject == 2, "full observer queue lost the expiry");
         return;
     }
