@@ -66,7 +66,9 @@ EXPECT_EQ(left + right, 84);
 `when_all()` starts its operations and waits for every one to finish. The result
 is an owning `std::tuple` in input order, even if completion order differs. A
 void operation contributes `std::monostate`. If an operation throws, the others
-run to completion before the first exception is rethrown.
+run to completion before the first exception is rethrown. If one of them never
+finishes, the case can't resume and its failure names that exception too. A
+`wait_for()` around the join returns only its timeout and drops the exception.
 
 `when_any()` selects the first value or exception, requests stop for the other
 operations, and waits for all of them to finish. It then returns an owning

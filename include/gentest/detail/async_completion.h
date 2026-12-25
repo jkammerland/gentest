@@ -11,6 +11,7 @@
 #include <coroutine>
 #include <cstdint>
 #include <cstdlib>
+#include <exception>
 #include <functional>
 #include <memory>
 #include <stop_token>
@@ -129,6 +130,8 @@ class AsyncFrame {
     std::weak_ptr<TestContextInfo> framework_context;
     // Inherited snapshots isolate lexical scopes in concurrently running children.
     std::shared_ptr<DiagnosticContextState> diagnostic_context;
+    // Set when a joined operation threw. A join that never finishes cannot rethrow it.
+    std::exception_ptr held_exception;
 
     [[nodiscard]] auto address() const noexcept -> void * { return handle.address(); }
     [[nodiscard]] auto done() const noexcept -> bool { return !handle || completed_; }

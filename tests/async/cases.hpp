@@ -491,6 +491,11 @@ struct [[using gentest: fixture(suite)]] BlockingSchedulerAdoptedFixture : gente
     }
 };
 
+// setUp joins an operation that throws with one that never finishes.
+struct [[using gentest: fixture(suite)]] JoinedSetupFixture : gentest::AsyncFixtureSetup {
+    gentest::awaitable<void> setUp() override;
+};
+
 // setUp can never resume, and the worker it joins asks for a guard only then.
 struct [[using gentest: fixture(suite)]] LateWorkerSetupFixture : gentest::AsyncFixtureSetup {
     gentest::awaitable<void> setUp() override {
@@ -858,6 +863,9 @@ gentest::awaitable<void> local_async_teardown_preserves_primary_failure(LocalAsy
 gentest::awaitable<void> local_async_unresumable_reports_teardown(LocalAsyncFailingUnresumableTeardownFixture &,
                                                                   const DefaultProbe &arg = DefaultProbe{17});
 
+[[using gentest: test("fixture/joined_setup")]]
+void joined_setup(JoinedSetupFixture &);
+
 [[using gentest: test("fixture/late_worker_setup")]]
 void late_worker_setup(LateWorkerSetupFixture &);
 
@@ -980,6 +988,15 @@ gentest::awaitable<void> blocked_released_event_waiter();
 
 [[using gentest: test("blocked/released_by_destruction/03_never")]]
 gentest::awaitable<void> blocked_after_released_cases();
+
+[[using gentest: test("blocked/joined/00_when_all")]]
+gentest::awaitable<void> blocked_when_all_after_exceptions();
+
+[[using gentest: test("blocked/joined/01_when_any")]]
+gentest::awaitable<void> blocked_when_any_after_failure();
+
+[[using gentest: test("blocked/joined/02_already_caught")]]
+gentest::awaitable<void> blocked_after_caught_join_exception();
 
 [[using gentest: test("blocked/never")]]
 gentest::awaitable<void> blocked_never();

@@ -1055,6 +1055,25 @@ gentest::awaitable<void> local_async_unresumable_reports_teardown(LocalAsyncFail
 
 namespace async {
 
+static gentest::awaitable<void> throw_joined(std::string message) {
+    co_await gentest::async::yield();
+    throw std::runtime_error(message);
+}
+
+gentest::awaitable<void> JoinedSetupFixture::setUp() {
+    co_await gentest::async::when_all(throw_joined("joined setup root cause"), cancel_never.wait("nothing finishes setUp"));
+}
+
+} // namespace async
+
+namespace async {
+
+void joined_setup(JoinedSetupFixture &) { gentest::fail("a case ran without its shared fixture"); }
+
+} // namespace async
+
+namespace async {
+
 void late_worker_setup(LateWorkerSetupFixture &) { gentest::fail("a case ran without its shared fixture"); }
 
 } // namespace async
@@ -1560,6 +1579,38 @@ gentest::awaitable<void> blocked_released_event_waiter() {
 namespace async {
 
 gentest::awaitable<void> blocked_after_released_cases() { co_await cancel_never.wait("still never set"); }
+
+} // namespace async
+
+namespace async {
+
+gentest::awaitable<void> blocked_when_all_after_exceptions() {
+    co_await gentest::async::when_all(
+        throw_joined("outer root cause"),
+        gentest::async::when_all(cancel_never.wait("nothing finishes the join"), throw_joined("inner root cause")));
+}
+
+} // namespace async
+
+namespace async {
+
+static gentest::awaitable<void> fail_joined() {
+    gentest::fail("winning failure");
+    co_return;
+}
+
+gentest::awaitable<void> blocked_when_any_after_failure() { co_await gentest::async::when_any(fail_joined(), UnsupportedSuspend{}); }
+
+} // namespace async
+
+namespace async {
+
+gentest::awaitable<void> blocked_after_caught_join_exception() {
+    try {
+        co_await gentest::async::when_all(throw_joined("caught root cause"), gentest::async::yield());
+    } catch (const std::runtime_error &) { gentest::log("the join rethrew"); }
+    co_await cancel_never.wait("nothing sets this event");
+}
 
 } // namespace async
 

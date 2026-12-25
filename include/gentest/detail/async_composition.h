@@ -418,7 +418,7 @@ class AsyncCompositionState : public std::enable_shared_from_this<AsyncCompositi
             if (selection_ == Selection::None) {
                 selection_ = Selection::Ready;
                 winner_    = Index;
-                exception_ = errors_[Index];
+                hold_exception(Index);
                 stop_.request_stop();
             }
         } else if constexpr (timed) {
@@ -432,11 +432,17 @@ class AsyncCompositionState : public std::enable_shared_from_this<AsyncCompositi
             // deadline. A second queued timer receipt cannot claim its frame.
             timer_->post();
         } else if (errors_[Index] && !exception_) {
-            exception_ = errors_[Index];
+            hold_exception(Index);
         }
 
         --remaining_;
         publish_join();
+    }
+
+    // Rethrown after the join. Until then the runner can only find it on the frame.
+    void hold_exception(std::size_t index) noexcept {
+        exception_                               = errors_[index];
+        adapters_[index].frame()->held_exception = exception_;
     }
 
     void observe_completion(AsyncResumeReason reason, AsyncTimePoint admitted) noexcept {

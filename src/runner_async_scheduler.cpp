@@ -174,6 +174,7 @@ auto BatchAsyncScheduler::fail_unresumable(const StopCallback &should_stop, cons
         run.exception        = InvokeException::Failure;
         const auto suspended = core_.suspended_state_for(i);
         run.message          = format_cannot_resume_message(suspended);
+        append_held_exceptions(run.message, core_.held_exceptions_for(i));
         {
             gentest::runner::detail::CurrentTestContextScope current_scope(run.ctxinfo);
             finish_manual_body(run);

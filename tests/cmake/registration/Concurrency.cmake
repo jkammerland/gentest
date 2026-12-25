@@ -257,6 +257,34 @@ gentest_add_cmake_script_test(
         "REQUIRED_SUBSTRINGS=Summary: passed 1/4; failed 2; skipped 0; blocked 1|[ BLOCKED ] async/blocked/released_by_destruction/01_promise_waiter|event waiter resumed after the owner was destroyed|async event key 'still never set' was not set")
 
 gentest_add_cmake_script_test(
+    NAME async_unresumable_join_reports_held_exceptions
+    PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
+    SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckNoSubstring.cmake"
+    ARGS --filter=async/blocked/joined/0*_when_* --kind=test --no-color
+    DEFINES
+        "EXPECT_RC=1"
+        "REQUIRED_SUBSTRINGS='nothing finishes the join' was not set; another operation already threw std::exception: outer root cause; another operation already threw std::exception: inner root cause|cannot resume async test|another operation already failed: winning failure")
+
+gentest_add_cmake_script_test(
+    NAME async_unresumable_wait_omits_caught_join_exception
+    PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
+    SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckNoSubstring.cmake"
+    ARGS --run=async/blocked/joined/02_already_caught --kind=test --no-color
+    DEFINES
+        "EXPECT_RC=1"
+        "REQUIRED_SUBSTRINGS=the join rethrew|async event key 'nothing sets this event' was not set"
+        "FORBID_SUBSTRINGS=another operation|caught root cause")
+
+gentest_add_cmake_script_test(
+    NAME async_unresumable_setup_reports_held_exception
+    PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
+    SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckNoSubstring.cmake"
+    ARGS --run=async/fixture/joined_setup --kind=test --no-color
+    DEFINES
+        "EXPECT_RC=1"
+        "REQUIRED_SUBSTRING='nothing finishes setUp' was not set; another operation already threw std::exception: joined setup root cause")
+
+gentest_add_cmake_script_test(
     NAME async_unresumable_admits_late_worker
     PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
     SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckNoSubstring.cmake"
@@ -555,7 +583,7 @@ gentest_add_check_counts(
     NAME async_inventory
     PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
     LIST
-    CASES 117
+    CASES 121
     ARGS --kind=test)
 
 gentest_add_cmake_script_test(

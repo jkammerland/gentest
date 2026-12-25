@@ -141,12 +141,9 @@ class BlockingAsyncScheduler final : public AsyncScheduler {
             return BlockingAsyncStatus::Completed;
         }
 
-        const auto blocked_reason_snapshot = core_.first_blocked_reason();
-        if (!blocked_reason_snapshot.empty()) {
-            blocked_reason = blocked_reason_snapshot;
-        } else {
-            blocked_reason = "async task cannot resume";
-        }
+        const auto suspended = core_.suspended_state_for(0);
+        blocked_reason       = suspended.sequence != 0 ? suspended.reason : "async task cannot resume";
+        gentest::runner::append_held_exceptions(blocked_reason, core_.held_exceptions_for(0));
         cancel_all_waiters();
         return BlockingAsyncStatus::Blocked;
     }
