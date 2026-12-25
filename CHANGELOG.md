@@ -139,8 +139,9 @@ Code generation and builds:
   `template(Ts, (int, "std::pair<int, long>"))`, name the type or value. They
   used to generate code that did not compile.
 - `target_precompile_headers()` works on targets with attached codegen.
-  Codegen waits for linked libraries, so they can generate headers that the
-  tests include.
+  Codegen waits for linked libraries, including the targets that build imported
+  ones, so they can generate headers that the tests include.
+- Mock definitions can be in a directory whose path contains a comma.
 - Test files with thousands of cases compile with Clang, and Windows builds
   with many test files stay below the command-line limit.
 - CMake warns about sources added after `gentest_attach_codegen()` and about
