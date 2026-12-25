@@ -182,7 +182,12 @@ file(RENAME "${_src}/detail.hpp" "${_src}/moved.hpp")
 file(COPY_FILE "${_src}/moved.hpp" "${_src}/detail.hpp")
 file(WRITE "${_src}/moved.hpp" "[[gentest::test(\"moved\")]] void moved();\n")
 file(APPEND "${_src}/other.hpp" "#include \"moved.hpp\"\n")
-_generate(1 2 fixed moved stable case_extra)
+if(CMAKE_HOST_WIN32)
+  # LLVM identifies a file by its path here, so detail.hpp is unchanged.
+  _generate(2 1 fixed moved stable case_extra)
+else()
+  _generate(1 2 fixed moved stable case_extra)
+endif()
 _generate(3 0 fixed moved stable case_extra)
 
 # Time-dependent macros must always be parsed, even with identical file bytes.
