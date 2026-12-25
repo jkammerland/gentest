@@ -582,8 +582,7 @@ class AsyncSchedulerCore {
     std::uint64_t                                                                        suspend_sequence_ = 0;
 };
 
-// Completes the message for an operation that cannot resume. An assertion is
-// already among the recorded failures.
+// Completes the message for an operation that cannot resume.
 inline void append_held_exceptions(std::string &message, const std::vector<std::exception_ptr> &held) {
     for (const auto &exception : held) {
         try {
@@ -593,6 +592,7 @@ inline void append_held_exceptions(std::string &message, const std::vector<std::
         } catch (const gentest::detail::skip_exception &) {
             message.append("; another operation already requested a skip");
         } catch (const gentest::assertion &) {
+            continue; // Already among the recorded failures.
         } catch (const gentest::failure &e) {
             message.append("; another operation already failed: ").append(e.what());
         } catch (const std::exception &e) {

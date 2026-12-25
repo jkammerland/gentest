@@ -101,6 +101,7 @@ struct TestContextInfo {
     std::stop_source                    stop_source{};
     std::atomic<ContextState>           state{ContextState::Closed};
     std::atomic<bool>                   has_failures{false};
+    bool                                admits_first_guards = false; // Guarded by adopted_mtx.
     std::atomic<std::size_t>            adopted_contexts{0};
     std::size_t                         log_count           = 0;
     std::size_t                         recent_log_limit    = 0;
@@ -109,9 +110,7 @@ struct TestContextInfo {
     TestLogObserverFn                   log_observer        = nullptr;
     std::size_t                         log_observer_id     = 0;
 
-    // Guarded by adopted_mtx. While a canceled case's suspended frame exists, its
-    // workers may still take their first guard, but none after giving one back.
-    bool                         admits_first_guards = false;
+    // Threads that gave their guard back while admits_first_guards was set.
     std::vector<std::thread::id> released_after_cancel;
 
     std::atomic<bool> runtime_skip_requested{false};
@@ -254,7 +253,8 @@ inline void request_context_stop(TestContextInfo &ctx) noexcept {
     notify_context_progress(ctx);
 }
 
-// Call before the stop request that cancels a suspended case.
+// Call before the stop request that cancels a suspended case. While its frame
+// exists, a worker may still take its first guard, but none after giving one back.
 inline void admit_first_guards(TestContextInfo &ctx) {
     std::lock_guard<std::mutex> lk(ctx.adopted_mtx);
     if (ctx.state.load(std::memory_order_acquire) == ContextState::Running) {
