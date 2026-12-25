@@ -175,6 +175,8 @@ struct Label {
     Label(const char *value) : text(value) {}
 };
 
+// The arguments stay without parentheses, as many macros write them.
+// NOLINTBEGIN(bugprone-macro-parentheses)
 #define DRR_COMPILER_TEST(name, argument)                                                                                                  \
     [[using gentest: test("macros/" #name), parameters(value, DRR_COMPILER, argument + 0)]] inline void name(int value)
 DRR_COMPILER_TEST(compiler_value, DRR_COMPILER) {
@@ -190,6 +192,7 @@ DRR_ROW_TEST(negated, -1) {
         throw std::runtime_error("unexpected value from a macro");
     }
 }
+// NOLINTEND(bugprone-macro-parentheses)
 
 // No such macro exists after this header.
 #define DRR_LOCAL            5
