@@ -5,6 +5,7 @@
 #include <array>
 #include <chrono>
 #include <csignal>
+#include <cstdio>
 #include <cstdlib>
 #include <latch>
 #include <memory>
@@ -15,6 +16,11 @@
 #include <string_view>
 #include <thread>
 #include <vector>
+
+#if !defined(_WIN32)
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 
 namespace {
 
@@ -335,6 +341,60 @@ auto measured_crash_probe(const char *binary) -> int {
     return gentest::run_cases(cases, args);
 }
 
+void exit_successfully(void *) {
+    if (std::fputs("buffered output", stdout) != EOF) {
+        std::exit(0);
+    }
+}
+
+// The exit handler of a run must report an exit by code under test, and only that.
+auto exit_probe(const char *binary, std::string_view scenario) -> int {
+    const char *args[]{binary, "--no-color"};
+    std::vector cases{test_case("exit/a_fails", &fail), test_case("exit/b_exits", &exit_successfully), test_case("exit/c_later", &pass)};
+    if (scenario == "after-run") {
+        const auto result = gentest::run_cases(std::span{&cases.back(), 1}, args);
+        std::exit(result == 0 ? 5 : 6);
+    }
+    if (scenario == "worker") {
+        cases[1].fn = +[](void *) { std::thread([] { exit_successfully(nullptr); }).join(); };
+    }
+    if (scenario == "async") {
+        cases[1].is_async = true;
+        cases[1].async_fn = +[](void *) {
+            return gentest::detail::make_async_task([]() -> gentest::awaitable<void> {
+                co_await gentest::async::yield();
+                exit_successfully(nullptr);
+            }());
+        };
+    }
+    if (scenario == "bench") {
+        cases[1].is_benchmark = true;
+    }
+#if !defined(_WIN32)
+    if (scenario == "forked-child") {
+        // A child inherits the handler, but neither its exit nor a run of its own is this run's.
+        cases[1].fn = +[](void *) {
+            for (const bool runs_cases : {false, true}) {
+                const auto child = ::fork();
+                if (child == 0) {
+                    const auto  inner = test_case("exit/child", &pass);
+                    const char *inner_args[]{"child", "--no-color"};
+                    if (runs_cases) {
+                        (void)gentest::run_cases(std::span{&inner, 1}, inner_args);
+                    }
+                    std::exit(9);
+                }
+                int status = 0;
+                EXPECT_EQ(::waitpid(child, &status, 0), child);
+                EXPECT_TRUE(WIFEXITED(status));
+                EXPECT_EQ(WEXITSTATUS(status), 9);
+            }
+        };
+    }
+#endif
+    return gentest::run_cases(cases, args);
+}
+
 // Every message is recorded twice, so the summary must also remove repeats.
 void many_failures(void *) {
     for (int repeat = 0; repeat < 2; ++repeat) {
@@ -382,6 +442,9 @@ int main(int argc, char **argv) {
     }
     if (argc == 2 && std::string_view(argv[1]) == "--probe=measured-crash") {
         return measured_crash_probe(argv[0]);
+    }
+    if (argc == 3 && std::string_view(argv[1]) == "--probe=exit") {
+        return exit_probe(argv[0], argv[2]);
     }
     if (argc == 2 && std::string_view(argv[1]) == "--probe=many-failures") {
         return many_failures_probe(argv[0]);

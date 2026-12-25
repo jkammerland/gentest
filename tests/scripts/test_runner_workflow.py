@@ -114,6 +114,23 @@ def check_crash_output(binary):
     assert "timed call marker" in measured.stdout, measured
 
 
+def check_process_exit(binary):
+    # std::exit(0) in code under test must not report the unfinished run as successful.
+    for scenario, where in (("test", "in exit/b_exits"), ("async", "in exit/b_exits"), ("bench", "in exit/b_exits"),
+                            ("worker", "during the test run")):
+        result = run(binary, "--probe=exit", scenario, expected=1)
+        assert f"gentest: fatal: the process called std::exit() {where}.\n" in result.stderr, (scenario, result)
+        assert "[ FAIL ] exit/a_fails" in result.stderr and "buffered output" in result.stdout, (scenario, result)
+        assert ("exit/c_later" in result.stdout) == (scenario == "bench") and "Summary:" not in result.stdout, (scenario, result)
+
+    # A finished run leaves later exits alone.
+    after = run(binary, "--probe=exit", "after-run", expected=5)
+    assert "fatal" not in after.stderr, after
+    if os.name == "posix":
+        forked = run(binary, "--probe=exit", "forked-child", expected=1)
+        assert "fatal" not in forked.stderr and "Summary: passed 2/3; failed 1;" in forked.stdout, forked
+
+
 def check_many_failures(binary):
     # The timeout in run() also rejects a summary that compares every pair of failures.
     result = run(binary, "--probe=many-failures", expected=1)
@@ -286,6 +303,7 @@ def main():
     binary = sys.argv[1]
     check_output(binary)
     check_crash_output(binary)
+    check_process_exit(binary)
     check_many_failures(binary)
     check_empty_report_on_full_disk(binary)
     check_fixture_logs(binary)
