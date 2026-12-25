@@ -1,8 +1,8 @@
 #include "runner_reporting.h"
 
-#include "gentest/detail/utf8.h"
 #include "runner_paths.h"
 #include "runner_reporting_allure.h"
+#include "runner_text.h"
 
 #include <algorithm>
 #include <array>
@@ -86,27 +86,6 @@ std::string gha_escape_property(std::string_view s) {
         case ',': out += "%2C"; break;
         default: out.push_back(ch); break;
         }
-    }
-    return out;
-}
-
-bool is_xml_char(char32_t code_point) {
-    return code_point == 0x09 || code_point == 0x0A || code_point == 0x0D || (code_point >= 0x20 && code_point <= 0xD7FF) ||
-           (code_point >= 0xE000 && code_point <= 0xFFFD) || (code_point >= 0x10000 && code_point <= 0x10FFFF);
-}
-
-std::string sanitize_xml_text(std::string_view s) {
-    std::string out;
-    out.reserve(s.size());
-    for (std::size_t pos = 0; pos < s.size();) {
-        const auto decoded = gentest::detail::decodeUtf8(s, pos);
-        if (!decoded.valid || !is_xml_char(decoded.code_point)) {
-            out.push_back('?');
-            pos += decoded.width;
-            continue;
-        }
-        out.append(s.data() + pos, decoded.width);
-        pos += decoded.width;
     }
     return out;
 }

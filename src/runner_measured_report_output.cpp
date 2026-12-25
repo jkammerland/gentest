@@ -1,6 +1,7 @@
 #include "runner_json.h"
 #include "runner_measured_report.h"
 #include "runner_measured_report_data.h"
+#include "runner_text.h"
 
 #include <cstddef>
 #include <fmt/format.h>
@@ -38,11 +39,12 @@ std::string escape_markdown_cell(std::string_view value) {
     return fmt::to_string(out);
 }
 
-std::string escape_csv_cell(std::string_view value) {
-    const bool quote =
-        value.find_first_of(",\"\n\r") != std::string_view::npos || (!value.empty() && (value.front() == ' ' || value.back() == ' '));
+std::string escape_csv_cell(std::string_view text) {
+    const std::string value = repair_utf8(text);
+    const bool        quote =
+        value.find_first_of(",\"\n\r") != std::string::npos || (!value.empty() && (value.front() == ' ' || value.back() == ' '));
     if (!quote) {
-        return std::string(value);
+        return value;
     }
     fmt::memory_buffer out;
     out.push_back('"');
