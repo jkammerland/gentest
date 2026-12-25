@@ -167,15 +167,10 @@ bool suite_scope_matches(std::string_view fixture_suite, std::string_view reques
 
 std::string resolve_fixture_context_issue(const std::shared_ptr<gentest::detail::TestContextInfo> &ctx, std::string current_error,
                                           bool caught_assertion, bool caught_runtime_skip) {
-    std::string first_failure = gentest::detail::first_recorded_failure(ctx);
-    if (caught_assertion && !first_failure.empty()) {
-        return first_failure;
-    }
-    if (!current_error.empty()) {
-        return current_error;
-    }
-    if (!first_failure.empty()) {
-        return first_failure;
+    const bool recorded = !gentest::detail::first_recorded_failure(ctx).empty();
+    if (auto failures = gentest::detail::join_recorded_failures(ctx, caught_assertion && recorded ? std::string_view{} : current_error);
+        !failures.empty()) {
+        return failures;
     }
     if (auto error = gentest::detail::take_bench_error()) {
         return error->empty() ? "fixture failed" : std::move(*error);

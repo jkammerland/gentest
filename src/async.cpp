@@ -180,12 +180,11 @@ class BlockingAsyncScheduler final : public AsyncScheduler {
     gentest::runner::AsyncSchedulerCore                  core_;
 };
 
-auto first_failure_or_empty(const std::shared_ptr<TestContextInfo> &ctx) -> std::string {
-    if (!ctx) {
-        return {};
+auto recorded_failures_and(const std::shared_ptr<TestContextInfo> &ctx, std::string_view cause) -> std::string {
+    if (ctx) {
+        flush_current_buffer_for(ctx.get());
     }
-    flush_current_buffer_for(ctx.get());
-    return first_recorded_failure(ctx);
+    return join_recorded_failures(ctx, cause);
 }
 
 // An abandoned frame and the objects its locals own are never released. Keeping
@@ -293,27 +292,27 @@ static auto run_async_task(gentest::awaitable<void> operation, std::string_view 
     }
 
     if (status != BlockingAsyncStatus::Completed) {
-        error_out = blocked_reason.empty() ? std::string("async task cannot resume") : std::move(blocked_reason);
+        error_out = recorded_failures_and(ctx, blocked_reason.empty() ? "async task cannot resume" : blocked_reason);
         return false;
     }
 
+    // A skip explains the outcome only if no check failed first, and a failed
+    // assertion is normally recorded already.
+    std::string cause;
+    std::string fallback;
     if (exception) {
         try {
             std::rethrow_exception(exception);
-        } catch (const blocked_exception &e) { error_out = e.reason(); } catch (const skip_exception &) {
-            error_out = runtime_skip_reason_or_default(ctx);
-        } catch (const gentest::assertion &e) {
-            error_out = first_failure_or_empty(ctx);
-            if (error_out.empty()) {
-                error_out = e.message();
-            }
-        } catch (const gentest::failure &e) { error_out = fmt::format("std::exception: {}", e.what()); } catch (const std::exception &e) {
-            error_out = fmt::format("std::exception: {}", e.what());
-        } catch (...) { error_out = "unknown exception"; }
+        } catch (const blocked_exception &e) { cause = e.reason(); } catch (const skip_exception &) {
+            fallback = runtime_skip_reason_or_default(ctx);
+        } catch (const gentest::assertion &e) { fallback = e.message(); } catch (const std::exception &e) {
+            cause = fmt::format("std::exception: {}", e.what());
+        } catch (...) { cause = "unknown exception"; }
     }
 
+    error_out = recorded_failures_and(ctx, cause);
     if (error_out.empty()) {
-        error_out = first_failure_or_empty(ctx);
+        error_out = std::move(fallback);
     }
     return error_out.empty();
 }

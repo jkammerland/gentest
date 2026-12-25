@@ -1074,6 +1074,57 @@ void joined_setup(JoinedSetupFixture &) { gentest::fail("a case ran without its 
 
 namespace async {
 
+gentest::awaitable<void> CheckedThenAssertedSetupFixture::setUp() {
+    EXPECT_TRUE(false, "check before the assertion");
+    co_await gentest::async::yield();
+    ASSERT_TRUE(false, "assertion after the check");
+}
+
+gentest::awaitable<void> CheckedThenThrownSetupFixture::setUp() {
+    EXPECT_TRUE(false, "check before the exception");
+    co_await gentest::async::yield();
+    throw std::runtime_error("exception after the check");
+}
+
+gentest::awaitable<void> CheckedThenStuckSetupFixture::setUp() {
+    EXPECT_TRUE(false, "check before the wait");
+    co_await cancel_never.wait("wait after the check");
+}
+
+gentest::awaitable<void> CheckedThenSkippedSetupFixture::setUp() {
+    EXPECT_TRUE(false, "check before the skip");
+    co_await gentest::async::yield();
+    gentest::skip("skip after the check");
+}
+
+} // namespace async
+
+namespace async {
+
+void checked_then_asserted_setup(CheckedThenAssertedSetupFixture &) { gentest::fail("a case ran without its shared fixture"); }
+
+} // namespace async
+
+namespace async {
+
+void checked_then_thrown_setup(CheckedThenThrownSetupFixture &) { gentest::fail("a case ran without its shared fixture"); }
+
+} // namespace async
+
+namespace async {
+
+void checked_then_stuck_setup(CheckedThenStuckSetupFixture &) { gentest::fail("a case ran without its shared fixture"); }
+
+} // namespace async
+
+namespace async {
+
+void checked_then_skipped_setup(CheckedThenSkippedSetupFixture &) { gentest::fail("a case ran without its shared fixture"); }
+
+} // namespace async
+
+namespace async {
+
 void late_worker_setup(LateWorkerSetupFixture &) { gentest::fail("a case ran without its shared fixture"); }
 
 } // namespace async

@@ -285,6 +285,16 @@ gentest_add_cmake_script_test(
         "REQUIRED_SUBSTRING='nothing finishes setUp' was not set; another operation already threw std::exception: joined setup root cause")
 
 gentest_add_cmake_script_test(
+    NAME async_shared_setup_reports_every_failure
+    PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
+    SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckNoSubstring.cmake"
+    ARGS --filter=async/fixture/checked_setup/* --kind=test --no-color
+    DEFINES
+        "EXPECT_RC=1"
+        "REQUIRED_SUBSTRINGS=blocked 4|check before the assertion|assertion after the check|check before the exception|std::exception: exception after the check|check before the wait|'wait after the check' was not set|check before the skip"
+        "FORBID_SUBSTRINGS=skip after the check|a case ran without its shared fixture")
+
+gentest_add_cmake_script_test(
     NAME async_unresumable_admits_late_worker
     PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
     SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckNoSubstring.cmake"
@@ -583,7 +593,7 @@ gentest_add_check_counts(
     NAME async_inventory
     PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
     LIST
-    CASES 121
+    CASES 125
     ARGS --kind=test)
 
 gentest_add_cmake_script_test(

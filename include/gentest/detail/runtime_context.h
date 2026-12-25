@@ -368,6 +368,27 @@ inline std::string first_recorded_failure(const std::shared_ptr<TestContextInfo>
     return ctx->failures.front();
 }
 
+// Every recorded failure in order, then what ended the phase. A failed assertion
+// is already recorded, so its caller passes no cause.
+inline std::string join_recorded_failures(const std::shared_ptr<TestContextInfo> &ctx, std::string_view cause = {}) {
+    std::string text;
+    const auto  append = [&](std::string_view part) {
+        if (part.empty())
+            return;
+        if (!text.empty())
+            text.append("; ");
+        text.append(part);
+    };
+
+    if (ctx) {
+        std::lock_guard<std::mutex> lk(ctx->mtx);
+        for (const auto &failure : ctx->failures)
+            append(failure);
+    }
+    append(cause);
+    return text;
+}
+
 inline void request_runtime_skip(std::string_view reason, TestContextInfo::RuntimeSkipKind kind) {
     require_owner_context("skip called");
     auto                        ctx = current_test_storage();

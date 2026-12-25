@@ -496,6 +496,23 @@ struct [[using gentest: fixture(suite)]] JoinedSetupFixture : gentest::AsyncFixt
     gentest::awaitable<void> setUp() override;
 };
 
+// Each setUp records a failed check before it ends in another way.
+struct [[using gentest: fixture(suite)]] CheckedThenAssertedSetupFixture : gentest::AsyncFixtureSetup {
+    gentest::awaitable<void> setUp() override;
+};
+
+struct [[using gentest: fixture(suite)]] CheckedThenThrownSetupFixture : gentest::AsyncFixtureSetup {
+    gentest::awaitable<void> setUp() override;
+};
+
+struct [[using gentest: fixture(suite)]] CheckedThenStuckSetupFixture : gentest::AsyncFixtureSetup {
+    gentest::awaitable<void> setUp() override;
+};
+
+struct [[using gentest: fixture(suite)]] CheckedThenSkippedSetupFixture : gentest::AsyncFixtureSetup {
+    gentest::awaitable<void> setUp() override;
+};
+
 // setUp can never resume, and the worker it joins asks for a guard only then.
 struct [[using gentest: fixture(suite)]] LateWorkerSetupFixture : gentest::AsyncFixtureSetup {
     gentest::awaitable<void> setUp() override {
@@ -865,6 +882,18 @@ gentest::awaitable<void> local_async_unresumable_reports_teardown(LocalAsyncFail
 
 [[using gentest: test("fixture/joined_setup")]]
 void joined_setup(JoinedSetupFixture &);
+
+[[using gentest: test("fixture/checked_setup/00_asserted")]]
+void checked_then_asserted_setup(CheckedThenAssertedSetupFixture &);
+
+[[using gentest: test("fixture/checked_setup/01_thrown")]]
+void checked_then_thrown_setup(CheckedThenThrownSetupFixture &);
+
+[[using gentest: test("fixture/checked_setup/02_stuck")]]
+void checked_then_stuck_setup(CheckedThenStuckSetupFixture &);
+
+[[using gentest: test("fixture/checked_setup/03_skipped")]]
+void checked_then_skipped_setup(CheckedThenSkippedSetupFixture &);
 
 [[using gentest: test("fixture/late_worker_setup")]]
 void late_worker_setup(LateWorkerSetupFixture &);
