@@ -10,6 +10,7 @@
 #include <condition_variable>
 #include <exception>
 #include <fmt/format.h>
+#include <fmt/ranges.h>
 #include <mutex>
 #include <vector>
 
@@ -180,11 +181,25 @@ class BlockingAsyncScheduler final : public AsyncScheduler {
     gentest::runner::AsyncSchedulerCore                  core_;
 };
 
-auto recorded_failures_and(const std::shared_ptr<TestContextInfo> &ctx, std::string_view cause) -> std::string {
-    if (ctx) {
-        flush_current_buffer_for(ctx.get());
+// The caller gets one error text: every recorded failure in order, then what
+// ended the task. A failed assertion is already recorded, so it is no cause.
+auto report_failures(TestContextInfo &ctx, TestContextInfo *parent, std::string_view cause) -> std::string {
+    std::vector<std::string> failures;
+    {
+        std::lock_guard lock(ctx.mtx);
+        failures = ctx.failures;
     }
-    return join_recorded_failures(ctx, cause);
+
+    if (parent && !failures.empty()) {
+        std::lock_guard lock(parent->mtx);
+        parent->hook_failures.insert(parent->hook_failures.end(), failures.begin(), failures.end());
+        parent->hook_cause = cause;
+    }
+
+    if (!cause.empty()) {
+        failures.emplace_back(cause);
+    }
+    return fmt::to_string(fmt::join(failures, "; "));
 }
 
 // An abandoned frame and the objects its locals own are never released. Keeping
@@ -284,12 +299,6 @@ static auto run_async_task(gentest::awaitable<void> operation, std::string_view 
     close_context_to_late_operations(*ctx);
     flush_current_buffer_for(ctx.get());
 
-    // The caller gets one error text. A shared fixture reports the other failures too.
-    if (parent && !ctx->failures.empty()) {
-        std::lock_guard lock(parent->mtx);
-        parent->hook_failures.insert(parent->hook_failures.end(), ctx->failures.begin(), ctx->failures.end());
-    }
-
     // Canceled fixture teardown runs in a nested context. Only the owning
     // case knows whether to retain directories after all hooks finish.
     if (const auto owner = current_test(); owner && !ctx->temporary_directories.empty()) {
@@ -298,7 +307,7 @@ static auto run_async_task(gentest::awaitable<void> operation, std::string_view 
     }
 
     if (status != BlockingAsyncStatus::Completed) {
-        error_out = recorded_failures_and(ctx, blocked_reason.empty() ? "async task cannot resume" : blocked_reason);
+        error_out = report_failures(*ctx, parent.get(), blocked_reason.empty() ? "async task cannot resume" : blocked_reason);
         return false;
     }
 
@@ -316,7 +325,7 @@ static auto run_async_task(gentest::awaitable<void> operation, std::string_view 
         } catch (...) { cause = "unknown exception"; }
     }
 
-    error_out = recorded_failures_and(ctx, cause);
+    error_out = report_failures(*ctx, parent.get(), cause);
     if (error_out.empty()) {
         error_out = std::move(fallback);
     }

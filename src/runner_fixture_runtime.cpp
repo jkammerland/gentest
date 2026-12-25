@@ -182,52 +182,52 @@ bool suite_scope_matches(std::string_view fixture_suite, std::string_view reques
     return remainder.size() >= 2 && remainder[0] == ':' && remainder[1] == ':';
 }
 
-std::string resolve_fixture_context_issue(const std::shared_ptr<gentest::detail::TestContextInfo> &ctx, std::string current_error,
-                                          bool caught_assertion, bool caught_runtime_skip) {
-    const bool recorded = !gentest::detail::first_recorded_failure(ctx).empty();
-    if (auto failures = gentest::detail::join_recorded_failures(ctx, caught_assertion && recorded ? std::string_view{} : current_error);
-        !failures.empty()) {
-        return failures;
-    }
+// Why a phase without a recorded failure or an error text did not succeed.
+std::string silent_fixture_issue(const std::shared_ptr<gentest::detail::TestContextInfo> &ctx, bool caught_runtime_skip) {
     if (auto error = gentest::detail::take_bench_error()) {
         return error->empty() ? "fixture failed" : std::move(*error);
     }
-    if (!ctx) {
-        if (caught_runtime_skip) {
-            return "skip requested without active runtime skip state";
+    if (ctx) {
+        std::lock_guard<std::mutex> lk(ctx->mtx);
+        if (ctx->runtime_skip_requested.load(std::memory_order_relaxed)) {
+            return ctx->runtime_skip_reason.empty() ? "skip requested" : ctx->runtime_skip_reason;
         }
-        return current_error;
     }
-
-    std::lock_guard<std::mutex> lk(ctx->mtx);
-    if (ctx->runtime_skip_requested.load(std::memory_order_relaxed)) {
-        if (!ctx->runtime_skip_reason.empty()) {
-            return ctx->runtime_skip_reason;
-        }
-        return "skip requested";
-    }
-    if (caught_runtime_skip) {
-        return "skip requested without active runtime skip state";
-    }
-    return current_error;
+    return caught_runtime_skip ? "skip requested without active runtime skip state" : std::string{};
 }
 
 struct FixtureIssue {
-    std::string reason;
-    std::string details;
+    std::string reason;  // Shown for each dependent case.
+    std::string details; // Shown for the run.
 };
 
-// Dependent cases show the short reason. The run also reports every recorded failure and the exception that followed,
-// one per line, aligned below the first in the summary.
-FixtureIssue describe_fixture_issue(const std::shared_ptr<gentest::detail::TestContextInfo> &ctx, std::string reason) {
+// `cause` is what ended the phase. Dependent cases show only that, or the first recorded failure without it. The run
+// reports every recorded failure and then the cause, one per line, aligned below the first in the summary.
+FixtureIssue resolve_fixture_issue(const std::shared_ptr<gentest::detail::TestContextInfo> &ctx, std::string cause, bool caught_assertion,
+                                   bool caught_runtime_skip) {
     std::vector<std::string> failures;
     if (ctx) {
         std::lock_guard<std::mutex> lk(ctx->mtx);
         failures = ctx->failures;
-        failures.insert(failures.end(), ctx->hook_failures.begin(), ctx->hook_failures.end());
+        if (!ctx->hook_failures.empty()) {
+            // The error text of an async hook joins these.
+            failures.insert(failures.end(), ctx->hook_failures.begin(), ctx->hook_failures.end());
+            cause = ctx->hook_cause;
+        }
     }
-    if (std::ranges::find(failures, reason) == failures.end())
-        failures.push_back(reason);
+
+    // A failed assertion is normally recorded already.
+    if (caught_assertion && !failures.empty()) {
+        cause.clear();
+    }
+    if (failures.empty() && cause.empty()) {
+        cause = silent_fixture_issue(ctx, caught_runtime_skip);
+    }
+
+    std::string reason = cause.empty() && !failures.empty() ? failures.front() : cause;
+    if (std::ranges::find(failures, reason) == failures.end()) {
+        failures.push_back(std::move(cause));
+    }
     return {.reason = std::move(reason), .details = fmt::to_string(fmt::join(failures, "\n    "))};
 }
 
@@ -249,7 +249,7 @@ bool run_fixture_phase(std::string_view label, const std::function<void(std::str
             error_out = "unknown exception";
         }
     }
-    issue = describe_fixture_issue(ctx, resolve_fixture_context_issue(ctx, std::move(error_out), caught_assertion, caught_runtime_skip));
+    issue = resolve_fixture_issue(ctx, std::move(error_out), caught_assertion, caught_runtime_skip);
     if (fixture_already_failed || !issue.reason.empty()) {
         gentest::runner::print_fixture_failure_logs(*ctx);
     }
@@ -320,14 +320,14 @@ void initialize_shared_fixture(std::size_t target_idx) {
                 instance = create_fn(suite_name, error);
             } catch (const gentest::detail::skip_exception &) { caught_runtime_skip = true; } catch (const gentest::assertion &e) {
                 caught_assertion = true;
-                // Fallback only. resolve_fixture_context_issue() prefers the recorded source-backed failure text.
+                // Fallback only. resolve_fixture_issue() prefers the recorded source-backed failure text.
                 error = e.message();
             } catch (const std::exception &e) { error = fmt::format("std::exception: {}", e.what()); } catch (...) {
                 error = "unknown exception";
             }
         }
-        error = resolve_fixture_context_issue(ctx, std::move(error), caught_assertion, caught_runtime_skip);
-        issue = describe_fixture_issue(ctx, error);
+        issue = resolve_fixture_issue(ctx, std::move(error), caught_assertion, caught_runtime_skip);
+        error = issue.reason;
         if (!error.empty() || !instance)
             gentest::runner::print_fixture_failure_logs(*ctx);
     }

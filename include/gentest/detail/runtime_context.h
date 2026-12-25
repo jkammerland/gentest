@@ -45,7 +45,9 @@ struct TestContextInfo {
     std::vector<std::shared_ptr<TemporaryDirectoryState>> temporary_directories;
     std::string                                           display_name;
     std::vector<std::string>                              failures;
-    std::vector<std::string>                              hook_failures; // Every failure of blocking async hooks, for shared fixtures.
+    // What a blocking async hook recorded and what ended it. A shared fixture reports them one by one.
+    std::vector<std::string> hook_failures;
+    std::string              hook_cause;
     struct FailureLoc {
         std::string file;
         unsigned    line = 0;
@@ -372,27 +374,6 @@ inline std::string first_recorded_failure(const std::shared_ptr<TestContextInfo>
         return {};
     }
     return ctx->failures.front();
-}
-
-// Every recorded failure in order, then what ended the phase. A failed assertion
-// is already recorded, so its caller passes no cause.
-inline std::string join_recorded_failures(const std::shared_ptr<TestContextInfo> &ctx, std::string_view cause = {}) {
-    std::string text;
-    const auto  append = [&](std::string_view part) {
-        if (part.empty())
-            return;
-        if (!text.empty())
-            text.append("; ");
-        text.append(part);
-    };
-
-    if (ctx) {
-        std::lock_guard<std::mutex> lk(ctx->mtx);
-        for (const auto &failure : ctx->failures)
-            append(failure);
-    }
-    append(cause);
-    return text;
 }
 
 inline void request_runtime_skip(std::string_view reason, TestContextInfo::RuntimeSkipKind kind) {
