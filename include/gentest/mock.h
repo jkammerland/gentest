@@ -252,8 +252,30 @@ concept CharacterType = std::is_same_v<T, char> || std::is_same_v<T, wchar_t> ||
 
 // Values that refer to text in somebody else's storage: character pointers and string views.
 template <typename T>
-inline constexpr bool borrowed_text = std::is_pointer_v<T> && CharacterType<std::remove_cv_t<std::remove_pointer_t<T>>>;
+inline constexpr bool borrowed_text = std::is_pointer_v<T> && CharacterType<std::remove_const_t<std::remove_pointer_t<T>>>;
 template <typename Char, typename Traits> inline constexpr bool borrowed_text<std::basic_string_view<Char, Traits>> = true;
+
+// A copy of such text that get() returns as the pointer or view that was passed.
+template <typename Value> struct OwnedText;
+template <typename Char> struct OwnedText<Char *> {
+    using String = std::basic_string<std::remove_const_t<Char>>;
+    using View   = std::basic_string_view<std::remove_const_t<Char>>;
+    std::optional<String> text;
+
+    explicit OwnedText(const Char *value) {
+        if (value)
+            text.emplace(value);
+    }
+    const Char *get() const noexcept { return text ? text->c_str() : nullptr; }
+};
+template <typename Char, typename Traits> struct OwnedText<std::basic_string_view<Char, Traits>> {
+    using String = std::basic_string<Char, Traits>;
+    using View   = std::basic_string_view<Char, Traits>;
+    String text;
+
+    explicit OwnedText(View value) : text(value) {}
+    View get() const noexcept { return text; }
+};
 
 inline std::string describe_text(const std::optional<std::string_view> &text) {
     return text ? to_string_fallback(*text) : std::string("nullptr");
@@ -284,7 +306,7 @@ template <typename T, typename X> ExpectedValue<T> make_expected_value(X &&value
     }
 }
 
-template <typename Param, typename Stored> ArgPredicate<Param> expected_value_predicate(const ExpectedValue<Stored> &expected) {
+template <typename Param, typename Expected> ArgPredicate<Param> expected_value_predicate(const Expected &expected) {
     ArgPredicate<Param> out;
     out.test     = [expected](const Param &actual) -> bool { return actual == expected.get(); };
     out.describe = [expected](const Param &actual) {
@@ -306,6 +328,35 @@ concept HoldsPointer = std::is_pointer_v<Value> && std::is_class_v<Param> && req
     { actual.get() } -> std::convertible_to<const volatile void *>;
     { actual.get() == expected } -> std::convertible_to<bool>;
 };
+
+// Stands for a value that has already used its one implicit conversion.
+template <typename Value> struct ConvertedOnce {
+    operator Value() const;
+};
+
+// `==` takes the value itself, not a parameter object made from it.
+template <typename Param, typename Value>
+concept ComparesValueItself = EqualityComparableWithValue<Param, Value> &&
+                              (!std::is_convertible_v<const Value &, Param> || EqualityComparableWithValue<Param, ConvertedOnce<Value>>);
+
+// A class that is made from a string or compares with a string view reads a
+// character pointer as text. Another class may compare the address, which a
+// copy of the text does not have.
+template <typename Param, typename Value>
+concept HoldsText = std::is_class_v<Param> && borrowed_text<Value> &&
+                    (std::is_constructible_v<Param, typename OwnedText<Value>::String> ||
+                     EqualityComparableWithValue<Param, ConvertedOnce<typename OwnedText<Value>::View>>);
+
+// Comparing with a raw pointer is impossible or makes a parameter object from it,
+// which could adopt the pointer. An object made from a pointer to const does not.
+template <typename Param, typename Value>
+concept MayAdoptPointer =
+    HoldsPointer<Param, Value> && !HoldsText<Param, Value> && !ComparesValueItself<Param, Value> &&
+    !(EqualityComparableWithValue<Param, Value> && std::is_convertible_v<const std::remove_pointer_t<Value> *, Param>);
+
+// Comparing with text makes a parameter object from it. One made up front keeps the text if its class owns it.
+template <typename Param, typename Value>
+concept ComparesConvertedText = borrowed_text<Value> && !ComparesValueItself<Param, Value>;
 
 // Whether an integer or floating-point conversion is defined. The limit is a
 // power of two and therefore exact, which the largest 64-bit integer is not.
@@ -337,9 +388,10 @@ template <typename Param, typename Value> bool holds_value([[maybe_unused]] cons
 
 // Builds the matcher for one `.with(value)` argument. Equality is only
 // required here, so methods whose parameters cannot be compared can still be
-// mocked. The caller's value is stored (decayed) unless converting it to the
-// parameter type is the only way to compare or is safer: a scalar cannot dangle
-// and an owning parameter type copies text that the caller only lends.
+// mocked. The caller's value is stored (decayed), or a copy of the text that it
+// lends, and the parameter type's own comparison decides. The value is converted
+// to the parameter type if that is the only way to compare or is safer: a scalar
+// cannot dangle, and a class made from a character pointer can keep the text.
 template <typename Param, typename X> ArgPredicate<Param> expected_argument(X &&value) {
     using Value = std::decay_t<X>;
     if constexpr (TextParameter<Param> && TextValue<Value>) {
@@ -358,7 +410,9 @@ template <typename Param, typename X> ArgPredicate<Param> expected_argument(X &&
                                describe_text(text_of(actual)));
         };
         return out;
-    } else if constexpr (HoldsPointer<Param, Value>) {
+    } else if constexpr (HoldsText<Param, Value> && EqualityComparableWithValue<Param, Value>) {
+        return expected_value_predicate<Param>(OwnedText<Value>(value));
+    } else if constexpr (MayAdoptPointer<Param, Value>) {
         // Converting to a smart pointer would adopt an object that the caller still owns.
         const Value         expected = value;
         ArgPredicate<Param> out;
@@ -369,7 +423,7 @@ template <typename Param, typename X> ArgPredicate<Param> expected_argument(X &&
         };
         return out;
     } else if constexpr (ConvertsToParameter<Param, X> && (std::is_same_v<Value, Param> || std::is_scalar_v<Param> ||
-                                                           borrowed_text<Value> || !StoresCallerValue<Param, X>)) {
+                                                           ComparesConvertedText<Param, Value> || !StoresCallerValue<Param, X>)) {
         if constexpr (std::is_arithmetic_v<Param>) {
             if (!holds_value<Param>(value)) {
                 // set_expected() reports the value. No argument can equal it.
@@ -381,9 +435,9 @@ template <typename Param, typename X> ArgPredicate<Param> expected_argument(X &&
                 return out;
             }
         }
-        return expected_value_predicate<Param, Param>(make_expected_value<Param>(std::forward<X>(value)));
+        return expected_value_predicate<Param>(make_expected_value<Param>(std::forward<X>(value)));
     } else if constexpr (StoresCallerValue<Param, X>) {
-        return expected_value_predicate<Param, Value>(make_expected_value<Value>(std::forward<X>(value)));
+        return expected_value_predicate<Param>(make_expected_value<Value>(std::forward<X>(value)));
     } else {
         static_assert(StoresCallerValue<Param, X>,
                       "with(): the mocked parameter cannot be compared to this value with ==, or the value cannot be stored; use "

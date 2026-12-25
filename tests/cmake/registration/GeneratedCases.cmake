@@ -146,7 +146,7 @@ _gentest_add_codegen_regression(gentest_cgr_mock_argument_shapes mock_argument_s
 gentest_add_check_counts(
     NAME gentest_codegen_mock_argument_shapes_runs
     PROG gentest_cgr_mock_argument_shapes
-    PASS 5 FAIL 0 SKIP 0)
+    PASS 7 FAIL 0 SKIP 0)
 gentest_add_check_death(
     NAME gentest_codegen_mock_argument_shapes_text_mismatch
     PROG gentest_cgr_mock_argument_shapes

@@ -13,6 +13,12 @@ void with_owns_text();
 [[using gentest: test("mock_argument_shapes/with_converts_values")]]
 void with_converts_values();
 
+[[using gentest: test("mock_argument_shapes/with_uses_own_text_comparison")]]
+void with_uses_own_text_comparison();
+
+[[using gentest: test("mock_argument_shapes/with_uses_own_pointer_comparison")]]
+void with_uses_own_pointer_comparison();
+
 [[using gentest: test("mock_argument_shapes/with_borrows_owned_pointers")]]
 void with_borrows_owned_pointers();
 

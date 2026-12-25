@@ -49,6 +49,7 @@ void with_owns_text() {
         EXPECT_CALL(mock_text, name).times(1).with(std::string_view(temporary));
         EXPECT_CALL(mock_text, nickname).times(1).with(temporary.c_str());
         EXPECT_CALL(mock_text, open).times(1).with(std::string_view(temporary));
+        EXPECT_CALL(mock_text, alias).times(1).with(temporary.c_str());
         temporary.assign(temporary.size(), 'x');
     }
 
@@ -60,6 +61,7 @@ void with_owns_text() {
     text.name(expected);
     text.nickname(expected);
     text.open(expected);
+    text.alias(expected);
 }
 
 void with_converts_values() {
@@ -74,9 +76,44 @@ void with_converts_values() {
     text.label(nullptr);
 }
 
+void with_uses_own_text_comparison() {
+    gentest::mock<Words> mock_words;
+    std::string          temporary = "bob";
+    EXPECT_CALL(mock_words, name).times(1).with(temporary.c_str());
+    EXPECT_CALL(mock_words, label).times(1).with("bob");
+    EXPECT_CALL(mock_words, title).times(1).with(temporary.c_str());
+    EXPECT_CALL(mock_words, token).times(1).with("bob");
+    EXPECT_CALL(mock_words, keyword).times(1).with(temporary.c_str());
+    EXPECT_CALL(mock_words, keyword).times(1).with(std::string_view(temporary));
+    EXPECT_CALL(mock_words, entry).times(1).with(temporary.c_str());
+    EXPECT_CALL(mock_words, json).times(1).with(temporary.c_str());
+    temporary = "eve"; // the expectations keep the text that they were given
+
+    // Every argument has the same text at another address. A token's line is not part of its text.
+    const std::string text  = "bob";
+    Words            &words = mock_words;
+    words.name(Name(text.c_str()));
+    words.label(Label(text.c_str()));
+    words.title(Title(text));
+    words.token(Token(text.c_str(), 12));
+    words.keyword(Keyword(text, 12));
+    words.keyword(Keyword(text, 13));
+    words.entry(Entry(5, text));
+    words.json(Json(text));
+}
+
+void with_uses_own_pointer_comparison() {
+    const Widget            expected{7};
+    const Widget            equal{7};
+    gentest::mock<Pointers> mock_pointers;
+    EXPECT_CALL(mock_pointers, inspect).times(1).with(&expected);
+    mock_pointers.inspect(WidgetRef{&equal});
+}
+
 void with_borrows_owned_pointers() {
     auto  owner  = std::make_unique<Widget>(Widget{7});
     auto  shared = std::make_shared<Widget>(Widget{8});
+    auto  box    = WidgetBox(std::make_unique<Widget>(Widget{9}).release());
     int   native = 0;
     auto *raw    = owner.get();
     {
@@ -85,14 +122,17 @@ void with_borrows_owned_pointers() {
         EXPECT_CALL(mock_pointers, adopt).times(1).with(raw);
         EXPECT_CALL(mock_pointers, share).times(1).with(shared.get());
         EXPECT_CALL(mock_pointers, attach).times(1).with(&native);
+        EXPECT_CALL(mock_pointers, enclose).times(1).with(box.get());
 
         Pointers &pointers = mock_pointers;
         pointers.adopt(std::move(owner));
         pointers.share(shared);
         pointers.attach(Handle{&native});
+        pointers.enclose(box);
     }
     gentest::expect_eq(shared.use_count(), 1L);
     gentest::expect_eq(shared->id, 8, "the expectation does not own the object");
+    gentest::expect_eq(box.get()->id, 9, "an implicit conversion does not own it either");
 }
 
 void with_keeps_representable_values() {

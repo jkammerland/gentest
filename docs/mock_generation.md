@@ -178,13 +178,18 @@ EXPECT_CALL(store, put)
   only `nullptr`. Other values are converted to the parameter type if needed. If
   the parameter type has no usable `==`, `.with(...)` doesn't compile.
   - A raw pointer passed for a smart-pointer parameter is compared with
-    `get()`. The mock doesn't take ownership of the object.
+    `get()`. The mock doesn't take ownership of the object. The same applies to
+    any class that is made from a pointer and returns it from `get()`. To compare
+    something else, give the class an `==` for the pointer or pass an object of
+    the class.
   - A number that the parameter type can't hold, such as `.with(300)` for a
     `std::uint8_t`, fails the test at the expectation.
   - The conversion can use an explicit constructor: `.with(3)` for a
     `std::vector<int>` parameter expects three zeros. Pass the vector itself.
-  - The copy is only as deep as the type. For a `std::optional<std::string_view>`
-    parameter, pass a `std::string` or text that outlives the mock.
+  - The copy is only as deep as the type. A `std::optional<std::string_view>`
+    value needs text that outlives the mock, and so does a character pointer for
+    a class that compares with a `const char *` but can't be made from a
+    `std::string`. Other text is copied.
 - `.where(...)` takes one matcher per parameter: a `gentest::match` matcher such
   as `Any()`, `Eq(x)`, `InRange(lo, hi)` or `StartsWith(s)`, or a callable that
   takes the argument and returns `bool`. Assertions use the same matchers;
