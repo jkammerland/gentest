@@ -293,6 +293,9 @@ void compute_returns_nine() {
   Let the mock target be the only target that builds those modules.
 - Import the generated module named by `MODULE_NAME`. It re-exports the
   definitions and the gentest mock API. Create the mock in the test body.
+- Select an overridden method through the mocked type, as in
+  `&demo::Service::compute`. A pointer to the base-class method works only when
+  the module that defines the mocked type imports the base class.
 - For types defined in headers, use [header mocks](mock_generation.md)
   in a header registration target.
 

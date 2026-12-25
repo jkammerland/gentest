@@ -711,10 +711,12 @@ class ParameterDependentTypeFinder : public RecursiveASTVisitor<ParameterDepende
 }
 
 // Describes a virtual method by the class that declares it. Naming it through
-// the target fails when the target hides the name or inherits it twice.
-[[nodiscard]] MockMethodDeclarationInfo inherited_declaration(const CXXMethodDecl &method, const ASTContext &ctx, bool is_noexcept) {
+// the target fails when the target hides the name or inherits it twice. The
+// class can also be invisible in `module_unit`, the unit that receives the mock.
+[[nodiscard]] MockMethodDeclarationInfo inherited_declaration(const CXXMethodDecl &method, const ASTContext &ctx, bool is_noexcept,
+                                                              const Module *module_unit) {
     MockMethodDeclarationInfo info;
-    if (can_name_in_mock(*method.getParent(), ctx, false)) {
+    if (can_name_in_mock(*method.getParent(), ctx, false, module_unit)) {
         info.declaring_class = print_type(method.getThisType()->getPointeeType().getUnqualifiedType(), ctx);
     }
     info.return_type  = print_return_type(method.getReturnType(), ctx, false);
@@ -1281,6 +1283,10 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
         return;
     }
 
+    // A mock in a named module is added to the unit that defines the target.
+    const Module *owning_module = from_named_module ? definition_record->getOwningModule() : nullptr;
+    const Module *module_unit   = owning_module != nullptr ? owning_module->getTopLevelModule() : nullptr;
+
     // Adds the base methods that `method` overrides, directly or through others.
     auto capture_overridden = [&](const CXXMethodDecl &method, MockMethodInfo &method_info) {
         llvm::SmallPtrSet<const CXXMethodDecl *, 8> visited;
@@ -1294,8 +1300,11 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
             pending.insert(pending.end(), overridden->begin_overridden_methods(), overridden->end_overridden_methods());
 
             const auto spec        = resolve_noexcept(*overridden, sema_, use_loc);
-            auto       declaration = inherited_declaration(*overridden, ctx, spec.is_noexcept);
-            if (!spec.failed && !declaration.declaring_class.empty() && is_supported_access(overridden->getAccess()) &&
+            auto       declaration = inherited_declaration(*overridden, ctx, spec.is_noexcept, module_unit);
+            // A covariant override can replace a return type that the unit cannot see.
+            const bool is_nameable = module_unit == nullptr ||
+                                     can_print_mock_type(overridden->getReturnType(), ctx, MockTypeSpelling::Canonical, false, module_unit);
+            if (!spec.failed && !declaration.declaring_class.empty() && is_nameable && is_supported_access(overridden->getAccess()) &&
                 !is_unavailable(*overridden)) {
                 method_info.declarations.push_back(std::move(declaration));
             }
@@ -1338,7 +1347,7 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
         // and names it through the base class. A using-declaration for the
         // target's name does not compile.
         auto access = access_through_target(*definition_record, *method, sema_);
-        if (access == AS_private && method->getAccess() != AS_private && can_name_in_mock(*method->getParent(), ctx, false)) {
+        if (access == AS_private && method->getAccess() != AS_private && can_name_in_mock(*method->getParent(), ctx, false, module_unit)) {
             access = AS_protected;
             inaccessible_method_names.push_back(method->getNameAsString());
         }
@@ -1471,7 +1480,7 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
                 .is_noexcept     = method_spec.is_noexcept,
             });
         } else {
-            auto declaration = inherited_declaration(*method, ctx, method_spec.is_noexcept);
+            auto declaration = inherited_declaration(*method, ctx, method_spec.is_noexcept, module_unit);
             if (declaration.declaring_class.empty()) {
                 declaration.is_protected = method_info.is_protected;
             }
