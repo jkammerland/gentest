@@ -228,6 +228,7 @@ target_compile_definitions(gentest_regression_async_local_fixture_teardown_noexc
 add_library(gentest_regression_throw_with_exceptions STATIC ${CMAKE_CURRENT_SOURCE_DIR}/regressions/throw_with_exceptions.cpp)
 target_compile_features(gentest_regression_throw_with_exceptions PRIVATE cxx_std_20)
 target_link_libraries(gentest_regression_async_local_fixture_teardown_noexceptions PRIVATE gentest_regression_throw_with_exceptions)
+gentest_link_mocks(gentest_regression_async_local_fixture_teardown_noexceptions PRIVATE gentest_header_suite_mocks)
 
 gentest_add_suite(regression_shared_fixture_setup_skip
     TARGET gentest_regression_shared_fixture_setup_skip
@@ -809,6 +810,17 @@ gentest_add_cmake_script_test(
         "EXPECT_COUNT_SUBSTRING=async-local-fixture-teardown-noexc-marker"
         "EXPECT_COUNT=6")
 
+# The mocks are destroyed after the skip has left the coroutine, when no exception is unwinding.
+gentest_add_cmake_script_test(
+    NAME regression_async_noexceptions_skip_ignores_missing_mock_calls
+    PROG $<TARGET_FILE:gentest_regression_async_local_fixture_teardown_noexceptions>
+    SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckNoSubstring.cmake"
+    ARGS --filter=*async_local_fixture_teardown_noexceptions/skip_with_mock/* --kind=test --no-color
+    DEFINES
+        "EXPECT_RC=0"
+        "REQUIRED_SUBSTRINGS=Summary: passed 0/2; failed 0; skipped 2|skip reason from a child of a coroutine that holds a mock|skip reason from a body whose fixture holds a mock"
+        "FORBID_SUBSTRING=expected 1 call(s)")
+
 gentest_add_cmake_script_test(
     NAME regression_async_noexceptions_escaping_exceptions_are_reported
     PROG $<TARGET_FILE:gentest_regression_async_local_fixture_teardown_noexceptions>
@@ -829,6 +841,16 @@ gentest_add_cmake_script_test(
         "EXPECT_RC=1"
         "REQUIRED_SUBSTRINGS=blocked 1|fixture setup failed: skip reason from an async shared setUp"
         "FORBID_SUBSTRING=unknown exception")
+
+gentest_add_cmake_script_test(
+    NAME regression_async_noexceptions_shared_setup_skip_ignores_missing_mock_calls
+    PROG $<TARGET_FILE:gentest_regression_async_local_fixture_teardown_noexceptions>
+    SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckNoSubstring.cmake"
+    ARGS --filter=*async_local_fixture_teardown_noexceptions/shared_skip_with_mock/* --kind=test --no-color
+    DEFINES
+        "EXPECT_RC=1"
+        "REQUIRED_SUBSTRINGS=blocked 1|fixture setup failed: skip reason from a shared setUp that holds a mock"
+        "FORBID_SUBSTRING=expected 1 call(s)")
 
 gentest_add_cmake_script_test(
     NAME regression_async_completion_values_and_runner_delivery

@@ -103,6 +103,17 @@ gentest::awaitable<void> skip_in_setup(SkipsInSetup &) {
     co_return;
 }
 
+gentest::awaitable<void> skip_with_mock_in_caller() {
+    gentest::mock<mocking::Calculator> calculator;
+    gentest::expect(calculator, &mocking::Calculator::reset).times(1);
+    co_await skipping_child("skip reason from a child of a coroutine that holds a mock");
+}
+
+gentest::awaitable<void> skip_with_mock_in_fixture(ExpectsCall &) {
+    co_await gentest::async::yield();
+    gentest::skip("skip reason from a body whose fixture holds a mock");
+}
+
 gentest::awaitable<void> escaping_std_exception(LocalFx &) {
     const auto message = std::make_unique<std::string>("exception from code built with exceptions");
     co_await gentest::async::yield();
@@ -115,5 +126,13 @@ gentest::awaitable<void> escaping_unknown_exception(LocalFx &) {
 }
 
 void shared_skip_in_async_setup(SharedSkipsInAsyncSetup &) { gentest::fail("a skipped shared setUp entered the case"); }
+
+gentest::awaitable<void> SharedSkipsWithMock::setUp() {
+    gentest::mock<mocking::Calculator> calculator;
+    gentest::expect(calculator, &mocking::Calculator::reset).times(1);
+    co_await skipping_child("skip reason from a shared setUp that holds a mock");
+}
+
+void shared_skip_with_mock(SharedSkipsWithMock &) { gentest::fail("a skipped shared setUp entered the case"); }
 
 } // namespace regressions::async_local_teardown_noexceptions

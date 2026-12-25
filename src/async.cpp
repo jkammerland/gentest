@@ -108,6 +108,9 @@ class BlockingAsyncScheduler final : public AsyncScheduler {
                 } catch (...) {
                     // Only a coroutine built without exceptions lets one escape.
                     escaped = std::current_exception();
+                    // The callers' frames are destroyed later, when nothing unwinds.
+                    gentest::runner::detail::CurrentTestContextScope current_scope(ctx_);
+                    preserve_local_fixture_skip();
                     return BlockingAsyncStatus::Completed;
                 }
             }
