@@ -53,3 +53,12 @@ void expect_pass();
 
 [[using gentest: test("libassert/expect_fail")]]
 void expect_fail();
+
+[[using gentest: test("libassert/assert_inside_expect_operand")]]
+void assert_inside_expect_operand();
+
+[[using gentest: test("libassert/expect_inside_expect_operand")]]
+void expect_inside_expect_operand();
+
+[[using gentest: test("libassert/multiline_expect_fail")]]
+void multiline_expect_fail();

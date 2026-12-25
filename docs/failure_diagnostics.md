@@ -216,7 +216,9 @@ inline void sums() {
   current case. libassert's own macros, such as `ASSERT(...)`, stop the case.
 - It also defines `EXPECT(expr)`, `EXPECT_EQ(a, b)` and `EXPECT_NE(a, b)`, which
   record a failure and continue, and `ASSERT_EQ(a, b)` and `ASSERT_NE(a, b)`,
-  which stop the case. These macros hide gentest's functions of the same names.
+  which stop the case. An `ASSERT(...)` that fails in a function called by an
+  `EXPECT` operand stops the case too. These macros hide gentest's functions of
+  the same names.
   Define `GENTEST_NO_EXPECT_MACROS` or `GENTEST_NO_ASSERT_EQ_MACROS` before the
   include to leave them out.
 - gentest's own checks and matchers don't need libassert. To build gentest's
