@@ -446,7 +446,7 @@ if(${PROJECT_NAME}_BUILD_TESTING)
             FetchContent_Declare(
                 libassert
                 GIT_REPOSITORY https://github.com/jeremy-rifkin/libassert.git
-                GIT_TAG main
+                GIT_TAG v2.2.1
             )
             FetchContent_MakeAvailable(libassert)
         endif()
