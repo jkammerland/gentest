@@ -137,6 +137,10 @@ class AsyncCompositionState : public std::enable_shared_from_this<AsyncCompositi
     }
 
     auto ready() -> bool {
+        // An empty join has no input or result to hand over.
+        if (consumed_ && count != 0) {
+            async_contract_violation("gentest::async composition was already awaited; create a new one for each co_await");
+        }
         if constexpr (timed) {
             if (input_ready<0>()) {
                 selection_ = Selection::Ready;
@@ -237,6 +241,7 @@ class AsyncCompositionState : public std::enable_shared_from_this<AsyncCompositi
                 if (!preserve_reference) {
                     state.release_inputs();
                 }
+                state.consumed_ |= state.started_;
             }
         } release{*this};
 
@@ -521,6 +526,7 @@ class AsyncCompositionState : public std::enable_shared_from_this<AsyncCompositi
 
     void release_inputs() noexcept {
         std::apply([](auto &...input) { (input.reset(), ...); }, inputs_);
+        consumed_ = true;
     }
 
     std::tuple<std::unique_ptr<AsyncCompositionInput<Input>>...> inputs_;
@@ -539,6 +545,7 @@ class AsyncCompositionState : public std::enable_shared_from_this<AsyncCompositi
     std::size_t                                                  winner_    = 0;
     Selection                                                    selection_ = Selection::None;
     bool                                                         started_   = false;
+    bool                                                         consumed_  = false;
 };
 
 template <AsyncCompositionKind Kind, typename Clock, typename... Input> class AsyncCompositionAwaitable {

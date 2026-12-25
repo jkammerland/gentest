@@ -951,6 +951,10 @@ template <typename T> class [[nodiscard]] awaitable final : public detail::Async
             if (!handle.promise().value) {
                 detail::async_task_error("gentest::awaitable resumed without return value");
             }
+            // Moving a trivially copyable value leaves it intact for the next reader.
+            if (std::exchange(handle.promise().consumed, true) && !std::is_trivially_copyable_v<T>) {
+                detail::async_task_error("gentest::awaitable value was already consumed");
+            }
             return std::move(*handle.promise().value);
         }
     }

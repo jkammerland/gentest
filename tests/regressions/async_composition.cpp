@@ -953,6 +953,100 @@ void cancelledWaitsCanBeAwaitedAgain() {
     require(values == std::vector<int>{5, 7}, "a retried wait lost its value");
 }
 
+template <typename Operation> auto rejectsReuse(Operation operation) -> bool {
+    auto      task = operation();
+    Scheduler scheduler;
+    scheduler.start(task);
+    scheduler.pump();
+    require(task.handle().done(), "reused operation did not finish");
+    try {
+        if (task.exception()) {
+            std::rethrow_exception(task.exception());
+        }
+    } catch (const std::logic_error &) { return true; }
+    return false;
+}
+
+// Compositions and value-returning coroutines hand over their result once.
+void consumedOperationsReportReuse() {
+    const auto text = []() -> gentest::awaitable<std::string> { co_return "a value that a second await must not lose"; };
+
+    const auto value = [&]() -> gentest::awaitable<> {
+        auto named = text();
+        require(!(co_await named).empty(), "first await lost its value");
+        (void)co_await named;
+    };
+    require(rejectsReuse(value), "a second await of an awaitable returned a moved-from value");
+
+    const auto all = [&]() -> gentest::awaitable<> {
+        auto named = gentest::async::when_all(text(), voidValue());
+        (void)co_await named;
+        (void)co_await named;
+    };
+    require(rejectsReuse(all), "a second await of when_all was not reported");
+
+    const auto any = [&]() -> gentest::awaitable<> {
+        auto named = gentest::async::when_any(text(), voidValue());
+        (void)co_await named;
+        (void)co_await named;
+    };
+    require(rejectsReuse(any), "a second await of when_any was not reported");
+
+    const auto bounded = []() -> gentest::awaitable<> {
+        auto named = gentest::async::wait_for(gentest::async::yield(), 1h);
+        require((co_await named).ready(), "bounded yield timed out");
+        (void)co_await named;
+    };
+    require(rejectsReuse(bounded), "a second await of a completed wait_for was not reported");
+
+    const auto expired = []() -> gentest::awaitable<> {
+        gentest::async::event<int> events;
+        auto                       named = gentest::async::wait_for(events.wait("missing"), -1ms);
+        require((co_await named).timed_out(), "expired wait did not time out");
+        (void)co_await named;
+    };
+    require(rejectsReuse(expired), "a second await of a timed out wait_for was not reported");
+
+    // This wait keeps its input alive because its result refers to the event.
+    const auto borrowed = []() -> gentest::awaitable<> {
+        gentest::async::event<int> events;
+        auto                       named  = gentest::async::wait_for(events.wait("reply"), 1h);
+        auto                       setter = [&]() -> gentest::awaitable<> {
+            events.set("reply", 1);
+            co_return;
+        };
+        (void)co_await gentest::async::when_all(named, setter());
+        (void)co_await named;
+    };
+    require(rejectsReuse(borrowed), "a second await of a wait_for that suspended was not reported");
+}
+
+// A second await that loses nothing keeps working.
+void intactResultsCanBeReadAgain() {
+    auto operation = []() -> gentest::awaitable<> {
+        auto done = voidValue();
+        co_await done;
+        co_await done;
+
+        auto number = []() -> gentest::awaitable<int> { co_return 3; }();
+        require(co_await number == 3 && co_await number == 3, "a completed int coroutine could not be read again");
+
+        gentest::async::event<int> events;
+        events.set("ready", 9);
+        auto ready = gentest::async::wait_for(events.wait("ready"), 1h);
+        require((co_await ready).value() == 9 && (co_await ready).value() == 9, "an available event could not be read again");
+
+        auto empty = gentest::async::when_all();
+        (void)co_await empty;
+        (void)co_await empty;
+    };
+    auto      task = operation();
+    Scheduler scheduler;
+    scheduler.start(task);
+    scheduler.pump();
+    requireDone(task);
+}
+
 void bracedResultsConvertLikeReturn() {
     struct Aggregate {
         int first  = 0;
@@ -1055,6 +1149,8 @@ int main() {
         {.name = "compositions capture caller location", .run = &compositionsCaptureCallerLocation},
         {.name = "futures capture caller location", .run = &futuresCaptureCallerLocation},
         {.name = "cancelled waits can be awaited again", .run = &cancelledWaitsCanBeAwaitedAgain},
+        {.name = "consumed operations report reuse", .run = &consumedOperationsReportReuse},
+        {.name = "intact results can be read again", .run = &intactResultsCanBeReadAgain},
         {.name = "braced results convert like return", .run = &bracedResultsConvertLikeReturn},
         {.name = "named composition releases inputs", .run = &namedCompositionReleasesInputs},
         {.name = "ordinary suspension forms and ordered join", .run = &suspensionFormsAndOrderedJoin},

@@ -47,8 +47,12 @@ constructors: `co_return 5;` in an `awaitable<std::vector<int>>` returns five ze
 To pause without blocking other tests, use `sleep_for()` for a duration or
 `sleep_until()` for a deadline on `std::chrono::steady_clock`.
 
-Await a result from one coroutine at a time, within the same test. For a
-library that delivers results through callbacks, [adapt the callback](#adapt-a-callback).
+Await a result from one coroutine at a time, within the same test. An operation
+hands over its result once, so call `answer()`, `wait_for()` or `when_all()` again
+for each `co_await`. Awaiting the same object again throws `std::logic_error` once
+its value has moved out.
+
+For a library that delivers results through callbacks, [adapt the callback](#adapt-a-callback).
 
 ## Run operations concurrently
 
