@@ -1085,6 +1085,16 @@ namespace precompiled {
     _gentest_cdr_expect_success("precompiled header of ${_case}")
     _gentest_cdr_expect_registered("precompiled header of ${_case}" "\"precompiled/listed\"")
   endforeach()
+
+  # A file that the project built itself has no text beside it. Codegen has to
+  # read the file, and here to report that it is missing.
+  set(_own "${_root}/own.pch")
+  set(_flags_own -include-pch "${_own}")
+  set(_flags_own_forwarded -Xclang -include-pch -Xclang "${_own}" -Xclang -include -Xclang "${_text}")
+  foreach(_case IN ITEMS own own_forwarded)
+    _gentest_cdr_scan(${_case} HEADER cases.cpp FLAGS ${_flags_${_case}} -DAFTER=1 CONTENT "#include \"../listed.hpp\"\n")
+    _gentest_cdr_expect_failure("precompiled header of ${_case}" "own.pch")
+  endforeach()
 else()
   message(FATAL_ERROR "Unknown SCENARIO '${SCENARIO}'")
 endif()

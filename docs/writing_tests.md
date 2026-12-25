@@ -121,6 +121,9 @@ You can also call `target_precompile_headers()` on the attached target. The
 generator reads the header as text. To share one precompiled header with
 `REUSE_FROM`, build it in a target that has no attached codegen.
 
+A file that you build yourself and pass with `-include-pch` is read as it is.
+Build it with the Clang version of the generator and list it in `DEPENDS`.
+
 ### Generated headers
 
 Code generation waits for the targets that `my_tests` links, so a linked

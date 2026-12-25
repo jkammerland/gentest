@@ -1,4 +1,5 @@
 include("${CMAKE_CURRENT_LIST_DIR}/CheckRunOrFail.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/CheckFixtureWriteHelpers.cmake")
 
 # PCH files must be produced by a Clang compatible with the generator's frontend.
 gentest_check_run_or_fail(COMMAND "${PROG}" --version OUTPUT_VARIABLE _version)
@@ -42,19 +43,35 @@ set(_scan "${PROG}" --incremental --host-clang "${_clangxx}" --source-root "${_s
   --artifact-manifest "${_out}/manifest.json" "${_src}/cases.cpp" "${_src}/other.cpp"
   -- -std=c++20 -Wno-unknown-attributes)
 
+# A target can also pass a PCH that the project builds itself. That option comes
+# from the recorded compile command.
+set(_recorded_commands "")
+foreach(_name IN ITEMS cases other)
+  gentest_fixture_make_compdb_entry(_entry DIRECTORY "${_src}" FILE "${_src}/${_name}.cpp"
+    ARGUMENTS "${_clangxx}" -std=c++20 -Xclang -include-pch -Xclang "${_src}/config.pch" -c "${_src}/${_name}.cpp")
+  list(APPEND _recorded_commands "${_entry}")
+endforeach()
+gentest_fixture_write_compdb("${_src}/compile_commands.json" ${_recorded_commands})
+set(_scan_recorded ${_scan})
+list(INSERT _scan_recorded 1 --compdb "${_src}")
+
 function(_scan_pch variant expected stale)
   file(WRITE "${_src}/config.hpp" "#define VARIANT ${variant}\n")
   gentest_check_run_or_fail(
     COMMAND "${_clangxx}" -std=c++20 -x c++-header "${_src}/config.hpp" -o "${_src}/config.pch")
-  gentest_check_run_or_fail(COMMAND ${_scan} -include-pch "${_src}/config.pch" OUTPUT_VARIABLE _log)
-  if(_log MATCHES "discovery hit for" OR EXISTS "${_out}/.gentest-discovery")
-    message(FATAL_ERROR "Discovery must bypass caching when consuming a precompiled header.\n${_log}")
-  endif()
+  set(_with_argument ${_scan} -include-pch "${_src}/config.pch")
+  foreach(_command IN ITEMS _with_argument _scan_recorded)
+    file(REMOVE "${_out}/cases.cpp")
+    gentest_check_run_or_fail(COMMAND ${${_command}} OUTPUT_VARIABLE _log)
+    if(_log MATCHES "discovery hit for" OR EXISTS "${_out}/.gentest-discovery")
+      message(FATAL_ERROR "Discovery must bypass caching when consuming a precompiled header.\n${_log}")
+    endif()
 
-  file(READ "${_out}/cases.cpp" _generated)
-  if(NOT _generated MATCHES "name = \"${expected}\"" OR _generated MATCHES "name = \"${stale}\"")
-    message(FATAL_ERROR "Expected only the case selected by PCH variant ${variant}.\n${_generated}")
-  endif()
+    file(READ "${_out}/cases.cpp" _generated)
+    if(NOT _generated MATCHES "name = \"${expected}\"" OR _generated MATCHES "name = \"${stale}\"")
+      message(FATAL_ERROR "Expected only the case selected by PCH variant ${variant}.\n${_generated}")
+    endif()
+  endforeach()
 endfunction()
 
 _scan_pch(1 before after)
