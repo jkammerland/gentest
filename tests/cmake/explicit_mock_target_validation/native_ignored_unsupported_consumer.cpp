@@ -11,4 +11,8 @@ void native_ignored_unsupported() {
     EXPECT_CALL(mock, value).times(1).returns(7);
     fixture::validation::IgnoredUnsupportedService *service = &mock;
     EXPECT_EQ(service->value(), 7);
+
+    // The mock leaves these methods to the target.
+    EXPECT_EQ(mock.doubled(2), 4);
+    EXPECT_EQ(service->unlock(mock.key()), 8);
 }

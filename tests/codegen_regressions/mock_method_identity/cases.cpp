@@ -131,6 +131,30 @@ void base_pointer_names_override() {
     gentest::expect_eq(mock_bell.ring(), 14, "static method with a default argument");
 }
 
+void restricted_bases() {
+    gentest::mock<SafeDoor> mock_safe;
+    EXPECT_CALL(mock_safe, open).times(1).returns(1);
+    EXPECT_CALL(mock_safe, trigger).times(1).returns(2);
+    EXPECT_CALL(mock_safe, silence).times(1).returns(3);
+    gentest::expect_eq(mock_safe.open(), 1, "public method");
+    gentest::expect_eq(alarm_of(mock_safe).trigger(), 2, "pure virtual method of a protected base");
+    gentest::expect_eq(alarm_of(mock_safe).silence(), 3, "virtual method of a protected base");
+
+    gentest::mock<VaultDoor> mock_vault;
+    EXPECT_CALL(mock_vault, open).times(1).returns(4);
+    gentest::expect(mock_vault, &Alarm::trigger).times(1).returns(6);
+    gentest::expect_eq(mock_vault.open(), 4, "public method");
+    gentest::expect_eq(alarm_of(mock_vault).trigger(), 6, "pure virtual method of a private base");
+    gentest::expect_eq(alarm_of(mock_vault).silence(), 5, "virtual method of a private base runs the original");
+}
+
+void using_declared_overload() {
+    gentest::mock<FineDial> mock_dial;
+    gentest::expect(mock_dial, static_cast<int (FineDial::*)(double)>(&FineDial::turn)).times(1).with(1.5).returns(8);
+    gentest::expect_eq(mock_dial.turn(1.5), 8, "overload of the target");
+    gentest::expect_eq(mock_dial.turn(7), 7, "overload from the using-declaration runs the original");
+}
+
 // The mock does not intercept these methods, so an expectation on one of them
 // would pass or fail without looking at any call.
 void inherited_non_virtual_death() {

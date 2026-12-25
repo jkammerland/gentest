@@ -79,5 +79,25 @@ int main() {
         }
     }
 
+    {
+        using fixture::third_party::Gateway;
+
+        fixture::third_party::mocks::GatewayMock mock(2);
+        fixture::third_party::mocks::GatewayMock keyed(Gateway::key, 3);
+        if (mock.hops != 20 || keyed.hops != 3) {
+            return 1;
+        }
+
+        REQUIRE_CALL(mock, route(trompeloeil::_, 4)).WITH(_1.port == 80).RETURN(5);
+        if (mock.route({80}, 4) != 5) {
+            return 1;
+        }
+
+        REQUIRE_CALL(mock, cancel(1)).RETURN(6);
+        if (cancel_all(mock) != 6) {
+            return 1;
+        }
+    }
+
     return 0;
 }

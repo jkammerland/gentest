@@ -176,6 +176,7 @@
           "type": "array",
           "items": { "$ref": "#/$defs/constructor" }
         },
+        "inherits_constructors": { "type": "boolean" },
         "methods": {
           "type": "array",
           "items": { "$ref": "#/$defs/method" }

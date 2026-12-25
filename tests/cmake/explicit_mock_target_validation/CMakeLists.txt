@@ -630,6 +630,15 @@ elseif(TEST_CASE STREQUAL "native_final_pure_method_rejected")
 
     add_executable(explicit_validation_native_unsupported_consumer native_unsupported_consumer.cpp)
     target_link_libraries(explicit_validation_native_unsupported_consumer PRIVATE explicit_validation_native_final_pure)
+elseif(TEST_CASE STREQUAL "native_private_type_rejected")
+    gentest_add_mocks(explicit_validation_native_private_type
+        DEFS
+            ${CMAKE_CURRENT_SOURCE_DIR}/native_private_type_defs.hpp
+        OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated"
+        HEADER_NAME public/native_unsupported.hpp)
+
+    add_executable(explicit_validation_native_unsupported_consumer native_unsupported_consumer.cpp)
+    target_link_libraries(explicit_validation_native_unsupported_consumer PRIVATE explicit_validation_native_private_type)
 elseif(TEST_CASE STREQUAL "native_unrelated_return_types_rejected")
     gentest_add_mocks(explicit_validation_native_unrelated_return_types
         DEFS

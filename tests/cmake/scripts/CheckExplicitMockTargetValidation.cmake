@@ -258,15 +258,15 @@ function(_gentest_expect_build_success build_dir target_name)
       "--- stdout ---\n${_build_out}\n--- stderr ---\n${_build_err}")
   endif()
 
-  # A third argument is a warning that the build must print.
-  if(ARGC GREATER 2)
-    string(FIND "${_build_out}\n${_build_err}" "${ARGV2}" _match_pos)
+  # Further arguments are warnings that the build must print.
+  foreach(_warning IN LISTS ARGN)
+    string(FIND "${_build_out}\n${_build_err}" "${_warning}" _match_pos)
     if(_match_pos EQUAL -1)
       message(FATAL_ERROR
-        "Build of target '${target_name}' did not print '${ARGV2}'.\n"
+        "Build of target '${target_name}' did not print '${_warning}'.\n"
         "--- stdout ---\n${_build_out}\n--- stderr ---\n${_build_err}")
     endif()
-  endif()
+  endforeach()
 endfunction()
 
 function(_gentest_expect_run_success build_dir executable_name)
@@ -512,6 +512,8 @@ _gentest_expect_build_failure("native_deleted_default_ctor_rejected"
   "target has no accessible constructors")
 _gentest_expect_build_failure("native_final_pure_method_rejected"
   "gentest::mock cannot mock final pure virtual methods")
+_gentest_expect_build_failure("native_private_type_rejected"
+  "cannot mock the pure virtual method fixture::validation::PrivateTypeService::unlock, because the generated code cannot name every type in its signature")
 _gentest_expect_build_failure("native_unrelated_return_types_rejected"
   "because their return types are unrelated")
 _gentest_expect_build_failure("native_unintercepted_method_rejected"
@@ -524,7 +526,9 @@ endif()
 _gentest_test_group_enabled(_run_native_additional native_additional)
 if(_run_native_additional)
 _gentest_expect_configure_success("native_ignored_unsupported_surface" _native_ignored_unsupported_build_dir)
-_gentest_expect_build_success("${_native_ignored_unsupported_build_dir}" "explicit_validation_native_ignored_unsupported_consumer")
+_gentest_expect_build_success("${_native_ignored_unsupported_build_dir}" "explicit_validation_native_ignored_unsupported_consumer"
+  "omits fixture::validation::IgnoredUnsupportedService::doubled, because its return type is deduced from its body"
+  "omits fixture::validation::IgnoredUnsupportedService::unlock, because the generated code cannot name every type in its signature")
 _gentest_expect_run_success("${_native_ignored_unsupported_build_dir}" "explicit_validation_native_ignored_unsupported_consumer")
 _gentest_expect_configure_success("native_inherited_final_surface" _native_inherited_final_build_dir)
 _gentest_expect_build_success("${_native_inherited_final_build_dir}" "explicit_validation_native_inherited_final_consumer")

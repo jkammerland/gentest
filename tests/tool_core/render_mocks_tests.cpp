@@ -179,11 +179,26 @@ int main() {
             t.excludes(registry->content, "namespace gentest", "gmock backend does not emit into gentest namespace");
             t.excludes(registry->content, "struct mock<", "gmock backend does not specialize gentest::mock");
             t.excludes(registry->content, "detail::MockAccess", "gmock backend does not emit native gentest access plumbing");
+            t.excludes(registry->content, "using Target =", "gmock backend does not hide a nested type named Target");
+            t.excludes(registry->content, "::GentestConstructors;", "gmock backend declares the constructors that it can");
         }
         const MockGeneratedFile *impl = find_file(result, "public_mocks_inline.hpp");
         t.expect(impl != nullptr, "gmock backend emits an implementation header");
         if (impl != nullptr) {
             t.contains(impl->content, "gmock mock implementations", "gmock backend names its implementation header");
+        }
+    }
+
+    // The mock class inherits constructors that it cannot declare.
+    for (const auto backend : {MockBackend::Gentest, MockBackend::GMock, MockBackend::Trompeloeil}) {
+        MockClassInfo cls               = service_mock_without_ref_qualifier();
+        cls.inherits_constructors       = true;
+        const MockRenderResult   result = gentest::codegen::render::render_mocks(mock_options(backend), {cls});
+        const MockGeneratedFile *header = find_file(result, "public_mocks_registry.hpp");
+        t.expect(result.error.empty() && header != nullptr, "backends render inherited constructors");
+        if (header != nullptr) {
+            t.contains(header->content, "using GentestConstructors = ::fixture::Service;", "the mock names its target");
+            t.contains(header->content, "using GentestConstructors::GentestConstructors;", "the mock inherits the constructors");
         }
     }
 

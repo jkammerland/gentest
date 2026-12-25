@@ -681,6 +681,35 @@ class ParameterDependentTypeFinder : public RecursiveASTVisitor<ParameterDepende
                        method.is_overloaded_operator ? " " : "", template_arguments, arguments);
 }
 
+// Access to an inherited method through `target`. A protected or private base
+// restricts it, and a using-declaration can change it.
+[[nodiscard]] AccessSpecifier access_through_target(const CXXRecordDecl &target, const CXXMethodDecl &method, Sema *sema) {
+    if (method.getParent()->getCanonicalDecl() == target.getCanonicalDecl()) {
+        return method.getAccess();
+    }
+    if (sema != nullptr) {
+        LookupResult lookup(*sema, method.getDeclName(), method.getLocation(), Sema::LookupMemberName);
+        lookup.suppressDiagnostics();
+        sema->LookupQualifiedName(lookup, const_cast<CXXRecordDecl *>(&target));
+        for (auto found = lookup.begin(); !lookup.isAmbiguous() && found != lookup.end(); ++found) {
+            if ((*found)->getUnderlyingDecl()->getCanonicalDecl() == method.getCanonicalDecl()) {
+                return found.getAccess() == AS_none ? AS_private : found.getAccess();
+            }
+        }
+    }
+
+    // The target hides the name.
+    CXXBasePaths paths;
+    if (method.getAccess() == AS_private || !target.isDerivedFrom(method.getParent(), paths)) {
+        return method.getAccess();
+    }
+    AccessSpecifier best = AS_none;
+    for (const auto &path : paths) {
+        best = std::min(best, path.Access);
+    }
+    return best == AS_none ? AS_private : std::max(best, method.getAccess());
+}
+
 // Describes a virtual method by the class that declares it. Naming it through
 // the target fails when the target hides the name or inherits it twice.
 [[nodiscard]] MockMethodDeclarationInfo inherited_declaration(const CXXMethodDecl &method, const ASTContext &ctx, bool is_noexcept) {
@@ -1147,11 +1176,21 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
         }
     };
     llvm::SmallPtrSet<const Decl *, 16> captured_ctors;
+    std::vector<std::string>            ctor_signatures;
     auto                                capture_ctor = [&](const CXXConstructorDecl *ctor) {
         if (ctor == nullptr)
             return;
         if (!captured_ctors.insert(ctor->getCanonicalDecl()).second)
             return;
+
+        // A constructor of the target hides an inherited one.
+        std::string signature = ctor->getDescribedFunctionTemplate() != nullptr ? "template" : "";
+        for (const auto *param : ctor->parameters()) {
+            signature += '\0' + print_type(without_top_level_qualifiers(param->getType(), ctx), ctx);
+        }
+        if (std::ranges::find(ctor_signatures, signature) != ctor_signatures.end() && ctor->getParent() != definition_record)
+            return;
+        ctor_signatures.push_back(std::move(signature));
 
         if (ctor->getNumParams() == 0)
             return;
@@ -1160,6 +1199,18 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
         if (ctor->isDeleted())
             return;
         if (!is_supported_access(ctor->getAccess()) || !satisfies_constraints(*ctor, sema_))
+            return;
+
+        // The mock inherits a constructor that it cannot declare, such as one
+        // that takes a private type or has a requires-clause.
+        auto       template_info    = capture_callable_template_info(*ctor, ctx);
+        const bool can_print        = can_print_mock_signature(*ctor, ctx, info.derive_for_virtual);
+        const bool can_be_inherited = info.derive_for_virtual && ctor->getAccess() == AS_public;
+        if (can_be_inherited && (!can_print || template_info.is_constrained)) {
+            info.inherits_constructors = true;
+            return;
+        }
+        if (!can_print)
             return;
 
         MockCtorInfo ctor_info;
@@ -1176,7 +1227,6 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
             return;
         }
         ctor_info.is_noexcept     = ctor_spec.is_noexcept;
-        auto template_info        = capture_callable_template_info(*ctor, ctx);
         ctor_info.template_prefix = std::move(template_info.prefix);
         ctor_info.template_params = std::move(template_info.params);
         auto parameters           = capture_callable_parameters(*ctor, ctx, sema_, info.derive_for_virtual);
@@ -1202,6 +1252,13 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
             continue;
         capture_ctor(llvm::dyn_cast<CXXConstructorDecl>(ft->getTemplatedDecl()));
     }
+    for (const auto *decl : definition_record->decls()) {
+        if (const auto *shadow = llvm::dyn_cast<ConstructorUsingShadowDecl>(decl)) {
+            const auto *inherited = shadow->getTargetDecl();
+            const auto *templ     = llvm::dyn_cast<FunctionTemplateDecl>(inherited);
+            capture_ctor(llvm::dyn_cast<CXXConstructorDecl>(templ != nullptr ? templ->getTemplatedDecl() : inherited));
+        }
+    }
 
     if (had_error_) {
         return;
@@ -1210,7 +1267,7 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
     // For polymorphic targets, require that at least one constructor is
     // accessible from the generated mock (default or non-default). Otherwise
     // the mock type would be impossible to instantiate.
-    if (info.derive_for_virtual && !info.has_accessible_default_ctor && info.constructors.empty()) {
+    if (info.derive_for_virtual && !info.has_accessible_default_ctor && info.constructors.empty() && !info.inherits_constructors) {
         had_error_ = true;
         report(*result.SourceManager, use_loc,
                fmt::format("gentest::mock<{}>: target has no accessible constructors", record->getQualifiedNameAsString()));
@@ -1269,8 +1326,19 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
             return;
         }
 
-        const auto access = method->getAccess();
+        // The mock has to override a pure virtual method even when the target
+        // inherits it privately.
+        auto access = access_through_target(*definition_record, *method, sema_);
+        if (access == AS_private && method->getAccess() != AS_private && method->isPureVirtual() &&
+            can_name_in_mock(*method->getParent(), ctx, false)) {
+            access = AS_protected;
+        }
         if (!is_supported_access(access)) {
+            if (method->isPureVirtual()) {
+                had_error_ = true;
+                report(*result.SourceManager, use_loc,
+                       fmt::format("gentest::mock cannot mock private pure virtual methods: {}", method->getQualifiedNameAsString()));
+            }
             inaccessible_method_names.push_back(method->getNameAsString());
             return;
         }
@@ -1338,6 +1406,10 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
             omit_method(*method, "its return type is deduced from its body");
             return;
         }
+        if (!can_print_mock_signature(*method, ctx, info.derive_for_virtual)) {
+            omit_method(*method, "the generated code cannot name every type in its signature");
+            return;
+        }
         const bool has_dependent_return = is_template && ParameterDependentTypeFinder{}.found_in(method->getReturnType());
         if (has_dependent_return && access != AS_public) {
             omit_method(*method, "its return type depends on its parameters and the method is protected");
@@ -1385,7 +1457,11 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
                 .is_noexcept     = method_spec.is_noexcept,
             });
         } else {
-            method_info.declarations.push_back(inherited_declaration(*method, ctx, method_spec.is_noexcept));
+            auto declaration = inherited_declaration(*method, ctx, method_spec.is_noexcept);
+            if (declaration.declaring_class.empty()) {
+                declaration.is_protected = method_info.is_protected;
+            }
+            method_info.declarations.push_back(std::move(declaration));
         }
         capture_overridden(*method, method_info);
 
@@ -1472,6 +1548,17 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
 
             // `&Target::name` cannot be formed when the lookup finds two bases.
             info.methods[i].has_ambiguous_name = lookup.isAmbiguous();
+
+            // An overload that a using-declaration takes from a base class
+            // stays callable next to the mocked ones.
+            for (auto found = lookup.begin(); !lookup.isAmbiguous() && found != lookup.end(); ++found) {
+                const auto *method = llvm::dyn_cast_or_null<CXXMethodDecl>((*found)->getUnderlyingDecl()->getAsFunction());
+                if (method != nullptr && !captured_method_decls.contains(method->getCanonicalDecl())) {
+                    auto &names = found.getAccess() == AS_public || found.getAccess() == AS_protected ? unhidden_method_names
+                                                                                                      : inaccessible_method_names;
+                    names.push_back(method->getNameAsString());
+                }
+            }
         }
     }
 

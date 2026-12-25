@@ -61,4 +61,23 @@ struct InheritedWorkflow : WorkflowBase, Cancellable {
     virtual int finish(DeepAlias<aliases::IntPair> pair) = 0;
 };
 
+// The mock class inherits the constructor that takes a Key.
+class Gateway : protected Cancellable {
+    struct Key {};
+
+  public:
+    struct Target {
+        int port;
+    };
+
+    Gateway(Key, int hops) : hops(hops) {}
+    explicit Gateway(int hops) : hops(hops * 10) {}
+    virtual ~Gateway()                           = default;
+    virtual int route(const Target &target, int) = 0;
+    friend int  cancel_all(Gateway &gateway) { return gateway.cancel(1); }
+
+    static constexpr Key key{};
+    int                  hops;
+};
+
 } // namespace fixture::third_party

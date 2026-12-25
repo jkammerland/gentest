@@ -275,6 +275,45 @@ template <class T> struct Pool {
     };
 };
 
+// Only code that can name Key may use the first constructor.
+class Session {
+    struct Key {};
+    using Id = int;
+
+  public:
+    Session(Key, int id) : id(id) {}
+    explicit Session(int id) : id(id * 10) {}
+    template <class T>
+        requires std::floating_point<T>
+    explicit Session(T id) : id(static_cast<int>(id) + 1) {}
+    virtual ~Session() = default;
+    virtual int send() = 0;
+
+    template <class T> int tagged(Id tag, T value) { return tag + static_cast<int>(value); }
+    int                    keyed(const Key *) { return 1; }
+
+    static Key key() { return {}; }
+
+    int id;
+};
+
+// Inherited constructors.
+template <class T> struct Connection {
+    explicit Connection(T port, int retries = 3) : port(port), retries(retries) {}
+    template <class U> explicit Connection(U *other) : port(static_cast<T>(*other)), retries(0) {}
+    T   port;
+    int retries;
+};
+struct Client : Connection<int> {
+    using Connection::Connection;
+    virtual ~Client()  = default;
+    virtual int ping() = 0;
+};
+struct PlainClient : Connection<int> {
+    using Connection::Connection;
+    int ping() { return port; }
+};
+
 // Nested names that the generated class also uses.
 struct Shadow {
     enum class detail { Low, High };

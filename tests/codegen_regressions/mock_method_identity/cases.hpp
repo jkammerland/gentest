@@ -28,6 +28,12 @@ void member_template_overload();
 [[using gentest: test("mock_method_identity/base_pointer_names_override")]]
 void base_pointer_names_override();
 
+[[using gentest: test("mock_method_identity/restricted_bases")]]
+void restricted_bases();
+
+[[using gentest: test("mock_method_identity/using_declared_overload")]]
+void using_declared_overload();
+
 [[using gentest: test("mock_method_identity/inherited_non_virtual_death"), death]]
 void inherited_non_virtual_death();
 

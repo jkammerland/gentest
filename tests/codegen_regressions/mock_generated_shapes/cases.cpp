@@ -281,6 +281,39 @@ void class_template_members() {
     gentest::expect_eq(mock_entry.value(), 6L, "member class of a class template");
 }
 
+void private_types_in_signatures() {
+    gentest::mock<Session> mock_session(4);
+    gentest::expect_eq(mock_session.id, 40, "constructor without private types");
+    gentest::expect_eq(gentest::mock<Session>(2.0).id, 3, "constrained constructor");
+    static_assert(!std::is_constructible_v<gentest::mock<Session>, const char *>);
+
+    // The caller obtains the key without naming its type.
+    const gentest::mock<Session> keyed(Session::key(), 5);
+    gentest::expect_eq(keyed.id, 5, "constructor with a private type");
+
+    EXPECT_CALL(mock_session, send).times(1).returns(6);
+    EXPECT_CALL(mock_session, tagged<int>).times(1).with(1, 2).returns(7);
+    gentest::expect_eq(mock_session.send(), 6, "virtual method");
+    gentest::expect_eq(mock_session.tagged(1, 2), 7, "private alias of a public type");
+    gentest::expect_eq(mock_session.keyed(nullptr), 1, "method with a private type runs the original");
+}
+
+void inherited_constructors() {
+    gentest::mock<Client> mock_client(80);
+    gentest::expect_eq(mock_client.port, 80, "inherited constructor");
+    gentest::expect_eq(mock_client.retries, 3, "default argument of an inherited constructor");
+    EXPECT_CALL(mock_client, ping).times(1).returns(1);
+    gentest::expect_eq(mock_client.ping(), 1, "virtual method");
+
+    long port = 90;
+    gentest::expect_eq(gentest::mock<Client>(&port).port, 90, "inherited constructor template");
+
+    // A mock of a type without virtual functions accepts the same arguments.
+    gentest::mock<PlainClient> mock_plain(80, 1);
+    EXPECT_CALL(mock_plain, ping).times(1).returns(2);
+    gentest::expect_eq(mock_plain.ping(), 2, "type without virtual functions");
+}
+
 void names_of_generated_members() {
     gentest::mock<Shadow> mock_shadow;
     EXPECT_CALL(mock_shadow, level).times(1).returns(1);

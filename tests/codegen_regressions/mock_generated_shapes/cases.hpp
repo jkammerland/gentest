@@ -40,6 +40,12 @@ void dependent_return_types();
 [[using gentest: test("mock_generated_shapes/class_template_members")]]
 void class_template_members();
 
+[[using gentest: test("mock_generated_shapes/private_types_in_signatures")]]
+void private_types_in_signatures();
+
+[[using gentest: test("mock_generated_shapes/inherited_constructors")]]
+void inherited_constructors();
+
 [[using gentest: test("mock_generated_shapes/names_of_generated_members")]]
 void names_of_generated_members();
 

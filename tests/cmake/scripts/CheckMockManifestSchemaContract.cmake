@@ -55,6 +55,14 @@ _gentest_expect_schema_value(
   "string"
   "$defs" mock properties unhidden_method_names items type)
 _gentest_expect_schema_value(
+  "mock.inherits_constructors.type"
+  "boolean"
+  "$defs" mock properties inherits_constructors type)
+_gentest_expect_schema_value(
+  "method.is_constrained.type"
+  "boolean"
+  "$defs" method properties is_constrained type)
+_gentest_expect_schema_value(
   "method.has_ambiguous_name.type"
   "boolean"
   "$defs" method properties has_ambiguous_name type)

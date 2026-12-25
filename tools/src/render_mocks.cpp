@@ -695,6 +695,14 @@ std::string base_method_using_declarations(const std::string &fq_type, const std
     return block.str();
 }
 
+// Constructors with a parameter type or a constraint that the mock cannot
+// repeat. The declared constructors hide the others that this names.
+std::string inherited_constructors_block(const MockClassInfo &cls, const std::string &fq_type) {
+    return cls.inherits_constructors
+               ? fmt::format("    using GentestConstructors = {};\n    using GentestConstructors::GentestConstructors;\n", fq_type)
+               : std::string{};
+}
+
 std::string method_declarations_block(const MockClassInfo &cls) {
     RenderBuffer block;
     for (std::size_t index = 0; index < cls.methods.size(); ++index) {
@@ -813,6 +821,7 @@ std::string build_class_declaration(const MockClassInfo &cls) {
 
     if (cls.derive_for_virtual) {
         header.append_raw(base_method_using_declarations(fq_type, cls.unhidden_method_names));
+        header.append_raw(inherited_constructors_block(cls, fq_type));
     }
     header.append_raw(constructors_block(cls));
     if (!cls.methods.empty()) {
@@ -1773,6 +1782,7 @@ std::string build_third_party_class_declaration(const ThirdPartyBackendSpec &bac
     header.append("    using GentestTarget = {};\n", fq_type);
     if (cls.derive_for_virtual) {
         header.append_raw(base_method_using_declarations(fq_type, cls.unhidden_method_names));
+        header.append_raw(inherited_constructors_block(cls, fq_type));
     }
     header.append_raw(third_party_constructors_block(cls, fq_type, mock_name));
     if (!cls.methods.empty()) {

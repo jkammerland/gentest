@@ -126,4 +126,36 @@ struct Bell {
     static int ring(int times = 1) { return times; }
 };
 
+struct Alarm {
+    virtual ~Alarm()      = default;
+    virtual int trigger() = 0;
+    virtual int silence() { return 5; }
+};
+
+// The public methods of Alarm are protected in SafeDoor.
+struct SafeDoor : protected Alarm {
+    virtual int   open() = 0;
+    friend Alarm &alarm_of(SafeDoor &door) { return door; }
+};
+
+// The mock cannot access the methods that VaultDoor inherits, but has to
+// override trigger().
+class VaultDoor : Alarm {
+  public:
+    virtual int   open() = 0;
+    friend Alarm &alarm_of(VaultDoor &door) { return door; }
+};
+
+struct Dial {
+    virtual ~Dial() = default;
+    int turn(int steps) { return steps; }
+};
+
+// The using-declaration keeps the overload of Dial, which the mock does not
+// intercept.
+struct FineDial : Dial {
+    using Dial::turn;
+    int turn(double angle) { return static_cast<int>(angle) + 1; }
+};
+
 } // namespace fixture
