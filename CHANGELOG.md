@@ -124,10 +124,10 @@ Assertions and mocks:
 - A test that calls `gentest::skip()` is reported as skipped even if a mock
   still expects calls.
 - Mocks compile for many more classes: `const` by-value parameters, defaults
-  such as `Color::Red` and `5ms`, partly overridden overloads, methods shared by
-  two bases, concepts, inherited and passkey constructors, `va_list` on Linux,
-  class-specific `operator new` and more kinds of template arguments. Codegen
-  warns when it has to omit a member. See the
+  such as `Color::Red`, `5ms` and `T{}`, partly overridden overloads, methods
+  shared by two bases, concepts, inherited and passkey constructors, `va_list` on
+  Linux, class-specific `operator new` and more kinds of template arguments.
+  Codegen warns when it has to omit a member or a default argument. See the
   [limitations](docs/mock_generation.md#limitations).
 
 Code generation and builds:
