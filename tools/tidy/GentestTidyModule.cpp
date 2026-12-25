@@ -11,6 +11,7 @@
 #include <clang/AST/StmtCXX.h>
 #include <clang/ASTMatchers/ASTMatchFinder.h>
 #include <clang/Basic/Version.h>
+#include <clang/Lex/Preprocessor.h>
 #include <clang/Tooling/Tooling.h>
 #if CLANG_VERSION_MAJOR < 22
 #include <clang-tidy/ClangTidyModuleRegistry.h>
@@ -576,6 +577,10 @@ class GentestAttributesCheck : public clang::tidy::ClangTidyCheck {
   public:
     GentestAttributesCheck(llvm::StringRef Name, clang::tidy::ClangTidyContext *Context) : clang::tidy::ClangTidyCheck(Name, Context) {}
 
+    void registerPPCallbacks(const SourceManager & /*SM*/, Preprocessor *PP, Preprocessor * /*ModuleExpanderPP*/) override {
+        tokens_.attach(*PP);
+    }
+
     void registerMatchers(MatchFinder *Finder) override {
         Finder->addMatcher(traverse(TK_IgnoreUnlessSpelledInSource, functionDecl().bind("func")), this);
         Finder->addMatcher(cxxRecordDecl(isDefinition(), unless(isImplicit())).bind("record"), this);
@@ -583,10 +588,6 @@ class GentestAttributesCheck : public clang::tidy::ClangTidyCheck {
     }
 
     void check(const MatchFinder::MatchResult &Result) override {
-        const auto *SM = Result.SourceManager;
-        if (!SM)
-            return;
-
         auto emit_collection_diags = [&](SourceLocation loc, const gentest::codegen::AttributeCollection &collected) {
             for (const auto &message : collected.mis_scoped_gentest) {
                 diag(loc, "attribute '%0' must use '[[using gentest: ...]]' or explicit 'gentest::' qualification") << message;
@@ -598,7 +599,7 @@ class GentestAttributesCheck : public clang::tidy::ClangTidyCheck {
         };
 
         if (const auto *FD = Result.Nodes.getNodeAs<FunctionDecl>("func")) {
-            const auto collected = gentest::codegen::collect_gentest_attributes_for(*FD, *SM);
+            const auto collected = gentest::codegen::collect_gentest_attributes_for(*FD, tokens_);
             emit_collection_diags(FD->getBeginLoc(), collected);
             if (collected.gentest.empty())
                 return;
@@ -610,7 +611,7 @@ class GentestAttributesCheck : public clang::tidy::ClangTidyCheck {
         }
 
         if (const auto *RD = Result.Nodes.getNodeAs<CXXRecordDecl>("record")) {
-            const auto collected = gentest::codegen::collect_gentest_attributes_for(*RD, *SM);
+            const auto collected = gentest::codegen::collect_gentest_attributes_for(*RD, tokens_);
             emit_collection_diags(RD->getBeginLoc(), collected);
             if (collected.gentest.empty())
                 return;
@@ -626,7 +627,7 @@ class GentestAttributesCheck : public clang::tidy::ClangTidyCheck {
             if (loc.isInvalid())
                 loc = NS->getLocation();
 
-            const auto collected = gentest::codegen::collect_gentest_attributes_for(*NS, *SM);
+            const auto collected = gentest::codegen::collect_gentest_attributes_for(*NS, tokens_);
             emit_collection_diags(loc, collected);
             if (collected.gentest.empty())
                 return;
@@ -635,6 +636,10 @@ class GentestAttributesCheck : public clang::tidy::ClangTidyCheck {
             (void)summary;
         }
     }
+
+  private:
+    const gentest::codegen::ListedInputs listed_inputs_;
+    gentest::codegen::AttributeTokens    tokens_{listed_inputs_};
 };
 
 class GentestContextLeaseCheck : public clang::tidy::ClangTidyCheck {

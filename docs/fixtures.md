@@ -94,6 +94,23 @@ and mark it `[[gentest::fixture(global)]]`. A global fixture declared inside
 a namespace is still limited to that namespace and its descendants.
 In a [named module](modules.md#export-what-codegen-registers), export the fixture type.
 
+To share an instance of a class template, derive a struct from it. The fixture
+attribute needs a single type and cannot mark the template itself.
+
+```cpp
+template <typename T>
+struct Table {
+    std::vector<T> rows;
+};
+
+struct [[gentest::fixture(suite)]] PriceTable : Table<int> {};
+
+[[gentest::test]]
+inline void starts_empty(PriceTable &table) {
+    gentest::expect_eq(table.rows.size(), 0u);
+}
+```
+
 ## Repeat the checkout tests
 
 After configuring the project, build it and run just the two checkout tests
@@ -142,7 +159,10 @@ other parameters. It treats the remaining parameters as fixtures.
 | `T*` | A pointer to the instance. |
 | `std::shared_ptr<T>` | Shared ownership of the instance. |
 
-Type aliases work too.
+Each form also accepts a const fixture, for example `const Catalog&` or
+`std::shared_ptr<const Catalog>`. Type aliases work too. The fixture type itself
+needs a name that other files can use, so declare it outside anonymous
+namespaces.
 An [async case](async.md#share-a-service-between-tests) can take one
 shared fixture at most. Synchronous cases can take several.
 

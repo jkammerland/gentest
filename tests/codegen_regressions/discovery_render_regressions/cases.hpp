@@ -2,10 +2,16 @@
 
 #include "gentest/attributes.h"
 
+#include <cstddef>
+#include <functional>
+#include <map>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
+#include <vector>
 
 #if 0
 The users' guide explains why prose in skipped text must not hide the cases below.
@@ -62,6 +68,16 @@ void bound_fixture(T &fixture) {
     }
 }
 
+struct [[using gentest: fixture(global)]] GlobalC {
+    int value = 3;
+};
+
+// Every form of parameter can take a const fixture.
+[[using gentest: test("fixtures/const_local")]]
+void const_local(std::shared_ptr<const LocalA> fixture, const LocalA &reference, const LocalA *pointer);
+[[using gentest: test("fixtures/const_shared")]]
+void const_shared(const std::shared_ptr<const SuiteB> &suite, std::shared_ptr<const GlobalC> global);
+
 struct Members {
     template <typename T>
     [[using gentest: test("members/typed"), template(T, std::string, std::pair<std::string, int>)]]
@@ -75,6 +91,33 @@ struct Members {
 
 [[using gentest: test("values/escapes"), parameters(text, "a\x41", "nul\0x")]]
 void escapes(std::string_view text);
+
+[[using gentest: test("values/raw_wide"), parameters(text, R"(a\n)",
+                                                     "a"
+                                                     "\\n")]]
+void raw_wide(std::wstring_view text);
+
+template <std::size_t N> struct FixedText {
+    char value[N]{};
+
+    consteval FixedText(const char (&text)[N]) {
+        for (std::size_t i = 0; i < N; ++i) {
+            value[i] = text[i];
+        }
+    }
+};
+
+template <FixedText Text>
+[[using gentest: test("values/fixed_text"), template(Text, "abc")]]
+void fixed_text() {
+    static_assert(std::string_view{Text.value} == "abc");
+}
+
+template <typename T>
+[[using gentest: test("values/nested_template"), template(T, std::map<int, std::vector<std::vector<int>>, std::less<>>)]]
+void nested_template() {
+    static_assert(std::is_same_v<T, std::map<int, std::vector<std::vector<int>>, std::less<>>>);
+}
 
 [[using gentest: test("values/zero_suffix"), range(value, 0u, 1ULL, 2u)]]
 void zero_suffix(unsigned value);
@@ -99,6 +142,28 @@ void hex_range(int value);
 
 [[using gentest: test("values/long_double_range"), range(value, 0.0, 0.25, 0.5)]]
 void long_double_range(long double value);
+
+#define DRR_UNIT_TEST        [[using gentest: test, tag("macro")]]
+#define DRR_NAMED_TEST(name) [[using gentest: test("macros/" #name)]] inline void name()
+#define DRR_SHARED           [[gentest::fixture(suite)]]
+
+inline void not_a_test() { throw std::runtime_error("called an unannotated function"); }
+
+struct DRR_SHARED SharedByMacro {
+    int uses = 0;
+};
+
+DRR_UNIT_TEST inline void annotated_by_macro(SharedByMacro &shared) {
+    if (++shared.uses != 1) {
+        throw std::runtime_error("unexpected fixture state");
+    }
+}
+
+DRR_NAMED_TEST(stringized) {}
+
+// The target's warnings apply to the generated call.
+[[using gentest: test("values/float_axis"), linspace(value, 0.0, 0.2, 3)]]
+void float_axis(float value);
 
 // A literal is a better match for the unannotated overload.
 void owned(const char *);

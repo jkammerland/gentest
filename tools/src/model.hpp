@@ -49,6 +49,8 @@ struct TemplateParamInfo {
     // Spelling used when referencing the parameter inside a dependent
     // template-id, for example "T" or "Ts...".
     std::string usage_spelling;
+    // A class type that a string literal converts to, such as a fixed string.
+    bool takes_string_literal = false;
 };
 
 struct TemplateBindingSet {
@@ -56,6 +58,8 @@ struct TemplateBindingSet {
     // Raw candidate bindings as written in the attribute after the parameter
     // name. For packs, each candidate is expected to be a parenthesized row.
     std::vector<std::string> candidates;
+    // The spelling of each candidate that is a string literal; empty for others.
+    std::vector<std::string> literals;
 };
 
 struct FreeFixtureUse {

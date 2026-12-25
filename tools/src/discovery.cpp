@@ -11,6 +11,7 @@
 #include "validate.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <clang/AST/Decl.h>
 #include <clang/AST/DeclTemplate.h>
@@ -279,8 +280,8 @@ void report_namespace_diag(const NamespaceDecl &ns, const SourceManager &sm, std
 // declaration once per collector. gentest takes no namespace attributes (a
 // case's suite is always its namespace path), so this only diagnoses. Errors
 // are also reported once per namespace across translation units and collectors.
-void validate_enclosing_namespaces(const DeclContext *ctx, const SourceManager &sm, std::unordered_set<const NamespaceDecl *> &validated,
-                                   bool &had_error) {
+void validate_enclosing_namespaces(const DeclContext *ctx, const SourceManager &sm, const AttributeTokens &tokens,
+                                   std::unordered_set<const NamespaceDecl *> &validated, bool &had_error) {
     for (const DeclContext *current = ctx; current != nullptr; current = current->getParent()) {
         const auto *ns = llvm::dyn_cast<NamespaceDecl>(current);
         if (ns == nullptr || !validated.insert(ns).second) {
@@ -292,7 +293,7 @@ void validate_enclosing_namespaces(const DeclContext *ctx, const SourceManager &
                 report_namespace_diag(*ns, sm, message);
             }
         };
-        const auto ns_attrs = collect_gentest_attributes_for(*ns, sm);
+        const auto ns_attrs = collect_gentest_attributes_for(*ns, tokens);
         for (const auto &attribute : ns_attrs.mis_scoped_gentest) {
             report_error_once(mis_scoped_gentest_message(attribute));
         }
@@ -349,6 +350,13 @@ std::string print_type(QualType type, const PrintingPolicy &policy) {
     type.print(os, policy);
     os.flush();
     return out;
+}
+
+// The type printer describes a type without a name in parentheses, also inside
+// template arguments. Such a description is not C++.
+bool is_nameable_type(std::string_view printed) {
+    constexpr std::array<std::string_view, 3> descriptions{"(anonymous ", "(unnamed ", "(lambda "};
+    return std::ranges::none_of(descriptions, [&](std::string_view text) { return printed.find(text) != std::string_view::npos; });
 }
 
 bool is_std_namespace(const DeclContext *ctx) {
@@ -659,6 +667,17 @@ AxisNumberKind classify_axis_type(QualType type, const ASTContext &context) {
         return AxisNumberKind::Floating;
     }
     return AxisNumberKind::Unsupported;
+}
+
+// The type an axis value needs a cast to. Generated values are double literals,
+// so passing one to a narrower type would be an implicit conversion that a
+// target can reject with -Wconversion -Werror.
+std::string narrow_axis_type(QualType type, const ASTContext &context, const PrintingPolicy &policy) {
+    type = type.getNonReferenceType().getCanonicalType().getUnqualifiedType();
+    if (type->isDependentType() || !type->isRealFloatingType() || context.getFloatingTypeOrder(type, context.DoubleTy) >= 0) {
+        return {};
+    }
+    return type.getAsString(policy);
 }
 
 struct FunctionParamInfo {
@@ -1172,9 +1191,9 @@ std::optional<BoundFixtureType> resolve_bound_fixture_type(std::string_view bind
 }
 } // namespace
 
-TestCaseCollector::TestCaseCollector(std::vector<TestCaseInfo> &out, bool strict_fixture, bool allow_includes,
-                                     bool header_declaration_registration, bool module_importer_registration)
-    : out_(out), strict_fixture_(strict_fixture), allow_includes_(allow_includes),
+TestCaseCollector::TestCaseCollector(std::vector<TestCaseInfo> &out, const AttributeTokens &tokens, bool strict_fixture,
+                                     bool allow_includes, bool header_declaration_registration, bool module_importer_registration)
+    : out_(out), tokens_(tokens), strict_fixture_(strict_fixture), allow_includes_(allow_includes),
       header_declaration_registration_(header_declaration_registration), module_importer_registration_(module_importer_registration) {}
 
 void TestCaseCollector::run(const MatchFinder::MatchResult &result) {
@@ -1205,12 +1224,12 @@ void TestCaseCollector::run(const MatchFinder::MatchResult &result) {
         }
     }
 
-    if (sm->isInSystemHeader(loc) || sm->isWrittenInBuiltinFile(loc)) {
+    if (tokens_.listed_inputs().excludes(*sm, loc)) {
         return;
     }
 
     // Inline classification to support template/parameter expansion
-    const auto  collected = collect_gentest_attributes_for(*func, *sm);
+    const auto  collected = collect_gentest_attributes_for(*func, tokens_);
     const auto &parsed    = collected.gentest;
     auto        report    = [&](std::string_view message) {
         const SourceLocation  sloc    = sm->getSpellingLoc(func->getBeginLoc());
@@ -1402,7 +1421,7 @@ void TestCaseCollector::run(const MatchFinder::MatchResult &result) {
     std::vector<std::size_t> inline_namespace_indices;
     const auto               namespace_parts = collect_namespace_parts(func->getDeclContext(), &inline_namespace_indices);
 
-    validate_enclosing_namespaces(func->getDeclContext(), *sm, validated_namespaces_, had_error_);
+    validate_enclosing_namespaces(func->getDeclContext(), *sm, tokens_, validated_namespaces_, had_error_);
     const std::string suite_path = derive_namespace_path(func->getDeclContext());
     std::string       base_case_name;
     if (summary.case_name.has_value()) {
@@ -1455,7 +1474,7 @@ void TestCaseCollector::run(const MatchFinder::MatchResult &result) {
     std::optional<FixtureContext> fixture_ctx;
     if (const auto *method = llvm::dyn_cast<CXXMethodDecl>(func)) {
         if (const auto *record = method->getParent()) {
-            const auto class_attrs = collect_gentest_attributes_for(*record, *sm);
+            const auto class_attrs = collect_gentest_attributes_for(*record, tokens_);
             for (const auto &message : class_attrs.mis_scoped_gentest) {
                 had_error_ = true;
                 report(mis_scoped_gentest_message(message));
@@ -1658,6 +1677,13 @@ void TestCaseCollector::run(const MatchFinder::MatchResult &result) {
         }
     }
 
+    const auto report_unnameable_fixture = [&](const FunctionParamInfo &param, std::string_view type) {
+        had_error_ = true;
+        report(fmt::format("fixture parameter '{}' has type '{}', which generated code cannot name; use a named type outside anonymous "
+                           "namespaces",
+                           param.name.empty() ? std::string("<unnamed>") : param.name, type));
+    };
+
     std::vector<std::string>                 inferred_fixture_types;
     std::vector<std::string>                 inferred_fixture_entity_keys;
     std::vector<std::string>                 inferred_fixture_emit_types;
@@ -1728,6 +1754,10 @@ void TestCaseCollector::run(const MatchFinder::MatchResult &result) {
             had_error_                      = true;
             const std::string fallback_name = param.name.empty() ? std::string("<unnamed>") : param.name;
             report(fmt::format("unable to infer fixture type for parameter '{}'", fallback_name));
+            return;
+        }
+        if (!is_nameable_type(fixture_type)) {
+            report_unnameable_fixture(param, fixture_type);
             return;
         }
         if (module_importer_registration_) {
@@ -1887,6 +1917,10 @@ void TestCaseCollector::run(const MatchFinder::MatchResult &result) {
                                        bound->type_name, owning_module_identity(*func)));
                     return;
                 }
+                if (!is_nameable_type(bound->type_name)) {
+                    report_unnameable_fixture(param, bound->type_name);
+                    return;
+                }
                 case_fixture_types[param.fixture_index]      = bound->type_name;
                 case_fixture_emit_types[param.fixture_index] = bound->type_name;
                 case_fixture_entity_keys[param.fixture_index] =
@@ -1939,6 +1973,10 @@ void TestCaseCollector::run(const MatchFinder::MatchResult &result) {
             // The unsigned magnitude of LLONG_MIN is not a signed C++ decimal literal.
             if (numeric && expr == "-9223372036854775808") {
                 expr = "(-9223372036854775807LL - 1)";
+            }
+            if (const auto type = numeric ? narrow_axis_type(param.decl->getType(), *result.Context, policy) : std::string{};
+                !type.empty()) {
+                expr = fmt::format("static_cast<{}>({})", type, expr);
             }
             value_exprs_for_call.push_back(expr);
             FreeCallArg arg{};
@@ -2019,9 +2057,9 @@ void TestCaseCollector::run(const MatchFinder::MatchResult &result) {
 
 bool TestCaseCollector::has_errors() const { return had_error_; }
 
-FixtureDeclCollector::FixtureDeclCollector(std::vector<FixtureDeclInfo> &out, bool header_declaration_registration,
-                                           bool module_importer_registration)
-    : out_(out), header_declaration_registration_(header_declaration_registration),
+FixtureDeclCollector::FixtureDeclCollector(std::vector<FixtureDeclInfo> &out, const AttributeTokens &tokens,
+                                           bool header_declaration_registration, bool module_importer_registration)
+    : out_(out), tokens_(tokens), header_declaration_registration_(header_declaration_registration),
       module_importer_registration_(module_importer_registration) {}
 
 void FixtureDeclCollector::report(const clang::CXXRecordDecl &decl, const clang::SourceManager &sm, std::string_view message) const {
@@ -2033,6 +2071,19 @@ void FixtureDeclCollector::report(const clang::CXXRecordDecl &decl, const clang:
     const std::string     subj    = !subject.empty() ? fmt::format(" ({})", subject) : std::string{};
     log_err("gentest_codegen: {}{}{}\n", locpfx, message, subj);
 }
+
+namespace {
+// Includes members of a class template and explicit specializations.
+bool is_in_class_template(const CXXRecordDecl &record) {
+    for (const DeclContext *context = &record; context != nullptr; context = context->getParent()) {
+        if (const auto *parent = llvm::dyn_cast<CXXRecordDecl>(context);
+            parent != nullptr && (parent->getDescribedClassTemplate() != nullptr || llvm::isa<ClassTemplateSpecializationDecl>(parent))) {
+            return true;
+        }
+    }
+    return false;
+}
+} // namespace
 
 void FixtureDeclCollector::run(const MatchFinder::MatchResult &result) {
     const auto *record = result.Nodes.getNodeAs<CXXRecordDecl>("gentest.fixture");
@@ -2050,11 +2101,11 @@ void FixtureDeclCollector::run(const MatchFinder::MatchResult &result) {
     if (loc.isMacroID()) {
         loc = sm->getExpansionLoc(loc);
     }
-    if (sm->isInSystemHeader(loc) || sm->isWrittenInBuiltinFile(loc)) {
+    if (tokens_.listed_inputs().excludes(*sm, loc)) {
         return;
     }
 
-    const auto attrs = collect_gentest_attributes_for(*record, *sm);
+    const auto attrs = collect_gentest_attributes_for(*record, tokens_);
     if (header_declaration_registration_ && sm->isWrittenInMainFile(loc) && !is_header_like_path(sm->getFilename(sm->getFileLoc(loc))) &&
         (!attrs.gentest.empty() || !attrs.mis_scoped_gentest.empty())) {
         had_error_ = true;
@@ -2082,7 +2133,22 @@ void FixtureDeclCollector::run(const MatchFinder::MatchResult &result) {
     if (summary.lifetime != FixtureLifetime::MemberSuite && summary.lifetime != FixtureLifetime::MemberGlobal) {
         return; // not a shared fixture declaration
     }
-    validate_enclosing_namespaces(record->getDeclContext(), *sm, validated_namespaces_, had_error_);
+
+    // The registration names the type once, before any test runs.
+    const std::string_view lifetime    = summary.lifetime == FixtureLifetime::MemberSuite ? "suite" : "global";
+    const bool             in_template = is_in_class_template(*record);
+    if (in_template || (!module_importer_registration_ && record->isInAnonymousNamespace())) {
+        had_error_ = true;
+        report(
+            *record, *sm,
+            in_template
+                ? fmt::format("'fixture({})' cannot be used in a class template; derive a named struct from the specialization you "
+                              "need and mark that struct",
+                              lifetime)
+                : fmt::format("'fixture({})' cannot be used in an anonymous namespace; move the fixture to a named namespace", lifetime));
+        return;
+    }
+    validate_enclosing_namespaces(record->getDeclContext(), *sm, tokens_, validated_namespaces_, had_error_);
     const std::string suite_path = derive_namespace_path(record->getDeclContext());
     if (summary.lifetime == FixtureLifetime::MemberSuite && suite_path.empty()) {
         had_error_ = true;

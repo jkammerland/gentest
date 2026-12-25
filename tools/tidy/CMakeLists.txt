@@ -189,6 +189,7 @@ add_library(gentest_tidy MODULE
     GentestTidyModule.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/parse.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/parse_core.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/tooling_support.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/validate.cpp)
 
 target_compile_features(gentest_tidy PRIVATE cxx_std_20)

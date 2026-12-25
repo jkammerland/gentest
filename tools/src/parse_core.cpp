@@ -128,50 +128,6 @@ std::size_t decode_escape(std::string_view body, std::size_t index, std::string 
     return 0;
 }
 
-} // namespace
-
-std::string decode_string_literal(std::string_view value, bool *supported_escapes) {
-    if (supported_escapes != nullptr)
-        *supported_escapes = true;
-    std::string trimmed = trim_copy(value);
-    if (trimmed.size() >= 2 && trimmed.front() == '"' && trimmed.back() == '"') {
-        const std::string_view body{trimmed.data() + 1, trimmed.size() - 2};
-        std::string            decoded;
-        decoded.reserve(body.size());
-        for (std::size_t idx = 0; idx < body.size();) {
-            const char ch = body[idx];
-            if (ch != '\\' || idx + 1 >= body.size()) {
-                decoded.push_back(ch);
-                ++idx;
-                continue;
-            }
-            const std::size_t consumed = decode_escape(body, idx + 1, decoded);
-            if (consumed == 0) {
-                if (supported_escapes != nullptr)
-                    *supported_escapes = false;
-                decoded.push_back('\\');
-                ++idx;
-                continue;
-            }
-            idx += 1 + consumed;
-        }
-        return decoded;
-    }
-    return trimmed;
-}
-
-namespace {
-
-char previous_non_space(std::string_view text) {
-    for (std::size_t idx = text.size(); idx > 0; --idx) {
-        const char ch = text[idx - 1];
-        if (std::isspace(static_cast<unsigned char>(ch)) == 0) {
-            return ch;
-        }
-    }
-    return '\0';
-}
-
 char next_non_space(std::string_view text, std::size_t index) {
     while (index < text.size()) {
         const char ch = text[index];
@@ -181,14 +137,6 @@ char next_non_space(std::string_view text, std::size_t index) {
         ++index;
     }
     return '\0';
-}
-
-bool is_likely_template_left(char ch) {
-    return std::isalpha(static_cast<unsigned char>(ch)) != 0 || ch == '_' || ch == ':' || ch == '>' || ch == ')' || ch == ']';
-}
-
-bool is_likely_template_right(char ch) {
-    return std::isalnum(static_cast<unsigned char>(ch)) != 0 || ch == '_' || ch == ':' || ch == '(' || ch == '+' || ch == '-' || ch == '\'';
 }
 
 bool is_word_char(char ch) { return std::isalnum(static_cast<unsigned char>(ch)) != 0 || ch == '_'; }
@@ -296,221 +244,256 @@ std::string next_identifier_token(std::string_view text, std::size_t index) {
     return std::string(text.substr(index, end - index));
 }
 
-bool has_matching_angle_close(std::string_view text, std::size_t open_index) {
-    int  depth        = 0;
-    int  nested_angle = 0;
-    bool in_string    = false;
-    bool in_char      = false;
-    bool escape_next  = false;
+// End of the "...", '...' or raw string literal that starts at index, or index
+// when none does. An unterminated literal extends to the end of the text.
+std::size_t literal_end(std::string_view text, std::size_t index) {
+    if (const auto raw_start = detect_raw_string_start(text, index)) {
+        return raw_string_end(text, index, *raw_start);
+    }
+    const char quote = text[index];
+    if (quote != '"' && (quote != '\'' || !should_enter_char_literal(text, index))) {
+        return index;
+    }
+    for (std::size_t cursor = index + 1; cursor < text.size(); ++cursor) {
+        if (text[cursor] == '\\') {
+            ++cursor;
+        } else if (text[cursor] == quote) {
+            return cursor + 1;
+        }
+    }
+    return text.size();
+}
 
+char closing_bracket(char open) { return open == '(' ? ')' : open == '[' ? ']' : '}'; }
+
+// Whether '>' at index is the end of "->" or "<=>".
+bool ends_operator(std::string_view text, std::size_t index) {
+    const std::string_view before = text.substr(0, index);
+    return before.ends_with('-') || before.ends_with("<=");
+}
+
+// Whether '<' at index can follow a template name and start its arguments.
+// item is the text between the last top-level comma and the bracket.
+bool looks_like_template_open(std::string_view text, std::size_t index, std::string_view item) {
+    while (!item.empty() && std::isspace(static_cast<unsigned char>(item.back())) != 0) {
+        item.remove_suffix(1);
+    }
+    if (item.empty()) {
+        return false;
+    }
+    if (is_word_char(item.back())) {
+        // A name can end in a digit, as in Vec3<float>. A number cannot start a
+        // template argument list.
+        std::size_t word_start = item.size();
+        while (word_start > 0 && is_word_char(item[word_start - 1])) {
+            --word_start;
+        }
+        if (std::isdigit(static_cast<unsigned char>(item[word_start])) != 0) {
+            return false;
+        }
+    } else if (std::string_view(":>)]").find(item.back()) == std::string_view::npos) {
+        return false;
+    }
+    const char next = next_non_space(text, index + 1);
+    return next != '\0' && (is_word_char(next) || std::string_view(":(+-'\">&[!~").find(next) != std::string_view::npos);
+}
+
+// Whether '<' at open_index has a closing '>' that is followed by something a
+// template argument list can precede. Without name lookup this is what tells
+// Pair<int, int> from a < b, c > d.
+bool has_matching_angle_close(std::string_view text, std::size_t open_index, bool in_template_arguments) {
+    std::string open_brackets;
+    std::size_t item_start = open_index + 1;
     for (std::size_t idx = open_index + 1; idx < text.size(); ++idx) {
+        if (const auto end = literal_end(text, idx); end != idx) {
+            idx = end - 1;
+            continue;
+        }
+
         const char ch = text[idx];
-        if (in_string) {
-            if (escape_next) {
-                escape_next = false;
-            } else if (ch == '\\') {
-                escape_next = true;
-            } else if (ch == '"') {
-                in_string = false;
-            }
-            continue;
-        }
-        if (in_char) {
-            if (escape_next) {
-                escape_next = false;
-            } else if (ch == '\\') {
-                escape_next = true;
-            } else if (ch == '\'') {
-                in_char = false;
-            }
-            continue;
-        }
-
-        if (const auto raw_start = detect_raw_string_start(text, idx)) {
-            idx = raw_string_end(text, idx, *raw_start) - 1;
-            continue;
-        }
-
-        if (ch == '"') {
-            in_string = true;
-            continue;
-        }
-        if (ch == '\'' && should_enter_char_literal(text, idx)) {
-            in_char = true;
-            continue;
-        }
-
         if (ch == '(' || ch == '[' || ch == '{') {
-            ++depth;
+            open_brackets.push_back(closing_bracket(ch));
             continue;
         }
         if (ch == ')' || ch == ']' || ch == '}') {
-            if (depth > 0) {
-                --depth;
+            while (!open_brackets.empty() && open_brackets.back() == '>') {
+                open_brackets.pop_back();
+            }
+            if (open_brackets.empty()) {
+                return false;
+            }
+            open_brackets.pop_back();
+            continue;
+        }
+        if (ch == ',') {
+            item_start = idx + 1;
+            continue;
+        }
+        if (ch == '<') {
+            if (looks_like_template_open(text, idx, text.substr(item_start, idx - item_start))) {
+                open_brackets.push_back('>');
             }
             continue;
         }
-        if (depth > 0) {
+        if (ch != '>' || ends_operator(text, idx)) {
+            continue;
+        }
+        if (!open_brackets.empty()) {
+            if (open_brackets.back() == '>') {
+                open_brackets.pop_back();
+            }
             continue;
         }
 
-        if (ch == '<') {
-            ++nested_angle;
-            continue;
+        const char follower = next_non_space(text, idx + 1);
+        if (follower == '\0' || std::string_view("_,)]}{(:;*&").find(follower) != std::string_view::npos) {
+            return true;
         }
-        if (ch == '>') {
-            if (nested_angle == 0) {
-                const char follower = next_non_space(text, idx + 1);
-                if (follower == '\0') {
-                    return true;
-                }
-                switch (follower) {
-                case '_':
-                case ',':
-                case ')':
-                case ']':
-                case '}':
-                case '{':
-                case '(':
-                case ':':
-                case ';':
-                case '*':
-                case '&': return true;
-                default: {
-                    const std::string token = next_identifier_token(text, idx + 1);
-                    if (token == "const" || token == "volatile") {
-                        return true;
-                    }
-                    if (token.empty()) {
-                        return false;
-                    }
-                    std::size_t token_start = idx + 1;
-                    while (token_start < text.size() && std::isspace(static_cast<unsigned char>(text[token_start])) != 0) {
-                        ++token_start;
-                    }
-                    const std::size_t token_end = token_start + token.size();
-                    const char        after     = next_non_space(text, token_end);
-                    return after == '{';
-                }
-                }
-            }
-            --nested_angle;
+        if (follower == '>') {
+            return in_template_arguments;
         }
+        const std::string token = next_identifier_token(text, idx + 1);
+        if (token == "const" || token == "volatile") {
+            return true;
+        }
+        if (token.empty()) {
+            return false;
+        }
+        std::size_t token_start = idx + 1;
+        while (token_start < text.size() && std::isspace(static_cast<unsigned char>(text[token_start])) != 0) {
+            ++token_start;
+        }
+        return next_non_space(text, token_start + token.size()) == '{';
     }
     return false;
 }
 
 } // namespace
 
-std::vector<std::string> split_expression_list(std::string_view arguments) {
-    std::vector<std::string> parts;
-    std::string              current;
-    int                      depth       = 0;
-    int                      angle_depth = 0;
-    bool                     in_string   = false;
-    bool                     in_char     = false;
-    bool                     escape_next = false;
+ExpressionList split_expressions(std::string_view expressions) {
+    ExpressionList result;
+    std::string    open_brackets;
+    std::size_t    item_start = 0;
 
-    auto should_open_angle = [&](std::size_t idx) {
-        const char prev = previous_non_space(current);
-        if (prev == '\0' || !is_likely_template_left(prev)) {
+    const auto finish_item = [&](std::size_t end) {
+        auto item = trim_copy(expressions.substr(item_start, end - item_start));
+        if (item.empty()) {
             return false;
         }
-        const char next = next_non_space(arguments, idx + 1);
-        if (next == '\0' || next == '<' || next == '=' || !is_likely_template_right(next)) {
-            return false;
-        }
-        return has_matching_angle_close(arguments, idx);
+        result.items.push_back(std::move(item));
+        return true;
     };
 
-    for (std::size_t idx = 0; idx < arguments.size(); ++idx) {
-        const char ch = arguments[idx];
-        if (in_string) {
-            current.push_back(ch);
-            if (escape_next) {
-                escape_next = false;
-            } else if (ch == '\\') {
-                escape_next = true;
-            } else if (ch == '"') {
-                in_string = false;
-            }
-            continue;
-        }
-        if (in_char) {
-            current.push_back(ch);
-            if (escape_next) {
-                escape_next = false;
-            } else if (ch == '\\') {
-                escape_next = true;
-            } else if (ch == '\'') {
-                in_char = false;
-            }
-            continue;
-        }
-
-        if (const auto raw_start = detect_raw_string_start(arguments, idx)) {
-            const auto end = raw_string_end(arguments, idx, *raw_start);
-            current.append(arguments.substr(idx, end - idx));
+    for (std::size_t idx = 0; idx < expressions.size(); ++idx) {
+        if (const auto end = literal_end(expressions, idx); end != idx) {
             idx = end - 1;
             continue;
         }
 
-        switch (ch) {
-        case '"':
-            in_string = true;
-            current.push_back(ch);
-            break;
-        case '\'':
-            if (should_enter_char_literal(arguments, idx)) {
-                in_char = true;
-            }
-            current.push_back(ch);
-            break;
+        switch (const char ch = expressions[idx]; ch) {
         case '(':
         case '[':
-        case '{':
-            ++depth;
-            current.push_back(ch);
-            break;
+        case '{': open_brackets.push_back(closing_bracket(ch)); break;
         case ')':
         case ']':
         case '}':
-            if (depth > 0) {
-                --depth;
+            while (!open_brackets.empty() && open_brackets.back() == '>') {
+                open_brackets.pop_back();
             }
-            current.push_back(ch);
-            break;
-        case '<':
-            if (should_open_angle(idx)) {
-                ++angle_depth;
+            if (!open_brackets.empty()) {
+                open_brackets.pop_back();
             }
-            current.push_back(ch);
             break;
+        case '<': {
+            const bool in_template_arguments = !open_brackets.empty() && open_brackets.back() == '>';
+            if (looks_like_template_open(expressions, idx, expressions.substr(item_start, idx - item_start)) &&
+                has_matching_angle_close(expressions, idx, in_template_arguments)) {
+                open_brackets.push_back('>');
+            }
+            break;
+        }
         case '>':
-            if (angle_depth > 0) {
-                --angle_depth;
+            // A comparison inside nested parentheses ends no template list.
+            if (!open_brackets.empty() && open_brackets.back() == '>' && !ends_operator(expressions, idx)) {
+                open_brackets.pop_back();
             }
-            current.push_back(ch);
             break;
         case ',':
-            if (depth == 0 && angle_depth == 0) {
-                auto token = trim_copy(current);
-                if (!token.empty()) {
-                    parts.push_back(std::move(token));
-                }
-                current.clear();
-                break;
+            if (open_brackets.empty()) {
+                result.had_empty_item = !finish_item(idx) || result.had_empty_item;
+                item_start            = idx + 1;
             }
-            [[fallthrough]];
-        default: current.push_back(ch); break;
+            break;
+        default: break;
         }
     }
 
-    auto token = trim_copy(current);
-    if (!token.empty()) {
-        parts.push_back(std::move(token));
+    if (!finish_item(expressions.size()) && expressions.ends_with(',')) {
+        result.had_empty_item = true;
     }
-    return parts;
+    return result;
+}
+
+std::vector<std::string> split_expression_list(std::string_view expressions) { return split_expressions(expressions).items; }
+
+std::optional<StringValue> parse_string_literal(std::string_view text) {
+    const std::string trimmed = trim_copy(text);
+    if (trimmed.empty()) {
+        return std::nullopt;
+    }
+
+    StringValue literal;
+    for (std::size_t index = 0; index < trimmed.size();) {
+        if (std::isspace(static_cast<unsigned char>(trimmed[index])) != 0) {
+            ++index;
+            continue;
+        }
+        const std::size_t end = literal_end(trimmed, index);
+        if (end == index || trimmed[index] == '\'' || trimmed[end - 1] != '"') {
+            return std::nullopt;
+        }
+
+        if (trimmed[index] == 'R') {
+            const auto raw_start = detect_raw_string_start(trimmed, index);
+            const auto begin     = index + raw_start->prefix_length;
+            const auto closing   = raw_start->delimiter.size() + 2;
+            if (end < begin + closing || !raw_string_closes_here(trimmed, end - closing, raw_start->delimiter)) {
+                return std::nullopt;
+            }
+            literal.value.append(trimmed, begin, end - closing - begin);
+            index = end;
+            continue;
+        }
+        if (trimmed[index] != '"' || end - index < 2) {
+            return std::nullopt;
+        }
+
+        const std::string_view body{trimmed.data() + index + 1, end - index - 2};
+        for (std::size_t cursor = 0; cursor < body.size();) {
+            if (body[cursor] != '\\') {
+                literal.value.push_back(body[cursor]);
+                ++cursor;
+                continue;
+            }
+            // The last quote is escaped, so the literal never ends.
+            if (cursor + 1 == body.size()) {
+                return std::nullopt;
+            }
+            const std::size_t consumed = decode_escape(body, cursor + 1, literal.value);
+            if (consumed == 0) {
+                literal.supported_escapes = false;
+                literal.value.push_back('\\');
+            }
+            cursor += 1 + consumed;
+        }
+        index = end;
+    }
+    return literal;
+}
+
+std::string decode_string_literal(std::string_view value) {
+    auto literal = parse_string_literal(value);
+    return literal ? std::move(literal->value) : trim_copy(value);
 }
 
 auto parse_attribute_list(std::string_view list) -> std::vector<ParsedAttribute> {

@@ -13,19 +13,8 @@ using gentest::codegen::disc::build_binding_rows_attr_order;
 using gentest::codegen::disc::build_template_arg_combos;
 using gentest::codegen::disc::build_template_arg_combos_attr_order;
 using gentest::codegen::disc::flatten_row_cartesian;
-using gentest::codegen::disc::has_matching_angle_close;
-using gentest::codegen::disc::is_char_literal_prefix;
-using gentest::codegen::disc::is_likely_template_left;
-using gentest::codegen::disc::is_likely_template_right;
 using gentest::codegen::disc::is_parenthesized_row;
-using gentest::codegen::disc::is_word_char;
-using gentest::codegen::disc::next_identifier_token;
-using gentest::codegen::disc::next_non_space;
 using gentest::codegen::disc::parse_parenthesized_row;
-using gentest::codegen::disc::previous_non_space;
-using gentest::codegen::disc::should_enter_char_literal;
-using gentest::codegen::disc::split_top_level_items;
-using gentest::codegen::disc::split_top_level_items_result;
 using gentest::codegen::disc::trim_ascii_copy;
 using gentest::codegen::disc::validate_template_attributes;
 using gentest::codegen::disc::validate_template_binding_shape;
@@ -78,61 +67,6 @@ int main() {
 
     t.expect(trim_ascii_copy("  abc\t") == "abc", "trim_ascii_copy trims outer whitespace");
     t.expect(trim_ascii_copy(" \t ") == "", "trim_ascii_copy can return empty");
-
-    t.expect(previous_non_space("  alpha  ") == 'a', "previous_non_space finds last non-space");
-    t.expect(previous_non_space("   ") == '\0', "previous_non_space returns nul when absent");
-
-    t.expect(next_non_space(" \t beta", 0) == 'b', "next_non_space skips leading whitespace");
-    t.expect(next_non_space("abc", 3) == '\0', "next_non_space returns nul at end");
-
-    t.expect(is_likely_template_left('A'), "is_likely_template_left accepts alpha");
-    t.expect(is_likely_template_left(']'), "is_likely_template_left accepts closing bracket");
-    t.expect(!is_likely_template_left('+'), "is_likely_template_left rejects operator");
-    t.expect(is_likely_template_right('7'), "is_likely_template_right accepts alnum");
-    t.expect(is_likely_template_right('+'), "is_likely_template_right accepts plus");
-    t.expect(!is_likely_template_right('!'), "is_likely_template_right rejects punctuation");
-    t.expect(is_word_char('_'), "is_word_char accepts underscore");
-    t.expect(!is_word_char('-'), "is_word_char rejects punctuation");
-
-    t.expect(is_char_literal_prefix("L'x'", 1), "is_char_literal_prefix detects wide char prefix");
-    t.expect(is_char_literal_prefix("u8'x'", 2), "is_char_literal_prefix detects u8 char prefix");
-    t.expect(!is_char_literal_prefix("xu8'x'", 3), "is_char_literal_prefix rejects embedded word prefix");
-    t.expect(should_enter_char_literal("L'x'", 1), "should_enter_char_literal accepts prefixed literal");
-    t.expect(!should_enter_char_literal("can't", 3), "should_enter_char_literal rejects apostrophe in word");
-    t.expect(!should_enter_char_literal("'", 0), "should_enter_char_literal rejects unterminated quote");
-    t.expect(should_enter_char_literal("{'x'}", 1), "should_enter_char_literal accepts standalone quote");
-
-    t.expect(next_identifier_token("  const value", 0) == "const", "next_identifier_token skips whitespace");
-    t.expect(next_identifier_token("  42", 0).empty(), "next_identifier_token rejects digit start");
-    t.expect(next_identifier_token(" _name + tail", 0) == "_name", "next_identifier_token accepts underscore");
-
-    t.expect(has_matching_angle_close("std::vector<int>", 11), "has_matching_angle_close matches simple template");
-    t.expect(has_matching_angle_close("Tag<'x'>, tail", 3), "has_matching_angle_close handles char literals");
-    t.expect(has_matching_angle_close("Wrap<const T> const", 4), "has_matching_angle_close accepts const follower");
-    t.expect(has_matching_angle_close("Wrap<int> volatile", 4), "has_matching_angle_close accepts volatile follower");
-    t.expect(has_matching_angle_close("Thing<int> Named {", 5), "has_matching_angle_close accepts identifier followed by brace");
-    t.expect(!has_matching_angle_close("a < b", 2), "has_matching_angle_close rejects comparison");
-    t.expect(!has_matching_angle_close("Thing<int> value", 5), "has_matching_angle_close rejects non-braced identifier follower");
-
-    {
-        const auto split = split_top_level_items_result("alpha, std::pair<int, long>, func('x', \"y,z\"), tail");
-        t.expect(split.parts.size() == 4, "split_top_level_items_result preserves top-level item count");
-        if (t.expect_size_at_least(split.parts.size(), 3, "split_top_level_items_result exposes nested items")) {
-            t.expect(split.parts[1] == "std::pair<int, long>", "split_top_level_items_result keeps template commas");
-            t.expect(split.parts[2] == "func('x', \"y,z\")", "split_top_level_items_result keeps nested commas");
-        }
-        t.expect(!split.had_empty_item, "split_top_level_items_result has no empty item");
-    }
-    {
-        const auto split = split_top_level_items_result("left,,right,");
-        t.expect(split.parts.size() == 2, "split_top_level_items_result skips empty tokens");
-        t.expect(split.had_empty_item, "split_top_level_items_result detects empty items");
-    }
-    {
-        const auto split = split_top_level_items("value < other, tail");
-        t.expect(split.size() == 2, "split_top_level_items handles non-template angle text");
-        t.expect(split[0] == "value < other", "split_top_level_items keeps comparison in item");
-    }
 
     {
         const auto parsed = parse_parenthesized_row(" ( left, std::pair<int, int> ) ");
@@ -198,18 +132,28 @@ int main() {
     }
 
     {
-        const auto rows = build_binding_rows(make_set("Ts", {"(int, double)", "(char)"}), true);
+        const auto rows = build_binding_rows(make_set("Ts", {"(int, double)", "(char)"}), make_param(TemplateParamKind::Type, "Ts", true));
         t.expect(rows.size() == 2, "build_binding_rows creates pack rows");
         if (t.expect_size_at_least(rows.size(), 1, "build_binding_rows exposes first pack row")) {
             t.expect(rows[0].size() == 2 && rows[0][1] == "double", "build_binding_rows parses pack row values");
         }
     }
     {
-        const auto rows = build_binding_rows(make_set("T", {" int ", " long "}), false);
+        const auto rows = build_binding_rows(make_set("T", {" int ", " long "}), make_param(TemplateParamKind::Type, "T"));
         t.expect(rows.size() == 2, "build_binding_rows creates scalar rows");
         if (t.expect_size_at_least(rows.size(), 1, "build_binding_rows exposes first scalar row")) {
             t.expect(rows[0].size() == 1 && rows[0][0] == "int", "build_binding_rows trims scalar values");
         }
+    }
+    {
+        auto set     = make_set("Text", {"abc", "Fixed(1)"});
+        set.literals = {R"("abc")", ""};
+        auto param   = make_param(TemplateParamKind::Value, "Text");
+        t.expect(build_binding_rows(set, param) == std::vector<std::vector<std::string>>{{"abc"}, {"Fixed(1)"}},
+                 "build_binding_rows uses the text in the quotes for other parameters");
+        param.takes_string_literal = true;
+        t.expect(build_binding_rows(set, param) == std::vector<std::vector<std::string>>{{R"("abc")"}, {"Fixed(1)"}},
+                 "build_binding_rows keeps the literal for a string parameter");
     }
     {
         const auto rows = build_binding_rows_attr_order(make_set("Attr", {"(int, double)", " value "}));

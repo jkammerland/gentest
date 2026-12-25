@@ -222,6 +222,10 @@ set_property(TEST gentest_codegen_member_operator_template_keyword_builds APPEND
 _gentest_add_codegen_regression(gentest_cgr_discovery_render_regressions discovery_render_regressions
     TESTS
     SOURCES cases.cpp cases.hpp)
+# A generated value must not trip the conversion warnings of the target.
+target_compile_options(gentest_cgr_discovery_render_regressions PRIVATE
+    $<$<CXX_COMPILER_ID:Clang,AppleClang>:-Werror=implicit-float-conversion>
+    $<$<CXX_COMPILER_ID:GNU>:-Werror=float-conversion>)
 gentest_add_check_inventory(
     NAME gentest_codegen_discovery_render_regressions_builds
     PROG gentest_cgr_discovery_render_regressions

@@ -6,12 +6,16 @@ foreach(_gentest_cdr_scenario IN ITEMS
         active_header_imports
         shell_operator_arguments
         attribute_text_scan
+        attribute_macros
+        listed_system_header
         global_fixture_type
         numeric_axes
         string_literal_parameters
         template_fixture_bindings
+        unnameable_fixture_types
         display_name_uniqueness
         member_template_arguments
+        argument_splitting
         discarded_results
         death_parameter_transfer
         additive_include_boundary

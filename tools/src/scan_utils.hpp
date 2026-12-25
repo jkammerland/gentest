@@ -55,23 +55,52 @@ inline std::string ltrim_ascii_copy(std::string_view text) { return std::string{
 
 inline std::string rtrim_ascii_copy(std::string_view text) { return std::string{rtrim_ascii_view(text)}; }
 
+// The byte order mark some editors put at the start of a UTF-8 file.
+inline constexpr std::string_view kUtf8Bom = "\xEF\xBB\xBF";
+
+inline std::string_view skip_utf8_bom(std::string_view text) {
+    if (text.starts_with(kUtf8Bom)) {
+        text.remove_prefix(kUtf8Bom.size());
+    }
+    return text;
+}
+
+// Returns the text that ends the raw string literal whose R is at line[index],
+// or nothing when no raw string starts there.
+inline std::optional<std::string> raw_string_terminator(std::string_view line, std::size_t index) {
+    if (!line.substr(index).starts_with("R\"")) {
+        return std::nullopt;
+    }
+    // R can also end an ordinary name, as in the macro call FOR"(".
+    std::size_t word_begin = index;
+    while (word_begin > 0 && (std::isalnum(static_cast<unsigned char>(line[word_begin - 1])) != 0 || line[word_begin - 1] == '_')) {
+        --word_begin;
+    }
+    const std::string_view prefix = line.substr(word_begin, index - word_begin);
+    if (!prefix.empty() && prefix != "u8" && prefix != "u" && prefix != "U" && prefix != "L") {
+        return std::nullopt;
+    }
+    const std::size_t open = line.find('(', index + 2);
+    if (open == std::string_view::npos || open - (index + 2) > 16) {
+        return std::nullopt;
+    }
+    const std::string_view delimiter = line.substr(index + 2, open - (index + 2));
+    if (delimiter.find_first_of(" \\)\"\t") != std::string_view::npos) {
+        return std::nullopt;
+    }
+    return ")" + std::string(delimiter) + '"';
+}
+
 // Returns the length of the string, character or raw-string literal that
 // starts at line[index], or 0 when no literal starts there. A literal that is
 // not closed on this line extends to the end of the line.
 inline std::size_t scan_literal_length(std::string_view line, std::size_t index) {
     const auto is_word = [](char ch) { return std::isalnum(static_cast<unsigned char>(ch)) != 0 || ch == '_'; };
     const char ch      = line[index];
-    if (ch == 'R' && index + 1 < line.size() && line[index + 1] == '"') {
+    if (const auto terminator = raw_string_terminator(line, index)) {
         // R"delim( ... )delim"; an encoding prefix before R was already copied.
-        const std::size_t open = line.find('(', index + 2);
-        if (open == std::string_view::npos || open - (index + 2) > 16) {
-            return 0;
-        }
-        std::string terminator{")"};
-        terminator.append(line.substr(index + 2, open - (index + 2)));
-        terminator.push_back('"');
-        const std::size_t close = line.find(terminator, open + 1);
-        return close == std::string_view::npos ? line.size() - index : close + terminator.size() - index;
+        const std::size_t close = line.find(*terminator, index + terminator->size() + 1);
+        return close == std::string_view::npos ? line.size() - index : close + terminator->size() - index;
     }
     if (ch != '"' && ch != '\'') {
         return 0;
@@ -100,7 +129,16 @@ inline std::size_t scan_literal_length(std::string_view line, std::size_t index)
     return line.size() - index;
 }
 
-inline std::string strip_comments_for_line_scan(std::string_view line, bool &in_block_comment) {
+// What a line leaves open for the next one.
+struct LineScanState {
+    bool in_block_comment = false;
+    // The end of an open raw string literal; empty outside one.
+    std::string raw_string_terminator;
+};
+
+// Removes comments, and the text a raw string literal continues from earlier
+// lines: it can look like code or a directive.
+inline std::string strip_comments_for_line_scan(std::string_view line, LineScanState &state) {
     std::string out;
     out.reserve(line.size());
 
@@ -111,25 +149,42 @@ inline std::string strip_comments_for_line_scan(std::string_view line, bool &in_
     };
 
     for (std::size_t i = 0; i < line.size();) {
-        if (in_block_comment) {
+        if (!state.raw_string_terminator.empty()) {
+            const auto end = line.find(state.raw_string_terminator, i);
+            if (end == std::string_view::npos) {
+                return out;
+            }
+            i = end + state.raw_string_terminator.size();
+            state.raw_string_terminator.clear();
+            continue;
+        }
+        if (state.in_block_comment) {
             const auto end = line.find("*/", i);
             if (end == std::string_view::npos) {
                 return out;
             }
-            in_block_comment = false;
+            state.in_block_comment = false;
             append_gap();
             i = end + 2;
             continue;
         }
         // Comment markers inside literals are text: "src/*.cpp", "http://x".
         if (const std::size_t literal = scan_literal_length(line, i); literal != 0) {
-            out.append(line.substr(i, literal));
+            const std::string_view text = line.substr(i, literal);
+            if (auto terminator = raw_string_terminator(line, i)) {
+                // The opening R"delim( is one character longer than the end.
+                const bool closed = text.size() > 2 * terminator->size() && text.ends_with(*terminator);
+                if (!closed) {
+                    state.raw_string_terminator = std::move(*terminator);
+                }
+            }
+            out.append(text);
             i += literal;
             continue;
         }
         if (i + 1 < line.size() && line[i] == '/' && line[i + 1] == '*') {
             append_gap();
-            in_block_comment = true;
+            state.in_block_comment = true;
             i += 2;
             continue;
         }
@@ -425,7 +480,7 @@ struct ScanConditionalFrame {
 };
 
 struct ScanStreamState {
-    bool                                                                                   in_block_comment             = false;
+    LineScanState                                                                          open_text;
     bool                                                                                   in_preprocessor_continuation = false;
     bool                                                                                   current_branch_active        = true;
     std::string                                                                            pending_preprocessor;
@@ -1348,8 +1403,10 @@ inline void handle_preprocessor_logical_line(std::string_view raw_line, ScanStre
 
 inline ProcessedScanLine process_scan_physical_line(std::string_view raw_line, ScanStreamState &state) {
     ProcessedScanLine processed;
-    ++state.current_line;
-    const std::string      stripped        = strip_comments_for_line_scan(raw_line, state.in_block_comment);
+    if (++state.current_line == 1) {
+        raw_line = skip_utf8_bom(raw_line);
+    }
+    const std::string      stripped        = strip_comments_for_line_scan(raw_line, state.open_text);
     const std::string_view trimmed         = trim_ascii_view(stripped);
     const bool             is_preprocessor = state.in_preprocessor_continuation || (!trimmed.empty() && trimmed.front() == '#');
 
@@ -1389,9 +1446,15 @@ inline std::vector<std::string> split_scan_statements(std::string_view line) {
     std::vector<std::string> statements;
     std::string              current;
     current.reserve(line.size());
-    for (char ch : line) {
-        current.push_back(ch);
-        if (ch == ';') {
+    for (std::size_t i = 0; i < line.size(); ++i) {
+        // A semicolon inside a literal ends no statement.
+        if (const std::size_t literal = scan_literal_length(line, i); literal != 0) {
+            current.append(line.substr(i, literal));
+            i += literal - 1;
+            continue;
+        }
+        current.push_back(line[i]);
+        if (line[i] == ';') {
             const std::string trimmed = trim_ascii_copy(current);
             if (!trimmed.empty()) {
                 statements.push_back(trimmed);
@@ -1490,7 +1553,8 @@ inline std::optional<std::string> parse_named_module_name_from_scan_line(std::st
         return std::nullopt;
     }
 
-    return canonicalize_scan_module_name(cursor.substr(0, semi), false);
+    // Attributes may follow the name.
+    return canonicalize_scan_module_name(cursor.substr(0, cursor.find_first_of("[;")), false);
 }
 
 inline bool is_any_import_scan_line(std::string_view line) {
@@ -1535,10 +1599,14 @@ inline std::optional<std::string> parse_imported_module_name_from_scan_line(std:
         return std::nullopt;
     }
 
-    return canonicalize_scan_module_name(cursor.substr(0, semi), true);
+    return canonicalize_scan_module_name(cursor.substr(0, cursor.find_first_of("[;")), true);
 }
 
 inline std::string normalize_scan_module_preamble_source(std::string_view text) {
+    if (text.starts_with(kUtf8Bom)) {
+        return std::string(kUtf8Bom) + normalize_scan_module_preamble_source(skip_utf8_bom(text));
+    }
+
     enum class PendingKind {
         None,
         NamedModule,
@@ -1667,7 +1735,13 @@ inline std::string normalize_scan_module_preamble_source(std::string_view text) 
             out.append("module ");
         }
         out.append(*module_name);
-        out.append(";\n");
+        if (const auto attributes = normalized.find('['); attributes != std::string::npos) {
+            out.push_back(' ');
+            out.append(normalized, attributes);
+            out.push_back('\n');
+        } else {
+            out.append(";\n");
+        }
         pending_statement.clear();
         pending_kind      = PendingKind::None;
         seen_named_module = true;
@@ -1781,7 +1855,7 @@ struct ScanIncludeDirective {
 };
 
 inline std::optional<ScanIncludeDirective> parse_include_directive_from_scan_line(std::string_view line) {
-    std::string trimmed = trim_ascii_copy(line);
+    std::string trimmed = trim_ascii_copy(skip_utf8_bom(line));
     if (trimmed.empty() || trimmed.front() != '#') {
         return std::nullopt;
     }
