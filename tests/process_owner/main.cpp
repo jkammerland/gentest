@@ -132,6 +132,26 @@ while True:
     require(deadline.exit == ProcessExit::timedOut && deadline.standardOutput.bytes == "first" && deadline.standardOutput.truncated,
             "writer starved deadline");
 
+    // Draining at the poll interval alone moves at most one pipe buffer per tick,
+    // which takes longer than this timeout on any machine.
+#ifdef _WIN32
+    const auto mebibytes = "32";
+#else
+    const auto mebibytes = "256";
+#endif
+    Process     verbose({.command        = {PROCESS_PYTHON, "-c", R"(
+import sys
+chunk = b'x' * (1 << 20)
+for _ in range(int(sys.argv[1])):
+    sys.stdout.buffer.write(chunk)
+)",
+                                            mebibytes},
+                         .timeout        = 6s,
+                         .standardOutput = ProcessStream::capture});
+    const auto &drained = verbose.wait();
+    require(drained.success() && drained.standardOutput.bytes == std::string(65536, 'x') && drained.standardOutput.truncated,
+            "capture delayed a verbose child past its timeout");
+
     // The root exits while a descendant retains both writers. The owner
     // must retire the group before finishing the capture.
     Process     tree({.command        = {PROCESS_PYTHON, "-c", R"py(

@@ -6,6 +6,7 @@
 #include <csignal>
 #include <fcntl.h>
 #include <optional>
+#include <poll.h>
 #include <spawn.h>
 #if defined(__linux__)
 #include <sys/syscall.h>
@@ -141,17 +142,37 @@ class OutputPipe {
                 capture_.output->error = std::error_code(errno, std::generic_category());
             if (count < 0 && errno == EINTR)
                 continue;
+            // Nothing can write again. An open reader would stay ready forever.
+            if (count == 0)
+                ::close(std::exchange(reader_, -1));
             return;
         }
         if (final)
             capture_.output->truncated = true;
     }
 
+    // Negative when there is nothing left to wait for.
+    int pending() const { return reader_ >= 0 && !capture_.output->error ? reader_ : -1; }
+
   private:
     Capture capture_;
     int     reader_{-1};
     int     writer_{-1};
 };
+
+// Sleep, but wake up for captured output. A child that fills its pipe between
+// two polls would otherwise spend most of its time blocked.
+void awaitOutput(Clock::duration delay, const OutputPipe &out, const OutputPipe &err) {
+    std::array<pollfd, 2> streams{
+        {{.fd = out.pending(), .events = POLLIN, .revents = 0}, {.fd = err.pending(), .events = POLLIN, .revents = 0}}};
+    // poll() takes whole milliseconds. Sleep through a fraction, so that the wait
+    // neither spins nor passes the deadline.
+    const auto wait = std::chrono::duration_cast<std::chrono::milliseconds>(delay);
+    if (wait.count() == 0 || (streams[0].fd < 0 && streams[1].fd < 0))
+        std::this_thread::sleep_for(delay);
+    else
+        (void)::poll(streams.data(), streams.size(), static_cast<int>(wait.count()));
+}
 
 struct SpawnAttributes {
     posix_spawnattr_t value{};
@@ -397,7 +418,7 @@ auto runChild(const std::vector<std::string> &command, const std::filesystem::pa
     siginfo_t  info{};
     const auto poll = [&](Clock::duration delay) {
         if (delay > Clock::duration::zero())
-            std::this_thread::sleep_for(delay);
+            awaitOutput(delay, out, err);
         out.drain(false);
         err.drain(false);
 
