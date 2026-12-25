@@ -41,6 +41,12 @@ bool qualified_name_is(const NamedDecl &decl, std::string_view expected) {
     return name == expected;
 }
 
+// Operators, constructors and conversions have no identifier, and getName() asserts on them.
+bool has_identifier(const NamedDecl &decl, llvm::StringRef name) {
+    const IdentifierInfo *identifier = decl.getIdentifier();
+    return identifier && identifier->getName() == name;
+}
+
 bool decl_context_is_in_namespace(const DeclContext *context, std::string_view namespace_name) {
     const llvm::StringRef expected(namespace_name.data(), namespace_name.size());
     for (const DeclContext *current = context; current != nullptr; current = current->getParent()) {
@@ -119,7 +125,7 @@ bool is_std_async_call(const CallExpr &call, ASTContext &context) {
     if (!callee) {
         return false;
     }
-    if (callee->getName() != "async" || !decl_context_is_in_namespace(callee->getDeclContext(), "std")) {
+    if (!has_identifier(*callee, "async") || !decl_context_is_in_namespace(callee->getDeclContext(), "std")) {
         return false;
     }
     if (call.getNumArgs() == 0 || !is_std_launch_enum(call.getArg(0)->IgnoreParenImpCasts()->getType())) {
@@ -137,8 +143,7 @@ bool is_std_thread_container_emplace(const CallExpr &call) {
     if (!method) {
         return false;
     }
-    const auto method_name = method->getName();
-    if (method_name != "emplace_back" && method_name != "push_back") {
+    if (!has_identifier(*method, "emplace_back") && !has_identifier(*method, "push_back")) {
         return false;
     }
     return type_text_mentions_std_thread(member_call->getObjectType());
@@ -269,6 +274,9 @@ std::optional<GentestRuntimeCallAccess> gentest_runtime_call_access(const CallEx
         "gentest::record_data",
         "gentest::record_json",
         "gentest::record_cbor",
+        "gentest::recordTimingSamples",
+        "gentest::setBenchmarkDuration",
+        "gentest::diagnostic_context",
         "gentest::fail",
         "gentest::skip",
         "gentest::skip_if",
@@ -283,6 +291,7 @@ std::optional<GentestRuntimeCallAccess> gentest_runtime_call_access(const CallEx
         "gentest::expect_le",
         "gentest::expect_gt",
         "gentest::expect_ge",
+        "gentest::expect_that",
         "gentest::require",
         "gentest::require_false",
         "gentest::require_eq",
@@ -291,6 +300,7 @@ std::optional<GentestRuntimeCallAccess> gentest_runtime_call_access(const CallEx
         "gentest::require_le",
         "gentest::require_gt",
         "gentest::require_ge",
+        "gentest::require_that",
         "gentest::assert_true",
         "gentest::assert_false",
         "gentest::assert_eq",
@@ -302,6 +312,7 @@ std::optional<GentestRuntimeCallAccess> gentest_runtime_call_access(const CallEx
         "gentest::asserts::EXPECT_LE",
         "gentest::asserts::EXPECT_GT",
         "gentest::asserts::EXPECT_GE",
+        "gentest::asserts::EXPECT_THAT",
         "gentest::asserts::ASSERT_TRUE",
         "gentest::asserts::ASSERT_FALSE",
         "gentest::asserts::ASSERT_EQ",
@@ -310,6 +321,7 @@ std::optional<GentestRuntimeCallAccess> gentest_runtime_call_access(const CallEx
         "gentest::asserts::ASSERT_LE",
         "gentest::asserts::ASSERT_GT",
         "gentest::asserts::ASSERT_GE",
+        "gentest::asserts::ASSERT_THAT",
         "gentest::asserts::EXPECT_THROW",
         "gentest::asserts::EXPECT_NO_THROW",
         "gentest::asserts::ASSERT_THROW",

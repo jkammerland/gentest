@@ -1,9 +1,13 @@
+#include "gentest/benchmark.h"
+#include "gentest/diagnostics.h"
 #include "gentest/runner.h"
 #include "header_cases.hpp"
 
+#include <chrono>
 #include <coroutine>
 #include <future>
 #include <thread>
+#include <vector>
 
 using namespace gentest::asserts;
 
@@ -123,6 +127,26 @@ auto worker_in_managed_coroutine() -> gentest::awaitable<> {
         auto lease = gentest::set_current_context(context);
         gentest::record_property("worker", 1);
         gentest::record_data("bytes", {}, "application/octet-stream");
+    });
+    worker.join();
+}
+
+void matcher_assertions_in_threads() {
+    using gentest::match::Eq;
+    std::thread worker([] {
+        gentest::expect_that(1, Eq(1));
+        gentest::require_that(1, Eq(1));
+        EXPECT_THAT(1, Eq(1));
+        ASSERT_THAT(1, Eq(1));
+    });
+    worker.join();
+}
+
+void owner_calls_in_threads() {
+    std::thread worker([] {
+        auto note = gentest::diagnostic_context("worker");
+        gentest::setBenchmarkDuration(std::chrono::seconds{1});
+        gentest::recordTimingSamples("latency", std::vector{std::chrono::microseconds{1}});
     });
     worker.join();
 }
