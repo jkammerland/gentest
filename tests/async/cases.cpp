@@ -391,6 +391,21 @@ void fail_fast_cancel_adopted_local_fixture_sync_failure() {
 
 namespace async {
 
+gentest::awaitable<void> fail_fast_cancel_order_pending(CancelOrderFixture &fixture) {
+    const UsesFixtureUntilDestroyed local{fixture};
+    co_await cancel_never.wait("fail-fast cancels this case");
+}
+
+} // namespace async
+
+namespace async {
+
+void fail_fast_cancel_order_sync_failure() { EXPECT_TRUE(false, "fail-fast sync failure should cancel the pending case"); }
+
+} // namespace async
+
+namespace async {
+
 gentest::awaitable<void> fail_fast_cancel_slow_adopted_pending_needs_resume() {
     fail_fast_cancel_slow_adopted_resume.reset_all();
     fail_fast_cancel_slow_adopted_worker_started.store(false, std::memory_order_release);
@@ -994,6 +1009,15 @@ gentest::awaitable<void> local_async_unresumable_reports_teardown(LocalAsyncFail
 
     local_unresumable_teardown_never.reset_all();
     co_await local_unresumable_teardown_never.wait("local async fixture teardown should report after unresumable body");
+}
+
+} // namespace async
+
+namespace async {
+
+gentest::awaitable<void> fixture_unresumable_order(CancelOrderFixture &fixture) {
+    const UsesFixtureUntilDestroyed local{fixture};
+    co_await cancel_never.wait("nothing sets this event");
 }
 
 } // namespace async

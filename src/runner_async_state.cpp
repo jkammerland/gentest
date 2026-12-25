@@ -70,11 +70,7 @@ auto finish_async_run(AsyncCaseRun &run) -> InvokeResult {
     // Coroutine parameters and canceled local fixtures can survive final_suspend.
     // Retire the frame under its owner before closing the notification subject.
     gentest::runner::detail::request_active_test_context_stop(run.ctxinfo);
-    gentest::detail::wait_for_adopted_contexts(run.ctxinfo);
-    {
-        gentest::runner::detail::CurrentTestContextScope current_scope(run.ctxinfo);
-        run.task.reset();
-    }
+    gentest::runner::detail::retire_async_task(run.ctxinfo, run.task);
     gentest::runner::detail::finish_active_test_context(run.ctxinfo);
     gentest::detail::flush_current_buffer_for(run.ctxinfo.get());
     run.end = std::chrono::steady_clock::now();

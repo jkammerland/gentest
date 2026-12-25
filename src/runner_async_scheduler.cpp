@@ -177,7 +177,6 @@ auto BatchAsyncScheduler::finish_unresumable(const StopCallback &should_stop, co
             } else {
                 gentest::detail::record_failure(run.message);
             }
-            gentest::detail::run_context_cancel_hooks(run.ctxinfo);
         }
         complete(i);
         if (after_progress && after_progress()) {

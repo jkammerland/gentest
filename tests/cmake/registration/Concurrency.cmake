@@ -218,6 +218,26 @@ gentest_add_cmake_script_test(
         "FORBID_SUBSTRINGS=fail-fast canceled adopted async local fixture without teardown|fail-fast canceled adopted async local fixture destroyed without teardown|fail-fast canceled adopted async frame was not destroyed after adopted release|fail-fast cancellation resumed adopted local fixture case")
 
 gentest_add_cmake_script_test(
+    NAME async_fail_fast_cancel_releases_body_before_teardown
+    PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
+    SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckNoSubstring.cmake"
+    ARGS --filter=async/fail_fast_cancel_order/* --kind=test --fail-fast --no-color
+    DEFINES
+        "EXPECT_RC=1"
+        "REQUIRED_SUBSTRINGS=[ FAIL ] async/fail_fast_cancel_order/01_sync_failure|canceled body local released first"
+        "FORBID_SUBSTRING=canceled body local outlived its fixture")
+
+gentest_add_cmake_script_test(
+    NAME async_unresumable_releases_body_before_teardown
+    PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
+    SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckNoSubstring.cmake"
+    ARGS --filter=async/fixture/unresumable_order/* --kind=test --no-color
+    DEFINES
+        "EXPECT_RC=1"
+        "REQUIRED_SUBSTRINGS=[ FAIL ] async/fixture/unresumable_order/00_never|cannot resume async test|canceled body local released first"
+        "FORBID_SUBSTRING=canceled body local outlived its fixture")
+
+gentest_add_cmake_script_test(
     NAME async_fail_fast_cancel_slow_adopted_waits_for_release
     PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
     SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckNoSubstring.cmake"
@@ -496,7 +516,7 @@ gentest_add_check_counts(
     NAME async_inventory
     PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
     LIST
-    CASES 106
+    CASES 109
     ARGS --kind=test)
 
 gentest_add_cmake_script_test(

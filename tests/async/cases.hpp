@@ -73,6 +73,7 @@ inline std::atomic<bool>            fail_fast_cancel_slow_adopted_worker_done{tr
 inline std::atomic<bool>            fail_fast_cancel_slow_adopted_frame_destroyed{true};
 inline std::atomic<bool>            fail_fast_cancel_adopted_skip_worker_started{false};
 inline std::atomic<bool>            fail_fast_cancel_adopted_skip_worker_done{true};
+inline gentest::async::manual_event cancel_never;
 inline bool                         fail_fast_yield_poll_flag = false;
 
 inline gentest::async::manual_event                          group_fence_release;
@@ -597,6 +598,21 @@ struct LocalAsyncFailingUnresumableTeardownFixture : gentest::AsyncFixtureTearDo
     }
 };
 
+struct CancelOrderFixture : gentest::FixtureTearDown {
+    bool torn_down = false;
+
+    void tearDown() override { torn_down = true; }
+};
+
+// A body local, such as a subscription, that still uses its fixture when destroyed.
+struct UsesFixtureUntilDestroyed {
+    CancelOrderFixture &fixture;
+
+    ~UsesFixtureUntilDestroyed() {
+        (void)std::fputs(fixture.torn_down ? "canceled body local outlived its fixture\n" : "canceled body local released first\n", stderr);
+    }
+};
+
 [[using gentest: test("batch/server")]]
 gentest::awaitable<void> server();
 
@@ -662,6 +678,12 @@ gentest::awaitable<void> fail_fast_cancel_adopted_local_fixture_pending(FailFast
 
 [[using gentest: test("fail_fast_cancel_adopted_local_fixture/01_sync_failure")]]
 void fail_fast_cancel_adopted_local_fixture_sync_failure();
+
+[[using gentest: test("fail_fast_cancel_order/00_pending")]]
+gentest::awaitable<void> fail_fast_cancel_order_pending(CancelOrderFixture &fixture);
+
+[[using gentest: test("fail_fast_cancel_order/01_sync_failure")]]
+void fail_fast_cancel_order_sync_failure();
 
 [[using gentest: test("fail_fast_cancel_slow_adopted/00_pending_needs_resume")]]
 gentest::awaitable<void> fail_fast_cancel_slow_adopted_pending_needs_resume();
@@ -811,6 +833,9 @@ gentest::awaitable<void> local_async_teardown_preserves_primary_failure(LocalAsy
 [[using gentest: test("fixture/local_unresumable_teardown/00_async_never")]]
 gentest::awaitable<void> local_async_unresumable_reports_teardown(LocalAsyncFailingUnresumableTeardownFixture &,
                                                                   const DefaultProbe &arg = DefaultProbe{17});
+
+[[using gentest: test("fixture/unresumable_order/00_never")]]
+gentest::awaitable<void> fixture_unresumable_order(CancelOrderFixture &fixture);
 
 [[using gentest: test("fixture/shared_suite/00_async_wait")]]
 gentest::awaitable<void> shared_suite_async_wait(SharedSuiteAsyncFixture &fixture);
