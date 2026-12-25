@@ -1711,7 +1711,7 @@ ParseResult scan_declarations(clang::tooling::ClangTool &tool, const ScanSetting
                               gentest::codegen::DiscoveryCache *cache = nullptr) {
     const auto          &options = settings.options;
     ParseResult          result;
-    AttributeTokens      tokens{settings.listed_inputs};
+    AttributeTokens      tokens{settings.listed_inputs, options.module_importer_registration};
     TestCaseCollector    tests{result.cases,
                                tokens,
                                options.strict_fixture,

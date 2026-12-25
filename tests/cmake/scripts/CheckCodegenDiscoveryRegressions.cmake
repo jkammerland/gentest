@@ -393,6 +393,175 @@ namespace SUITE outer {
 }
 ]=])
   _gentest_cdr_expect_failure("removed namespace attribute in a macro" "namespace attribute 'suite' was removed")
+elseif(SCENARIO STREQUAL "macro_arguments")
+  # A list that a macro writes names the macros in its values, as a list in a
+  # file does: the target compiler expands them, and names stay portable.
+  _gentest_cdr_scan(named CODEGEN_ARGS --quiet-clang FLAGS -DFROM_COMMAND_LINE=1 CONTENT [=[
+#pragma once
+#include <climits>
+#include <cstdint>
+#define LIMIT 7
+#define NESTED LIMIT
+#define NEGATIVE (-1)
+#define TWICE(value) (2 * (value))
+#define DOUBLED TWICE
+#define APPLY(function, value) function(value)
+#define POINT Point{1, 2}
+#define WIDE long
+#define TEXT "text"
+#define IF_ENABLED(...) __VA_ARGS__
+#define OBJECT_TEST(name) [[using gentest: test, parameters(n, LIMIT, NESTED, NEGATIVE, LIMIT + 1, -LIMIT, INT_MIN, __cplusplus, FROM_COMMAND_LINE)]] inline void name(long n)
+#define CALL_TEST(name) [[using gentest: test, parameters(n, TWICE(3), TWICE( LIMIT ), TWICE(TWICE(2)), DOUBLED(4), APPLY(TWICE, 5), UINT64_C(6))]] inline void name(long n)
+#define PLACE_TEST(name) [[using gentest: test, parameters(n, __LINE__, __COUNTER__)]] inline void name(long n)
+#define OUTER_TEST(name) INNER_TEST(name)
+#define INNER_TEST(name) [[using gentest: test, parameters(n, LIMIT)]] inline void name(long n)
+#define WRAPPED_TEST(name) IF_ENABLED([[using gentest: test, parameters(n, LIMIT, __LINE__)]] inline void name(long n))
+#define ROW_TEST(name) [[using gentest: test, parameters_pack((n, label), (LIMIT, TEXT), (TWICE(1), "x" TEXT))]] inline void name(long n, Label label)
+#define LABEL_TEST(name) [[using gentest: test, parameters(label, TEXT, POINT)]] inline void name(Label label)
+#define WORD_TEST(name) [[using gentest: test, parameters(word, LIMIT, bare)]] inline void name(const char *word)
+#define TYPE_TEST(name) template <class T, int N> [[using gentest: test, template(T, WIDE), template(N, INT_MIN)]] inline void name()
+#define PACK_TEST(name) template <class... Ts> [[using gentest: test, template(Ts, (int, WIDE))]] inline void name()
+namespace demo {
+struct Point { int x, y; };
+struct Label { Label(const char *) {} Label(Point) {} };
+OBJECT_TEST(object) {}
+CALL_TEST(call) {}
+PLACE_TEST(place) {}
+OUTER_TEST(outer) {}
+WRAPPED_TEST(wrapped) {}
+IF_ENABLED(INNER_TEST(caller) {})
+ROW_TEST(row) {}
+LABEL_TEST(label) {}
+WORD_TEST(word) {}
+TYPE_TEST(type) {}
+PACK_TEST(pack) {}
+struct Members { INNER_TEST(member) {} };
+} // namespace demo
+]=])
+  _gentest_cdr_expect_success("named macro arguments")
+  _gentest_cdr_expect_registered("object-like macros"
+    "\"demo/object(LIMIT)\"" "\"demo/object(NESTED)\"" "\"demo/object(NEGATIVE)\"" "\"demo/object(LIMIT + 1)\"" "\"demo/object(-LIMIT)\""
+    "\"demo/object(INT_MIN)\"" "\"demo/object(__cplusplus)\"" "\"demo/object(FROM_COMMAND_LINE)\"" "::demo::object(INT_MIN)")
+  _gentest_cdr_expect_registered("function-like macros"
+    "\"demo/call(TWICE(3))\"" "\"demo/call(TWICE( LIMIT ))\"" "\"demo/call(TWICE(TWICE(2)))\"" "\"demo/call(DOUBLED(4))\""
+    "\"demo/call(APPLY(TWICE, 5))\"" "\"demo/call(UINT64_C(6))\"")
+  _gentest_cdr_expect_registered("nested definitions"
+    "\"demo/place(__LINE__)\"" "\"demo/place(__COUNTER__)\"" "\"demo/outer(LIMIT)\"" "\"demo/wrapped(LIMIT)\"" "\"demo/wrapped(__LINE__)\""
+    "\"demo/caller(LIMIT)\"" "\"demo/Members/member(LIMIT)\"")
+  _gentest_cdr_expect_registered("typed parameters"
+    "\"demo/row(LIMIT, TEXT)\"" "\"demo/label(TEXT)\"" "\"demo/label(POINT)\"" "\"demo/word(\\\"LIMIT\\\")\"" "\"demo/word(\\\"bare\\\")\""
+    "\"demo/type<WIDE,INT_MIN>\"" "\"demo/pack<int,WIDE>\"")
+
+  # Codegen needs the expansion for text that it reads itself, and for text that
+  # means something else outside the macro body or after the header.
+  _gentest_cdr_scan(expanded CODEGEN_ARGS --quiet-clang CONTENT [=[
+#pragma once
+#define LIMIT 7
+#define VALUES 1, 2
+#define ROW (3, LIMIT)
+#define TEXT "text"
+#define SCALE(value) (3 * (value))
+#define VALUE_TEST(name, value) [[using gentest: test("value/" #name), parameters(n, value, -value, SCALE(value))]] inline void name(long n)
+#define LIST_TEST(name, ...) [[using gentest: test, parameters(n, __VA_ARGS__)]] inline void name(long n)
+#define PASTED_TEST(name, prefix) [[using gentest: test, parameters(n, prefix##IT)]] inline void name(long n)
+#define MULTIPLE_TEST(name) [[using gentest: test, parameters(n, VALUES)]] inline void name(long n)
+#define ROWS_TEST(name) [[using gentest: test, parameter_rows((n, text), (TEXT, LIMIT, TEXT)), parameters_pack((a, b), ROW)]] inline void name(long n, const char *text, long a, long b)
+#define PACK_TEST(name) template <class... Ts> [[using gentest: test, template(Ts, TYPES)]] inline void name()
+#define TYPES (int, long)
+#define RANGE_TEST(name) [[using gentest: test, range(n, 6, 1, LIMIT)]] inline void name(long n)
+#define LOCAL_TEST(name) [[using gentest: test, parameters(n, LOCAL, CHANGED, REPEATED)]] inline void name(long n)
+#define LOCAL 8
+#define CHANGED 9
+#define REPEATED 10
+namespace demo {
+VALUE_TEST(negated, -1) {}
+VALUE_TEST(named, LIMIT) {}
+LIST_TEST(list, LIMIT, SCALE(2), VALUES, LOCAL) {}
+LIST_TEST(place, __LINE__) {}
+PASTED_TEST(pasted, LIM) {}
+MULTIPLE_TEST(multiple) {}
+ROWS_TEST(rows) {}
+PACK_TEST(pack) {}
+RANGE_TEST(range) {}
+LOCAL_TEST(local) {}
+} // namespace demo
+#undef LOCAL
+#undef CHANGED
+#define CHANGED 90
+#define REPEATED 10
+#undef VALUE_TEST
+]=])
+  _gentest_cdr_expect_success("expanded macro arguments")
+  _gentest_cdr_expect_registered("macro parameters"
+    "\"demo/value/negated(-1)\"" "\"demo/value/negated(- -1)\"" "\"demo/value/negated((3 * (-1)))\""
+    "\"demo/value/named(LIMIT)\"" "\"demo/value/named(-LIMIT)\"" "\"demo/value/named((3 * (LIMIT)))\"" "\"demo/pasted(LIMIT)\"")
+  _gentest_cdr_expect_registered("several arguments"
+    "\"demo/list(1)\"" "\"demo/list(2)\"" "\"demo/list(8)\"" "\"demo/place(23)\"" "\"demo/multiple(1)\"" "\"demo/multiple(2)\""
+    "\"demo/rows[text](3, 7)\"" "\"demo/pack<int,long>\"" "\"demo/range(7)\"")
+  _gentest_cdr_expect_registered("later definitions" "\"demo/local(8)\"" "\"demo/local(9)\"" "\"demo/local(REPEATED)\"")
+
+  # The macros of a header can differ between the sources that include it.
+  set(_work "${_root}/contexts")
+  gentest_fixture_write_file("${_work}/cases.hpp" [=[
+#pragma once
+#define MODE_TEST(name, ...) [[using gentest: test, parameters(n, MODE, __VA_ARGS__)]] inline void name(long n)
+namespace demo {
+MODE_TEST(mode, MODE + 1) {}
+} // namespace demo
+]=])
+  gentest_fixture_write_file("${_work}/one.cpp" "#define MODE 1\n#include \"cases.hpp\"\n#undef MODE\n")
+  gentest_fixture_write_file("${_work}/two.cpp" "#define MODE 2\n#include \"cases.hpp\"\n")
+  set(_entries)
+  foreach(_source IN ITEMS one two)
+    gentest_fixture_make_compdb_entry(_entry
+      DIRECTORY "${_work}" FILE "${_work}/${_source}.cpp" ARGUMENTS "${_clangxx}" -std=c++20 -c "${_work}/${_source}.cpp")
+    list(APPEND _entries "${_entry}")
+  endforeach()
+  gentest_fixture_write_compdb("${_work}/compile_commands.json" ${_entries})
+  file(MAKE_DIRECTORY "${_work}/generated")
+  execute_process(
+    COMMAND "${PROG}" --quiet-clang --compdb "${_work}" --host-clang "${_clangxx}"
+      --tu-out-dir "${_work}/generated" --artifact-manifest "${_work}/generated/manifest.json"
+      --header-registration-output "${_work}/generated/one.cpp" --scan-slot-kind authored-tu
+      --header-registration-output "${_work}/generated/two.cpp" --scan-slot-kind authored-tu
+      "${_work}/one.cpp" "${_work}/two.cpp"
+    RESULT_VARIABLE _rc OUTPUT_VARIABLE _out ERROR_VARIABLE _err)
+  set(_log "${_out}\n${_err}")
+  _gentest_cdr_expect_success("macro with two definitions")
+  file(READ "${_work}/generated/one.cpp" _registration)
+  _gentest_cdr_expect_registered("macro with two definitions" "\"demo/mode(MODE)\"" "\"demo/mode(MODE + 1)\"")
+
+  # Generated code imports a named module, which does not export its macros.
+  gentest_find_clang_scan_deps(_scan_deps "${_clangxx}")
+  set(_work "${_root}/module")
+  set(_module "${_work}/cases.cppm")
+  gentest_fixture_write_file("${_module}" [=[
+export module macro.cases;
+#define LIMIT 7
+#define LIMIT_TEST(name, ...) [[using gentest: test, parameters(n, LIMIT, FROM_COMMAND_LINE, __VA_ARGS__)]] inline void name(long n)
+export namespace demo {
+LIMIT_TEST(imported, LIMIT + 1, FROM_COMMAND_LINE + 1) {}
+} // namespace demo
+]=])
+  gentest_fixture_make_compdb_entry(_entry
+    DIRECTORY "${_work}" FILE "${_module}" ARGUMENTS "${_clangxx}" -std=c++20 -DFROM_COMMAND_LINE=3 -c "${_module}")
+  gentest_fixture_write_compdb("${_work}/compile_commands.json" "${_entry}")
+  file(MAKE_DIRECTORY "${_work}/generated")
+  execute_process(
+    COMMAND "${PROG}" --quiet-clang --compdb "${_work}" --host-clang "${_clangxx}" --clang-scan-deps "${_scan_deps}"
+      --tu-out-dir "${_work}/generated" --artifact-manifest "${_work}/generated/manifest.json" --compile-context-id module
+      --module-registration-output "${_work}/generated/registration.cpp" "${_module}"
+    RESULT_VARIABLE _rc OUTPUT_VARIABLE _out ERROR_VARIABLE _err)
+  set(_log "${_out}\n${_err}")
+  _gentest_cdr_expect_success("macros in a module")
+  file(GLOB _generated "${_work}/generated/*.h" "${_work}/generated/*.cpp")
+  set(_registration "")
+  foreach(_file IN LISTS _generated)
+    file(READ "${_file}" _content)
+    string(APPEND _registration "${_content}")
+  endforeach()
+  _gentest_cdr_expect_registered("macros in a module"
+    "\"demo/imported(7)\"" "\"demo/imported(7 + 1)\"" "\"demo/imported(FROM_COMMAND_LINE)\"" "\"demo/imported(FROM_COMMAND_LINE + 1)\"")
 elseif(SCENARIO STREQUAL "listed_system_header")
   # A listed header keeps its cases when an include directory or the file that
   # includes it, such as a precompiled header, makes it a system header. Other

@@ -108,6 +108,39 @@ inside the case's namespace. The case name shows the expression that codegen
 passes, not its computed value: `parameters(limit, kLimit)` gives a name ending
 in `(kLimit)`.
 
+Macros appear by name too, and your compiler expands them. The attribute list
+can come from a macro itself:
+
+```cpp
+#pragma once
+
+#include "gentest/test.h"
+
+#include <climits>
+
+#define LIMIT_TEST(name, limit)                                  \
+    [[using gentest: test, parameters(value, 0, INT_MAX, limit)]] \
+    inline void name(int value)
+
+namespace limits {
+
+LIMIT_TEST(is_not_negative, SCHAR_MAX) {
+    gentest::expect(value >= 0);
+}
+
+} // namespace limits
+```
+
+```text
+limits/is_not_negative(0)
+limits/is_not_negative(INT_MAX)
+limits/is_not_negative(SCHAR_MAX)
+```
+
+In a list from a macro, codegen writes the expansion instead of the name when
+the macro stands for several values, takes a parameter of the surrounding macro,
+or is undefined or redefined later in the header.
+
 Commas inside brackets, literals and template arguments belong to the value.
 Without name lookup, codegen can't always tell `a < b, c > (d)` from a template,
 so put comparisons in parentheses: `parameters(ok, (a < b), (c > d))`.
@@ -118,8 +151,9 @@ String and character parameters are quoted for you:
   their wide and UTF variants), codegen turns every value that isn't a string
   literal into one. `parameters(s, hello, "world")` passes `"hello"` and
   `"world"`, and `parameters(s, kName)` passes the text `"kName"`, not the
-  constant's value. Codegen adds the `L`, `u8`, `u` or `U` prefix the
-  parameter type needs, to raw literals too.
+  constant's value. If a macro writes the list, a macro in it that stands for a
+  string literal passes that literal. Codegen adds the `L`, `u8`, `u` or `U`
+  prefix the parameter type needs, to raw literals too.
 - For a character parameter, a single character becomes a character literal.
   `parameters(c, a, 'z')` passes `'a'` and `'z'`.
 

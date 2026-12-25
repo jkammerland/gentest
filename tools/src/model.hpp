@@ -116,6 +116,9 @@ struct ParsedAttribute {
     std::vector<std::string> arguments;
     // Preserve spelling for attributes whose grammar distinguishes strings from integers.
     std::vector<std::string> argument_tokens;
+    // The spelling with macro names where argument_tokens has their expansion.
+    // Empty when both are the same or their arguments do not correspond.
+    std::vector<std::string> named_tokens;
 };
 
 struct BenchmarkOptionsInfo {

@@ -4,15 +4,18 @@
 
 #include <algorithm>
 #include <cctype>
-#include <clang/AST/ASTContext.h>
 #include <clang/Basic/LangOptions.h>
 #include <clang/Basic/TokenKinds.h>
 #include <clang/Lex/Lexer.h>
+#include <clang/Lex/MacroInfo.h>
 #include <clang/Lex/PPCallbacks.h>
 #include <clang/Lex/Preprocessor.h>
 #include <clang/Lex/Token.h>
 #include <cstddef>
+#include <llvm/ADT/SmallString.h>
+#include <map>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -427,23 +430,221 @@ bool is_written_in_file(SourceLocation location, const SourceManager &sm) {
     return without_wrappers(location, count_wrappers(location, sm), sm).isFileID();
 }
 
+// Finds the macro uses behind the expanded arguments of an attribute. Generated
+// code repeats an argument after the file that contains the case, so a use
+// counts only when its text means the same there.
+class MacroUses {
+  public:
+    struct Use {
+        SourceLocation begin;
+        SourceLocation end;
+        std::string    text;
+        // Whether the expansion depends on the place of the text, as of __LINE__.
+        bool depends_on_place = false;
+        // The macro parameters that inserted the use as part of an argument. They
+        // tell apart two copies of the same argument.
+        std::vector<SourceLocation> inserted_at;
+
+        bool operator==(const Use &) const = default;
+    };
+
+    MacroUses(const AttributeTokens &tokens, SourceLocation list)
+        : pp_(tokens.preprocessor()), sm_(pp_.getSourceManager()), imported_(tokens.imported()) {
+        add_context(list);
+    }
+
+    // The outermost use that produced the token at this location, if any.
+    const std::optional<Use> &find(SourceLocation location) {
+        if (const auto known = known_.find(location); known != known_.end()) {
+            return known->second;
+        }
+        auto use = look_up(location);
+        return known_.emplace(location, std::move(use)).first->second;
+    }
+
+  private:
+    // The file and the macro bodies that the list itself comes from.
+    void add_context(SourceLocation location) {
+        const FileID file = sm_.getFileID(location);
+        if (std::ranges::find(contexts_, file) != contexts_.end()) {
+            return;
+        }
+        contexts_.push_back(file);
+        if (location.isFileID()) {
+            return;
+        }
+        const SourceLocation caller = sm_.getImmediateExpansionRange(location).getBegin();
+        add_context(caller);
+        if (sm_.isMacroArgExpansion(location)) {
+            list_inserted_at_.push_back(caller);
+            add_context(sm_.getImmediateSpellingLoc(location));
+        }
+    }
+
+    [[nodiscard]] bool is_context(SourceLocation location) const {
+        return std::ranges::find(contexts_, sm_.getFileID(location)) != contexts_.end();
+    }
+
+    std::optional<Use> look_up(SourceLocation location) {
+        if (location.isFileID() || is_context(location)) {
+            return std::nullopt;
+        }
+
+        const SourceRange caller = sm_.getImmediateExpansionRange(location).getAsRange();
+        if (sm_.isMacroArgExpansion(location)) {
+            // An argument belongs to the use it was passed to. The macro that
+            // writes the list is not such a use, but its caller can name others.
+            if (!is_context(caller.getBegin())) {
+                if (auto use = find(caller.getBegin())) {
+                    return use;
+                }
+            }
+            auto use = find(sm_.getImmediateSpellingLoc(location));
+            if (use && std::ranges::find(list_inserted_at_, caller.getBegin()) == list_inserted_at_.end()) {
+                // The value that the caller of the macro passes is the one at the call.
+                if (use->depends_on_place) {
+                    return std::nullopt;
+                }
+                use->inserted_at.push_back(caller.getBegin());
+            }
+            return use;
+        }
+
+        auto use = find(caller.getBegin());
+        if (!use) {
+            return read(caller);
+        }
+        if (find(caller.getEnd()) == use) {
+            return use;
+        }
+        // The outer macro supplies only the name of a function-like macro.
+        auto call = read({use->begin, caller.getEnd()});
+        if (call) {
+            call->inserted_at = std::move(use->inserted_at);
+        }
+        return call;
+    }
+
+    // The use written at this range, unless its text has no meaning elsewhere.
+    std::optional<Use> read(SourceRange range) {
+        const SourceLocation begin = range.getBegin();
+        const SourceLocation end   = range.getEnd();
+        if (sm_.getFileID(begin) != sm_.getFileID(end)) {
+            return std::nullopt;
+        }
+
+        // The arguments of a use in a macro body can contain parameters of that
+        // macro. A name on its own cannot: a parameter is replaced, not expanded.
+        const SourceLocation place     = sm_.getExpansionLoc(begin);
+        const MacroInfo     *enclosing = nullptr;
+        if (begin != end && begin.isMacroID()) {
+            llvm::SmallString<32> buffer;
+            const SourceLocation  caller = sm_.getImmediateExpansionRange(begin).getBegin();
+            enclosing = definition(Lexer::getSpelling(sm_.getSpellingLoc(caller), buffer, sm_, pp_.getLangOpts()), place);
+            if (enclosing == nullptr) {
+                return std::nullopt;
+            }
+        }
+
+        const auto source = CharSourceRange::getTokenRange(sm_.getSpellingLoc(begin), sm_.getSpellingLoc(end));
+        Use        use{.begin = begin, .end = end, .text = {}, .depends_on_place = false, .inserted_at = {}};
+        use.text = normalized_spelling(Lexer::getSourceText(source, sm_, pp_.getLangOpts()).str(), pp_.getLangOpts());
+
+        Lexer lexer(SourceLocation{}, pp_.getLangOpts(), use.text.data(), use.text.data(), use.text.data() + use.text.size());
+        Token token;
+        for (lexer.LexFromRawLexer(token); token.isNot(tok::eof); lexer.LexFromRawLexer(token)) {
+            if (token.isOneOf(tok::hash, tok::hashhash)) {
+                return std::nullopt;
+            }
+            if (token.isNot(tok::raw_identifier)) {
+                continue;
+            }
+            const llvm::StringRef name         = token.getRawIdentifier();
+            const auto            is_parameter = [&](const IdentifierInfo *parameter) { return parameter->getName() == name; };
+            if (token.needsCleaning() || name == "__VA_OPT__" ||
+                (enclosing != nullptr && std::ranges::any_of(enclosing->params(), is_parameter)) || !means_the_same_later(name, place)) {
+                return std::nullopt;
+            }
+            // An importer sees a system macro only if generated code includes its header.
+            const MacroInfo *macro = definition(name, place);
+            use.depends_on_place =
+                use.depends_on_place || (macro != nullptr && (macro->isBuiltinMacro() || (imported_ && !is_predefined(*macro))));
+        }
+        return use.text.empty() ? std::nullopt : std::optional{std::move(use)};
+    }
+
+    [[nodiscard]] const MacroInfo *definition(llvm::StringRef name, SourceLocation place) const {
+        return pp_.getMacroDefinitionAtLoc(pp_.getIdentifierInfo(name), place).getMacroInfo();
+    }
+
+    // Whether the compiler or its command line defines the macro.
+    [[nodiscard]] bool is_predefined(const MacroInfo &macro) const {
+        const SourceLocation defined = macro.getDefinitionLoc();
+        return defined.isInvalid() || sm_.isWrittenInBuiltinFile(defined) || sm_.isWrittenInCommandLineFile(defined);
+    }
+
+    // Whether generated code sees the definition that is in effect here. It
+    // includes the file that contains the case, or imports the module.
+    [[nodiscard]] bool means_the_same_later(llvm::StringRef name, SourceLocation place) const {
+        const MacroInfo *here = definition(name, place);
+        if (imported_) {
+            return here == nullptr || is_predefined(*here) || sm_.isInSystemHeader(here->getDefinitionLoc());
+        }
+        const MacroInfo *later = definition(name, sm_.getLocForEndOfFile(sm_.getFileID(place)));
+        return here == later || (here != nullptr && later != nullptr && here->isIdenticalTo(*later, pp_, /*Syntactically=*/true));
+    }
+
+    Preprocessor        &pp_;
+    const SourceManager &sm_;
+    const bool           imported_;
+    std::vector<FileID>  contexts_;
+    // The macro parameters that inserted the list as part of an argument.
+    std::vector<SourceLocation>                  list_inserted_at_;
+    std::map<SourceLocation, std::optional<Use>> known_;
+};
+
+// Whether two adjacent spellings read as other tokens, as '-' and '-1' do.
+bool would_join(const std::string &before, std::string_view after, const LangOptions &lang_options) {
+    const std::string joined = before + std::string(after);
+    Lexer             lexer(SourceLocation{}, lang_options, joined.data(), joined.data(), joined.data() + joined.size());
+    std::size_t       end = 0;
+    for (Token token; end < before.size();) {
+        lexer.LexFromRawLexer(token);
+        end = static_cast<std::size_t>(lexer.getBufferLocation() - joined.data());
+    }
+    return end != before.size();
+}
+
+enum class MacroSpelling { Expanded, Named };
+
 // Rebuild the text of an attribute list, keeping the spelling inside literals.
 // Arguments written in a file keep the names of macros they use, because the
-// values of parameters appear in case names. A list that comes from a macro
-// has only its expansion: the names in it mean nothing outside the macro body.
-std::string spell_attribute_list(std::span<const Token> list, const SourceManager &sm, const LangOptions &lang_options) {
-    std::string    text;
-    const bool     written_in_file = is_written_in_file(list.front().getLocation(), sm);
-    const unsigned wrappers        = count_wrappers(list.front().getLocation(), sm);
-    std::size_t    argument_depth  = 0;
+// values of parameters appear in case names. The arguments of a list that comes
+// from a macro have both spellings.
+std::string spell_attribute_list(std::span<const Token> list, const AttributeTokens &tokens, MacroSpelling macros) {
+    const SourceManager &sm              = tokens.preprocessor().getSourceManager();
+    const LangOptions   &lang_options    = tokens.preprocessor().getLangOpts();
+    const bool           written_in_file = is_written_in_file(list.front().getLocation(), sm);
+    const unsigned       wrappers        = count_wrappers(list.front().getLocation(), sm);
+    std::size_t          argument_depth  = 0;
     // The last macro that stands for whole attributes, not for an argument.
     SourceLocation expanded;
+    // The macros in the current argument list, if they are to be named.
+    std::optional<MacroUses> uses;
+
+    std::string text;
+    std::size_t last_item = 0;
     for (std::size_t index = 0; index < list.size();) {
         const Token &token = list[index];
         // The brackets of "[[" and "]]" may be separate in the source.
-        if (index > 1 && index + 1 < list.size() && (token.hasLeadingSpace() || token.isAtStartOfLine())) {
-            text.push_back(' ');
-        }
+        const bool spaced = index > 1 && index + 1 < list.size() && (token.hasLeadingSpace() || token.isAtStartOfLine());
+        const auto append = [&](std::string_view item) {
+            if (spaced || (token.getLocation().isMacroID() && would_join(text.substr(last_item), item, lang_options))) {
+                text.push_back(' ');
+            }
+            last_item = text.size();
+            text += item;
+        };
 
         const SourceLocation location = without_wrappers(token.getLocation(), wrappers, sm);
         if (written_in_file && location.isMacroID()) {
@@ -452,7 +653,7 @@ std::string spell_attribute_list(std::span<const Token> list, const SourceManage
                 expanded = invocation;
             }
             if (invocation != expanded) {
-                text += normalized_spelling(Lexer::getSourceText(sm.getExpansionRange(location), sm, lang_options).str(), lang_options);
+                append(normalized_spelling(Lexer::getSourceText(sm.getExpansionRange(location), sm, lang_options).str(), lang_options));
                 const auto from_invocation = [&](const Token &other) {
                     const SourceLocation origin = without_wrappers(other.getLocation(), wrappers, sm);
                     return origin.isMacroID() && sm.getExpansionLoc(origin) == invocation;
@@ -464,17 +665,33 @@ std::string spell_attribute_list(std::span<const Token> list, const SourceManage
             }
         }
 
+        if (uses) {
+            if (const auto &use = uses->find(token.getLocation())) {
+                append(use->text);
+                while (index < list.size() && uses->find(list[index].getLocation()) == use) {
+                    ++index;
+                }
+                continue;
+            }
+        }
+
         if (token.is(tok::l_paren)) {
             ++argument_depth;
+            if (argument_depth == 1 && macros == MacroSpelling::Named && !(written_in_file && location.isFileID())) {
+                uses.emplace(tokens, token.getLocation());
+            }
         } else if (token.is(tok::r_paren) && argument_depth > 0) {
             --argument_depth;
+            if (argument_depth == 0) {
+                uses.reset();
+            }
         }
 
         // The brackets around the list can be digraphs.
         if (index < 2 || index + 2 >= list.size()) {
-            text += token.is(tok::l_square) ? "[" : "]";
+            append(token.is(tok::l_square) ? "[" : "]");
         } else {
-            text += Lexer::getSpelling(token, sm, lang_options);
+            append(Lexer::getSpelling(token, sm, lang_options));
         }
         ++index;
     }
@@ -526,9 +743,39 @@ std::size_t skip_specifiers_backward(std::span<const Token> tokens, std::size_t 
     return cursor;
 }
 
+// Record how the author wrote the arguments of a list that a macro produced.
+void add_macro_names(std::vector<ParsedAttribute> &attributes, const std::string &attribute_text, std::span<const Token> list,
+                     const AttributeTokens &tokens) {
+    if (std::ranges::none_of(list, [](const Token &token) { return token.getLocation().isMacroID(); })) {
+        return;
+    }
+    const std::string named_text = spell_attribute_list(list, tokens, MacroSpelling::Named);
+    if (named_text == attribute_text) {
+        return;
+    }
+
+    std::string_view         namespace_name;
+    std::string_view         args_text;
+    std::string              owned_args_text;
+    std::vector<std::string> mis_scoped_gentest;
+    if (!parse_attribute_namespace_and_payload(named_text, namespace_name, args_text, owned_args_text, mis_scoped_gentest)) {
+        return;
+    }
+    auto named = parse_attribute_list(args_text);
+    if (named.size() != attributes.size()) {
+        return;
+    }
+    for (std::size_t index = 0; index < attributes.size(); ++index) {
+        // A macro can stand for several arguments. Only its expansion shows them.
+        if (named[index].argument_tokens.size() == attributes[index].argument_tokens.size()) {
+            attributes[index].named_tokens = std::move(named[index].argument_tokens);
+        }
+    }
+}
+
 // Collect the attribute lists that precede tokens[cursor].
-void scan_attributes_before(AttributeCollection &collected, std::span<const Token> tokens, std::size_t cursor, DeclarationKind kind,
-                            const ASTContext &context) {
+void scan_attributes_before(AttributeCollection &collected, const AttributeTokens &recorded, std::size_t cursor, DeclarationKind kind) {
+    const std::span<const Token> tokens = recorded.tokens();
     for (;;) {
         cursor = skip_specifiers_backward(tokens, cursor, kind);
         if (cursor < 4 || tokens[cursor - 1].isNot(tok::r_square) || tokens[cursor - 2].isNot(tok::r_square)) {
@@ -542,7 +789,7 @@ void scan_attributes_before(AttributeCollection &collected, std::span<const Toke
             break;
         }
         const auto        list           = tokens.subspan(*open, cursor - *open);
-        const std::string attribute_text = spell_attribute_list(list, context.getSourceManager(), context.getLangOpts());
+        const std::string attribute_text = spell_attribute_list(list, recorded, MacroSpelling::Expanded);
         cursor                           = *open;
 
         std::string_view         namespace_name;
@@ -558,13 +805,16 @@ void scan_attributes_before(AttributeCollection &collected, std::span<const Toke
 
         if (namespace_name != "gentest") {
             // Attributes that a macro adds are not written on this declaration.
-            if (is_written_in_file(list.front().getLocation(), context.getSourceManager())) {
+            if (is_written_in_file(list.front().getLocation(), recorded.preprocessor().getSourceManager())) {
                 collected.other_namespaces.push_back(attribute_text);
             }
             continue;
         }
 
         auto parsed = parse_attribute_list(args_text);
+        if (kind == DeclarationKind::Function) {
+            add_macro_names(parsed, attribute_text, list, recorded);
+        }
         collected.gentest.insert(collected.gentest.begin(), parsed.begin(), parsed.end());
     }
 }
@@ -588,7 +838,8 @@ class AttributeTokens::FileFilter final : public PPCallbacks {
 void AttributeTokens::attach(Preprocessor &preprocessor) {
     tokens_.clear();
     by_location_.clear();
-    recording_ = true;
+    recording_    = true;
+    preprocessor_ = &preprocessor;
     preprocessor.addPPCallbacks(std::make_unique<FileFilter>(*this, preprocessor.getSourceManager()));
     preprocessor.setTokenWatcher([this](const Token &token) {
         if (recording_ && !token.isAnnotation()) {
@@ -638,7 +889,7 @@ auto collect_gentest_attributes_for(const FunctionDecl &func, const AttributeTok
     }
 
     if (const auto position = tokens.find(begin)) {
-        scan_attributes_before(collected, tokens.tokens(), *position, DeclarationKind::Function, func.getASTContext());
+        scan_attributes_before(collected, tokens, *position, DeclarationKind::Function);
     }
     return collected;
 }
@@ -648,7 +899,7 @@ auto collect_gentest_attributes_for(const CXXRecordDecl &rec, const AttributeTok
         AttributeCollection collected;
         const auto          qualifier = decl.getQualifierLoc();
         if (const auto position = tokens.find(qualifier ? qualifier.getBeginLoc() : decl.getLocation())) {
-            scan_attributes_before(collected, tokens.tokens(), *position, DeclarationKind::Scope, rec.getASTContext());
+            scan_attributes_before(collected, tokens, *position, DeclarationKind::Scope);
         }
         return collected;
     };
@@ -679,7 +930,7 @@ auto collect_gentest_attributes_for(const CXXRecordDecl &rec, const AttributeTok
 auto collect_gentest_attributes_for(const NamespaceDecl &ns, const AttributeTokens &tokens) -> AttributeCollection {
     AttributeCollection collected;
     if (const auto position = tokens.find(ns.getLocation())) {
-        scan_attributes_before(collected, tokens.tokens(), *position, DeclarationKind::Scope, ns.getASTContext());
+        scan_attributes_before(collected, tokens, *position, DeclarationKind::Scope);
     }
     return collected;
 }

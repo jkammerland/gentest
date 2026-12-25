@@ -642,8 +642,10 @@ auto parse_attribute_list(std::string_view list) -> std::vector<ParsedAttribute>
         for (auto &arg : args) {
             arg = decode_string_literal(arg);
         }
-        attributes.push_back(
-            ParsedAttribute{.name = std::move(name), .arguments = std::move(args), .argument_tokens = std::move(argument_tokens)});
+        attributes.push_back(ParsedAttribute{.name            = std::move(name),
+                                             .arguments       = std::move(args),
+                                             .argument_tokens = std::move(argument_tokens),
+                                             .named_tokens    = {}});
 
         while (index < list.size() && list[index] != ',') {
             if (!std::isspace(static_cast<unsigned char>(list[index]))) {

@@ -650,6 +650,89 @@ bool validate_importer_template_bindings(const FunctionDecl &function, const std
     return true;
 }
 
+// How parameter types are spelled in registrations and compared with known types.
+PrintingPolicy registration_policy(const ASTContext &context) {
+    auto policy = PrintingPolicy(context.getLangOpts());
+    policy.adjustForCPlusPlus();
+    policy.SuppressScope          = false;
+    policy.FullyQualifiedName     = true;
+    policy.SuppressUnwrittenScope = false;
+    return policy;
+}
+
+// A string or character parameter takes any value that is not a literal as
+// quoted text. A literal behind a macro is the value itself.
+std::string name_parameter_value(const FunctionDecl &func, std::string_view parameter, const std::string &expanded,
+                                 const std::string &named) {
+    for (const ParmVarDecl *param : func.parameters()) {
+        if (param->getNameAsString() == parameter) {
+            const TypeKind kind       = classify_type(print_type(param->getType(), registration_policy(func.getASTContext())));
+            const auto     is_literal = [&](const std::string &value) { return quote_for_type(kind, value, {}) == value; };
+            return is_literal(expanded) && !is_literal(named) ? expanded : named;
+        }
+    }
+    return expanded;
+}
+
+// Quotes only protect a template argument, unless the parameter takes strings.
+std::string name_template_argument(const TemplateParamInfo &param, const std::string &expanded, const std::string &named) {
+    return !param.takes_string_literal && parse_string_literal(expanded) ? expanded : named;
+}
+
+// A macro that stands for a row or for several of its items stays expanded.
+std::string name_row(const std::string &expanded, const std::string &named,
+                     const std::function<std::string(std::size_t, const std::string &, const std::string &)> &name_item) {
+    const auto items = disc::parse_parenthesized_row(expanded).parts;
+    auto       names = disc::parse_parenthesized_row(named).parts;
+    if (expanded == named || items.size() != names.size() || !disc::is_parenthesized_row(named)) {
+        return expanded;
+    }
+    for (std::size_t i = 0; i < items.size(); ++i) {
+        names[i] = name_item(i, items[i], names[i]);
+    }
+    return fmt::format("({})", fmt::join(names, ", "));
+}
+
+// Generated code passes on parameter values and template arguments. Name the
+// macros in them: the target compiler expands them, and case names do not
+// depend on the headers codegen reads. Other arguments are for codegen itself.
+void name_macros_in_arguments(std::vector<ParsedAttribute> &attributes, const FunctionDecl &func) {
+    for (auto &attribute : attributes) {
+        const llvm::StringRef attribute_name = attribute.name;
+        const std::string     subject        = attribute.arguments.empty() ? std::string{} : attribute.arguments.front();
+        for (std::size_t i = 1; i < attribute.named_tokens.size(); ++i) {
+            std::string       &argument = attribute.argument_tokens[i];
+            const std::string &named    = attribute.named_tokens[i];
+
+            if (attribute_name.equals_insensitive("parameters")) {
+                argument = name_parameter_value(func, subject, argument, named);
+            } else if (attribute_name.equals_insensitive("parameter_rows") || attribute_name.equals_insensitive("parameters_pack")) {
+                const auto        parameters = disc::parse_parenthesized_row(subject).parts;
+                const std::size_t row_size   = disc::parse_parenthesized_row(argument).parts.size();
+                argument = name_row(argument, named, [&](std::size_t item, const std::string &expanded, const std::string &item_name) {
+                    // The first item of a longer row is its ID.
+                    const std::size_t first_value = row_size > parameters.size() ? 1 : 0;
+                    return item < first_value || item - first_value >= parameters.size()
+                               ? expanded
+                               : name_parameter_value(func, parameters[item - first_value], expanded, item_name);
+                });
+            } else if (attribute_name.equals_insensitive("template")) {
+                std::vector<TemplateParamInfo> params;
+                disc::collect_template_params(func, params);
+                const auto param = std::ranges::find(params, subject, &TemplateParamInfo::name);
+                if (param != params.end() && param->is_pack) {
+                    argument = name_row(argument, named, [&](std::size_t, const std::string &expanded, const std::string &item_name) {
+                        return name_template_argument(*param, expanded, item_name);
+                    });
+                } else if (param != params.end()) {
+                    argument = name_template_argument(*param, argument, named);
+                }
+            }
+            attribute.arguments[i] = decode_string_literal(argument);
+        }
+    }
+}
+
 bool is_gentest_mock_adapter_type(QualType type) {
     const auto *record = llvm::dyn_cast_or_null<ClassTemplateSpecializationDecl>(adapter_type_declaration(type));
     return record != nullptr && record->getSpecializedTemplate()->getQualifiedNameAsString() == "gentest::mock";
@@ -1229,9 +1312,10 @@ void TestCaseCollector::run(const MatchFinder::MatchResult &result) {
     }
 
     // Inline classification to support template/parameter expansion
-    const auto  collected = collect_gentest_attributes_for(*func, tokens_);
+    auto        collected = collect_gentest_attributes_for(*func, tokens_);
     const auto &parsed    = collected.gentest;
-    auto        report    = [&](std::string_view message) {
+    name_macros_in_arguments(collected.gentest, *func);
+    auto report = [&](std::string_view message) {
         const SourceLocation  sloc    = sm->getSpellingLoc(func->getBeginLoc());
         const llvm::StringRef file    = sm->getFilename(sloc);
         const unsigned        lnum    = sm->getSpellingLineNumber(sloc);
@@ -1517,11 +1601,7 @@ void TestCaseCollector::run(const MatchFinder::MatchResult &result) {
         return;
     }
 
-    auto policy = PrintingPolicy(result.Context->getLangOpts());
-    policy.adjustForCPlusPlus();
-    policy.SuppressScope          = false;
-    policy.FullyQualifiedName     = true;
-    policy.SuppressUnwrittenScope = false;
+    const auto policy = registration_policy(*result.Context);
 
     // QualTypeNames supplies the global :: prefix. Asking the printer to
     // qualify those types a second time discards it on Clang.

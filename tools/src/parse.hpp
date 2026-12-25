@@ -26,14 +26,20 @@ namespace gentest::codegen {
 // it directly precedes the declaration it belongs to.
 class AttributeTokens {
   public:
-    explicit AttributeTokens(const ListedInputs &listed_inputs) : listed_inputs_(listed_inputs) {}
+    // Generated code includes the files that contain cases. With imported set, it
+    // imports a module instead, which exports no macros.
+    explicit AttributeTokens(const ListedInputs &listed_inputs, bool imported = false)
+        : listed_inputs_(listed_inputs), imported_(imported) {}
 
     // Record the next translation unit, replacing the previous one. Attach
-    // before the preprocessor enters its main file.
+    // before the preprocessor enters its main file, and keep the preprocessor
+    // alive while attributes are read.
     void attach(clang::Preprocessor &preprocessor);
 
     [[nodiscard]] const ListedInputs              &listed_inputs() const { return listed_inputs_; }
+    [[nodiscard]] bool                             imported() const { return imported_; }
     [[nodiscard]] const std::vector<clang::Token> &tokens() const { return tokens_; }
+    [[nodiscard]] clang::Preprocessor             &preprocessor() const { return *preprocessor_; }
 
     // Position of the token at exactly this location.
     [[nodiscard]] std::optional<std::size_t> find(clang::SourceLocation location) const;
@@ -42,6 +48,8 @@ class AttributeTokens {
     class FileFilter;
 
     const ListedInputs       &listed_inputs_;
+    const bool                imported_;
+    clang::Preprocessor      *preprocessor_ = nullptr;
     std::vector<clang::Token> tokens_;
     bool                      recording_ = true;
     // Token positions sorted by location, built by the first lookup.
