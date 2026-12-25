@@ -13,11 +13,13 @@
 namespace gentest::runner {
 
 void classify_async_exception(AsyncCaseRun &run) {
-    if (run.exception != InvokeException::None || !run.task) {
-        return;
+    if (run.task) {
+        classify_async_exception(run, run.task->exception());
     }
-    const auto ex = run.task->exception();
-    if (!ex) {
+}
+
+void classify_async_exception(AsyncCaseRun &run, const std::exception_ptr &ex) {
+    if (run.exception != InvokeException::None || !ex) {
         return;
     }
 

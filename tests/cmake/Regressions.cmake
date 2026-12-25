@@ -225,6 +225,9 @@ target_compile_definitions(gentest_regression_async_local_fixture_teardown_noexc
         FMT_USE_EXCEPTIONS=0
         FMT_EXCEPTIONS=0
         _HAS_EXCEPTIONS=0)
+add_library(gentest_regression_throw_with_exceptions STATIC ${CMAKE_CURRENT_SOURCE_DIR}/regressions/throw_with_exceptions.cpp)
+target_compile_features(gentest_regression_throw_with_exceptions PRIVATE cxx_std_20)
+target_link_libraries(gentest_regression_async_local_fixture_teardown_noexceptions PRIVATE gentest_regression_throw_with_exceptions)
 
 gentest_add_suite(regression_shared_fixture_setup_skip
     TARGET gentest_regression_shared_fixture_setup_skip
@@ -761,6 +764,48 @@ gentest_add_cmake_script_test(
         "EXPECT_RC=NONZERO"
         "REQUIRED_SUBSTRING=terminating after fatal assertion"
         "FORBID_SUBSTRING=async-local-fixture-teardown-noexc-second-marker")
+
+gentest_add_cmake_script_test(
+    NAME regression_async_noexceptions_skip_reports_reason
+    PROG $<TARGET_FILE:gentest_regression_async_local_fixture_teardown_noexceptions>
+    SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckNoSubstring.cmake"
+    ARGS --filter=*async_local_fixture_teardown_noexceptions/skip/* --kind=test --no-color
+    DEFINES
+        "EXPECT_RC=0"
+        "REQUIRED_SUBSTRINGS=Summary: passed 0/8; failed 0; skipped 8|skip reason before suspension|skip reason after a yield|skip reason after a timer|skip reason from a child coroutine that is too long to store inline|skip reason after a finished child|skip reason from a joined child that is too long to store inline|skip reason from an async local setUp|skip reason from a synchronous local setUp"
+        "FORBID_SUBSTRING=unknown exception")
+
+gentest_add_cmake_script_test(
+    NAME regression_async_noexceptions_skip_runs_local_teardown
+    PROG $<TARGET_FILE:gentest_regression_async_local_fixture_teardown_noexceptions>
+    SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckNoSubstring.cmake"
+    ARGS --filter=*async_local_fixture_teardown_noexceptions/skip/* --kind=test --no-color
+    DEFINES
+        "EXPECT_RC=0"
+        "REQUIRED_SUBSTRING=async-noexc-caller-local-destroyed"
+        "EXPECT_COUNT_SUBSTRING=async-local-fixture-teardown-noexc-marker"
+        "EXPECT_COUNT=6")
+
+gentest_add_cmake_script_test(
+    NAME regression_async_noexceptions_escaping_exceptions_are_reported
+    PROG $<TARGET_FILE:gentest_regression_async_local_fixture_teardown_noexceptions>
+    SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckNoSubstring.cmake"
+    ARGS --filter=*async_local_fixture_teardown_noexceptions/escape/* --kind=test --no-color
+    DEFINES
+        "EXPECT_RC=1"
+        "REQUIRED_SUBSTRINGS=Summary: passed 0/2; failed 2|unexpected std::exception: exception from code built with exceptions|unknown exception"
+        "EXPECT_COUNT_SUBSTRING=async-local-fixture-teardown-noexc-marker"
+        "EXPECT_COUNT=2")
+
+gentest_add_cmake_script_test(
+    NAME regression_async_noexceptions_shared_setup_skip_reports_reason
+    PROG $<TARGET_FILE:gentest_regression_async_local_fixture_teardown_noexceptions>
+    SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckNoSubstring.cmake"
+    ARGS --filter=*async_local_fixture_teardown_noexceptions/shared_skip/* --kind=test --no-color
+    DEFINES
+        "EXPECT_RC=1"
+        "REQUIRED_SUBSTRINGS=blocked 1|fixture setup failed: skip reason from an async shared setUp"
+        "FORBID_SUBSTRING=unknown exception")
 
 gentest_add_cmake_script_test(
     NAME regression_async_completion_values_and_runner_delivery

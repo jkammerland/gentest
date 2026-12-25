@@ -5,6 +5,7 @@
 
 #include <chrono>
 #include <cstddef>
+#include <exception>
 #include <memory>
 #include <string>
 #include <vector>
@@ -29,6 +30,7 @@ struct AsyncCaseRun {
 
 [[nodiscard]] bool async_run_needs_fail_fast_cleanup(AsyncCaseRun &run);
 void               classify_async_exception(AsyncCaseRun &run);
+void               classify_async_exception(AsyncCaseRun &run, const std::exception_ptr &ex);
 auto               finish_async_run(AsyncCaseRun &run) -> InvokeResult;
 void schedule_async_case(std::vector<AsyncCaseRun> &runs, const gentest::Case &test, std::size_t case_index, void *fixture_ctx);
 

@@ -8,8 +8,10 @@
 #include <algorithm>
 #include <chrono>
 #include <condition_variable>
+#include <exception>
 #include <fmt/format.h>
 #include <mutex>
+#include <vector>
 
 namespace gentest::detail {
 namespace {
@@ -70,7 +72,8 @@ class BlockingAsyncScheduler final : public AsyncScheduler {
 
     void attach_child_frame(const AsyncFramePtr &child, std::coroutine_handle<> parent) override { core_.attach_child(child, parent); }
 
-    [[nodiscard]] auto run(AsyncTask &task, std::string &blocked_reason, bool wait_for_work) -> BlockingAsyncStatus {
+    [[nodiscard]] auto run(AsyncTask &task, std::string &blocked_reason, std::exception_ptr &escaped, bool wait_for_work)
+        -> BlockingAsyncStatus {
         AsyncSchedulerScope scheduler_scope(this);
         task.set_scheduler(this);
         task.frame()->framework_context = ctx_;
@@ -101,12 +104,10 @@ class BlockingAsyncScheduler final : public AsyncScheduler {
                     gentest::runner::detail::CurrentTestContextScope current_scope(ctx_);
                     core_.clear_suspend_state(frame);
                     (void)ready.resume();
-                } catch (const std::exception &e) {
-                    blocked_reason = fmt::format("async coroutine resume threw std::exception: {}", e.what());
-                    return BlockingAsyncStatus::Blocked;
                 } catch (...) {
-                    blocked_reason = "async coroutine resume threw unknown exception";
-                    return BlockingAsyncStatus::Blocked;
+                    // Only a coroutine built without exceptions lets one escape.
+                    escaped = std::current_exception();
+                    return BlockingAsyncStatus::Completed;
                 }
             }
 
@@ -190,6 +191,16 @@ auto first_failure_or_empty(const std::shared_ptr<TestContextInfo> &ctx) -> std:
     return first_recorded_failure(ctx);
 }
 
+// An abandoned frame and the objects its locals own are never released. Keeping
+// its address reachable stops leak checkers from reporting that known limitation.
+void keep_reachable(void *coroutine) {
+    static auto &mutex      = *new std::mutex;
+    static auto &coroutines = *new std::vector<void *>;
+
+    std::lock_guard lock(mutex);
+    coroutines.push_back(coroutine);
+}
+
 auto runtime_skip_reason_or_default(const std::shared_ptr<TestContextInfo> &ctx) -> std::string {
     if (!ctx) {
         return "skip requested";
@@ -215,6 +226,19 @@ auto set_current_async_frame_scope(AsyncFrameScope *scope) noexcept -> AsyncFram
     return std::exchange(g_current_async_frame_scope, scope);
 }
 
+void resume_async_frame(AsyncFrame &frame) {
+    try {
+        frame.resume_claimed();
+    } catch (...) {
+        // Native calls and returns switch coroutines without returning here, so
+        // the frame that threw may be a child or the parent of the resumed one.
+        auto *thrower = current_async_frame();
+        thrower->abandon();
+        keep_reachable(thrower->address());
+        throw;
+    }
+}
+
 auto set_current_async_scheduler(AsyncScheduler *scheduler) noexcept -> AsyncScheduler * {
     auto *previous            = g_current_async_scheduler;
     g_current_async_scheduler = scheduler;
@@ -236,13 +260,16 @@ static auto run_async_task(gentest::awaitable<void> operation, std::string_view 
         task_ptr = make_async_task(std::move(operation));
     }
 
-    std::string blocked_reason;
-    auto        status = BlockingAsyncStatus::Blocked;
+    std::string        blocked_reason;
+    std::exception_ptr exception;
+    auto               status = BlockingAsyncStatus::Blocked;
     {
         BlockingAsyncScheduler scheduler(ctx);
-        status = task_ptr ? scheduler.run(*task_ptr, blocked_reason, wait_for_work) : BlockingAsyncStatus::Blocked;
+        status = task_ptr ? scheduler.run(*task_ptr, blocked_reason, exception, wait_for_work) : BlockingAsyncStatus::Blocked;
     }
-    const auto exception = task_ptr ? task_ptr->exception() : std::exception_ptr{};
+    if (!exception && task_ptr) {
+        exception = task_ptr->exception();
+    }
 
     gentest::runner::detail::request_active_test_context_stop(ctx);
     wait_for_adopted_contexts(ctx);

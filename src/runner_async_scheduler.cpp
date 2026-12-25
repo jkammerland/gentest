@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <exception>
 #include <filesystem>
 #include <fmt/format.h>
 #include <iterator>
@@ -296,19 +297,18 @@ auto BatchAsyncScheduler::resume_one_ready() -> bool {
                 renderer_->mark_running(owner);
             }
             core_.clear_suspend_state(frame);
+            std::exception_ptr escaped;
             try {
                 if (run.manual_body == ManualBodyState::Pending) {
                     gentest::detail::notify_case_body_start();
                     run.manual_body = ManualBodyState::Active;
                 }
                 (void)ready.resume();
-            } catch (const std::exception &e) {
-                run.exception = InvokeException::StdException;
-                run.message   = fmt::format("std::exception: {}", e.what());
             } catch (...) {
-                run.exception = InvokeException::Unknown;
-                run.message   = "unknown exception";
+                // Only a coroutine built without exceptions lets one escape.
+                escaped = std::current_exception();
             }
+            classify_async_exception(run, escaped);
         }
 
         if (run_is_complete(owner)) {
