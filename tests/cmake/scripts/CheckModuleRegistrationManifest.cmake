@@ -302,6 +302,10 @@ set(_manifest "${_generated_output_dir}/${_target_id}.artifact_manifest.json")
 if(NOT EXISTS "${_manifest}")
   message(FATAL_ERROR "Expected generated artifact manifest '${_manifest}'")
 endif()
+gentest_check_run_or_fail(
+  COMMAND "${Python3_EXECUTABLE}" "${GENTEST_SOURCE_DIR}/tests/scripts/check_artifact_manifest_schema.py"
+    "${GENTEST_SOURCE_DIR}/docs/schemas/gentest.artifact_manifest.v1.schema.json" "${_manifest}"
+  STRIP_TRAILING_WHITESPACE)
 file(READ "${_manifest}" _manifest_json)
 string(JSON _manifest_schema GET "${_manifest_json}" schema)
 string(JSON _source_kind GET "${_manifest_json}" sources 0 kind)

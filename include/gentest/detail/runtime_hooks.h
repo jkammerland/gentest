@@ -25,12 +25,16 @@ GENTEST_RUNTIME_API void preserve_local_fixture_skip();
 // True while skip() is ending the current case, before its outcome is known.
 GENTEST_RUNTIME_API auto skip_is_ending_case() -> bool;
 
+// Xlib defines None as a macro.
+#pragma push_macro("None")
+#undef None
 enum class BenchPhase {
     None,
     Setup,
     Call,
     Teardown,
 };
+#pragma pop_macro("None")
 
 GENTEST_RUNTIME_API auto bench_phase_storage() -> BenchPhase &;
 GENTEST_RUNTIME_API auto pending_bench_error_storage() -> std::optional<std::string> &;

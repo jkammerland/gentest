@@ -3,6 +3,7 @@
 
 #include "model.hpp"
 
+#include <cstddef>
 #include <map>
 #include <string>
 #include <string_view>
@@ -37,9 +38,10 @@ TraitArrays render_trait_arrays(const std::vector<TestCaseInfo> &cases, const st
 // Render per-test invocation wrappers for free/member tests.
 std::string render_wrappers(const std::vector<TestCaseInfo> &cases, const WrapperTemplates &templates);
 
-// Render kCases initializer entries from discovered tests and trait arrays.
+// Render kCases initializer entries for cases [first, last) from discovered tests and trait arrays.
 std::string render_case_entries(const std::vector<TestCaseInfo> &cases, const std::vector<std::string> &tag_names,
-                                const std::vector<std::string> &req_names, const std::string &tpl_case_entry);
+                                const std::vector<std::string> &req_names, const std::string &tpl_case_entry, std::size_t first = 0,
+                                std::size_t last = static_cast<std::size_t>(-1));
 
 // Render fixture registration statements for suite/global fixtures.
 std::string render_fixture_registrations(const std::vector<FixtureDeclInfo> &fixtures);

@@ -111,7 +111,7 @@ int main() {
             "|SS={should_skip}|FX={fixture}|LT={lifetime}|SU={suite}|IPC={items_per_call}|O={owner}\n");
         t.contains(rendered, "N=suite/plain|W=::kCaseInvoke_0|F=plain.cpp|L=17|B=false|J=false|BASE=false",
                    "render_case_entries renders plain case");
-        t.contains(rendered, "SK={}|SS=false|FX={}|LT=gentest::FixtureLifetime::None|SU=\"suite\"|IPC=1ULL|O={}",
+        t.contains(rendered, "SK={}|SS=false|FX={}|LT={}|SU=\"suite\"|IPC=1ULL|O={}",
                    "render_case_entries renders empty skip and fixture fields");
         t.contains(rendered, "N=bench/case|W=::kCaseInvoke_1|F=bench.cpp|L=23|B=true|J=true|BASE=true",
                    "render_case_entries renders measured flags");
@@ -272,15 +272,17 @@ int main() {
                    "\"fx::GlobalFx\")) return;",
                    "render_wrappers initializes global free fixtures");
         t.contains(rendered,
-                   "return ::fx::invoke(static_cast<decltype(fx0)&&>(fx0), 7, static_cast<decltype(fx1)&&>(fx1), "
-                   "static_cast<decltype(fx2)&&>(fx2));",
+                   "return ::fx::invoke(static_cast<decltype(gentest_fx_0)&&>(gentest_fx_0), 7, "
+                   "static_cast<decltype(gentest_fx_1)&&>(gentest_fx_1), static_cast<decltype(gentest_fx_2)&&>(gentest_fx_2));",
                    "render_wrappers forwards fixture-bound helper arguments");
         t.contains(rendered, "EPHEMERAL kCaseInvoke_3\nfixture::EphemeralFx\nstatic_cast<void>(::gentest_lookup_helper_3(fx_.ref()));",
                    "render_wrappers emits plain ephemeral member wrapper content");
         t.contains(rendered, "static_cast<void>(::gentest_lookup_helper_4(*fx_));",
                    "render_wrappers preserves return values for shared members");
         t.excludes(rendered, "__gentest", "render_wrappers emits no reserved double-underscore identifiers");
-        t.contains(rendered, "static_cast<decltype(self)&&>(self).template go(static_cast<decltype(fx0)&&>(fx0), 42)",
+        t.contains(rendered,
+                   "static_cast<decltype(gentest_self)&&>(gentest_self).template "
+                   "go(static_cast<decltype(gentest_fx_0)&&>(gentest_fx_0), 42)",
                    "render_wrappers emits templated member helper calls");
         t.contains(rendered, R"(gentest_record_fixture_failure("fixture::SharedWithFx", "instance missing");)",
                    "render_wrappers reports missing shared member fixtures");

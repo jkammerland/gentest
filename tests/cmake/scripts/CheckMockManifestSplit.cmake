@@ -704,8 +704,8 @@ set(_module_service_domain_impl "${_work_dir}/module_mock_impl__domain_0001_serv
 set(_module_aggregate "${_work_dir}/module_aggregate.cppm")
 set(_module_aggregate_depfile "${_work_dir}/module_aggregate.d")
 
-execute_process(
-  COMMAND "${PROG}"
+set(_module_emit_command
+    "${PROG}"
     emit-mocks
     --mock-manifest-input "${_module_manifest}"
     --mock-registry "${_module_registry}"
@@ -716,7 +716,9 @@ execute_process(
     --mock-domain-impl-output "${_module_service_domain_impl}"
     --mock-aggregate-module-output "${_module_aggregate}"
     --mock-aggregate-module-name mock_manifest_split.aggregate_mocks
-    --depfile "${_module_aggregate_depfile}"
+    --depfile "${_module_aggregate_depfile}")
+execute_process(
+  COMMAND ${_module_emit_command}
   RESULT_VARIABLE _module_emit_rc
   OUTPUT_VARIABLE _module_emit_out
   ERROR_VARIABLE _module_emit_err
@@ -775,6 +777,26 @@ foreach(_token IN ITEMS "mock_manifest_split_module::Service" "dispatch_with_fal
   string(FIND "${_module_service_impl_text}" "${_token}" _module_service_impl_token_pos)
   if(_module_service_impl_token_pos EQUAL -1)
     message(FATAL_ERROR "Expected named-module impl token '${_token}'.\n${_module_service_impl_text}")
+  endif()
+endforeach()
+
+# Importers of the aggregate module are rebuilt when any of these files is
+# replaced, so emitting the same content again must not touch them.
+set(_module_outputs
+  "${_module_registry}" "${_module_impl}"
+  "${_module_header_domain_registry}" "${_module_header_domain_impl}"
+  "${_module_service_domain_registry}" "${_module_service_domain_impl}"
+  "${_module_aggregate}")
+set(_timestamps_before)
+foreach(_generated IN LISTS _module_outputs)
+  file(TIMESTAMP "${_generated}" _timestamp "%s.%f" UTC)
+  list(APPEND _timestamps_before "${_timestamp}")
+endforeach()
+execute_process(COMMAND ${_module_emit_command} COMMAND_ERROR_IS_FATAL ANY)
+foreach(_generated _before IN ZIP_LISTS _module_outputs _timestamps_before)
+  file(TIMESTAMP "${_generated}" _after "%s.%f" UTC)
+  if(NOT _after STREQUAL _before)
+    message(FATAL_ERROR "emit-mocks rewrote '${_generated}' although its content did not change.")
   endif()
 endforeach()
 

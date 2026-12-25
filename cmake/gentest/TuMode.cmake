@@ -783,6 +783,23 @@ function(_gentest_add_artifact_manifest_validation_command)
         VERBATIM)
 endfunction()
 
+# Writes codegen arguments, which may be generator expressions that expand to
+# lists, to a response file with one quoted argument per line.
+function(_gentest_generate_codegen_response_file target response_file)
+    # A property accepts expressions whose text contains commas.
+    set_property(TARGET ${target} PROPERTY GENTEST_CODEGEN_ARGUMENTS "${ARGN}")
+    set(_gentest_args "$<GENEX_EVAL:$<TARGET_PROPERTY:${target},GENTEST_CODEGEN_ARGUMENTS>>")
+    set(_gentest_args "$<LIST:FILTER,${_gentest_args},EXCLUDE,^$>")
+    if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Windows")
+        # Double the backslashes before a quote and before the closing quote.
+        set(_gentest_args "$<LIST:TRANSFORM,${_gentest_args},REPLACE,(\\\\*)\",\\1\\1\\\\\">")
+        set(_gentest_args "$<LIST:TRANSFORM,${_gentest_args},REPLACE,(\\\\+)$,\\1\\1>")
+    else()
+        set(_gentest_args "$<LIST:TRANSFORM,${_gentest_args},REPLACE,([\\\"]),\\\\\\1>")
+    endif()
+    file(GENERATE OUTPUT "${response_file}" CONTENT "\"$<JOIN:${_gentest_args},\"\n\">\"\n")
+endfunction()
+
 function(_gentest_attach_tu_wrapper_sources)
     set(one_value_args TARGET TARGET_ID)
     set(multi_value_args REPLACED_TUS REPLACED_SOURCE_ENTRIES WRAPPER_CPP MODULE_NAMES EXTRA_CPP CODEGEN_OUTPUTS)
@@ -1420,7 +1437,7 @@ function(_gentest_define_codegen_rules target)
         list(APPEND _gentest_codegen_tool_depends "${_gentest_codegen_executable}")
     endif()
 
-    set(_command ${_command_launcher}
+    set(_command
         --require-benchmark-api-version=1
         --depfile ${_gentest_depfile}
         --source-root ${CMAKE_SOURCE_DIR})
@@ -1583,6 +1600,15 @@ function(_gentest_define_codegen_rules target)
         list(APPEND _command ${_gentest_tus})
     endif()
 
+    # cmd.exe accepts 8,191 characters, which about 25 test files exceed. The
+    # parser arguments stay on the command line: codegen looks for "--" there.
+    if(CMAKE_HOST_WIN32)
+        set(_gentest_codegen_rsp "${_gentest_output_dir}/${_gentest_target_id}.codegen.$<CONFIG>.rsp")
+        _gentest_generate_codegen_response_file(${target} "${_gentest_codegen_rsp}" ${_command})
+        list(APPEND _gentest_codegen_deps "${_gentest_codegen_rsp}")
+        set(_command "@${_gentest_codegen_rsp}")
+    endif()
+
     list(APPEND _command --)
     list(APPEND _command ${_gentest_source_inspection_clang_args})
     list(APPEND _command ${_gentest_source_inspection_system_include_args})
@@ -1628,7 +1654,7 @@ function(_gentest_define_codegen_rules target)
     set(_gentest_custom_command_args
         OUTPUT ${_gentest_codegen_outputs}
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${_gentest_output_dir}"
-        COMMAND ${_command}
+        COMMAND ${_command_launcher} ${_command}
         COMMAND_EXPAND_LISTS
         DEPENDS
             ${_gentest_codegen_deps}

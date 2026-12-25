@@ -32,6 +32,11 @@ target_sources(cpp_source_module_tests
         FILE_SET cpp_source_cases TYPE CXX_MODULES FILES
             ${CMAKE_CURRENT_SOURCE_DIR}/cases.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/imported_cases.cpp)
+# Clang accepts a precompiled header ahead of a module unit, but not its text.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "GNU")
+    target_precompile_headers(cpp_source_module_tests PRIVATE <vector>)
+endif()
+
 set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/cases.cpp PROPERTIES
     CXX_SCAN_FOR_MODULES ON
     GENTEST_MODULE_NAME gentest.cpp_source_cases)

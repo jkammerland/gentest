@@ -20,7 +20,9 @@ foreach(_gentest_cdr_scenario IN ITEMS
         death_parameter_transfer
         additive_include_boundary
         placeholder_like_text
-        fallback_header_extensions)
+        fallback_header_extensions
+        gcc_only_options
+        precompiled_header_options)
     _gentest_add_cmake_helper_test(
         gentest_codegen_discovery_regression_${_gentest_cdr_scenario}
         ${PROJECT_SOURCE_DIR}

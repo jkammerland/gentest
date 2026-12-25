@@ -87,6 +87,9 @@ GENTEST_RUNTIME_API void finish_fatal_temporary_directories() noexcept;
 [[noreturn]] GENTEST_RUNTIME_API void skip_shared_fixture_unavailable(std::string_view            reason,
                                                                       const std::source_location &loc = std::source_location::current());
 
+// The same outcome for callers built without exceptions, which then return.
+GENTEST_RUNTIME_API void block_shared_fixture_unavailable(std::string_view reason);
+
 #if GENTEST_EXCEPTIONS_ENABLED
 // Handler types for expect_throw/require_throw. A handler that an earlier one
 // already covers is replaced by a type that is never thrown, so that no

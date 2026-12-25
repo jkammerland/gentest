@@ -96,12 +96,12 @@ TraitArrays render_trait_arrays(const std::vector<TestCaseInfo> &cases, const st
 namespace {
 std::string_view fixture_lifetime_literal(FixtureLifetime lt) {
     switch (lt) {
-    case FixtureLifetime::None: return "gentest::FixtureLifetime::None";
+    case FixtureLifetime::None: return "{}";
     case FixtureLifetime::MemberEphemeral: return "gentest::FixtureLifetime::MemberEphemeral";
     case FixtureLifetime::MemberSuite: return "gentest::FixtureLifetime::MemberSuite";
     case FixtureLifetime::MemberGlobal: return "gentest::FixtureLifetime::MemberGlobal";
     }
-    return "gentest::FixtureLifetime::None";
+    return "{}";
 }
 
 FixtureLifetime shared_fixture_lifetime(FixtureScope scope) {
@@ -417,18 +417,20 @@ std::string async_helper_name_for(const WrapperSpec &spec) {
     return "gentest_async_lookup_helper_" + spec.wrapper_name.substr(std::string_view("kCaseInvoke_").size());
 }
 
+// The user's parameter expressions are pasted into the helper body, so its own
+// names must not hide a constant such as "self" from the case's namespace.
 std::string build_helper_param_decls(const std::vector<FreeFixtureUse> &fixtures, bool include_self) {
     std::string params;
     bool        first = true;
     if (include_self) {
-        params += "auto&& self";
+        params += "auto&& gentest_self";
         first = false;
     }
     for (std::size_t i = 0; i < fixtures.size(); ++i) {
         if (!first) {
             params += ", ";
         }
-        append_format_runtime(params, "auto&& fx{}", i);
+        append_format_runtime(params, "auto&& gentest_fx_{}", i);
         first = false;
     }
     return params;
@@ -442,7 +444,7 @@ std::string build_helper_bound_arg_list(const std::vector<FreeCallArg> &bound_ar
         }
         const auto &arg = bound_args[i];
         if (arg.kind == FreeCallArgKind::Fixture) {
-            out += forward_param_expr(fmt::format("fx{}", arg.fixture_index));
+            out += forward_param_expr(fmt::format("gentest_fx_{}", arg.fixture_index));
         } else {
             out += arg.value_expression;
         }
@@ -538,13 +540,13 @@ std::string build_helper_definition(const WrapperSpec &spec, std::string_view he
     if (!spec.overload_pointer_type.empty()) {
         call.target = fmt::format("static_cast<{}>(&{})", spec.overload_pointer_type, qualified);
         if (spec.overload_needs_object) {
-            call.target = fmt::format("({}.*{})", forward_param_expr("self"), call.target);
+            call.target = fmt::format("({}.*{})", forward_param_expr("gentest_self"), call.target);
         }
     } else if (!spec.death_parameters.template_target.empty()) {
         const auto &target = spec.death_parameters.template_target;
-        call.target        = include_self ? fmt::format("{}.template {}", forward_param_expr("self"), target) : target;
+        call.target        = include_self ? fmt::format("{}.template {}", forward_param_expr("gentest_self"), target) : target;
     } else if (include_self) {
-        call.target = fmt::format("{}.{}{}", forward_param_expr("self"), spec.method_is_template ? "template " : "", spec.method);
+        call.target = fmt::format("{}.{}{}", forward_param_expr("gentest_self"), spec.method_is_template ? "template " : "", spec.method);
     }
 
     std::string            helper;
@@ -696,7 +698,7 @@ static void append_wrapper(std::string &out, const WrapperSpec &spec, const Wrap
         out += "static void " + spec.wrapper_name + "(void* ctx_) {\n";
         out += "    (void)ctx_;\n";
         out += "    const auto phase = ::gentest::detail::bench_phase();\n";
-        out += "    if (phase != ::gentest::detail::BenchPhase::None) {\n";
+        out += "    if (phase != ::gentest::detail::BenchPhase{}) {\n";
         out += "        struct BenchState {\n";
         out += "            ::gentest::detail::FixtureHandle<" + spec.callee + "> fx_{::gentest::detail::FixtureHandle<" + spec.callee +
                ">::empty()};\n";
@@ -778,7 +780,7 @@ static void append_wrapper(std::string &out, const WrapperSpec &spec, const Wrap
         out += "        return;\n";
         out += "    }\n";
         out += "    const auto phase = ::gentest::detail::bench_phase();\n";
-        out += "    if (phase != ::gentest::detail::BenchPhase::None) {\n";
+        out += "    if (phase != ::gentest::detail::BenchPhase{}) {\n";
         out += "        struct BenchState {\n";
         out += bench_decls;
         out += bench_setup_flags;
@@ -1011,10 +1013,12 @@ std::string render_wrappers(const std::vector<TestCaseInfo> &cases, const Wrappe
 }
 
 std::string render_case_entries(const std::vector<TestCaseInfo> &cases, const std::vector<std::string> &tag_names,
-                                const std::vector<std::string> &req_names, const std::string &tpl_case_entry) {
+                                const std::vector<std::string> &req_names, const std::string &tpl_case_entry, std::size_t first,
+                                std::size_t last) {
+    last = std::min(last, cases.size());
     std::string out;
-    out.reserve(cases.size() * 160);
-    for (std::size_t idx = 0; idx < cases.size(); ++idx) {
+    out.reserve((last - first) * 160);
+    for (std::size_t idx = first; idx < last; ++idx) {
         const auto &test             = cases[idx];
         const auto  grouping_fixture = case_grouping_fixture(test);
         const auto &fixture_name     = grouping_fixture.first;
