@@ -107,7 +107,7 @@ _gentest_expect_codegen_order(package_tests PRESENT external_build wrapped_produ
 _gentest_expect_codegen_order(package_mocks PRESENT external_build ABSENT ${_gentest_libraries})
 
 function(_gentest_build_codegen build_dir)
-  foreach(_name IN ITEMS ordered unit_tests package_tests package_mocks)
+  foreach(_name IN ITEMS ordered unit_tests package_tests package_mocks comma_mocks)
     execute_process(
       COMMAND "${CMAKE_COMMAND}" --build "${build_dir}" --target "${${_name}_CODEGEN}"
       RESULT_VARIABLE _build_rc

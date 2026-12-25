@@ -64,6 +64,13 @@ add_subdirectory(late)
 add_library(archived_tests STATIC empty.cpp early.hpp)
 gentest_attach_codegen(archived_tests)
 
+# A comma is part of the path and separates nothing.
+file(COPY defs.hpp DESTINATION "${CMAKE_CURRENT_BINARY_DIR}/a,b")
+gentest_add_mocks(comma_mocks
+    DEFS "${CMAKE_CURRENT_BINARY_DIR}/a,b/defs.hpp"
+    BASE_DIRS "${CMAKE_CURRENT_BINARY_DIR}/a,b"
+    HEADER_NAME comma_mocks.hpp)
+
 # Each call has one word that no option absorbs.
 gentest_attach_codegen(cyclic_helper STRICT_FIXTURES LINKED_WHOLE_ARCHIVE)
 gentest_discover_tests(late_tests FAIL_IF_EMPTY)
@@ -71,7 +78,7 @@ gentest_add_mocks(my--mocks HEADERS DEFS early.hpp)
 
 get_target_property(mock_sources my--mocks SOURCES)
 file(WRITE "${CMAKE_BINARY_DIR}/paths.cmake" "set(MOCK_SOURCES [[${mock_sources}]])\n")
-foreach(target IN ITEMS ordered cyclic unit_tests package_tests package_mocks)
+foreach(target IN ITEMS ordered cyclic unit_tests package_tests package_mocks comma_mocks)
     get_target_property(codegen ${target} GENTEST_CODEGEN_DEP_TARGET)
     get_target_property(outputs ${target} GENTEST_CODEGEN_OUTPUTS)
     file(APPEND "${CMAKE_BINARY_DIR}/paths.cmake"

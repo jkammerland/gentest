@@ -1465,9 +1465,14 @@ function(_gentest_define_codegen_rules target)
     endif()
     list(APPEND _command --mock-backend ${_gentest_mock_backend})
     foreach(_gentest_mock_include_root IN LISTS GENTEST_MOCK_INCLUDE_ROOTS)
-        # Roots may be generator expressions that expand to include-directory lists.
-        list(APPEND _command
-            "$<$<BOOL:${_gentest_mock_include_root}>:$<LIST:TRANSFORM,${_gentest_mock_include_root},PREPEND,--mock-include-root=>>")
+        if("${_gentest_mock_include_root}" MATCHES "\\$<")
+            # Roots may be generator expressions that expand to include-directory lists.
+            list(APPEND _command
+                "$<$<BOOL:${_gentest_mock_include_root}>:$<LIST:TRANSFORM,${_gentest_mock_include_root},PREPEND,--mock-include-root=>>")
+        else()
+            # A comma in a path would separate the parameters of an expression.
+            list(APPEND _command "--mock-include-root=${_gentest_mock_include_root}")
+        endif()
     endforeach()
     if(_gentest_mock_registry AND _gentest_mock_impl)
         list(APPEND _command
