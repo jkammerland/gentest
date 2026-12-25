@@ -536,7 +536,7 @@ namespace axis {
 
   foreach(_axis IN ITEMS "geom(n, 1, 3, 41)" "geom(n, 3037000500, 3037000500, 2)" "logspace(n, 0, 40, 41, 3)")
     _gentest_cdr_scan(integer_overflow CODEGEN_ARGS --quiet-clang
-      CONTENT "#pragma once\n[[using gentest: test, ${_axis}]] inline void overflow(long long n) { (void)n\\; }\n")
+      CONTENT "#pragma once\n[[using gentest: test, ${_axis}]] inline void overflow(long long n) { (void)n; }\n")
     _gentest_cdr_expect_failure("${_axis}" "produced a value outside the representable range")
   endforeach()
 
@@ -676,6 +676,87 @@ template <typename T> [[using gentest: test("unresolved"), template(T, Box<int>)
 } // namespace tpl
 ]=])
   _gentest_cdr_expect_failure("unresolvable fixture binding" "cannot use template binding 'Box<int>' as the fixture type")
+elseif(SCENARIO STREQUAL "unnameable_fixture_types")
+  # The generated source repeats the fixture type, so the type needs a name.
+  set(_types [=[
+namespace fix {
+namespace { struct Hidden {}; }
+template <typename T> struct Box { T value; };
+inline struct {} unnamed;
+inline auto lambda = [] {};
+using HiddenAlias = Hidden;
+struct Named {};
+using NamedStruct = struct {};
+} // namespace fix
+]=])
+  _gentest_cdr_scan(named CODEGEN_ARGS --quiet-clang CONTENT "#pragma once
+${_types}
+namespace fix {
+[[gentest::test]] inline void named(Named &, Box<Named> &, NamedStruct &) {}
+} // namespace fix
+")
+  _gentest_cdr_expect_success("named fixtures")
+  _gentest_cdr_expect_registered("named fixtures" "\"fix/named\"" "FixtureHandle<fix::Box<fix::Named>>" "FixtureHandle<fix::NamedStruct>")
+
+  set(_index 0)
+  foreach(_parameter IN ITEMS
+      "Hidden &fixture" "HiddenAlias *fixture" "Box<Hidden> &fixture" "decltype(unnamed) &fixture" "decltype(lambda) &fixture")
+    _gentest_cdr_scan(unnameable_${_index} CODEGEN_ARGS --quiet-clang CONTENT "#pragma once
+${_types}
+namespace fix {
+[[gentest::test]] inline void unnameable(${_parameter}) {}
+} // namespace fix
+")
+    _gentest_cdr_expect_failure("${_parameter}" "cases.hpp:13: fixture parameter 'fixture' has type")
+    _gentest_cdr_expect_failure("${_parameter}" "generated code cannot name; use a named type outside anonymous namespaces")
+    math(EXPR _index "${_index} + 1")
+  endforeach()
+
+  _gentest_cdr_scan(unnameable_binding CODEGEN_ARGS --quiet-clang CONTENT "#pragma once
+${_types}
+namespace fix {
+template <typename T> [[using gentest: test, template(T, HiddenAlias)]] inline void unnameable(T &) {}
+} // namespace fix
+")
+  _gentest_cdr_expect_failure("template binding" "fixture parameter '<unnamed>' has type 'fix::(anonymous namespace)::Hidden'")
+
+  # The registration of a shared fixture needs one concrete type.
+  set(_index 0)
+  foreach(_fixture IN ITEMS
+      "template <typename T> struct [[gentest::fixture(suite)]] Table {};"
+      "template <typename T> struct Table; template <> struct [[gentest::fixture(suite)]] Table<int> {};"
+      "template <typename T> struct Table; template <typename T> struct [[gentest::fixture(suite)]] Table<T *> {};"
+      "template <typename T> struct Outer { struct [[gentest::fixture(suite)]] Table {}; };"
+      "template <typename T> struct Outer; template <> struct Outer<int> { struct [[gentest::fixture(suite)]] Table {}; };")
+    _gentest_cdr_scan(shared_template_${_index} CODEGEN_ARGS --quiet-clang
+      CONTENT "#pragma once\nnamespace fix {\n${_fixture}\n} // namespace fix\n")
+    _gentest_cdr_expect_failure("${_fixture}"
+      "cases.hpp:3: 'fixture(suite)' cannot be used in a class template; derive a named struct from the specialization you need")
+    math(EXPR _index "${_index} + 1")
+  endforeach()
+
+  _gentest_cdr_scan(shared_anonymous CODEGEN_ARGS --quiet-clang CONTENT [=[
+#pragma once
+namespace fix {
+namespace {
+struct [[gentest::fixture(global)]] Hidden {};
+} // namespace
+} // namespace fix
+]=])
+  _gentest_cdr_expect_failure("anonymous shared fixture"
+    "cases.hpp:4: 'fixture(global)' cannot be used in an anonymous namespace; move the fixture to a named namespace")
+
+  _gentest_cdr_scan(derived CODEGEN_ARGS --quiet-clang CONTENT [=[
+#pragma once
+namespace fix {
+template <typename T> struct Table { T rows{}; };
+struct [[gentest::fixture(suite)]] IntTable : Table<int> {};
+[[gentest::test]] inline void derived(IntTable &table, Table<char> &local) { (void)table; (void)local; }
+} // namespace fix
+]=])
+  _gentest_cdr_expect_success("derived shared fixture")
+  _gentest_cdr_expect_registered("derived shared fixture"
+    "register_shared_fixture<::fix::IntTable>" "FixtureHandle<fix::Table<char>>")
 elseif(SCENARIO STREQUAL "display_name_uniqueness")
   # Source coordinates for the diagnostic can coincide for distinct declarations.
   _gentest_cdr_scan(same_line CODEGEN_ARGS --quiet-clang CONTENT [=[

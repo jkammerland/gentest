@@ -12,6 +12,7 @@ foreach(_gentest_cdr_scenario IN ITEMS
         numeric_axes
         string_literal_parameters
         template_fixture_bindings
+        unnameable_fixture_types
         display_name_uniqueness
         member_template_arguments
         argument_splitting

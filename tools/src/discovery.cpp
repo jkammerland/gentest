@@ -11,6 +11,7 @@
 #include "validate.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <clang/AST/Decl.h>
 #include <clang/AST/DeclTemplate.h>
@@ -349,6 +350,13 @@ std::string print_type(QualType type, const PrintingPolicy &policy) {
     type.print(os, policy);
     os.flush();
     return out;
+}
+
+// The type printer describes a type without a name in parentheses, also inside
+// template arguments. Such a description is not C++.
+bool is_nameable_type(std::string_view printed) {
+    constexpr std::array<std::string_view, 3> descriptions{"(anonymous ", "(unnamed ", "(lambda "};
+    return std::ranges::none_of(descriptions, [&](std::string_view text) { return printed.find(text) != std::string_view::npos; });
 }
 
 bool is_std_namespace(const DeclContext *ctx) {
@@ -1669,6 +1677,13 @@ void TestCaseCollector::run(const MatchFinder::MatchResult &result) {
         }
     }
 
+    const auto report_unnameable_fixture = [&](const FunctionParamInfo &param, std::string_view type) {
+        had_error_ = true;
+        report(fmt::format("fixture parameter '{}' has type '{}', which generated code cannot name; use a named type outside anonymous "
+                           "namespaces",
+                           param.name.empty() ? std::string("<unnamed>") : param.name, type));
+    };
+
     std::vector<std::string>                 inferred_fixture_types;
     std::vector<std::string>                 inferred_fixture_entity_keys;
     std::vector<std::string>                 inferred_fixture_emit_types;
@@ -1739,6 +1754,10 @@ void TestCaseCollector::run(const MatchFinder::MatchResult &result) {
             had_error_                      = true;
             const std::string fallback_name = param.name.empty() ? std::string("<unnamed>") : param.name;
             report(fmt::format("unable to infer fixture type for parameter '{}'", fallback_name));
+            return;
+        }
+        if (!is_nameable_type(fixture_type)) {
+            report_unnameable_fixture(param, fixture_type);
             return;
         }
         if (module_importer_registration_) {
@@ -1898,6 +1917,10 @@ void TestCaseCollector::run(const MatchFinder::MatchResult &result) {
                                        bound->type_name, owning_module_identity(*func)));
                     return;
                 }
+                if (!is_nameable_type(bound->type_name)) {
+                    report_unnameable_fixture(param, bound->type_name);
+                    return;
+                }
                 case_fixture_types[param.fixture_index]      = bound->type_name;
                 case_fixture_emit_types[param.fixture_index] = bound->type_name;
                 case_fixture_entity_keys[param.fixture_index] =
@@ -2049,6 +2072,19 @@ void FixtureDeclCollector::report(const clang::CXXRecordDecl &decl, const clang:
     log_err("gentest_codegen: {}{}{}\n", locpfx, message, subj);
 }
 
+namespace {
+// Includes members of a class template and explicit specializations.
+bool is_in_class_template(const CXXRecordDecl &record) {
+    for (const DeclContext *context = &record; context != nullptr; context = context->getParent()) {
+        if (const auto *parent = llvm::dyn_cast<CXXRecordDecl>(context);
+            parent != nullptr && (parent->getDescribedClassTemplate() != nullptr || llvm::isa<ClassTemplateSpecializationDecl>(parent))) {
+            return true;
+        }
+    }
+    return false;
+}
+} // namespace
+
 void FixtureDeclCollector::run(const MatchFinder::MatchResult &result) {
     const auto *record = result.Nodes.getNodeAs<CXXRecordDecl>("gentest.fixture");
     if (record == nullptr) {
@@ -2096,6 +2132,21 @@ void FixtureDeclCollector::run(const MatchFinder::MatchResult &result) {
 
     if (summary.lifetime != FixtureLifetime::MemberSuite && summary.lifetime != FixtureLifetime::MemberGlobal) {
         return; // not a shared fixture declaration
+    }
+
+    // The registration names the type once, before any test runs.
+    const std::string_view lifetime    = summary.lifetime == FixtureLifetime::MemberSuite ? "suite" : "global";
+    const bool             in_template = is_in_class_template(*record);
+    if (in_template || (!module_importer_registration_ && record->isInAnonymousNamespace())) {
+        had_error_ = true;
+        report(
+            *record, *sm,
+            in_template
+                ? fmt::format("'fixture({})' cannot be used in a class template; derive a named struct from the specialization you "
+                              "need and mark that struct",
+                              lifetime)
+                : fmt::format("'fixture({})' cannot be used in an anonymous namespace; move the fixture to a named namespace", lifetime));
+        return;
     }
     validate_enclosing_namespaces(record->getDeclContext(), *sm, tokens_, validated_namespaces_, had_error_);
     const std::string suite_path = derive_namespace_path(record->getDeclContext());
