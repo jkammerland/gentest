@@ -30,6 +30,7 @@
 #include <iterator>
 #include <llvm/ADT/SmallPtrSet.h>
 #include <llvm/ADT/StringRef.h>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -564,6 +565,23 @@ struct DefaultCtorVisitState {
            (!definition->hasUserDeclaredConstructor() || std::ranges::any_of(definition->ctors(), [&](const CXXConstructorDecl *ctor) {
                return ctor != nullptr && is_zero_param_default_ctor(*ctor) && is_accessible_ctor_callable_without_args(*ctor, sema);
            }));
+}
+
+// True when a call with the first `count` arguments of `ctor` matches `other`
+// just as well.
+[[nodiscard]] bool accepts_same_arguments(const CXXConstructorDecl &other, const CXXConstructorDecl &ctor, unsigned count,
+                                          const ASTContext &ctx) {
+    if (other.getNumParams() < count || other.getMinRequiredArguments() > count) {
+        return false;
+    }
+    for (unsigned i = 0; i < count; ++i) {
+        const QualType lhs = other.getParamDecl(i)->getType().getNonReferenceType();
+        const QualType rhs = ctor.getParamDecl(i)->getType().getNonReferenceType();
+        if (!ctx.hasSameUnqualifiedType(lhs, rhs)) {
+            return false;
+        }
+    }
+    return true;
 }
 
 // Exception specification of a captured function, as far as the mock needs it.
@@ -1167,7 +1185,8 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
     // Capture constructors (excluding the default ctor which is tracked via
     // has_accessible_default_ctor). For polymorphic targets, this list is used
     // to generate forwarding constructors so mocks don't require default
-    // constructibility.
+    // constructibility. `required` is the number of arguments that a call to
+    // the constructor of the mock passes at least.
     auto report_missing_default = [&](const FunctionDecl &function, const ParmVarDecl *param) {
         if (param != nullptr) {
             report(sm, param->getLocation(),
@@ -1176,22 +1195,11 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
         }
     };
     llvm::SmallPtrSet<const Decl *, 16> captured_ctors;
-    std::vector<std::string>            ctor_signatures;
-    auto                                capture_ctor = [&](const CXXConstructorDecl *ctor) {
+    auto                                capture_ctor = [&](const CXXConstructorDecl *ctor, unsigned required) {
         if (ctor == nullptr)
             return;
         if (!captured_ctors.insert(ctor->getCanonicalDecl()).second)
             return;
-
-        // A constructor of the target hides an inherited one.
-        std::string signature = ctor->getDescribedFunctionTemplate() != nullptr ? "template" : "";
-        for (const auto *param : ctor->parameters()) {
-            signature += '\0' + print_type(without_top_level_qualifiers(param->getType(), ctx), ctx);
-        }
-        if (std::ranges::find(ctor_signatures, signature) != ctor_signatures.end() && ctor->getParent() != definition_record)
-            return;
-        ctor_signatures.push_back(std::move(signature));
-
         if (ctor->getNumParams() == 0)
             return;
         if (ctor->isCopyConstructor() || ctor->isMoveConstructor())
@@ -1231,6 +1239,9 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
         ctor_info.template_params = std::move(template_info.params);
         auto parameters           = capture_callable_parameters(*ctor, ctx, sema_, info.derive_for_virtual);
         ctor_info.parameters      = std::move(parameters.infos);
+        for (unsigned i = 0; i < required; ++i) {
+            ctor_info.parameters[i].default_arg.clear();
+        }
         report_missing_default(*ctor, parameters.without_default);
 
         // Constructors that differ only in their constraints become one.
@@ -1243,20 +1254,75 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
         }
     };
 
+    std::vector<const CXXConstructorDecl *> target_ctors;
     for (const auto *ctor : definition_record->ctors()) {
-        capture_ctor(ctor);
+        // Clang adds a constructor for each inherited one that the code calls.
+        if (ctor != nullptr && !ctor->isInheritingConstructor()) {
+            target_ctors.push_back(ctor);
+        }
     }
-    for (const auto *decl : definition_record->decls()) {
-        const auto *ft = llvm::dyn_cast<FunctionTemplateDecl>(decl);
-        if (ft == nullptr)
-            continue;
-        capture_ctor(llvm::dyn_cast<CXXConstructorDecl>(ft->getTemplatedDecl()));
-    }
+    std::vector<const ConstructorUsingShadowDecl *> inherited_ctors;
     for (const auto *decl : definition_record->decls()) {
         if (const auto *shadow = llvm::dyn_cast<ConstructorUsingShadowDecl>(decl)) {
-            const auto *inherited = shadow->getTargetDecl();
-            const auto *templ     = llvm::dyn_cast<FunctionTemplateDecl>(inherited);
-            capture_ctor(llvm::dyn_cast<CXXConstructorDecl>(templ != nullptr ? templ->getTemplatedDecl() : inherited));
+            inherited_ctors.push_back(shadow);
+        } else if (const auto *ft = llvm::dyn_cast<FunctionTemplateDecl>(decl)) {
+            if (const auto *ctor = llvm::dyn_cast<CXXConstructorDecl>(ft->getTemplatedDecl())) {
+                target_ctors.push_back(ctor);
+            }
+        }
+    }
+    for (const auto *ctor : target_ctors) {
+        capture_ctor(ctor, 0);
+    }
+
+    const auto inherited_ctor = [](const ConstructorUsingShadowDecl *shadow) {
+        const auto *inherited = shadow->getTargetDecl();
+        const auto *templ     = llvm::dyn_cast<FunctionTemplateDecl>(inherited);
+        return llvm::dyn_cast<CXXConstructorDecl>(templ != nullptr ? templ->getTemplatedDecl() : inherited);
+    };
+    std::ranges::transform(inherited_ctors, std::back_inserter(target_ctors), inherited_ctor);
+
+    // The number of arguments that tell a call to an inherited constructor from
+    // a call to another constructor of the target. Empty when none do.
+    const auto required_arguments = [&](const CXXConstructorDecl &ctor) -> std::optional<unsigned> {
+        const bool is_template = ctor.getDescribedFunctionTemplate() != nullptr;
+        const auto conflicts   = [&](unsigned count) {
+            return (count == 0 && info.has_accessible_default_ctor) ||
+                   std::ranges::any_of(target_ctors, [&](const CXXConstructorDecl *other) {
+                       return other != nullptr && other != &ctor && (other->getDescribedFunctionTemplate() != nullptr) == is_template &&
+                              accepts_same_arguments(*other, ctor, count, ctx);
+                   });
+        };
+        unsigned required = ctor.getNumParams();
+        if (conflicts(required)) {
+            return std::nullopt;
+        }
+        while (required > ctor.getMinRequiredArguments() && !conflicts(required - 1)) {
+            --required;
+        }
+        return required;
+    };
+
+    // The mock inherits public constructors as the target does, so that the
+    // compiler checks one only when a test calls it. Its own constructors win
+    // over inherited ones. A protected constructor needs a public one that calls
+    // it, which must compile even if no test does.
+    for (const auto *shadow : inherited_ctors) {
+        const auto *ctor = inherited_ctor(shadow);
+        if (ctor == nullptr || ctor->getNumParams() == 0 || ctor->isCopyConstructor() || ctor->isMoveConstructor() || ctor->isDeleted()) {
+            continue;
+        }
+        const auto is_usable = [&] {
+            return sema_ == nullptr || ctor->getDescribedFunctionTemplate() != nullptr ||
+                   !sema_
+                        ->findInheritingConstructor(use_loc, const_cast<CXXConstructorDecl *>(ctor),
+                                                    const_cast<ConstructorUsingShadowDecl *>(shadow))
+                        ->isDeleted();
+        };
+        if (ctor->getAccess() == AS_public) {
+            info.inherits_constructors = info.inherits_constructors || info.has_accessible_default_ctor || is_usable();
+        } else if (const auto required = required_arguments(*ctor); required && is_usable()) {
+            capture_ctor(ctor, *required);
         }
     }
 

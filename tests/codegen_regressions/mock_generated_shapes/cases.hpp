@@ -46,6 +46,12 @@ void private_types_in_signatures();
 [[using gentest: test("mock_generated_shapes/inherited_constructors")]]
 void inherited_constructors();
 
+[[using gentest: test("mock_generated_shapes/unusable_inherited_constructors")]]
+void unusable_inherited_constructors();
+
+[[using gentest: test("mock_generated_shapes/constructors_of_standard_bases")]]
+void constructors_of_standard_bases();
+
 [[using gentest: test("mock_generated_shapes/names_of_generated_members")]]
 void names_of_generated_members();
 

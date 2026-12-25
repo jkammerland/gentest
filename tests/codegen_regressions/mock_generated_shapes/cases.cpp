@@ -312,6 +312,67 @@ void inherited_constructors() {
     gentest::mock<PlainClient> mock_plain(80, 1);
     EXPECT_CALL(mock_plain, ping).times(1).returns(2);
     gentest::expect_eq(mock_plain.ping(), 2, "type without virtual functions");
+    gentest::expect_eq(connect_plain(80).ping(), 80, "original");
+    static_assert(!std::is_constructible_v<PlainClient, std::string>);
+    static_assert(!std::is_constructible_v<gentest::mock<PlainClient>, std::string>);
+
+    // The mock has a default constructor of its own.
+    gentest::mock<RetryClient> mock_retry;
+    EXPECT_CALL(mock_retry, ping).times(1).returns(3);
+    gentest::expect_eq(mock_retry.ping(), 3, "constructor with only default arguments");
+    gentest::expect_eq(mock_retry.retries, 3, "default argument");
+    gentest::expect_eq(gentest::mock<RetryClient>(5).retries, 5, "argument instead of the default");
+    gentest::mock<PlainRetryClient> mock_plain_retry;
+    EXPECT_CALL(mock_plain_retry, ping).times(1).returns(4);
+    gentest::expect_eq(mock_plain_retry.ping(), 4, "type without virtual functions and only default arguments");
+
+    gentest::mock<RestrictedClient> mock_restricted;
+    EXPECT_CALL(mock_restricted, ping).times(1).returns(5);
+    gentest::expect_eq(mock_restricted.ping(), 5, "protected constructor");
+    gentest::expect_eq(mock_restricted.level, 1, "default argument of a protected constructor");
+    gentest::expect_eq(gentest::mock<RestrictedClient>(6).level, 6, "argument of a protected constructor");
+}
+
+// A target can inherit constructors that nothing can call. The mock cannot call
+// them either, and works with the others.
+void unusable_inherited_constructors() {
+    gentest::mock<SocketClient> mock_socket(Socket{7});
+    EXPECT_CALL(mock_socket, ping).times(1).returns(1);
+    gentest::expect_eq(mock_socket.ping(), 1, "deleted constructor");
+    gentest::expect_eq(mock_socket.socket.handle, 7, "constructor of the target");
+    static_assert(!std::is_constructible_v<gentest::mock<SocketClient>, int>);
+
+    gentest::mock<RelayClient> mock_relay("relay");
+    EXPECT_CALL(mock_relay, ping).times(1).returns(2);
+    gentest::expect_eq(mock_relay.ping(), 2, "ambiguous constructor");
+    gentest::expect_eq(mock_relay.name, "relay", "constructor of one base");
+    static_assert(!std::is_constructible_v<gentest::mock<RelayClient>, int>);
+
+    gentest::mock<SocketCache> mock_cache(8, Socket{9});
+    EXPECT_CALL(mock_cache, find).times(1).returns(3);
+    gentest::expect_eq(mock_cache.find(), 3, "default argument that does not compile");
+    gentest::expect_eq(mock_cache.first.handle, 9, "argument instead of the default");
+}
+
+void constructors_of_standard_bases() {
+    gentest::mock<Names> mock_names{"first", "second"};
+    EXPECT_CALL(mock_names, total).times(1).returns(1);
+    gentest::expect_eq(mock_names.total(), 1, "std::vector");
+    gentest::expect_eq(mock_names.size(), std::size_t{2}, "initializer list");
+    gentest::expect_eq(gentest::mock<Names>(3, "same").back(), "same", "count and value");
+
+    gentest::mock<Title> mock_title("abc");
+    EXPECT_CALL(mock_title, width).times(1).returns(2);
+    gentest::expect_eq(mock_title.width(), 2, "std::string");
+    gentest::expect_eq(mock_title.size(), std::size_t{3}, "text");
+    gentest::expect(gentest::mock<Title>().empty(), "default constructor");
+
+    gentest::mock<PlainNames> mock_plain_names;
+    EXPECT_CALL(mock_plain_names, total).times(1).returns(3);
+    gentest::expect_eq(mock_plain_names.total(), 3, "std::vector without virtual functions");
+    gentest::mock<PlainTitle> mock_plain_title("abc");
+    EXPECT_CALL(mock_plain_title, width).times(1).returns(4);
+    gentest::expect_eq(mock_plain_title.width(), 4, "std::string without virtual functions");
 }
 
 void names_of_generated_members() {

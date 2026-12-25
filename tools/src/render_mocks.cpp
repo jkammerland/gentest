@@ -659,10 +659,23 @@ std::string argument_list(const MockMethodInfo &method) {
     return args;
 }
 
+// A mock that does not derive from its target takes the arguments of the
+// constructors that the target inherits, and ignores them. `condition` rejects
+// other arguments.
+std::string inherited_constructor_template(std::string_view mock_name, std::string_view condition) {
+    return fmt::format("    template <class... GentestArgs>\n        requires {}\n    explicit {}(GentestArgs &&...) {{}}\n", condition,
+                       mock_name);
+}
+
 std::string constructors_block(const MockClassInfo &cls) {
     RenderBuffer block;
     if (cls.has_accessible_default_ctor) {
         block.append_raw("    mock();\n");
+    }
+    if (cls.inherits_constructors && !cls.derive_for_virtual) {
+        const auto condition =
+            fmt::format("::gentest::detail::mocking::ConstructorArguments<::{}, mock, GentestArgs...>", cls.qualified_name);
+        block.append_raw(inherited_constructor_template("mock", condition));
     }
 
     for (const auto &ctor : cls.constructors) {
@@ -698,8 +711,9 @@ std::string base_method_using_declarations(const std::string &fq_type, const std
     return block.str();
 }
 
-// Constructors with a parameter type or a constraint that the mock cannot
-// repeat. The declared constructors hide the others that this names.
+// Constructors that the target inherits, or that have a parameter type or a
+// constraint that the mock cannot repeat. The declared constructors hide the
+// others that this names.
 std::string inherited_constructors_block(const MockClassInfo &cls, const std::string &fq_type) {
     return cls.inherits_constructors
                ? fmt::format("    using GentestConstructors = {};\n    using GentestConstructors::GentestConstructors;\n", fq_type)
@@ -1590,6 +1604,13 @@ std::string third_party_constructors_block(const MockClassInfo &cls, std::string
     RenderBuffer block;
     if (cls.has_accessible_default_ctor) {
         block.append("    {}() = default;\n", mock_class_name);
+    }
+    if (cls.inherits_constructors && !cls.derive_for_virtual) {
+        const auto condition = fmt::format("(!::std::is_same_v<::std::remove_cvref_t<GentestArgs>, {0}> && ...) &&\n"
+                                           "                 (::std::is_constructible_v<{1}, GentestArgs...> ||\n"
+                                           "                  requires {{ {1}{{::std::declval<GentestArgs>()...}}; }})",
+                                           mock_class_name, fq_type);
+        block.append_raw(inherited_constructor_template(mock_class_name, condition));
     }
     for (const auto &ctor : cls.constructors) {
         block.append_raw(third_party_constructor_body(cls, ctor, fq_type, mock_class_name));

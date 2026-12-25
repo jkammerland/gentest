@@ -313,6 +313,99 @@ struct PlainClient : Connection<int> {
     using Connection::Connection;
     int ping() { return port; }
 };
+inline PlainClient connect_plain(int port) {
+    PlainClient client(port);
+    return client;
+}
+
+// Every argument of the inherited constructor has a default.
+struct Retry {
+    explicit Retry(int retries = 3) : retries(retries) {}
+    int retries;
+};
+struct RetryClient : Retry {
+    using Retry::Retry;
+    virtual ~RetryClient() = default;
+    virtual int ping()     = 0;
+};
+struct PlainRetryClient : Retry {
+    using Retry::Retry;
+    int ping() { return retries; }
+};
+
+// A member without a default constructor deletes the inherited constructors.
+struct Socket {
+    explicit Socket(int handle) : handle(handle) {}
+    int handle;
+};
+struct SocketClient : Connection<int> {
+    using Connection::Connection;
+    explicit SocketClient(Socket socket) : Connection(1), socket(socket) {}
+    virtual ~SocketClient() = default;
+    virtual int ping()      = 0;
+    Socket      socket;
+};
+
+// `RelayClient(1)` is ambiguous.
+struct Relay {
+    Relay() = default;
+    explicit Relay(int hops) : hops(hops) {}
+    explicit Relay(const char *name) : name(name) {}
+    int         hops = 0;
+    std::string name;
+};
+struct RelayClient : Retry, Relay {
+    using Relay::Relay;
+    using Retry::Retry;
+    virtual ~RelayClient() = default;
+    virtual int ping()     = 0;
+};
+
+// A default argument that only some arguments of the class template allow.
+template <class T> struct Cache {
+    explicit Cache(int size, T first = T{}) : size(size), first(first) {}
+    int size;
+    T   first;
+};
+struct SocketCache : Cache<Socket> {
+    using Cache::Cache;
+    virtual ~SocketCache()   = default;
+    virtual int find() const = 0;
+};
+
+// The constructor stays protected in the class that inherits it.
+class Restricted {
+  protected:
+    explicit Restricted(int level = 1) : level(level) {}
+
+  public:
+    int level;
+};
+struct RestrictedClient : Restricted {
+    using Restricted::Restricted;
+    virtual ~RestrictedClient() = default;
+    virtual int ping()          = 0;
+};
+
+// Standard containers declare constructors with names of the implementation.
+struct Names : std::vector<std::string> {
+    using std::vector<std::string>::vector;
+    virtual ~Names()          = default;
+    virtual int total() const = 0;
+};
+struct PlainNames : std::vector<std::string> {
+    using std::vector<std::string>::vector;
+    int total() const { return static_cast<int>(size()); }
+};
+struct Title : std::string {
+    using std::string::basic_string;
+    virtual ~Title()          = default;
+    virtual int width() const = 0;
+};
+struct PlainTitle : std::string {
+    using std::string::basic_string;
+    int width() const { return static_cast<int>(size()); }
+};
 
 // Nested names that the generated class also uses.
 struct Shadow {
