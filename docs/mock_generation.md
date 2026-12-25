@@ -204,7 +204,7 @@ Parameter types need nothing unless you check them: they may lack
 
 | Option | Effect |
 |---|---|
-| `.returns(value)` | returns a copy of `value` on each call |
+| `.returns(value)` | returns a copy of `value` on each call; text is copied into a `std::string` or `std::filesystem::path` result right away |
 | `.returns_ref(object)` | returns a reference to `object`, for methods that return an lvalue reference |
 | `.invokes(callable)` | calls `callable` with the arguments and returns its result |
 
@@ -230,7 +230,8 @@ EXPECT_CALL(store, load).invokes([](std::string &out) {
   ownership of a by-value or rvalue-reference argument such as a
   `std::unique_ptr<Job>`. It can also take only const references. The callable
   is stored once, so a `mutable` lambda keeps its state between calls, and it
-  may be move-only. Argument checks run before the action.
+  may be move-only. A member pointer works when the first argument is the
+  object, as in `.invokes(&Shape::area)`. Argument checks run before the action.
 
 Without an action, a call returns a value-initialized result such as `0`
 or an empty string. **A call that needs a reference or another result that

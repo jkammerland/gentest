@@ -25,6 +25,12 @@ void out_parameters();
 [[using gentest: test("mock_actions_results/owning_arguments")]]
 void owning_arguments();
 
+[[using gentest: test("mock_actions_results/borrowed_text_results")]]
+void borrowed_text_results();
+
+[[using gentest: test("mock_actions_results/member_pointer_actions")]]
+void member_pointer_actions();
+
 [[using gentest: test("mock_actions_results/reference_without_action_death"), death]]
 void reference_without_action_death();
 

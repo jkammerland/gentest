@@ -7,6 +7,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -130,6 +131,37 @@ void owning_arguments() {
     gentest::expect_eq(consumed, 9, "rvalue argument is moved into the action");
     gentest::expect_eq(buffer.size, -1, "rvalue argument was consumed"); // NOLINT(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
     gentest::expect_eq(kept ? kept->id : 0, 6, "by-value move-only argument is moved into the action");
+}
+
+void borrowed_text_results() {
+    char                   buffer[] = "first";
+    std::string            path     = "a/first.txt";
+    gentest::mock<Factory> mock_factory;
+    EXPECT_CALL(mock_factory, title).times(2).returns(buffer);
+    EXPECT_CALL(mock_factory, location).times(1).returns(std::string_view(path));
+
+    // The mock returns the text it was given, not what the storage holds later.
+    buffer[0] = 'F';
+    path.assign(path.size(), 'x');
+
+    Factory &factory = mock_factory;
+    gentest::expect_eq(factory.title(), "first");
+    gentest::expect_eq(factory.title(), "first", "a later call returns the same text");
+    gentest::expect_eq(factory.location(), std::filesystem::path("a/first.txt"));
+}
+
+void member_pointer_actions() {
+    gentest::mock<Factory> mock_factory;
+    EXPECT_CALL(mock_factory, measure).times(1).invokes(&Shape::area);
+    EXPECT_CALL(mock_factory, measure).times(1).invokes(&Shape::height);
+    EXPECT_CALL(mock_factory, resize).times(1).invokes(&Shape::widen);
+
+    Factory &factory = mock_factory;
+    Shape    shape{.width = 3, .height = 5};
+    gentest::expect_eq(factory.measure(shape), 15, "member function");
+    gentest::expect_eq(factory.measure(shape), 5, "data member");
+    factory.resize(shape);
+    gentest::expect_eq(shape.width, 4, "member function on a non-const reference");
 }
 
 void reference_without_action_death() {

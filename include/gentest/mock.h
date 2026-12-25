@@ -26,6 +26,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -572,15 +573,15 @@ template <typename R, typename... Args> struct ActionCall {
     template <typename Callable> static R call(Callable &callable, Args &&...args) {
         if constexpr (std::is_invocable_v<Callable &, Args...>) {
             if constexpr (std::is_void_v<R>) {
-                (void)callable(std::forward<Args>(args)...);
+                (void)std::invoke(callable, std::forward<Args>(args)...);
             } else {
-                return callable(std::forward<Args>(args)...);
+                return std::invoke(callable, std::forward<Args>(args)...);
             }
         } else {
             if constexpr (std::is_void_v<R>) {
-                (void)callable(static_cast<const std::decay_t<Args> &>(args)...);
+                (void)std::invoke(callable, static_cast<const std::decay_t<Args> &>(args)...);
             } else {
-                return callable(static_cast<const std::decay_t<Args> &>(args)...);
+                return std::invoke(callable, static_cast<const std::decay_t<Args> &>(args)...);
             }
         }
     }
@@ -760,6 +761,13 @@ template <typename T> consteval bool repeatable_result() {
     return std::is_copy_constructible_v<T>;
 }
 
+// Text that `returns(...)` must copy into the result type up front, because its
+// storage can change or go away before the call. A result that is itself a view
+// or a pointer keeps referring to the caller's text.
+template <typename Value, typename Result>
+inline constexpr bool copies_borrowed_text = borrowed_text<Value> && std::is_class_v<Result> && repeatable_result<Result>() &&
+                                             std::is_convertible_v<const Value &, Result> && !std::ranges::enable_borrowed_range<Result>;
+
 template <typename Signature> class ExpectationHandle;
 
 template <typename R, typename... Args> class ExpectationHandle<R(Args...)> {
@@ -839,7 +847,8 @@ template <typename R, typename... Args> class ExpectationHandle<R(Args...)> {
         } else if constexpr (std::is_reference_v<R>) {
             static_assert(!std::is_reference_v<R>, "returns() is not available for reference-returning methods; use returns_ref()");
         } else {
-            using Stored = std::decay_t<Value>;
+            using Result = std::remove_cv_t<R>;
+            using Stored = std::conditional_t<copies_borrowed_text<std::decay_t<Value>, Result>, Result, std::decay_t<Value>>;
             if constexpr (repeatable_result<Stored>() && std::is_convertible_v<const Stored &, R>) {
                 if (expectation_) {
                     expectation_->set_action(method_name_, [captured = Stored(std::forward<Value>(value))](Args &&...a) -> R {
