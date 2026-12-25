@@ -22,6 +22,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace gentest::runner {
@@ -393,15 +394,12 @@ std::string format_run_summary(const TestCounters &counters, const TimedRunStatu
             } else {
                 fmt::format_to(std::back_inserter(summary), "  {}:\n", item.name);
             }
-            std::vector<std::string> unique_issues;
-            unique_issues.reserve(item.issues.size());
+            // One case can record many distinct failures, so look repeats up by hash.
+            std::unordered_set<std::string_view> printed;
             for (const auto &issue : item.issues) {
-                if (std::ranges::find(unique_issues, issue) == unique_issues.end()) {
-                    unique_issues.push_back(issue);
+                if (printed.insert(issue).second) {
+                    fmt::format_to(std::back_inserter(summary), "    {}\n", issue);
                 }
-            }
-            for (const auto &issue : unique_issues) {
-                fmt::format_to(std::back_inserter(summary), "    {}\n", issue);
             }
         }
     }

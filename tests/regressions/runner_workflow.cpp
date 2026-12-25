@@ -302,6 +302,21 @@ auto blocked_probe(const char *binary) -> int {
     return gentest::run_cases(std::span{&test, 1}, args);
 }
 
+// Every message is recorded twice, so the summary must also remove repeats.
+void many_failures(void *) {
+    for (int repeat = 0; repeat < 2; ++repeat) {
+        for (int index = 0; index < 60'000; ++index) {
+            gentest::detail::record_failure("distinct failure " + std::to_string(index));
+        }
+    }
+}
+
+auto many_failures_probe(const char *binary) -> int {
+    const auto  test = test_case("many/failures", &many_failures);
+    const char *args[]{binary, "--no-color"};
+    return gentest::run_cases(std::span{&test, 1}, args);
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -328,6 +343,9 @@ int main(int argc, char **argv) {
     }
     if (argc == 2 && std::string_view(argv[1]) == "--probe=blocked") {
         return blocked_probe(argv[0]);
+    }
+    if (argc == 2 && std::string_view(argv[1]) == "--probe=many-failures") {
+        return many_failures_probe(argv[0]);
     }
 
     std::vector<const char *> args(argv, argv + argc);

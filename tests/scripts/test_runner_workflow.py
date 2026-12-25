@@ -91,6 +91,14 @@ def check_output(binary):
     assert "blocked 1;" in blocked.stdout, blocked
 
 
+def check_many_failures(binary):
+    # The timeout in run() also rejects a summary that compares every pair of failures.
+    result = run(binary, "--probe=many-failures", expected=1)
+    summary = result.stdout.split("Failed tests:\n", 1)[1].splitlines()
+    assert summary[0].strip().startswith("many/failures ("), summary[0]
+    assert summary[1:] == [f"    distinct failure {index}" for index in range(60000)], summary[1:5]
+
+
 def check_fixture_logs(binary):
     setup = ["setup before yield", "setup after yield"]
     teardown = ["teardown before yield", "teardown after yield"]
@@ -254,6 +262,7 @@ def check_invalid_options(binary):
 def main():
     binary = sys.argv[1]
     check_output(binary)
+    check_many_failures(binary)
     check_fixture_logs(binary)
     check_invalid_options(binary)
     run(binary, "--probe=debugger")
