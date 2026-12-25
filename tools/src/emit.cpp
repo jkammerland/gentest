@@ -974,6 +974,8 @@ bool read_file(const fs::path &path, std::string &out) {
     return !in.bad();
 }
 
+} // namespace
+
 bool write_file_atomic_if_changed(const fs::path &path, std::string_view content) {
     std::string existing;
     if (read_file(path, existing) && existing == content) {
@@ -1036,6 +1038,8 @@ bool write_file_atomic_if_changed(const fs::path &path, std::string_view content
 
     return true;
 }
+
+namespace {
 
 bool ensure_parent_dir(const fs::path &path) {
     if (!path.has_parent_path()) {

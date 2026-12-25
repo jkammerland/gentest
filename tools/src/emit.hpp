@@ -10,6 +10,9 @@
 
 namespace gentest::codegen {
 
+// Replace the file in one step, and leave its timestamp alone when the content is the same.
+bool write_file_atomic_if_changed(const std::filesystem::path &path, std::string_view content);
+
 // Select a Ninja Multi-Config database without changing the timestamp of identical output.
 bool write_filtered_compdb(const std::filesystem::path &input_dir, const std::filesystem::path &output_dir, std::string_view config);
 
