@@ -112,8 +112,9 @@ Assertions and mocks:
 - Relative comparisons with `Approx` include decimal tolerance boundaries.
   `Near` accepts equal infinities, comparison checks accept bit-fields, and
   volatile and member pointers no longer print as `true`.
-- Mocks reject temporary values in `returns_ref()`, support protected virtual
-  methods and leave ordinary boolean assertions available.
+- Mocks reject temporary values in `returns_ref()` and leave ordinary boolean
+  assertions available. They intercept protected virtual methods and those of
+  protected and private base classes, and `EXPECT_CALL` works for them by name.
 - `.with(pointer)` on a smart-pointer parameter compares the pointer instead of
   taking ownership, which caused a double free. A class with its own `==` for the
   pointer still uses that comparison.
@@ -157,7 +158,8 @@ Code generation and builds:
 - Bazel keeps repeated two-token flags and finds workspace-relative mock
   headers.
 - The clang-tidy plugin loads in LLVM release archives and in optimized builds
-  with Homebrew's LLVM. clang-tidy no longer reports findings in generated mocks.
+  with Homebrew's LLVM. clang-tidy no longer reports findings in generated mocks,
+  and mocks of classes with deprecated methods build with `-Werror`.
 
 ## 2.5.0 - 2026-12-19
 
