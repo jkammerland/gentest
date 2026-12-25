@@ -298,6 +298,23 @@ bool looks_like_template_open(std::string_view text, std::size_t index, std::str
     return next != '\0' && (is_word_char(next) || std::string_view(":(+-'\">&[!~").find(next) != std::string_view::npos);
 }
 
+// Whether the text goes on with an operator that no operand of a comparison
+// starts with. '+' and '-' could start one.
+bool continues_only_a_value(std::string_view text, std::size_t index) {
+    const auto start = text.find_first_not_of(" \t\r\n", index);
+    if (start == std::string_view::npos) {
+        return false;
+    }
+    const auto rest = text.substr(start);
+    if (rest.front() == '.') {
+        return rest.size() > 1 && std::isdigit(static_cast<unsigned char>(rest[1])) == 0;
+    }
+    if (rest.front() == '/') {
+        return !rest.starts_with("//") && !rest.starts_with("/*");
+    }
+    return std::string_view("|%^?[").find(rest.front()) != std::string_view::npos || rest.starts_with("==") || rest.starts_with("!=");
+}
+
 // Whether '<' at open_index has a closing '>' that is followed by something a
 // template argument list can precede. Without name lookup this is what tells
 // Pair<int, int> from a < b, c > d.
@@ -351,6 +368,9 @@ bool has_matching_angle_close(std::string_view text, std::size_t open_index, boo
         }
         if (follower == '>') {
             return in_template_arguments;
+        }
+        if (continues_only_a_value(text, idx + 1)) {
+            return true;
         }
         const std::string token = next_identifier_token(text, idx + 1);
         if (token == "const" || token == "volatile") {

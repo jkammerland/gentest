@@ -139,7 +139,9 @@ limits/is_not_negative(SCHAR_MAX)
 
 In a list from a macro, codegen writes the expansion instead of the name when
 the macro stands for several values, takes a parameter of the surrounding macro,
-or is undefined or redefined later in the header.
+or is undefined or redefined later in the header. The same goes for a macro that
+expands to one of these. If a later header of the same source redefines the
+macro, the test gets the later value.
 
 Commas inside brackets, literals and template arguments belong to the value.
 Without name lookup, codegen can't always tell `a < b, c > (d)` from a template,

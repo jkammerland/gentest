@@ -16,9 +16,11 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 using namespace clang;
@@ -436,20 +438,22 @@ bool is_written_in_file(SourceLocation location, const SourceManager &sm) {
 class MacroUses {
   public:
     struct Use {
-        SourceLocation begin;
-        SourceLocation end;
-        std::string    text;
+        SourceLocation     begin;
+        SourceLocation     end;
+        const std::string *text = nullptr;
         // Whether the expansion depends on the place of the text, as of __LINE__.
         bool depends_on_place = false;
-        // The macro parameters that inserted the use as part of an argument. They
-        // tell apart two copies of the same argument.
-        std::vector<SourceLocation> inserted_at;
+        // Stands for the macro parameters that inserted the use as part of an
+        // argument. They tell apart two copies of the same argument.
+        std::size_t inserted_at = 0;
 
         bool operator==(const Use &) const = default;
+
+        [[nodiscard]] bool starts_with(const Use &other) const { return begin == other.begin && inserted_at == other.inserted_at; }
     };
 
     MacroUses(const AttributeTokens &tokens, SourceLocation list)
-        : pp_(tokens.preprocessor()), sm_(pp_.getSourceManager()), imported_(tokens.imported()) {
+        : pp_(tokens.preprocessor()), sm_(pp_.getSourceManager()), pasted_(tokens.pasted_macros()), imported_(tokens.imported()) {
         add_context(list);
     }
 
@@ -505,7 +509,7 @@ class MacroUses {
                 if (use->depends_on_place) {
                     return std::nullopt;
                 }
-                use->inserted_at.push_back(caller.getBegin());
+                use->inserted_at = insertions_.try_emplace({use->inserted_at, caller.getBegin()}, insertions_.size() + 1).first->second;
             }
             return use;
         }
@@ -520,17 +524,39 @@ class MacroUses {
         // The outer macro supplies only the name of a function-like macro.
         auto call = read({use->begin, caller.getEnd()});
         if (call) {
-            call->inserted_at = std::move(use->inserted_at);
+            call->inserted_at = use->inserted_at;
         }
         return call;
     }
 
     // The use written at this range, unless its text has no meaning elsewhere.
     std::optional<Use> read(SourceRange range) {
+        const std::pair key{range.getBegin(), range.getEnd()};
+        auto            known = reads_.find(key);
+        if (known == reads_.end()) {
+            known = reads_.emplace(key, read_text(range)).first;
+        }
+        if (known->second.text.empty()) {
+            return std::nullopt;
+        }
+        return Use{.begin            = range.getBegin(),
+                   .end              = range.getEnd(),
+                   .text             = &known->second.text,
+                   .depends_on_place = known->second.depends_on_place,
+                   .inserted_at      = 0};
+    }
+
+    struct Text {
+        std::string text;
+        bool        depends_on_place = false;
+    };
+
+    // Empty if the text has no meaning elsewhere.
+    [[nodiscard]] Text read_text(SourceRange range) const {
         const SourceLocation begin = range.getBegin();
         const SourceLocation end   = range.getEnd();
         if (sm_.getFileID(begin) != sm_.getFileID(end)) {
-            return std::nullopt;
+            return {};
         }
 
         // The arguments of a use in a macro body can contain parameters of that
@@ -542,19 +568,19 @@ class MacroUses {
             const SourceLocation  caller = sm_.getImmediateExpansionRange(begin).getBegin();
             enclosing = definition(Lexer::getSpelling(sm_.getSpellingLoc(caller), buffer, sm_, pp_.getLangOpts()), place);
             if (enclosing == nullptr) {
-                return std::nullopt;
+                return {};
             }
         }
 
         const auto source = CharSourceRange::getTokenRange(sm_.getSpellingLoc(begin), sm_.getSpellingLoc(end));
-        Use        use{.begin = begin, .end = end, .text = {}, .depends_on_place = false, .inserted_at = {}};
+        Text       use;
         use.text = normalized_spelling(Lexer::getSourceText(source, sm_, pp_.getLangOpts()).str(), pp_.getLangOpts());
 
         Lexer lexer(SourceLocation{}, pp_.getLangOpts(), use.text.data(), use.text.data(), use.text.data() + use.text.size());
         Token token;
         for (lexer.LexFromRawLexer(token); token.isNot(tok::eof); lexer.LexFromRawLexer(token)) {
             if (token.isOneOf(tok::hash, tok::hashhash)) {
-                return std::nullopt;
+                return {};
             }
             if (token.isNot(tok::raw_identifier)) {
                 continue;
@@ -562,15 +588,19 @@ class MacroUses {
             const llvm::StringRef name         = token.getRawIdentifier();
             const auto            is_parameter = [&](const IdentifierInfo *parameter) { return parameter->getName() == name; };
             if (token.needsCleaning() || name == "__VA_OPT__" ||
-                (enclosing != nullptr && std::ranges::any_of(enclosing->params(), is_parameter)) || !means_the_same_later(name, place)) {
-                return std::nullopt;
+                (enclosing != nullptr && std::ranges::any_of(enclosing->params(), is_parameter))) {
+                return {};
+            }
+            std::set<const IdentifierInfo *> seen;
+            if (!means_the_same_later(pp_.getIdentifierInfo(name), place, sm_.getExpansionLoc(end), seen)) {
+                return {};
             }
             // An importer sees a system macro only if generated code includes its header.
             const MacroInfo *macro = definition(name, place);
             use.depends_on_place =
                 use.depends_on_place || (macro != nullptr && (macro->isBuiltinMacro() || (imported_ && !is_predefined(*macro))));
         }
-        return use.text.empty() ? std::nullopt : std::optional{std::move(use)};
+        return use;
     }
 
     [[nodiscard]] const MacroInfo *definition(llvm::StringRef name, SourceLocation place) const {
@@ -584,23 +614,54 @@ class MacroUses {
     }
 
     // Whether generated code sees the definition that is in effect here. It
-    // includes the file that contains the case, or imports the module.
-    [[nodiscard]] bool means_the_same_later(llvm::StringRef name, SourceLocation place) const {
-        const MacroInfo *here = definition(name, place);
+    // includes the file that contains the case, or imports the module. Other files
+    // of the source do not count: every source has to give a case the same name.
+    [[nodiscard]] bool is_visible_later(const IdentifierInfo &name, const MacroInfo *here, SourceLocation place) const {
         if (imported_) {
             return here == nullptr || is_predefined(*here) || sm_.isInSystemHeader(here->getDefinitionLoc());
         }
-        const MacroInfo *later = definition(name, sm_.getLocForEndOfFile(sm_.getFileID(place)));
+        const MacroInfo *later = pp_.getMacroDefinitionAtLoc(&name, sm_.getLocForEndOfFile(sm_.getFileID(place))).getMacroInfo();
         return here == later || (here != nullptr && later != nullptr && here->isIdenticalTo(*later, pp_, /*Syntactically=*/true));
     }
 
-    Preprocessor        &pp_;
-    const SourceManager &sm_;
-    const bool           imported_;
-    std::vector<FileID>  contexts_;
+    // Whether the name, used between these places in a file, has the same
+    // expansion in generated code. The macros it expands to count too.
+    [[nodiscard]] bool means_the_same_later(const IdentifierInfo *name, SourceLocation begin, SourceLocation end,
+                                            std::set<const IdentifierInfo *> &seen) const {
+        if (!name->hadMacroDefinition() || !seen.insert(name).second) {
+            return true;
+        }
+        const MacroInfo *here = pp_.getMacroDefinitionAtLoc(name, begin).getMacroInfo();
+        if (!is_visible_later(*name, here, begin)) {
+            return false;
+        }
+        if (here == nullptr) {
+            return true;
+        }
+
+        const auto same = [&](const IdentifierInfo *other) { return means_the_same_later(other, begin, end, seen); };
+        return std::ranges::all_of(here->tokens(), [&](const Token &token) {
+            if (token.is(tok::hashhash)) {
+                const auto pasted = std::ranges::subrange(pasted_.lower_bound(begin), pasted_.upper_bound(end));
+                return std::ranges::all_of(pasted, same, &AttributeTokens::PastedMacros::value_type::second);
+            }
+            const IdentifierInfo *used = token.getIdentifierInfo();
+            return used == nullptr || here->getParameterNum(used) >= 0 || same(used);
+        });
+    }
+
+    Preprocessor                        &pp_;
+    const SourceManager                 &sm_;
+    const AttributeTokens::PastedMacros &pasted_;
+    const bool                           imported_;
+    std::vector<FileID>                  contexts_;
     // The macro parameters that inserted the list as part of an argument.
     std::vector<SourceLocation>                  list_inserted_at_;
     std::map<SourceLocation, std::optional<Use>> known_;
+    // The texts by the range they are written at.
+    std::map<std::pair<SourceLocation, SourceLocation>, Text> reads_;
+    // Numbers the lists of parameters, each by the list it extends.
+    std::map<std::pair<std::size_t, SourceLocation>, std::size_t> insertions_;
 };
 
 // Whether two adjacent spellings read as other tokens, as '-' and '-1' do.
@@ -666,11 +727,18 @@ std::string spell_attribute_list(std::span<const Token> list, const AttributeTok
         }
 
         if (uses) {
-            if (const auto &use = uses->find(token.getLocation())) {
-                append(use->text);
-                while (index < list.size() && uses->find(list[index].getLocation()) == use) {
+            if (auto use = uses->find(token.getLocation())) {
+                // A macro can end with the name of a function-like macro. Its use
+                // then extends to the end of that call.
+                while (index < list.size()) {
+                    const auto &next = uses->find(list[index].getLocation());
+                    if (!next || !next->starts_with(*use)) {
+                        break;
+                    }
+                    use = next;
                     ++index;
                 }
+                append(*use->text);
                 continue;
             }
         }
@@ -743,6 +811,29 @@ std::size_t skip_specifiers_backward(std::span<const Token> tokens, std::size_t 
     return cursor;
 }
 
+// Whether a comma in a template argument list separates two of the items, as in
+// kMask<int, 1> + 1. The splitter cannot tell that from two comparisons.
+bool cuts_template_arguments(const std::vector<std::string> &items, const LangOptions &lang_options) {
+    bool open = false;
+    for (const std::string &item : items) {
+        Lexer lexer(SourceLocation{}, lang_options, item.data(), item.data(), item.data() + item.size());
+        Token token;
+        int   depth = 0;
+        for (lexer.LexFromRawLexer(token); token.isNot(tok::eof); lexer.LexFromRawLexer(token)) {
+            if (token.is(tok::less)) {
+                ++depth;
+            } else if (token.isOneOf(tok::greater, tok::greatergreater)) {
+                depth -= token.is(tok::greater) ? 1 : 2;
+                if (open && depth < 0) {
+                    return true;
+                }
+            }
+        }
+        open = open || depth > 0;
+    }
+    return false;
+}
+
 // Record how the author wrote the arguments of a list that a macro produced.
 void add_macro_names(std::vector<ParsedAttribute> &attributes, const std::string &attribute_text, std::span<const Token> list,
                      const AttributeTokens &tokens) {
@@ -766,10 +857,14 @@ void add_macro_names(std::vector<ParsedAttribute> &attributes, const std::string
         return;
     }
     for (std::size_t index = 0; index < attributes.size(); ++index) {
-        // A macro can stand for several arguments. Only its expansion shows them.
-        if (named[index].argument_tokens.size() == attributes[index].argument_tokens.size()) {
-            attributes[index].named_tokens = std::move(named[index].argument_tokens);
+        auto &expanded = attributes[index].argument_tokens;
+        auto &names    = named[index].argument_tokens;
+        if (names.size() == expanded.size()) {
+            attributes[index].named_tokens = std::move(names);
+        } else if (names.size() < expanded.size() && cuts_template_arguments(expanded, tokens.preprocessor().getLangOpts())) {
+            expanded = std::move(names);
         }
+        // Otherwise a macro stands for several arguments. Only its expansion shows them.
     }
 }
 
@@ -830,6 +925,13 @@ class AttributeTokens::FileFilter final : public PPCallbacks {
         tokens_.recording_ = !SrcMgr::isSystem(kind) || tokens_.listed_inputs_.contains(sm_, location);
     }
 
+    void MacroExpands(const Token &name, const MacroDefinition &, SourceRange, const MacroArgs *) override {
+        const SourceLocation location = name.getLocation();
+        if (tokens_.recording_ && sm_.isWrittenInScratchSpace(sm_.getSpellingLoc(location))) {
+            tokens_.pasted_macros_.emplace(sm_.getExpansionLoc(location), name.getIdentifierInfo());
+        }
+    }
+
   private:
     AttributeTokens     &tokens_;
     const SourceManager &sm_;
@@ -837,6 +939,7 @@ class AttributeTokens::FileFilter final : public PPCallbacks {
 
 void AttributeTokens::attach(Preprocessor &preprocessor) {
     tokens_.clear();
+    pasted_macros_.clear();
     by_location_.clear();
     recording_    = true;
     preprocessor_ = &preprocessor;

@@ -10,11 +10,13 @@
 #include <clang/Basic/SourceManager.h>
 #include <clang/Lex/Token.h>
 #include <cstddef>
+#include <map>
 #include <optional>
 #include <utility>
 #include <vector>
 
 namespace clang {
+class IdentifierInfo;
 class Preprocessor;
 } // namespace clang
 
@@ -41,6 +43,10 @@ class AttributeTokens {
     [[nodiscard]] const std::vector<clang::Token> &tokens() const { return tokens_; }
     [[nodiscard]] clang::Preprocessor             &preprocessor() const { return *preprocessor_; }
 
+    // The macros whose name was formed by ##, by the place in a file they expand to.
+    using PastedMacros = std::multimap<clang::SourceLocation, clang::IdentifierInfo *>;
+    [[nodiscard]] const PastedMacros &pasted_macros() const { return pasted_macros_; }
+
     // Position of the token at exactly this location.
     [[nodiscard]] std::optional<std::size_t> find(clang::SourceLocation location) const;
 
@@ -51,6 +57,7 @@ class AttributeTokens {
     const bool                imported_;
     clang::Preprocessor      *preprocessor_ = nullptr;
     std::vector<clang::Token> tokens_;
+    PastedMacros              pasted_macros_;
     bool                      recording_ = true;
     // Token positions sorted by location, built by the first lookup.
     mutable std::vector<std::pair<clang::SourceLocation::UIntTy, std::size_t>> by_location_;

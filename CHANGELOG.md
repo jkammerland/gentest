@@ -135,8 +135,8 @@ Code generation and builds:
 - Integer parameter ranges accept zero with a suffix and preserve numeric
   character values. Integer linspace keeps adjacent large values distinct, and
   integer `geom` and `logspace` are exact for whole-number arguments.
-- In an attribute list written by a macro, a value whose macro is redefined later
-  in the same header uses the definition in effect at the test.
+- In an attribute list written by a macro, a value uses the macro definitions in
+  effect at the test, even if the same header redefines them later.
 - Quoted entries in a template parameter pack row, such as
   `template(Ts, (int, "std::pair<int, long>"))`, name the type or value. They
   used to generate code that did not compile.

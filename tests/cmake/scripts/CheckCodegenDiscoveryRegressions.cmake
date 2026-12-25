@@ -409,6 +409,9 @@ elseif(SCENARIO STREQUAL "macro_arguments")
 #define NEGATIVE (-1)
 #define TWICE(value) (2 * (value))
 #define DOUBLED TWICE
+#define NEGATED -TWICE
+#define FLAGS kFlag<int, 1> | kFlag<long, 4>
+#define OFFSET kFlag<int, 1> + 1
 #define APPLY(function, value) function(value)
 #define POINT Point{1, 2}
 #define WIDE long
@@ -416,6 +419,7 @@ elseif(SCENARIO STREQUAL "macro_arguments")
 #define IF_ENABLED(...) __VA_ARGS__
 #define OBJECT_TEST(name) [[using gentest: test, parameters(n, LIMIT, NESTED, NEGATIVE, LIMIT + 1, -LIMIT, INT_MIN, __cplusplus, FROM_COMMAND_LINE)]] inline void name(long n)
 #define CALL_TEST(name) [[using gentest: test, parameters(n, TWICE(3), TWICE( LIMIT ), TWICE(TWICE(2)), DOUBLED(4), APPLY(TWICE, 5), UINT64_C(6))]] inline void name(long n)
+#define OPERATOR_TEST(name) [[using gentest: test, parameters(n, 0, NEGATED(3), FLAGS, OFFSET)]] inline void name(long n)
 #define PLACE_TEST(name) [[using gentest: test, parameters(n, __LINE__, __COUNTER__)]] inline void name(long n)
 #define OUTER_TEST(name) INNER_TEST(name)
 #define INNER_TEST(name) [[using gentest: test, parameters(n, LIMIT)]] inline void name(long n)
@@ -428,8 +432,10 @@ elseif(SCENARIO STREQUAL "macro_arguments")
 namespace demo {
 struct Point { int x, y; };
 struct Label { Label(const char *) {} Label(Point) {} };
+template <class, int N> inline constexpr int kFlag = N;
 OBJECT_TEST(object) {}
 CALL_TEST(call) {}
+OPERATOR_TEST(operators) {}
 PLACE_TEST(place) {}
 OUTER_TEST(outer) {}
 WRAPPED_TEST(wrapped) {}
@@ -449,6 +455,8 @@ struct Members { INNER_TEST(member) {} };
   _gentest_cdr_expect_registered("function-like macros"
     "\"demo/call(TWICE(3))\"" "\"demo/call(TWICE( LIMIT ))\"" "\"demo/call(TWICE(TWICE(2)))\"" "\"demo/call(DOUBLED(4))\""
     "\"demo/call(APPLY(TWICE, 5))\"" "\"demo/call(UINT64_C(6))\"")
+  _gentest_cdr_expect_registered("operators beside a macro name or a template"
+    "\"demo/operators(0)\"" "\"demo/operators(NEGATED(3))\"" "\"demo/operators(FLAGS)\"" "\"demo/operators(OFFSET)\"")
   _gentest_cdr_expect_registered("nested definitions"
     "\"demo/place(__LINE__)\"" "\"demo/place(__COUNTER__)\"" "\"demo/outer(LIMIT)\"" "\"demo/wrapped(LIMIT)\"" "\"demo/wrapped(__LINE__)\""
     "\"demo/caller(LIMIT)\"" "\"demo/Members/member(LIMIT)\"")
@@ -474,6 +482,10 @@ struct Members { INNER_TEST(member) {} };
 #define TYPES (int, long)
 #define RANGE_TEST(name) [[using gentest: test, range(n, 6, 1, LIMIT)]] inline void name(long n)
 #define LOCAL_TEST(name) [[using gentest: test, parameters(n, LOCAL, CHANGED, REPEATED)]] inline void name(long n)
+#define USED_TEST(name) [[using gentest: test, parameters(n, USES_CHANGED, JOIN(CHAN, GED), USES_REPEATED)]] inline void name(long n)
+#define USES_CHANGED (CHANGED - 1)
+#define USES_REPEATED (REPEATED - 1)
+#define JOIN(left, right) left##right
 #define LOCAL 8
 #define CHANGED 9
 #define REPEATED 10
@@ -488,6 +500,7 @@ ROWS_TEST(rows) {}
 PACK_TEST(pack) {}
 RANGE_TEST(range) {}
 LOCAL_TEST(local) {}
+USED_TEST(used) {}
 } // namespace demo
 #undef LOCAL
 #undef CHANGED
@@ -500,9 +513,10 @@ LOCAL_TEST(local) {}
     "\"demo/value/negated(-1)\"" "\"demo/value/negated(- -1)\"" "\"demo/value/negated((3 * (-1)))\""
     "\"demo/value/named(LIMIT)\"" "\"demo/value/named(-LIMIT)\"" "\"demo/value/named((3 * (LIMIT)))\"" "\"demo/pasted(LIMIT)\"")
   _gentest_cdr_expect_registered("several arguments"
-    "\"demo/list(1)\"" "\"demo/list(2)\"" "\"demo/list(8)\"" "\"demo/place(23)\"" "\"demo/multiple(1)\"" "\"demo/multiple(2)\""
+    "\"demo/list(1)\"" "\"demo/list(2)\"" "\"demo/list(8)\"" "\"demo/place(27)\"" "\"demo/multiple(1)\"" "\"demo/multiple(2)\""
     "\"demo/rows[text](3, 7)\"" "\"demo/pack<int,long>\"" "\"demo/range(7)\"")
-  _gentest_cdr_expect_registered("later definitions" "\"demo/local(8)\"" "\"demo/local(9)\"" "\"demo/local(REPEATED)\"")
+  _gentest_cdr_expect_registered("later definitions" "\"demo/local(8)\"" "\"demo/local(9)\"" "\"demo/local(REPEATED)\""
+    "\"demo/used((9 - 1))\"" "\"demo/used(9)\"" "\"demo/used(USES_REPEATED)\"")
 
   # The macros of a header can differ between the sources that include it.
   set(_work "${_root}/contexts")

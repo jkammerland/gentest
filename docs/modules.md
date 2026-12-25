@@ -187,6 +187,16 @@ work the same after `import gentest;`. The opt-in macro headers
 `gentest/analyzer_assertions.h` and `gentest/assert_libassert.h` have no module
 form.
 
+Generated code imports your module, so attribute arguments can't use macros from
+headers that only the module includes. Give the value a name:
+
+```cpp
+inline constexpr int kLargest = INT_MAX;
+
+export [[using gentest: test, parameters(value, 0, kLargest)]]
+void accepts(int value) {}
+```
+
 ## Mock types from modules
 
 Add two files in a `mocks/` directory, then use the build file and test
