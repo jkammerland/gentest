@@ -44,6 +44,8 @@ using String     = ::std::string;
 using StringView = ::std::string_view;
 using TrueType   = ::std::true_type;
 
+template <typename T> using TypeIdentity = ::std::type_identity_t<T>;
+
 using VaList             = ::std::va_list;
 using VaListPointer      = ::std::decay_t<::std::va_list>;
 using ConstVaListPointer = ::std::decay_t<const ::std::va_list>;

@@ -2100,15 +2100,16 @@ std::string render_module_mock_attachment(const MockClassInfo &mock) {
     out.append_raw("} // namespace gentest\n");
     out.append_raw(tpl::mocks::lint_on);
 
-    // The module may name va_list through <stdarg.h>, which does not declare
-    // these names.
-    static constexpr std::pair<std::string_view, std::string_view> kVaListNames[] = {
+    // The module may not include the headers that declare these names. It can
+    // name va_list through <stdarg.h>, for example.
+    static constexpr std::pair<std::string_view, std::string_view> kExportedNames[] = {
+        {"::std::type_identity_t<", "::gentest::detail::mocking::TypeIdentity<"},
         {"::std::decay_t<::std::va_list>", "::gentest::detail::mocking::VaListPointer"},
         {"::std::decay_t<const ::std::va_list>", "::gentest::detail::mocking::ConstVaListPointer"},
         {"::std::va_list", "::gentest::detail::mocking::VaList"},
     };
     std::string text = out.str();
-    for (const auto &[name, exported] : kVaListNames) {
+    for (const auto &[name, exported] : kExportedNames) {
         for (auto pos = text.find(name); pos != std::string::npos; pos = text.find(name, pos + exported.size())) {
             text.replace(pos, name.size(), exported);
         }
