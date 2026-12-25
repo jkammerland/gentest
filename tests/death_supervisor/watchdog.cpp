@@ -115,6 +115,24 @@ void checkCapacity(const std::filesystem::path &path) {
     require(resumed, "a drained channel kept the runner waiting");
 }
 
+// The supervisor can be paused after the last check in time and see the exit
+// long after the deadline. That is not the child's inactivity.
+void checkLateExit(const std::filesystem::path &path) {
+    Channel channel(path);
+    require(failure(channel.watchdog).empty(), "a started case failed the watchdog");
+    admitted(channel.events.progress("dying"));
+    std::this_thread::sleep_for(interval + 100ms);
+    channel.watchdog.finish();
+
+    // The final records are still validated.
+    admitted(channel.events.start("started twice"));
+    bool rejected = false;
+    try {
+        channel.watchdog.finish();
+    } catch (const std::runtime_error &) { rejected = true; }
+    require(rejected, "the final drain accepted an invalid record");
+}
+
 // Publish while the supervisor reads, so both sides contend for one record.
 void checkContention(const std::filesystem::path &path) {
     Channel     channel(path);
@@ -144,6 +162,7 @@ int main(int argc, char **argv) {
         checkAllowanceOrder(root / "allowance");
         checkOverflow(root / "overflow");
         checkCapacity(root / "capacity");
+        checkLateExit(root / "late-exit");
         checkContention(root / "contention");
         std::filesystem::remove_all(root);
         return 0;

@@ -244,6 +244,7 @@ struct DeathWatchdog::State {
     WatchdogModel             model;
     std::chrono::milliseconds interval;
     WatchdogModel::TimePoint  idleSince = WatchdogModel::Clock::now();
+    WatchdogModel::TimePoint  checked   = idleSince;
     std::uint32_t             consumed{};
     State(const std::filesystem::path &path, std::chrono::milliseconds inactivity)
         : mapping(path, true), model({.inactivityTimeout = inactivity}), interval(inactivity) {}
@@ -255,9 +256,14 @@ DeathWatchdog::~DeathWatchdog() = default;
 bool DeathWatchdog::attached() const noexcept { return load(state_->mapping.data->attached) != 0; }
 
 void DeathWatchdog::check() {
-    auto      &s       = *state_;
-    const auto now     = WatchdogModel::Clock::now();
-    auto      &channel = *s.mapping.data;
+    const auto now = WatchdogModel::Clock::now();
+    drain(now);
+    state_->checked = now;
+}
+
+void DeathWatchdog::drain(WatchdogModel::TimePoint now) {
+    auto &s       = *state_;
+    auto &channel = *s.mapping.data;
     if (const auto reason = load(channel.failed))
         throw std::runtime_error(reason == failedOverflow ? "watchdog notification failed: producer queue overflow"
                                                           : "watchdog notification failed");
@@ -285,7 +291,9 @@ void DeathWatchdog::check() {
 }
 
 void DeathWatchdog::finish() {
-    check();
+    // The child has exited, but the supervisor may have noticed late. Read the
+    // last records as of the last check, which found every deadline still ahead.
+    drain(state_->checked);
     // All writers have exited. A hole followed by a published record means a
     // producer died mid-publication and later events could not be validated.
     auto &records = state_->mapping.data->records;
