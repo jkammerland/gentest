@@ -131,6 +131,18 @@ void base_pointer_names_override() {
     gentest::expect_eq(mock_bell.ring(), 14, "static method with a default argument");
 }
 
+void cast_without_noexcept() {
+    gentest::mock<Valve> mock_valve;
+    gentest::expect<static_cast<int (Valve::*)(int) const>(&Valve::turn)>(mock_valve, "Valve::turn").times(1).with(1).returns(10);
+    gentest::expect<static_cast<int (Valve::*)(long)>(&Valve::flush)>(mock_valve, "Valve::flush").times(1).with(2L).returns(20);
+    gentest::expect<static_cast<int (*)(int)>(&Valve::limit)>(mock_valve, "Valve::limit").times(1).with(3).returns(30);
+
+    const Valve &valve = mock_valve;
+    gentest::expect_eq(valve.turn(1), 10, "virtual method");
+    gentest::expect_eq(mock_valve.flush(2L), 20, "non-virtual method");
+    gentest::expect_eq(mock_valve.limit(3), 30, "static method");
+}
+
 void restricted_bases() {
     gentest::mock<SafeDoor> mock_safe;
     EXPECT_CALL(mock_safe, open).times(1).returns(1);
@@ -143,9 +155,14 @@ void restricted_bases() {
     gentest::mock<VaultDoor> mock_vault;
     EXPECT_CALL(mock_vault, open).times(1).returns(4);
     gentest::expect(mock_vault, &Alarm::trigger).times(1).returns(6);
+    EXPECT_CALL(mock_vault, silence).times(1).returns(7);
+    EXPECT_CALL(mock_vault, check).times(1).with(1).returns(8);
+    gentest::expect(mock_vault, &Keypad::operator()).times(1).with(2).returns(9);
     gentest::expect_eq(mock_vault.open(), 4, "public method");
     gentest::expect_eq(alarm_of(mock_vault).trigger(), 6, "pure virtual method of a private base");
-    gentest::expect_eq(alarm_of(mock_vault).silence(), 5, "virtual method of a private base runs the original");
+    gentest::expect_eq(alarm_of(mock_vault).silence(), 7, "virtual method of a private base");
+    gentest::expect_eq(keypad_of(mock_vault).enter(1), 8, "protected method of a private base");
+    gentest::expect_eq(keypad_of(mock_vault)(2), 9, "operator of a private base");
 }
 
 void using_declared_overload() {

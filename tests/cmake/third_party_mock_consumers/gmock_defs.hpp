@@ -23,5 +23,6 @@ using CalculatorMock      = gentest::mock<mock_defs::CalculatorTarget>;
 using ResourceFactoryMock = gentest::mock<mock_defs::ResourceFactoryTarget>;
 using InheritedMock       = gentest::mock<mock_defs::InheritedTarget>;
 using GatewayMock         = gentest::mock<Gateway>;
+using CourierMock         = gentest::mock<Courier>;
 
 } // namespace fixture::third_party::mocks

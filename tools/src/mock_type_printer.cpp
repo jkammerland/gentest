@@ -11,12 +11,14 @@
 #include <clang/AST/PrettyPrinter.h>
 #include <clang/AST/TemplateBase.h>
 #include <clang/AST/TemplateName.h>
+#include <clang/Basic/Module.h>
 #include <cstdint>
 #include <fmt/format.h>
 #include <llvm/ADT/APFloat.h>
 #include <llvm/ADT/APSInt.h>
 #include <llvm/ADT/ArrayRef.h>
 #include <llvm/ADT/STLExtras.h>
+#include <llvm/ADT/SmallPtrSet.h>
 #include <llvm/ADT/SmallString.h>
 #include <llvm/ADT/SmallVector.h>
 #include <llvm/ADT/StringExtras.h>
@@ -42,13 +44,46 @@ using clang::QualType;
     return policy;
 }
 
+// The modules that `unit` imports, directly or because an import exports them.
+[[nodiscard]] llvm::SmallPtrSet<const clang::Module *, 16> imported_modules(const clang::Module &unit) {
+    llvm::SmallVector<clang::Module *, 16> pending;
+    unit.getExportedModules(pending);
+    for (clang::Module *imported : unit.Imports) {
+        pending.push_back(imported);
+    }
+
+    llvm::SmallPtrSet<const clang::Module *, 16> modules;
+    while (!pending.empty()) {
+        const clang::Module *imported = pending.pop_back_val()->getTopLevelModule();
+        if (modules.insert(imported).second) {
+            imported->getExportedModules(pending);
+        }
+    }
+    return modules;
+}
+
+// True when code in `unit` can name the namespace-scope entity `decl`. From an
+// imported module it can name only what that module exports, which leaves out
+// the headers in its global module fragment.
+[[nodiscard]] bool is_visible_in_module_unit(const clang::Decl &decl, const clang::Module &unit) {
+    const auto imports = imported_modules(unit);
+    return llvm::any_of(decl.redecls(), [&](const clang::Decl *declaration) {
+        const clang::Module *owner = declaration->getOwningModule();
+        if (owner == nullptr) {
+            return false;
+        }
+        owner = owner->getTopLevelModule();
+        return owner == &unit || (imports.contains(owner) && (owner->isHeaderLikeModule() || declaration->isInExportDeclContext()));
+    });
+}
+
 // Builds C++ type spellings declarator-first: `inner` is the part of the
 // declarator that has already been printed (for example `*` or `(&)[2]`),
 // and every type node wraps it before handing it to its own element type.
 class GlobalTypePrinter {
   public:
-    GlobalTypePrinter(const clang::ASTContext &ctx, MockTypeSpelling spelling)
-        : ctx_(ctx), spelling_(spelling), policy_(fallback_policy(ctx)) {}
+    GlobalTypePrinter(const clang::ASTContext &ctx, MockTypeSpelling spelling, const clang::Module *module_unit = nullptr)
+        : ctx_(ctx), spelling_(spelling), policy_(fallback_policy(ctx)), module_unit_(module_unit) {}
 
     [[nodiscard]] std::string print_with_declarator(QualType type, std::string declarator) const {
         if (spelling_ == MockTypeSpelling::Canonical) {
@@ -126,7 +161,11 @@ class GlobalTypePrinter {
                 return false;
             }
             const clang::DeclContext *context = current->getDeclContext();
-            current                           = context != nullptr ? clang::Decl::castFromDeclContext(context) : nullptr;
+            if (module_unit_ != nullptr && llvm::isa<clang::NamedDecl>(current) && !llvm::isa<clang::NamespaceDecl>(current) &&
+                context->getRedeclContext()->isFileContext() && !is_visible_in_module_unit(*current, *module_unit_)) {
+                return false;
+            }
+            current = context != nullptr ? clang::Decl::castFromDeclContext(context) : nullptr;
         }
         return true;
     }
@@ -879,6 +918,7 @@ class GlobalTypePrinter {
     const clang::ASTContext &ctx_;
     MockTypeSpelling         spelling_;
     clang::PrintingPolicy    policy_;
+    const clang::Module     *module_unit_;
 };
 
 } // namespace
@@ -907,12 +947,14 @@ std::string print_mock_type_constraint(const clang::TypeConstraint &constraint, 
 
 std::string mock_template_parameter_name(unsigned index) { return fmt::format("gentest_tparam_{}_", index); }
 
-bool can_print_mock_type(clang::QualType type, const clang::ASTContext &ctx, MockTypeSpelling spelling, bool derives_from_target) {
-    return GlobalTypePrinter(ctx, spelling).can_print(type, derives_from_target);
+bool can_print_mock_type(clang::QualType type, const clang::ASTContext &ctx, MockTypeSpelling spelling, bool derives_from_target,
+                         const clang::Module *module_unit) {
+    return GlobalTypePrinter(ctx, spelling, module_unit).can_print(type, derives_from_target);
 }
 
-bool can_name_in_mock(const clang::NamedDecl &decl, const clang::ASTContext &ctx, bool derives_from_target) {
-    return GlobalTypePrinter(ctx, MockTypeSpelling::Canonical).can_name(decl, derives_from_target);
+bool can_name_in_mock(const clang::NamedDecl &decl, const clang::ASTContext &ctx, bool derives_from_target,
+                      const clang::Module *module_unit) {
+    return GlobalTypePrinter(ctx, MockTypeSpelling::Canonical, module_unit).can_name(decl, derives_from_target);
 }
 
 std::optional<std::string> print_mock_integer(const llvm::APSInt &value) {

@@ -126,6 +126,17 @@ struct Bell {
     static int ring(int times = 1) { return times; }
 };
 
+// A cast that selects one of these overloads can omit noexcept.
+struct Valve {
+    virtual ~Valve() = default;
+    virtual int turn(int steps) const noexcept { return steps; }
+    virtual int turn(long steps) const noexcept { return static_cast<int>(steps); }
+    int         flush(int liters) noexcept { return liters; }
+    int         flush(long liters) noexcept { return static_cast<int>(liters); }
+    static int  limit(int size) noexcept { return size; }
+    static int  limit(long size) noexcept { return static_cast<int>(size); }
+};
+
 struct Alarm {
     virtual ~Alarm()      = default;
     virtual int trigger() = 0;
@@ -138,12 +149,23 @@ struct SafeDoor : protected Alarm {
     friend Alarm &alarm_of(SafeDoor &door) { return door; }
 };
 
-// The mock cannot access the methods that VaultDoor inherits, but has to
-// override trigger().
-class VaultDoor : Alarm {
+struct Keypad {
+    virtual ~Keypad() = default;
+    virtual int operator()(int code) { return code; }
+    int         enter(int code) { return check(code); }
+    int         check(char code) { return code; }
+
+  protected:
+    virtual int check(int code) { return code; }
+};
+
+// Users of VaultDoor cannot call the methods of its private bases. The mock
+// overrides the virtual ones.
+class VaultDoor : Alarm, Keypad {
   public:
-    virtual int   open() = 0;
-    friend Alarm &alarm_of(VaultDoor &door) { return door; }
+    virtual int    open() = 0;
+    friend Alarm  &alarm_of(VaultDoor &door) { return door; }
+    friend Keypad &keypad_of(VaultDoor &door) { return door; }
 };
 
 struct Dial {

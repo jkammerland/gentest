@@ -13,6 +13,7 @@ using FactoryMock          = gentest::mock<fixture::Factory>;
 using LoggerMock           = gentest::mock<fixture::Logger>;
 using FrontDoorMock        = gentest::mock<fixture::FrontDoor>;
 using BellMock             = gentest::mock<fixture::Bell>;
+using ValveMock            = gentest::mock<fixture::Valve>;
 using SafeDoorMock         = gentest::mock<fixture::SafeDoor>;
 using VaultDoorMock        = gentest::mock<fixture::VaultDoor>;
 using FineDialMock         = gentest::mock<fixture::FineDial>;

@@ -244,6 +244,16 @@ struct Calculator {
     auto                               twice(int value) { return value * 2; }
 };
 
+// The mock does not replace every overload of these names.
+struct Converter {
+    virtual ~Converter() = default;
+
+    template <class T> auto convert(T value) -> decltype(value + 1) { return value + 1; }
+    int                     convert(const char *) = delete;
+    template <class T> auto round(T value) -> decltype(value + 1) { return value + 1; }
+    virtual int             round(const char *) final { return 1; }
+};
+
 // Members of a class template that this specialization does not have, and
 // members that a mock does not replace.
 template <class T> struct Pool {

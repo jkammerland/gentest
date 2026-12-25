@@ -108,7 +108,7 @@ _gentest_add_codegen_regression(gentest_cgr_mock_method_identity mock_method_ide
 gentest_add_check_counts(
     NAME gentest_codegen_mock_method_identity_runs
     PROG gentest_cgr_mock_method_identity
-    PASS 10 FAIL 0 SKIP 0)
+    PASS 11 FAIL 0 SKIP 0)
 gentest_add_check_death(
     NAME gentest_codegen_mock_method_identity_foreign_signature
     PROG gentest_cgr_mock_method_identity
@@ -129,6 +129,19 @@ gentest_add_check_death(
     PROG gentest_cgr_mock_method_identity
     REQUIRED_SUBSTRING "gentest::mock<::fixture::Factory> overrides this method with a different return type"
     ARGS --include-death --run=fixture/mock_method_identity/covariant_base_pointer_death)
+
+# The build is the check: the flags turn a warning in a generated mock into an
+# error. types.hpp sets the flag for MSVC.
+_gentest_add_codegen_regression(gentest_cgr_mock_strict_warnings mock_strict_warnings
+    TESTS
+    MOCK_HEADER mock_strict_warnings_mocks.hpp
+    SOURCES cases.cpp cases.hpp)
+target_compile_options(gentest_cgr_mock_strict_warnings PRIVATE
+    $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Werror=deprecated-declarations$<SEMICOLON>-Werror=non-virtual-dtor>)
+gentest_add_check_counts(
+    NAME gentest_codegen_mock_strict_warnings_runs
+    PROG gentest_cgr_mock_strict_warnings
+    PASS 3 FAIL 0 SKIP 0)
 
 _gentest_add_codegen_regression(gentest_cgr_mock_generated_shapes mock_generated_shapes
     TESTS
@@ -200,6 +213,7 @@ gentest_add_check_death(
 set_property(TEST
     gentest_codegen_mock_method_identity_runs
     gentest_codegen_mock_method_identity_foreign_signature
+    gentest_codegen_mock_strict_warnings_runs
     gentest_codegen_mock_generated_shapes_runs
     gentest_codegen_mock_argument_shapes_runs
     gentest_codegen_mock_argument_shapes_text_mismatch

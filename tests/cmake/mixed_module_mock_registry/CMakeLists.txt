@@ -28,6 +28,9 @@ gentest_add_mocks(mixed_module_mocks
         ${CMAKE_CURRENT_SOURCE_DIR}/cases.cppm
         ${CMAKE_CURRENT_SOURCE_DIR}/extra_cases.cppm
         ${CMAKE_CURRENT_SOURCE_DIR}/same_block_cases.cppm
+        ${CMAKE_CURRENT_SOURCE_DIR}/base_root.cppm
+        ${CMAKE_CURRENT_SOURCE_DIR}/base_component.cppm
+        ${CMAKE_CURRENT_SOURCE_DIR}/base_service.cppm
         ${CMAKE_CURRENT_SOURCE_DIR}/mock_defs.cppm
     OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/module_mocks"
     MODULE_NAME gentest.mixed_module_mocks)

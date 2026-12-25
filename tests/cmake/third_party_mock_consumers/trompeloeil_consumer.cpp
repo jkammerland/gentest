@@ -97,6 +97,12 @@ int main() {
         if (cancel_all(mock) != 6) {
             return 1;
         }
+
+        fixture::third_party::mocks::CourierMock courier;
+        REQUIRE_CALL(courier, record(7)).RETURN(8);
+        if (courier.Courier::deliver(7) != 8) {
+            return 1;
+        }
     }
 
     return 0;

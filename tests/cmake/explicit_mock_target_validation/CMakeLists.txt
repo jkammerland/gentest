@@ -657,6 +657,16 @@ elseif(TEST_CASE STREQUAL "native_unintercepted_method_rejected")
 
     add_library(explicit_validation_native_unintercepted_method_consumer OBJECT native_unintercepted_method_consumer.cpp)
     target_link_libraries(explicit_validation_native_unintercepted_method_consumer PRIVATE explicit_validation_native_unintercepted_method)
+elseif(TEST_CASE STREQUAL "native_deprecated_method_reported")
+    gentest_add_mocks(explicit_validation_native_deprecated_method
+        DEFS
+            ${CMAKE_CURRENT_SOURCE_DIR}/native_deprecated_method_defs.hpp
+        OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated"
+        HEADER_NAME public/native_unsupported.hpp)
+
+    add_library(explicit_validation_native_deprecated_method_consumer OBJECT native_deprecated_method_consumer.cpp)
+    target_compile_options(explicit_validation_native_deprecated_method_consumer PRIVATE -Werror=deprecated-declarations)
+    target_link_libraries(explicit_validation_native_deprecated_method_consumer PRIVATE explicit_validation_native_deprecated_method)
 elseif(TEST_CASE STREQUAL "native_const_record_ctor_rejected")
     gentest_add_mocks(explicit_validation_native_const_record_ctor
         DEFS

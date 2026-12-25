@@ -19,6 +19,7 @@ using MeterMock      = gentest::mock<fixture::Meter>;
 using LimitedMock    = gentest::mock<fixture::Limited<int>>;
 using DefaultsMock   = gentest::mock<fixture::Defaults>;
 using CalculatorMock = gentest::mock<fixture::Calculator>;
+using ConverterMock  = gentest::mock<fixture::Converter>;
 using PoolMock       = gentest::mock<fixture::Pool<int>>;
 using EntryMock      = gentest::mock<fixture::Pool<long>::Entry>;
 using SessionMock    = gentest::mock<fixture::Session>;

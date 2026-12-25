@@ -711,16 +711,25 @@ class ParameterDependentTypeFinder : public RecursiveASTVisitor<ParameterDepende
 }
 
 // Describes a virtual method by the class that declares it. Naming it through
-// the target fails when the target hides the name or inherits it twice.
-[[nodiscard]] MockMethodDeclarationInfo inherited_declaration(const CXXMethodDecl &method, const ASTContext &ctx, bool is_noexcept) {
+// the target fails when the target hides the name or inherits it twice. The
+// class can also be invisible in `module_unit`, the unit that receives the mock.
+[[nodiscard]] MockMethodDeclarationInfo inherited_declaration(const CXXMethodDecl &method, const ASTContext &ctx, bool is_noexcept,
+                                                              const Module *module_unit) {
     MockMethodDeclarationInfo info;
-    if (can_name_in_mock(*method.getParent(), ctx, false)) {
+    if (can_name_in_mock(*method.getParent(), ctx, false, module_unit)) {
         info.declaring_class = print_type(method.getThisType()->getPointeeType().getUnqualifiedType(), ctx);
     }
     info.return_type  = print_return_type(method.getReturnType(), ctx, false);
     info.is_protected = method.getAccess() == AS_protected;
     info.is_noexcept  = is_noexcept;
     return info;
+}
+
+// The compiler rejects a name with the attribute `unavailable`, and warns about
+// one that needs a newer Apple system than the build supports.
+[[nodiscard]] bool is_unavailable(const CXXMethodDecl &method) {
+    const auto availability = method.getAvailability();
+    return availability == AR_Unavailable || availability == AR_NotYetIntroduced;
 }
 
 // True when `derived` is a covariant replacement for the class pointer or
@@ -1274,6 +1283,10 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
         return;
     }
 
+    // A mock in a named module is added to the unit that defines the target.
+    const Module *owning_module = from_named_module ? definition_record->getOwningModule() : nullptr;
+    const Module *module_unit   = owning_module != nullptr ? owning_module->getTopLevelModule() : nullptr;
+
     // Adds the base methods that `method` overrides, directly or through others.
     auto capture_overridden = [&](const CXXMethodDecl &method, MockMethodInfo &method_info) {
         llvm::SmallPtrSet<const CXXMethodDecl *, 8> visited;
@@ -1287,8 +1300,12 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
             pending.insert(pending.end(), overridden->begin_overridden_methods(), overridden->end_overridden_methods());
 
             const auto spec        = resolve_noexcept(*overridden, sema_, use_loc);
-            auto       declaration = inherited_declaration(*overridden, ctx, spec.is_noexcept);
-            if (!spec.failed && !declaration.declaring_class.empty() && is_supported_access(overridden->getAccess())) {
+            auto       declaration = inherited_declaration(*overridden, ctx, spec.is_noexcept, module_unit);
+            // A covariant override can replace a return type that the unit cannot see.
+            const bool is_nameable = module_unit == nullptr ||
+                                     can_print_mock_type(overridden->getReturnType(), ctx, MockTypeSpelling::Canonical, false, module_unit);
+            if (!spec.failed && !declaration.declaring_class.empty() && is_nameable && is_supported_access(overridden->getAccess()) &&
+                !is_unavailable(*overridden)) {
                 method_info.declarations.push_back(std::move(declaration));
             }
         }
@@ -1326,12 +1343,13 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
             return;
         }
 
-        // The mock has to override a pure virtual method even when the target
-        // inherits it privately.
+        // The mock overrides a virtual method that the target inherits privately,
+        // and names it through the base class. A using-declaration for the
+        // target's name does not compile.
         auto access = access_through_target(*definition_record, *method, sema_);
-        if (access == AS_private && method->getAccess() != AS_private && method->isPureVirtual() &&
-            can_name_in_mock(*method->getParent(), ctx, false)) {
+        if (access == AS_private && method->getAccess() != AS_private && can_name_in_mock(*method->getParent(), ctx, false, module_unit)) {
             access = AS_protected;
+            inaccessible_method_names.push_back(method->getNameAsString());
         }
         if (!is_supported_access(access)) {
             if (method->isPureVirtual()) {
@@ -1365,7 +1383,7 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
             }
             unhidden_method_names.push_back(method->getNameAsString());
             const auto spec        = resolve_noexcept(*method, sema_, use_loc);
-            const bool is_nameable = access == AS_public && can_print_mock_signature(*method, ctx, false);
+            const bool is_nameable = access == AS_public && !is_unavailable(*method) && can_print_mock_signature(*method, ctx, false);
             if (method->getParent() == definition_record && is_nameable && !spec.failed) {
                 MockMethodInfo final_method;
                 final_method.qualified_name = method->getQualifiedNameAsString();
@@ -1446,6 +1464,11 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
         report_missing_default(*method, parameters.without_default);
         if (has_dependent_return) {
             method_info.return_type = print_call_type(method_info, "::" + info.qualified_name);
+
+            // GCC does not see that the mocked template hides the original,
+            // because the return types are spelled differently. After a
+            // using-declaration for a sibling, their calls are ambiguous.
+            inaccessible_method_names.push_back(method_info.method_name);
         }
 
         // Record every declaration that a call to the mocked method can go through.
@@ -1457,7 +1480,7 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
                 .is_noexcept     = method_spec.is_noexcept,
             });
         } else {
-            auto declaration = inherited_declaration(*method, ctx, method_spec.is_noexcept);
+            auto declaration = inherited_declaration(*method, ctx, method_spec.is_noexcept, module_unit);
             if (declaration.declaring_class.empty()) {
                 declaration.is_protected = method_info.is_protected;
             }

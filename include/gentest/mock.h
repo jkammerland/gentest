@@ -35,6 +35,16 @@
 #include <utility>
 #include <vector>
 
+// These helpers take the mocked methods as template arguments. The compiler
+// reports a deprecated one where the test names it, not here.
+#if defined(__clang__) || defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#elif defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(disable : 4996)
+#endif
+
 namespace gentest {
 
 namespace detail::mocking {
@@ -127,21 +137,36 @@ template <auto Method> constexpr std::string_view method_constant_text() noexcep
 template <auto Lhs, auto Rhs> inline constexpr bool is_same_constant                 = false;
 template <auto Method> inline constexpr bool        is_same_constant<Method, Method> = true;
 
-// True when two constants name the same member. A pointer to a virtual member
-// cannot be compared with `==` in a constant expression.
-template <auto Lhs, auto Rhs> consteval bool same_method() {
+// True when the pointer types differ only in the `noexcept` that `To` omits. A
+// conversion to another class does not count, because GCC does not accept it
+// in a template argument.
+template <class From, class To> inline constexpr bool drops_noexcept               = false;
+template <class From, class To> inline constexpr bool drops_noexcept<From *, To *> = std::is_convertible_v<From *, To *>;
+template <class From, class To, class Class>
+inline constexpr bool drops_noexcept<From Class::*, To Class::*> = std::is_convertible_v<From Class::*, To Class::*>;
+
+// True when the constant `Method` names `Declaration`, also when the cast that
+// selects it omits `noexcept`. A pointer to a virtual member cannot be compared
+// with `==` in a constant expression.
+template <auto Method, auto Declaration> consteval bool same_method() {
+    using Pointer = decltype(Method);
+    if constexpr (std::is_same_v<Pointer, decltype(Declaration)> || drops_noexcept<decltype(Declaration), Pointer>) {
 #if defined(_MSC_VER)
-    // Compare the token that method_constant_identity() uses.
-    return is_same_constant<Lhs, Rhs> ||
-           (std::is_same_v<decltype(Lhs), decltype(Rhs)> && method_constant_text<Lhs>() == method_constant_text<Rhs>());
+        // Compare the token that method_constant_identity() uses.
+        return is_same_constant<Method, static_cast<Pointer>(Declaration)> ||
+               method_constant_text<Method>() == method_constant_text<static_cast<Pointer>(Declaration)>();
 #else
-    // GCC treats two pointers to a function with a default argument as
-    // different constants.
-    if constexpr (std::is_pointer_v<decltype(Lhs)> && std::is_same_v<decltype(Lhs), decltype(Rhs)>) {
-        return Lhs == Rhs;
-    }
-    return is_same_constant<Lhs, Rhs>;
+        // GCC treats two pointers to a function with a default argument as
+        // different constants.
+        if constexpr (std::is_pointer_v<Pointer>) {
+            return Method == Declaration;
+        } else {
+            return is_same_constant<Method, static_cast<Pointer>(Declaration)>;
+        }
 #endif
+    } else {
+        return false;
+    }
 }
 
 // True when `method` points to `declaration`, also after a conversion from the
@@ -1209,6 +1234,12 @@ template <class Method, auto Select> inline constexpr Method selected_method = S
 #endif
 
 } // namespace gentest
+
+#if defined(__clang__) || defined(__GNUC__)
+#pragma GCC diagnostic pop
+#elif defined(_MSC_VER)
+#pragma warning(pop)
+#endif
 
 #ifndef GENTEST_NO_AUTO_MOCK_INCLUDE
 #include "gentest/mock_codegen.h"

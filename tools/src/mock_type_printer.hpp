@@ -4,6 +4,7 @@
 #include <clang/AST/Decl.h>
 #include <clang/AST/DeclTemplate.h>
 #include <clang/AST/Type.h>
+#include <clang/Basic/Module.h>
 #include <llvm/ADT/APFloat.h>
 #include <llvm/ADT/APSInt.h>
 #include <optional>
@@ -55,12 +56,15 @@ enum class MockTypeSpelling {
 
 // True when print_mock_type() writes only names that the generated mock may
 // access, and only template arguments that it can spell. A mock that derives
-// from its target also has access to protected names.
+// from its target also has access to protected names. `module_unit` is the unit
+// that receives the mock. When it is set, the names have to be visible there.
 [[nodiscard]] bool can_print_mock_type(clang::QualType type, const clang::ASTContext &ctx, MockTypeSpelling spelling,
-                                       bool derives_from_target);
+                                       bool derives_from_target, const clang::Module *module_unit = nullptr);
 
-// True when the generated mock may access `decl` and every scope it is in.
-[[nodiscard]] bool can_name_in_mock(const clang::NamedDecl &decl, const clang::ASTContext &ctx, bool derives_from_target);
+// True when the generated mock may access `decl` and every scope it is in, and
+// `module_unit` can see it.
+[[nodiscard]] bool can_name_in_mock(const clang::NamedDecl &decl, const clang::ASTContext &ctx, bool derives_from_target,
+                                    const clang::Module *module_unit = nullptr);
 
 // Literals with the exact value. Returns nothing for values that C++ has no
 // literal for. The caller converts them to the type it needs.
