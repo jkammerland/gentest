@@ -78,8 +78,8 @@ std::string replay_command(std::string_view executable, const std::vector<std::s
         }
         // Start-Process bypasses legacy PowerShell native argument re-quoting.
         // Pass one CRT-encoded argument string, preserving embedded quotes/backslashes.
-        return fmt::format("& {{ $gentestRerun = Start-Process -FilePath {} -ArgumentList {} -NoNewWindow -Wait -PassThru; "
-                           "$global:LASTEXITCODE = $gentestRerun.ExitCode }}",
+        return fmt::format("& {{ $gentestRerun = Start-Process -FilePath {} -ArgumentList {} -NoNewWindow -PassThru; "
+                           "$gentestRerun.WaitForExit(); $global:LASTEXITCODE = $gentestRerun.ExitCode }}",
                            quote_replay_argument(executable, shell), quote_replay_argument(native_arguments, shell));
     }
     auto command = quote_replay_argument(executable, shell);

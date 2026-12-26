@@ -306,6 +306,8 @@ int check_replay_quoting() {
            "PowerShell command doubles quotes in the executable path");
     expect(command.find(R"(-ArgumentList '"--run=suite/)" + twice(right) + R"(case" "--kind=test"')") != std::string::npos,
            "PowerShell command doubles quotes in the argument list");
+    expect(command.find("$gentestRerun.WaitForExit(); $global:LASTEXITCODE = $gentestRerun.ExitCode") != std::string::npos,
+           "PowerShell command waits before reading and propagating the child exit code");
     expect(gentest::runner::replay_command("./t", {"--run=a b"}, ReplayShell::Posix) == "'./t' '--run=a b'", "POSIX command shape");
 
     // Replaying a failure opts into death behavior only for a death-test descriptor.

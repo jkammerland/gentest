@@ -124,7 +124,7 @@ template <class Method> constexpr auto method_key(Method method) noexcept {
 // MSVC-family Windows toolchains need this to avoid identical-code-folding
 // collisions; other toolchains keep the raw member-pointer bytes so distinct
 // template instantiations remain distinct identities.
-template <auto Method> inline MethodIdentity method_constant_identity() noexcept {
+template <auto Method, class Exact = decltype(Method)> inline MethodIdentity method_constant_identity() noexcept {
     if constexpr (!std::is_same_v<decltype(method_key(Method)), decltype(Method)>) {
         return method_constant_identity<method_key(Method)>();
     }
@@ -145,6 +145,18 @@ inline constexpr bool is_non_assignment_member = is_member_of<Method, Owner> && 
 
 template <class Method, class Owner> inline constexpr bool is_template_pointer = is_member_of<Method, Owner> || std::is_pointer_v<Method>;
 
+template <auto Selected, auto Declaration> consteval bool may_name_constant_method() {
+    using SelectedType    = decltype(method_key(Selected));
+    using DeclarationType = decltype(method_key(Declaration));
+    if constexpr (std::is_same_v<SelectedType, DeclarationType>) {
+        using SelectedValue    = std::integral_constant<SelectedType, method_key(Selected)>;
+        using DeclarationValue = std::integral_constant<DeclarationType, method_key(Declaration)>;
+        return std::is_same_v<SelectedValue, DeclarationValue>;
+    } else {
+        return std::is_convertible_v<DeclarationType, SelectedType>;
+    }
+}
+
 // A constant identifies one ordinary overload. A runtime pointer can only
 // exclude overloads with a different type before their definitions are needed.
 template <auto Constant, class Pointer, auto... Declarations> consteval bool may_name_ordinary_method() {
@@ -152,8 +164,7 @@ template <auto Constant, class Pointer, auto... Declarations> consteval bool may
         using Selected = decltype(method_key(std::declval<Pointer>()));
         return (std::is_convertible_v<decltype(method_key(Declarations)), Selected> || ...);
     } else {
-        using Selected = std::integral_constant<decltype(method_key(Constant)), method_key(Constant)>;
-        return (std::is_same_v<Selected, std::integral_constant<decltype(method_key(Declarations)), method_key(Declarations)>> || ...);
+        return (may_name_constant_method<Constant, Declarations>() || ...);
     }
 }
 
