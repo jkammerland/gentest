@@ -19,15 +19,17 @@ from target_command import target_command
 ENV = dict(os.environ, NO_COLOR="1", GITHUB_ACTIONS="", GENTEST_NO_ASYNC_LIVE="1")
 
 
-def run(binary, *args, expected=0):
-    result = subprocess.run(target_command(binary, *args), capture_output=True, text=True, env=ENV, timeout=30)
+def run(binary, *args, expected=0, timeout=30):
+    result = subprocess.run(target_command(binary, *args), capture_output=True, text=True, env=ENV, timeout=timeout)
     assert result.returncode == expected, (result.args, result.returncode, result.stdout, result.stderr)
     return result
 
 
 def printed_command(command, expected):
     if os.name == "nt":
-        invocation = ["powershell", "-NoProfile", "-Command", command + "; exit $LASTEXITCODE"]
+        # A pasted replay must leave the caller running and set a non-null status even on success.
+        script = command + '; [Console]::WriteLine("replay exit $LASTEXITCODE"); exit $LASTEXITCODE'
+        invocation = ["powershell", "-NoProfile", "-Command", script]
     else:
         # Shell execution checks quoting too, while preserving cross-test emulators.
         prefix = target_command("__target__")[:-1]
@@ -35,6 +37,8 @@ def printed_command(command, expected):
         invocation = (invocation + " " + command).lstrip()
     result = subprocess.run(invocation, shell=os.name != "nt", capture_output=True, text=True, encoding="utf-8", env=ENV, timeout=30)
     assert result.returncode == expected, (command, result.returncode, result.stdout, result.stderr)
+    if os.name == "nt":
+        assert result.stdout.endswith(f"replay exit {expected}\n"), result
     return result
 
 
@@ -136,16 +140,18 @@ def check_process_exit(binary):
 
 
 def check_many_failures(binary):
-    # The timeout in run() also rejects reports that compare every pair of failures.
+    # Keep the native bound against pairwise comparisons. Under emulation,
+    # even linear processing of the full failure list can exceed 30 seconds.
+    timeout = 120 if target_command(binary)[:-1] else 30
     messages = [f"distinct failure {index}" for index in range(60000)]
-    result = run(binary, "--probe=many-failures", "--no-color", expected=1)
+    result = run(binary, "--probe=many-failures", "--no-color", expected=1, timeout=timeout)
     summary = [line.strip() for line in result.stdout.split("Failed tests:\n", 1)[1].splitlines()]
     assert summary[0].startswith("many/failures ("), summary[0]
     assert summary[1:60001] == messages, summary[1:5]
     assert summary[60001].startswith("many/measured ("), summary[60001]
     assert summary[60002].endswith(": " + messages[0]) and summary[60003:] == messages[1:], summary[60002:60005]
 
-    measured = run(binary, "--probe=many-failures", "--kind=bench", "--report-format=json", expected=1)
+    measured = run(binary, "--probe=many-failures", "--kind=bench", "--report-format=json", expected=1, timeout=timeout)
     issues = [issue["message"] for issue in json.loads(measured.stdout)["issues"]]
     assert issues[0].endswith(": " + messages[0]) and issues[1:] == messages[1:], issues[:3]
 
@@ -303,6 +309,13 @@ def check_shuffle(binary):
             replay = printed_command(command, expected=0)
             assert case_order(replay.stdout) == iteration, (command, iteration, replay.stdout)
             assert "iteration 1/1" in replay.stdout, replay
+
+    # Propagate the precise child status, including a non-default code for an all-skipped run.
+    skipped = run(binary, "--run=workflow/sync/skip", "--shuffle", "--seed=7", "--skip-return-code=77", "--no-color", expected=77)
+    commands = re.findall(r"^Replay iteration: (.+)$", skipped.stdout, re.MULTILINE)
+    assert len(commands) == 1, skipped
+    replay = printed_command(commands[0], expected=77)
+    assert "[ SKIP ] workflow/sync/skip" in replay.stdout, replay
 
     # An option-shaped case name passed as a separate value must survive replay.
     option_name = run(binary, "--run", "--seed", "--shuffle", "--seed=7", "--repeat", "2", "--no-color")

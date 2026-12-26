@@ -76,11 +76,21 @@ std::string replay_command(std::string_view executable, const std::vector<std::s
             }
             native_arguments += quote_windows_argument(argument);
         }
-        // Start-Process bypasses legacy PowerShell native argument re-quoting.
-        // Pass one CRT-encoded argument string, preserving embedded quotes/backslashes.
-        return fmt::format("& {{ $gentestRerun = Start-Process -FilePath {} -ArgumentList {} -NoNewWindow -PassThru; "
-                           "$gentestRerun.WaitForExit(); $global:LASTEXITCODE = $gentestRerun.ExitCode }}",
-                           quote_replay_argument(executable, shell), quote_replay_argument(native_arguments, shell));
+
+        // Process.Start resolves relative paths against the host process directory, which can differ
+        // from PowerShell's current location. Keep bare executable names available for PATH lookup.
+        auto file_name = quote_replay_argument(executable, shell);
+        if (executable.find_first_of("/\\") != std::string_view::npos) {
+            file_name = fmt::format("[IO.Path]::Combine($PWD.ProviderPath, {})", file_name);
+        }
+
+        // Windows PowerShell's Start-Process -NoNewWindow can lose the exit code before WaitForExit.
+        // Start directly to retain the handle and pass the CRT-quoted arguments without re-quoting.
+        return fmt::format("& {{ $gentestRerun = [Diagnostics.Process]::Start([Diagnostics.ProcessStartInfo]@{{"
+                           "FileName = {}; Arguments = {}; WorkingDirectory = $PWD.ProviderPath; UseShellExecute = $false}}); "
+                           "try {{ $gentestRerun.WaitForExit(); $global:LASTEXITCODE = $gentestRerun.ExitCode }} "
+                           "finally {{ $gentestRerun.Dispose() }} }}",
+                           file_name, quote_replay_argument(native_arguments, shell));
     }
     auto command = quote_replay_argument(executable, shell);
     for (const auto &argument : arguments) {

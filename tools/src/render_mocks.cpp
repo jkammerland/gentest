@@ -801,9 +801,6 @@ std::string build_mock_access(const MockClassInfo &cls, bool module_mode = false
         }
     }
 
-    body.append_raw("    template <auto Method>\n");
-    body.append("    static auto expect_constant(mock<{0}> &instance, {1} method_name) {{\n", fq_type, string_view_name);
-    body.append_raw("        return expect<Method>(instance, Method, method_name);\n    }\n\n");
     body.append_raw("    template <auto Constant = nullptr, class MethodPtr>\n");
     body.append("    static auto expect(mock<{0}> &instance, [[maybe_unused]] MethodPtr method, {1} method_name = {{}}) {{\n", fq_type,
                 string_view_name);

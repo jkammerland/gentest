@@ -302,12 +302,25 @@ int check_replay_quoting() {
     const std::string name = "--run=suite/" + std::string(right) + "case";
     const std::string command =
         gentest::runner::replay_command("C:\\t dir\\it" + std::string(left) + ".exe", {name, "--kind=test"}, ReplayShell::PowerShell);
-    expect(command.find("-FilePath 'C:\\t dir\\it" + twice(left) + ".exe'") != std::string::npos,
+    expect(command.find("FileName = [IO.Path]::Combine($PWD.ProviderPath, 'C:\\t dir\\it" + twice(left) + ".exe')") != std::string::npos,
            "PowerShell command doubles quotes in the executable path");
-    expect(command.find(R"(-ArgumentList '"--run=suite/)" + twice(right) + R"(case" "--kind=test"')") != std::string::npos,
+    expect(command.find(R"(Arguments = '"--run=suite/)" + twice(right) + R"(case" "--kind=test"')") != std::string::npos,
            "PowerShell command doubles quotes in the argument list");
+
+    // Start-Process -NoNewWindow can lose the exit code even after WaitForExit on Windows PowerShell.
+    expect(command.find("[Diagnostics.Process]::Start([Diagnostics.ProcessStartInfo]@{") != std::string::npos &&
+               command.find("UseShellExecute = $false") != std::string::npos,
+           "PowerShell starts the process directly to retain its handle");
+    expect(command.find("WorkingDirectory = $PWD.ProviderPath") != std::string::npos,
+           "PowerShell runs the child in the shell's working directory");
     expect(command.find("$gentestRerun.WaitForExit(); $global:LASTEXITCODE = $gentestRerun.ExitCode") != std::string::npos,
            "PowerShell command waits before reading and propagating the child exit code");
+
+    const auto bare = gentest::runner::replay_command("t.exe", {}, ReplayShell::PowerShell);
+    expect(bare.find("FileName = 't.exe'") != std::string::npos, "PowerShell preserves PATH lookup for a bare executable name");
+    const auto relative = gentest::runner::replay_command(".\\t.exe", {}, ReplayShell::PowerShell);
+    expect(relative.find("FileName = [IO.Path]::Combine($PWD.ProviderPath, '.\\t.exe')") != std::string::npos,
+           "PowerShell resolves relative paths against the shell's working directory");
     expect(gentest::runner::replay_command("./t", {"--run=a b"}, ReplayShell::Posix) == "'./t' '--run=a b'", "POSIX command shape");
 
     // Replaying a failure opts into death behavior only for a death-test descriptor.

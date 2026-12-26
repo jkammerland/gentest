@@ -120,16 +120,18 @@ template <class Method> constexpr auto method_key(Method method) noexcept {
     }
 }
 
-// Use a compile-time method token when the exact selected method is known.
-// MSVC-family Windows toolchains need this to avoid identical-code-folding
-// collisions; other toolchains keep the raw member-pointer bytes so distinct
-// template instantiations remain distinct identities.
+#if defined(_MSC_VER)
+// Use the same token for selection and dispatch. Runtime addresses can
+// coincide after identical code folding.
+template <auto Method, class Exact = decltype(Method)> consteval std::string_view method_constant_token() noexcept { return __FUNCSIG__; }
+#endif
+
 template <auto Method, class Exact = decltype(Method)> inline MethodIdentity method_constant_identity() noexcept {
     if constexpr (!std::is_same_v<decltype(method_key(Method)), decltype(Method)>) {
         return method_constant_identity<method_key(Method)>();
     }
 #if defined(_MSC_VER)
-    static constexpr MethodIdentity id = MethodIdentity::named<decltype(Method)>(__FUNCSIG__);
+    static constexpr MethodIdentity id = MethodIdentity::named<decltype(Method)>(method_constant_token<Method, Exact>());
     return id;
 #else
     return MethodIdentity::from(Method);
@@ -151,6 +153,14 @@ template <auto Selected, auto Declaration> consteval bool may_name_constant_meth
     if constexpr (std::is_same_v<SelectedType, DeclarationType>) {
         using SelectedValue    = std::integral_constant<SelectedType, method_key(Selected)>;
         using DeclarationValue = std::integral_constant<DeclarationType, method_key(Declaration)>;
+
+#if defined(_MSC_VER)
+        // MSVC can give the same virtual member different template argument
+        // identities when selected through EXPECT_CALL and an explicit cast.
+        if constexpr (std::is_member_function_pointer_v<SelectedType> && !std::is_same_v<SelectedValue, DeclarationValue>) {
+            return method_constant_token<method_key(Selected)>() == method_constant_token<method_key(Declaration)>();
+        }
+#endif
         return std::is_same_v<SelectedValue, DeclarationValue>;
     } else {
         return allow_owner_conversion && std::is_convertible_v<DeclarationType, SelectedType>;
@@ -174,9 +184,9 @@ template <auto Constant, auto Declaration, class MethodPtr> bool matches_method(
     using Declared = decltype(method_key(Declaration));
     if constexpr (std::is_convertible_v<Declared, Pointer>) {
 #if defined(_MSC_VER)
-        // Runtime pointer equality can conflate folded functions on Windows.
+        // Keep exact matching consistent with compile-time candidate pruning.
         if constexpr (!std::is_same_v<decltype(Constant), std::nullptr_t> && std::is_same_v<Declared, Pointer>) {
-            return method_constant_identity<Constant>() == method_constant_identity<Declaration>();
+            return may_name_constant_method<Constant, Declaration>(false);
         }
 #endif
         return method_key(method) == static_cast<Pointer>(method_key(Declaration));
@@ -1095,12 +1105,8 @@ template <class Mock> struct MockAccess {
 #ifndef GENTEST_CODEGEN
     static_assert(sizeof(Mock) == 0, "gentest::mock<T> specialization missing generated accessors");
 #else
-    template <class MethodPtr> static auto expect(Mock &, MethodPtr) {
+    template <auto Constant = nullptr, class MethodPtr> static auto expect(Mock &, MethodPtr, std::string_view method_name = {}) {
         using Signature = typename mocking::MethodTraits<MethodPtr>::Signature;
-        return mocking::ExpectationHandle<Signature>{};
-    }
-    template <auto Method> static auto expect_constant(Mock &, std::string_view method_name) {
-        using Signature = typename mocking::MethodTraits<decltype(Method)>::Signature;
         return mocking::ExpectationHandle<Signature>{{}, std::string(method_name)};
     }
     static void set_nice(Mock &, bool) {}
@@ -1117,11 +1123,13 @@ auto expect(Mock &instance, MethodPtr method, const std::source_location &locati
     return detail::MockAccess<std::remove_cvref_t<Mock>>::expect(instance, method);
 }
 
-template <auto Method, class Mock>
+// Include the pointer type in the mangled name. GCC can otherwise emit the
+// same symbol for a method selected both with and without noexcept.
+template <auto Method, class Mock, class Exact = decltype(Method)>
 auto expect(Mock &instance, std::string_view method_name, const std::source_location &location = std::source_location::current()) {
     ::gentest::detail::require_not_adopted_context("mock expectation configured");
     ::gentest::detail::MockConfigurationLocationScope source(location);
-    return detail::MockAccess<std::remove_cvref_t<Mock>>::template expect_constant<Method>(instance, method_name);
+    return detail::MockAccess<std::remove_cvref_t<Mock>>::template expect<Method>(instance, Method, method_name);
 }
 
 template <class Mock>
