@@ -9,7 +9,9 @@
 [PASS] discovery_render_regressions/members/inline_specifier
 [PASS] discovery_render_regressions/members/typed<std::pair<std::string, int>>
 [PASS] discovery_render_regressions/members/typed<std::string>
+[PASS] discovery_render_regressions/negative[origin]
 [PASS] discovery_render_regressions/origin[origin]
+[PASS] discovery_render_regressions/partial[origin]
 [PASS] discovery_render_regressions/returns/abstract_ref
 [PASS] discovery_render_regressions/returns/noncopyable_ref
 [PASS] discovery_render_regressions/values/adjacent(9007199254740992)

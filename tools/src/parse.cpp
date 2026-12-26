@@ -11,6 +11,7 @@
 #include <clang/Lex/PPCallbacks.h>
 #include <clang/Lex/Preprocessor.h>
 #include <clang/Lex/Token.h>
+#include <clang/Lex/TokenConcatenation.h>
 #include <cstddef>
 #include <memory>
 #include <span>
@@ -431,7 +432,11 @@ bool is_written_in_file(SourceLocation location, const SourceManager &sm) {
 // Arguments written in a file keep the names of macros they use, because the
 // values of parameters appear in case names. A list that comes from a macro
 // has only its expansion: the names in it mean nothing outside the macro body.
-std::string spell_attribute_list(std::span<const Token> list, const SourceManager &sm, const LangOptions &lang_options) {
+std::string spell_attribute_list(std::span<const Token> list, const Preprocessor &pp) {
+    const auto              &sm           = pp.getSourceManager();
+    const auto              &lang_options = pp.getLangOpts();
+    const TokenConcatenation spacing(pp);
+
     std::string    text;
     const bool     written_in_file = is_written_in_file(list.front().getLocation(), sm);
     const unsigned wrappers        = count_wrappers(list.front().getLocation(), sm);
@@ -441,7 +446,9 @@ std::string spell_attribute_list(std::span<const Token> list, const SourceManage
     for (std::size_t index = 0; index < list.size();) {
         const Token &token = list[index];
         // The brackets of "[[" and "]]" may be separate in the source.
-        if (index > 1 && index + 1 < list.size() && (token.hasLeadingSpace() || token.isAtStartOfLine())) {
+        // Expansion can put two distinct tokens together, as in -value with value = -1.
+        if (index > 1 && index + 1 < list.size() &&
+            (token.hasLeadingSpace() || token.isAtStartOfLine() || spacing.AvoidConcat(list[index - 2], list[index - 1], token))) {
             text.push_back(' ');
         }
 
@@ -528,7 +535,7 @@ std::size_t skip_specifiers_backward(std::span<const Token> tokens, std::size_t 
 
 // Collect the attribute lists that precede tokens[cursor].
 void scan_attributes_before(AttributeCollection &collected, std::span<const Token> tokens, std::size_t cursor, DeclarationKind kind,
-                            const ASTContext &context) {
+                            const Preprocessor &pp) {
     for (;;) {
         cursor = skip_specifiers_backward(tokens, cursor, kind);
         if (cursor < 4 || tokens[cursor - 1].isNot(tok::r_square) || tokens[cursor - 2].isNot(tok::r_square)) {
@@ -542,7 +549,7 @@ void scan_attributes_before(AttributeCollection &collected, std::span<const Toke
             break;
         }
         const auto        list           = tokens.subspan(*open, cursor - *open);
-        const std::string attribute_text = spell_attribute_list(list, context.getSourceManager(), context.getLangOpts());
+        const std::string attribute_text = spell_attribute_list(list, pp);
         cursor                           = *open;
 
         std::string_view         namespace_name;
@@ -558,7 +565,7 @@ void scan_attributes_before(AttributeCollection &collected, std::span<const Toke
 
         if (namespace_name != "gentest") {
             // Attributes that a macro adds are not written on this declaration.
-            if (is_written_in_file(list.front().getLocation(), context.getSourceManager())) {
+            if (is_written_in_file(list.front().getLocation(), pp.getSourceManager())) {
                 collected.other_namespaces.push_back(attribute_text);
             }
             continue;
@@ -586,6 +593,7 @@ class AttributeTokens::FileFilter final : public PPCallbacks {
 };
 
 void AttributeTokens::attach(Preprocessor &preprocessor) {
+    preprocessor_ = &preprocessor;
     tokens_.clear();
     by_location_.clear();
     recording_ = true;
@@ -638,7 +646,7 @@ auto collect_gentest_attributes_for(const FunctionDecl &func, const AttributeTok
     }
 
     if (const auto position = tokens.find(begin)) {
-        scan_attributes_before(collected, tokens.tokens(), *position, DeclarationKind::Function, func.getASTContext());
+        scan_attributes_before(collected, tokens.tokens(), *position, DeclarationKind::Function, tokens.preprocessor());
     }
     return collected;
 }
@@ -648,7 +656,7 @@ auto collect_gentest_attributes_for(const CXXRecordDecl &rec, const AttributeTok
         AttributeCollection collected;
         const auto          qualifier = decl.getQualifierLoc();
         if (const auto position = tokens.find(qualifier ? qualifier.getBeginLoc() : decl.getLocation())) {
-            scan_attributes_before(collected, tokens.tokens(), *position, DeclarationKind::Scope, rec.getASTContext());
+            scan_attributes_before(collected, tokens.tokens(), *position, DeclarationKind::Scope, tokens.preprocessor());
         }
         return collected;
     };
@@ -679,7 +687,7 @@ auto collect_gentest_attributes_for(const CXXRecordDecl &rec, const AttributeTok
 auto collect_gentest_attributes_for(const NamespaceDecl &ns, const AttributeTokens &tokens) -> AttributeCollection {
     AttributeCollection collected;
     if (const auto position = tokens.find(ns.getLocation())) {
-        scan_attributes_before(collected, tokens.tokens(), *position, DeclarationKind::Scope, ns.getASTContext());
+        scan_attributes_before(collected, tokens.tokens(), *position, DeclarationKind::Scope, tokens.preprocessor());
     }
     return collected;
 }

@@ -163,13 +163,28 @@ DRR_UNIT_TEST inline void annotated_by_macro(SharedByMacro &shared) {
 DRR_NAMED_TEST(stringized) {}
 
 // Both spellings refer to the invocation line, even in a different registration file.
-#define DRR_LINE __LINE__
-#define DRR_ROW(value) [[using gentest: parameter_rows((line, negated), ("origin", value, -value))]]
+#define DRR_LINE             __LINE__
+#define DRR_ARGUMENTS(value) parameter_rows((line, negated), ("origin", value, -value))
+#define DRR_ROW(value)       [[using gentest: DRR_ARGUMENTS(value)]]
 DRR_ROW(DRR_LINE) inline void origin(int line, int negated) {
     if (line != __LINE__ - 1 || negated != -line) {
         throw std::runtime_error("macro evaluated outside the test declaration");
     }
 }
+// Expansion must keep the unary minus and the argument's sign separate.
+DRR_ROW(-1) inline void negative(int line, int negated) {
+    if (line != -1 || negated != 1) {
+        throw std::runtime_error("negation changed during macro expansion");
+    }
+}
+
+[[using gentest: test, DRR_ARGUMENTS(-2)]]
+inline void partial(int line, int negated) {
+    if (line != -2 || negated != 2) {
+        throw std::runtime_error("negation changed in a macro-provided attribute");
+    }
+}
+#undef DRR_ARGUMENTS
 #undef DRR_ROW
 #undef DRR_LINE
 

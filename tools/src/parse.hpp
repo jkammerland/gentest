@@ -32,6 +32,7 @@ class AttributeTokens {
     // before the preprocessor enters its main file.
     void attach(clang::Preprocessor &preprocessor);
 
+    [[nodiscard]] const clang::Preprocessor       &preprocessor() const { return *preprocessor_; }
     [[nodiscard]] const ListedInputs              &listed_inputs() const { return listed_inputs_; }
     [[nodiscard]] const std::vector<clang::Token> &tokens() const { return tokens_; }
 
@@ -41,9 +42,10 @@ class AttributeTokens {
   private:
     class FileFilter;
 
-    const ListedInputs       &listed_inputs_;
-    std::vector<clang::Token> tokens_;
-    bool                      recording_ = true;
+    const ListedInputs        &listed_inputs_;
+    const clang::Preprocessor *preprocessor_ = nullptr;
+    std::vector<clang::Token>  tokens_;
+    bool                       recording_ = true;
     // Token positions sorted by location, built by the first lookup.
     mutable std::vector<std::pair<clang::SourceLocation::UIntTy, std::size_t>> by_location_;
 };
