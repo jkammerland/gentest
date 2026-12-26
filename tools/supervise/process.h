@@ -11,6 +11,12 @@
 
 namespace gentest::supervisor {
 
+#ifndef _WIN32
+// Determine the fallback range before fork. Only the close loop runs in the guardian.
+int  lastGuardianDescriptor(long openMax);
+void closeGuardianDescriptors(int writer, int last) noexcept;
+#endif
+
 enum class ChildExit { exited, signaled, timedOut };
 
 struct ChildResult {

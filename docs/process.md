@@ -124,11 +124,12 @@ does not fail the run. Check `error` for read failures. Discard sensitive
 streams.
 
 By default, the child inherits the parent's streams, working directory and
-environment. Set `workingDirectory` to an absolute path or `environment` to
-a replacement map. An empty map clears the environment. Use an absolute
-executable path when changing either setting. On Windows include required
-variables such as `SystemRoot` and avoid duplicate names differing only in
-case.
+environment. The constructor returns once the launch has succeeded or failed,
+so a scoped change can end right after it. Set `workingDirectory` to an
+absolute path or `environment` to a replacement map. An empty map clears the
+environment. Use an absolute executable path when changing either setting.
+On Windows include required variables such as `SystemRoot` and avoid duplicate
+names differing only in case.
 
 ## Supervise a standalone program
 

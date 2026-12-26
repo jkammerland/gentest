@@ -170,6 +170,9 @@ if(TARGET gentest_supervise)
     add_test(NAME process_cleanup_failures COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/process_owner/run.py"
         "$<TARGET_FILE:gentest_process_cleanup_checks>")
     set_tests_properties(process_cleanup_failures PROPERTIES LABELS "runner" TIMEOUT 60)
+    add_test(NAME process_owner_killed COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/process_owner/run.py"
+        "$<TARGET_FILE:gentest_process_cleanup_checks>" --kill-owner)
+    set_tests_properties(process_owner_killed PROPERTIES LABELS "runner" TIMEOUT 60)
 
     gentest_add_python_program_test(NAME process_supervisor NO_EMULATOR
         PROG gentest_supervise

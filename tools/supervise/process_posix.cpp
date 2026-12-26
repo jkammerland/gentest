@@ -2,10 +2,13 @@
 
 #include <array>
 #include <cerrno>
+#include <charconv>
 #include <chrono>
+#include <climits>
 #include <csignal>
 #include <fcntl.h>
 #include <optional>
+#include <poll.h>
 #include <spawn.h>
 #if defined(__linux__)
 #include <sys/syscall.h>
@@ -21,6 +24,32 @@
 extern char **environ;
 
 namespace gentest::supervisor {
+
+int lastGuardianDescriptor(long openMax) {
+    if (openMax > 0 && openMax < INT_MAX)
+        return static_cast<int>(openMax - 1);
+
+    // An unlimited soft limit can give -1 or LONG_MAX. Count only as far
+    // as the highest descriptor in use, before entering the forked child.
+    int last = STDERR_FILENO;
+    for (const auto &entry : std::filesystem::directory_iterator("/dev/fd")) {
+        const auto name = entry.path().filename().string();
+        int        fd{};
+        if (std::from_chars(name.data(), name.data() + name.size(), fd).ec == std::errc{})
+            last = std::max(last, fd);
+    }
+    return last;
+}
+
+void closeGuardianDescriptors(int writer, int last) noexcept {
+    // The writer can be above the measured range. Leaving it open prevents EOF.
+    ::close(writer);
+    for (int fd = last; fd > 0; --fd) {
+        if (fd != writer)
+            ::close(fd);
+    }
+}
+
 namespace {
 
 void check(int error, const char *operation) {
@@ -141,17 +170,37 @@ class OutputPipe {
                 capture_.output->error = std::error_code(errno, std::generic_category());
             if (count < 0 && errno == EINTR)
                 continue;
+            // Nothing can write again. An open reader would stay ready forever.
+            if (count == 0)
+                ::close(std::exchange(reader_, -1));
             return;
         }
         if (final)
             capture_.output->truncated = true;
     }
 
+    // Negative when there is nothing left to wait for.
+    int pending() const { return reader_ >= 0 && !capture_.output->error ? reader_ : -1; }
+
   private:
     Capture capture_;
     int     reader_{-1};
     int     writer_{-1};
 };
+
+// Sleep, but wake up for captured output. A child that fills its pipe between
+// two polls would otherwise spend most of its time blocked.
+void awaitOutput(Clock::duration delay, const OutputPipe &out, const OutputPipe &err) {
+    std::array<pollfd, 2> streams{
+        {{.fd = out.pending(), .events = POLLIN, .revents = 0}, {.fd = err.pending(), .events = POLLIN, .revents = 0}}};
+    // poll() takes whole milliseconds. Sleep through a fraction, so that the wait
+    // neither spins nor passes the deadline.
+    const auto wait = std::chrono::duration_cast<std::chrono::milliseconds>(delay);
+    if (wait.count() == 0 || (streams[0].fd < 0 && streams[1].fd < 0))
+        std::this_thread::sleep_for(delay);
+    else
+        (void)::poll(streams.data(), streams.size(), static_cast<int>(wait.count()));
+}
 
 struct SpawnAttributes {
     posix_spawnattr_t value{};
@@ -163,7 +212,7 @@ struct SpawnAttributes {
 
 // This group leader holds the read end of the supervisor's liveness pipe. If
 // an outer test runner kills the supervisor, EOF still reaches the guardian.
-[[noreturn]] void watchSupervisor(const std::array<int, 2> &pipe, long limit) noexcept {
+[[noreturn]] void watchSupervisor(const std::array<int, 2> &pipe, int last) noexcept {
     // A guardian must not keep another owner's liveness pipe open. Only
     // async-signal-safe operations are permitted between fork and _exit.
     if (pipe[0] != 0 && ::dup2(pipe[0], 0) == -1)
@@ -171,10 +220,8 @@ struct SpawnAttributes {
 #if defined(__linux__) && defined(SYS_close_range)
     if (::syscall(SYS_close_range, 1U, ~0U, 0) != 0)
 #endif
-    {
-        for (long fd = 1; fd < limit; ++fd)
-            ::close(static_cast<int>(fd));
-    }
+        closeGuardianDescriptors(pipe[1], last);
+
     char byte{};
     while (::read(0, &byte, 1) == -1 && errno == EINTR) {}
 
@@ -217,9 +264,7 @@ auto killAndReap(pid_t child) noexcept -> int {
 class ChildGroup {
   public:
     explicit ChildGroup(Owner *owner) : owner_(owner) {
-        const auto limit = ::sysconf(_SC_OPEN_MAX);
-        if (limit < 0)
-            throw std::runtime_error("cannot determine descriptor limit");
+        const int          last = lastGuardianDescriptor(::sysconf(_SC_OPEN_MAX));
         std::array<int, 2> pipe{};
 #if defined(__linux__)
         if (::pipe2(pipe.data(), O_CLOEXEC) == -1)
@@ -247,7 +292,7 @@ class ChildGroup {
 
         guardian_ = ::fork();
         if (guardian_ == 0)
-            watchSupervisor(pipe, limit);
+            watchSupervisor(pipe, last);
         const int forkError = errno;
         ::close(pipe[0]);
         liveness_ = pipe[1];
@@ -397,7 +442,7 @@ auto runChild(const std::vector<std::string> &command, const std::filesystem::pa
     siginfo_t  info{};
     const auto poll = [&](Clock::duration delay) {
         if (delay > Clock::duration::zero())
-            std::this_thread::sleep_for(delay);
+            awaitOutput(delay, out, err);
         out.drain(false);
         err.drain(false);
 

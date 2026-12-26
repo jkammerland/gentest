@@ -1,7 +1,16 @@
 #include "supervise/process.h"
 
+#ifndef _WIN32
+#include <cerrno>
+#include <climits>
+#include <fcntl.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
+
 #include <chrono>
 #include <csignal>
+#include <cstdlib>
 #include <filesystem>
 #include <gentest/process.h>
 #include <iostream>
@@ -23,6 +32,38 @@ auto utf8(const std::filesystem::path &path) -> std::string {
     const auto bytes = path.u8string();
     return {bytes.begin(), bytes.end()};
 }
+
+#ifndef _WIN32
+void checkGuardianFallback() {
+    using namespace gentest::supervisor;
+
+    // Simulate each unlimited sysconf result without wrapping system calls.
+    for (const auto limit : {-1L, LONG_MAX}) {
+        int pipe[2]{};
+        require(::pipe(pipe) == 0, "cannot create guardian test pipe");
+        const int last = lastGuardianDescriptor(limit);
+        require(last >= pipe[1] && last < INT_MAX, "invalid guardian descriptor range");
+
+        // A later writer can lie outside the measured range.
+        const int writer = ::fcntl(pipe[1], F_DUPFD, last + 1);
+        require(writer > last, "cannot relocate guardian test writer");
+        const auto child = ::fork();
+        require(child >= 0, "cannot fork guardian test");
+        if (child == 0) {
+            closeGuardianDescriptors(writer, last);
+            const bool inheritedClosed = ::fcntl(pipe[1], F_GETFD) == -1 && errno == EBADF;
+            const bool writerClosed    = ::fcntl(writer, F_GETFD) == -1 && errno == EBADF;
+            ::_exit(inheritedClosed && writerClosed ? 0 : 1);
+        }
+
+        ::close(writer);
+        ::close(pipe[1]);
+        ::close(pipe[0]);
+        int status{};
+        require(::waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0, "guardian left a writer open");
+    }
+}
+#endif
 
 void checkDeadlines() {
     using namespace gentest::supervisor;
@@ -131,6 +172,25 @@ while True:
     require(deadline.exit == ProcessExit::timedOut && deadline.standardOutput.bytes == "first" && deadline.standardOutput.truncated,
             "writer starved deadline");
 
+    // With only one drain per timer tick, a verbose writer stalls on a full pipe.
+#ifdef _WIN32
+    const auto mebibytes = "32";
+#else
+    const auto mebibytes = "256";
+#endif
+    Process     verbose({.command        = {PROCESS_PYTHON, "-c", R"(
+import sys
+chunk = b'x' * (1 << 20)
+for _ in range(int(sys.argv[1])):
+    sys.stdout.buffer.write(chunk)
+)",
+                                            mebibytes},
+                         .timeout        = 6s,
+                         .standardOutput = ProcessStream::capture});
+    const auto &drained = verbose.wait();
+    require(drained.success() && drained.standardOutput.bytes == std::string(65536, 'x') && drained.standardOutput.truncated,
+            "capture delayed a verbose child past its timeout");
+
     // The root exits while a descendant retains both writers. The owner
     // must retire the group before finishing the capture.
     Process     tree({.command        = {PROCESS_PYTHON, "-c", R"py(
@@ -156,6 +216,43 @@ sys.stdout.buffer.write(b"root")
                       .standardError  = ProcessStream::capture});
     const auto &retired = tree.wait();
     require(retired.success() && retired.standardOutput.bytes == "root" && !retired.standardOutput.truncated, "inherited pipes");
+}
+
+// A test can change the environment or directory in a scope that ends right
+// after the constructor. The child must start with the scoped values.
+void checkInheritance(const std::filesystem::path &root) {
+    struct Scope {
+        std::filesystem::path previous = std::filesystem::current_path();
+
+        explicit Scope(const std::filesystem::path &directory) {
+            require(assign("on"), "cannot set the scoped variable");
+            std::filesystem::current_path(directory);
+        }
+        ~Scope() {
+            std::error_code ignored;
+            std::filesystem::current_path(previous, ignored);
+            assign("");
+        }
+        Scope(const Scope &)            = delete;
+        Scope &operator=(const Scope &) = delete;
+
+        static bool assign(const char *value) {
+#ifdef _WIN32
+            return ::_putenv_s("SCOPED", value) == 0;
+#else
+            return (*value ? ::setenv("SCOPED", value, 1) : ::unsetenv("SCOPED")) == 0;
+#endif
+        }
+    };
+
+    const auto program = "import os, pathlib, sys\n"
+                         "scoped = os.environ.get('SCOPED') == 'on' and pathlib.Path.cwd().samefile(sys.argv[1])\n"
+                         "raise SystemExit(0 if scoped else 3)";
+    const auto launch  = [&] {
+        const Scope scope(root);
+        return Process({.command = {PROCESS_PYTHON, "-c", program, utf8(root)}});
+    };
+    require(launch().wait().success(), "child missed the environment or directory of its constructor");
 }
 
 void check(const std::filesystem::path &root) {
@@ -224,7 +321,11 @@ int main(int argc, char **argv) {
     if (argc != 4)
         return 2;
     try {
+#ifndef _WIN32
+        checkGuardianFallback();
+#endif
         checkDeadlines();
+        checkInheritance(argv[1]);
         check(argv[1]);
         checkStreams(argv[1], std::stoul(argv[2]), argv[3]);
     } catch (const std::exception &error) {
