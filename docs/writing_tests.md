@@ -124,6 +124,43 @@ generator reads the header as text. To share one precompiled header with
 A file that you build yourself and pass with `-include-pch` is read as it is.
 Build it with the Clang version of the generator and list it in `DEPENDS`.
 
+### Generated headers
+
+List the targets or files that produce your test headers in `DEPENDS`.
+Codegen reads the headers before compilation. Linking the producer to the
+test executable alone does not guarantee that the header exists at scan time.
+
+```cmake
+gentest_attach_codegen(my_tests DEPENDS generate_tables)
+```
+
+Add test sources before calling `gentest_attach_codegen()`. For a target
+created in another directory, relative target sources and their compile
+properties belong to that directory.
+
+### Tests in a library
+
+Put shared tests in an object library and link it to each executable:
+
+```cmake
+add_library(parser_tests OBJECT parser_cases.cpp parser_cases.hpp)
+target_compile_features(parser_tests PUBLIC cxx_std_20)
+target_link_libraries(parser_tests PUBLIC gentest::gentest)
+gentest_attach_codegen(parser_tests)
+
+target_link_libraries(my_tests PRIVATE parser_tests)
+```
+
+The linker drops tests from a static library, because nothing refers to them
+by name. If you need one, link the whole archive and tell
+`gentest_attach_codegen()` that you do:
+
+```cmake
+gentest_attach_codegen(parser_tests LINKED_WHOLE_ARCHIVE)
+target_link_libraries(my_tests PRIVATE
+    "$<LINK_LIBRARY:WHOLE_ARCHIVE,parser_tests>")
+```
+
 ## Attribute spelling
 
 gentest attributes are standard C++ attributes in the `gentest` namespace. Write
@@ -293,6 +330,10 @@ fixture.
 Check `./my_tests --list` after rebuilding. Make sure the target lists or
 includes the header. If the header is on an `-isystem` path or in a precompiled
 header, list it in the target. Use concrete source paths in `gentest_attach_codegen()` targets.
+
+Call `gentest_attach_codegen()` after all sources and their properties are
+set, including those set in subdirectories. Sources added later are compiled
+but not scanned, and CMake prints a warning that names them.
 
 If multiple source files include the header, keep the same declaration and
 attributes in every build configuration that contributes to the executable.

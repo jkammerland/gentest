@@ -1,0 +1,25 @@
+load("@gentest//bazel:defs.bzl", "gentest_add_mocks", "gentest_attach_codegen")
+
+# The definitions include support_hdrs by path from the repository root.
+gentest_add_mocks(
+    name = "mocks",
+    clang_args = [
+        "-include",
+        "clock/first_config.hpp",
+        "-include",
+        "clock/second_config.hpp",
+    ],
+    defs = ["mock_defs.hpp"],
+    public_header = "clock_mocks.hpp",
+    support_hdrs = [
+        "clock.hpp",
+        "first_config.hpp",
+        "second_config.hpp",
+    ],
+)
+
+gentest_attach_codegen(
+    name = "suite",
+    mock_targets = [":mocks"],
+    source_hdrs = ["cases.hpp"],
+)
