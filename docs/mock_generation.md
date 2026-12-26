@@ -207,7 +207,7 @@ Parameter types need nothing unless you check them: they may lack
 
 | Option | Effect |
 |---|---|
-| `.returns(value)` | returns a copy of `value` on each call; text is copied into a `std::string` or `std::filesystem::path` result right away |
+| `.returns(value)` | stores the value and returns a copy on each call when the value is copyable |
 | `.returns_ref(object)` | returns a reference to `object`, for methods that return an lvalue reference |
 | `.invokes(callable)` | calls `callable` with the arguments and returns its result |
 
@@ -221,10 +221,14 @@ EXPECT_CALL(store, load).invokes([](std::string &out) {
 });
 ```
 
-- `.returns(...)` doesn't compile for a method that returns a reference. A
-  move-only value such as `std::make_unique<T>()` is moved out by the first
-  call, and later calls get the moved-from value; use `.invokes(...)` to make a
-  fresh object for each call.
+- For a `std::string` or `std::filesystem::path` result, `.returns(...)` copies
+  implicitly convertible text when you set the expectation. For a custom
+  owning type, pass the result object itself, as in `.returns(Text{buffer})`.
+  If the result is a pointer or a view, keep the text alive.
+- `.returns(...)` requires a value result. A move-only value such as
+  `std::make_unique<T>()` is moved out by the first call, and later calls
+  get the moved-from value. Use `.invokes(...)` to make a fresh object for
+  each call.
 - `.returns_ref(...)` borrows an addressable lvalue. Keep the object alive
   while its reference is in use. For a method returning `const std::string &`,
   pass a named `std::string`. A temporary string or a string literal won't compile.
