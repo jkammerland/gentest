@@ -147,8 +147,9 @@ enum class Color { Red, Blue };
 #define GENTEST_DEFAULT(value) (value)
 struct Defaults {
     enum class Mode : unsigned char {};
-    virtual int          width(int count = sizeof(Mode)) = 0;
-    static constexpr int seed                            = 5;
+    static constexpr int slots                                                           = 2;
+    static constexpr int seed                                                            = 5;
+    virtual int          width(int count = sizeof(Mode), int pair = sizeof(Mode[slots])) = 0;
     explicit Defaults(int id, Color color = Color::Blue) : id(id), color(color) {}
     virtual ~Defaults()                                                     = default;
     virtual int read(Color color = Color::Red)                              = 0;

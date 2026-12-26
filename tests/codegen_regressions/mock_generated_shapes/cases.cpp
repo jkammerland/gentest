@@ -158,7 +158,7 @@ void default_arguments() {
     gentest::mock<DerivedDefaults> mock(42);
     static_assert(!HasUnsafeDefault<decltype(mock)>);
 
-    EXPECT_CALL(mock, width).with(1).returns(12);
+    EXPECT_CALL(mock, width).with(1, 2).returns(12);
     EXPECT_CALL(mock, read).with(Color::Red).returns(1);
     EXPECT_CALL(mock, sample).with(1, 5, 3).times(2).returns(2);
 

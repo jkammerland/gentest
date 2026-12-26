@@ -487,7 +487,7 @@ class DefaultArgumentDeclRefQualifier : public RecursiveASTVisitor<DefaultArgume
         }
         const QualType type = type_info->getType();
         if (type.isNull() || type->isDependentType() ||
-            (!type->isRecordType() && !type->isEnumeralType() && !llvm::isa<TypedefType>(type.getTypePtr()))) {
+            (!type->isRecordType() && !type->isEnumeralType() && !type->isArrayType() && !llvm::isa<TypedefType>(type.getTypePtr()))) {
             return;
         }
 
@@ -508,11 +508,27 @@ class DefaultArgumentDeclRefQualifier : public RecursiveASTVisitor<DefaultArgume
 };
 
 void apply_default_argument_replacements(std::string &text, std::vector<DefaultArgumentReplacement> replacements) {
-    std::ranges::sort(replacements,
-                      [](const DefaultArgumentReplacement &lhs, const DefaultArgumentReplacement &rhs) { return lhs.offset > rhs.offset; });
+    // A qualified type already includes nested expressions such as array bounds.
+    std::ranges::sort(replacements, [](const auto &lhs, const auto &rhs) {
+        return lhs.offset == rhs.offset ? lhs.length > rhs.length : lhs.offset < rhs.offset;
+    });
+
+    std::string result;
+    std::size_t next = 0;
     for (const auto &replacement : replacements) {
-        text.replace(replacement.offset, replacement.length, replacement.text);
+        if (replacement.offset < next) {
+            if (replacement.offset + replacement.length > next) {
+                text.clear();
+                return;
+            }
+            continue;
+        }
+        result.append(text, next, replacement.offset - next);
+        result += replacement.text;
+        next = replacement.offset + replacement.length;
     }
+    result.append(text, next);
+    text = std::move(result);
 }
 
 [[nodiscard]] std::string print_default_argument(const ParmVarDecl &param, const ASTContext &ctx) {
