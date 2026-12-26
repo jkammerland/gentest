@@ -170,7 +170,8 @@ DRR_UNIT_TEST inline void annotated_by_macro(SharedByMacro &shared) {
 DRR_NAMED_TEST(stringized) {}
 
 // Both spellings refer to the invocation line, even in a different registration file.
-#define DRR_LINE             __LINE__
+#define DRR_LINE __LINE__
+// NOLINTNEXTLINE(bugprone-macro-parentheses): parentheses would hide adjacent minus tokens from the generator.
 #define DRR_ARGUMENTS(value) parameter_rows((line, negated), ("origin", value, -value))
 #define DRR_ROW(value)       [[using gentest: DRR_ARGUMENTS(value)]]
 DRR_ROW(DRR_LINE) inline void origin(int line, int negated) {
