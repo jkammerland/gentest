@@ -497,8 +497,9 @@ bench,bench.summary,0,execution_mode,string,calibrated
 
 ### Keep stdout for the report
 
-When you select only benchmarks or jitter tests and request JSON or CSV, stdout
-carries only the report, so you can redirect it to a file:
+For a run containing only benchmarks or jitter tests, gentest writes JSON and
+CSV reports to `std::cout`. If a test replaces its stream buffer, restore it
+before returning so the report reaches stdout.
 
 - Skip and blocked lines, failure messages, `Rerun:` lines, notes, GitHub
   annotations and the run summary (printed only when something failed) go to

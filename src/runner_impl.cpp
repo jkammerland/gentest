@@ -161,11 +161,13 @@ auto run_sorted_cases(std::span<const gentest::Case> cases, const gentest::runne
             return 1;
         }
     }
+    // onRunStart can already call std::exit. A supervised death test
+    // must keep its chosen status throughout the run.
+    const EarlyExitGuard early_exit(options.mode == gentest::runner::Mode::Execute && !options.death_test_marker);
+
     gentest::detail::FrameworkRunScope events(watched);
     DeathTestProtocolScope             protocol(options.death_test_marker ? &marker : nullptr);
-    // The supervisor of a death test needs the status that the case chose.
-    const EarlyExitGuard early_exit(options.mode == gentest::runner::Mode::Execute && !options.death_test_marker);
-    const int            result = gentest::runner::run_from_options(cases, options);
+    const int                          result = gentest::runner::run_from_options(cases, options);
     events.finish();
     if (events.failed())
         return 1;

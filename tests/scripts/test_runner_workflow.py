@@ -122,6 +122,11 @@ def check_process_exit(binary):
         assert "[ FAIL ] exit/a_fails" in result.stderr, (scenario, result)
         assert ("exit/c_later" in result.stdout) == (scenario == "bench") and "Summary:" not in result.stdout, (scenario, result)
 
+    # The first visitor callback is already part of the run.
+    startup = run(binary, "--probe=exit", "run-start", expected=1)
+    assert "gentest: fatal: the process exited during the test run.\n" in startup.stderr, startup
+    assert "passing body marker" not in startup.stdout, startup
+
     # A finished run leaves later exits alone.
     after = run(binary, "--probe=exit", "after-run", expected=5)
     assert "fatal" not in after.stderr, after

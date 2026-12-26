@@ -1,4 +1,5 @@
 #include "gentest/detail/generated_runtime.h"
+#include "gentest/framework_events.h"
 #include "gentest/log_sink.h"
 #include "gentest/runner.h"
 
@@ -421,6 +422,12 @@ auto exit_probe(const char *binary, std::string_view scenario) -> int {
     if (scenario == "after-run") {
         const auto result = gentest::run_cases(std::span{&cases.back(), 1}, args);
         std::exit(result == 0 ? 5 : 6);
+    }
+    if (scenario == "run-start") {
+        struct ExitAtStart final : gentest::FrameworkEventVisitor {
+            void onRunStart(const gentest::FrameworkEvent &) noexcept override { std::exit(0); }
+        };
+        return gentest::run_cases(std::span{&cases.back(), 1}, args, {.frameworkEvents = std::make_shared<ExitAtStart>()});
     }
     if (scenario == "log-write") {
         cases[1].fn = +[](void *) {
