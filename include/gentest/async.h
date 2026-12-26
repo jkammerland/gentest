@@ -763,9 +763,10 @@ template <typename T = std::any> class event {
     void post_waiters(std::vector<Waiter> &waiters, T *payload) {
         for (auto &waiter : waiters) {
             if (auto state = waiter.state.lock()) {
-                state->value = payload;
+                // A timeout can release this wait for reuse before the worker
+                // posts. Only the winning suspension may publish its payload.
                 if (waiter.token) {
-                    waiter.token->post();
+                    (void)waiter.token->try_invoke([state = std::move(state), payload]() noexcept { state->value = payload; });
                 }
             } else if (waiter.token) {
                 waiter.token->cancel();

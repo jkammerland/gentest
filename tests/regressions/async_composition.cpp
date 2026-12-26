@@ -17,6 +17,7 @@
 #include <stop_token>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -907,6 +908,32 @@ void pendingFutureTimeoutPreservesValue() {
 }
 
 // A wait object that a deadline cancelled is not spent: awaiting it again waits again.
+void eventPublicationDuringTimeout() {
+    gentest::async::event<int> events;
+    auto                       operation = [&]() -> gentest::awaitable<> {
+        auto wait     = events.wait("reply");
+        using Bounded = gentest::async::timeout_detail::timeout_awaitable<decltype(wait) &, ManualClock>;
+        auto result   = co_await Bounded{wait, TimePoint{100ms}, std::source_location::current()};
+        require(result.timed_out(), "a late event beat the elapsed deadline");
+        require(co_await wait == 17, "reusing the timed-out wait lost the event");
+    };
+
+    auto      task = operation();
+    Scheduler scheduler;
+    scheduler.start(task);
+    scheduler.pump();
+    require(!task.handle().done(), "event wait did not suspend");
+    scheduler.advance(100ms);
+
+    // Reuse the same wait as soon as the deadline wins, while the producer
+    // can still be posting the first registration.
+    std::jthread producer([&] { events.set("reply", 17); });
+    scheduler.pump();
+    producer.join();
+    scheduler.pump();
+    requireDone(task);
+}
+
 void cancelledWaitsCanBeAwaitedAgain() {
     using Timeout = gentest::async::wait_status;
     gentest::async::event<int>                 events;
@@ -1206,6 +1233,7 @@ int main() {
         {.name = "ready forms and owning results", .run = &readyFormsAndOwningResults},
         {.name = "compositions capture caller location", .run = &compositionsCaptureCallerLocation},
         {.name = "futures capture caller location", .run = &futuresCaptureCallerLocation},
+        {.name = "event publication during timeout", .run = &eventPublicationDuringTimeout},
         {.name = "cancelled waits can be awaited again", .run = &cancelledWaitsCanBeAwaitedAgain},
         {.name = "waits can be wrapped", .run = &waitsCanBeWrapped},
         {.name = "consumed operations report reuse", .run = &consumedOperationsReportReuse},
