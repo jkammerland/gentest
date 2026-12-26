@@ -272,9 +272,13 @@ through, and destructors run as usual. A `catch (...)` catches them too, so
 rethrow what you don't handle.
 
 In a build without exceptions (`-fno-exceptions`), a failing `ASSERT_*` check
-and `gentest::fail()` end the process with `std::terminate()`; run such cases as
-[death tests](death_tests.md). `gentest::skip()` reports a skip, but the case's
-local objects aren't destroyed and its local fixtures aren't torn down.
+and `gentest::fail()` end the process with `std::terminate()`. Run such cases as
+[death tests](death_tests.md). In a synchronous case, `gentest::skip()` reports
+a skip, but the case's local objects aren't destroyed and its local fixtures
+aren't torn down. In an async case or fixture hook, calling `gentest::skip()`
+from a coroutine built without exceptions terminates the process. Use a
+[static skip](#static-skip) or enable exceptions for runtime skips.
+
 In that build `EXPECT_THROW` records
 `exceptions are disabled; cannot verify thrown exception` without running the
 statement, `ASSERT_THROW` ends the process, and the `*_NO_THROW` checks just run

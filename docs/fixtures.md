@@ -232,9 +232,12 @@ Shared fixtures run these hooks for any case. Synchronous cases skip the
 async hooks of local fixtures, so use synchronous hooks for local fixtures
 that both kinds of cases need.
 
-If fail-fast cancels an async case during setup or the case body, the local
-fixtures that entered setup run their normal teardown hooks, including timer
-waits. If cancellation interrupts a teardown hook, gentest abandons the
+When an async case cannot resume or `--fail-fast` cancels it, gentest destroys
+the suspended body's locals before tearing down the local fixtures that entered
+setup. Their teardown hooks can wait for timers. A worker that uses the body's
+locals must [stop and join before teardown](logging_and_threads.md#when-the-case-ends).
+
+If cancellation interrupts a teardown hook, gentest abandons the
 suspended hook and attempts each remaining hook once in reverse order. Those
 hooks can complete immediately ready work. A hook that waits for a timer or
 external completion, or keeps yielding indefinitely, gives way to the next

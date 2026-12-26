@@ -55,6 +55,9 @@ template <typename Awaiter> class AsyncAwaiterStorage<Awaiter, true> {
     std::remove_reference_t<Awaiter> *awaiter_;
 };
 
+template <typename> inline constexpr bool   is_async_future                   = false;
+template <typename T> inline constexpr bool is_async_future<async::future<T>> = true;
+
 template <typename Input> class AsyncCompositionInput {
     using Resolved = decltype(resolve_async_awaiter(std::declval<AsyncInputExpression<Input>>()));
 
@@ -77,9 +80,14 @@ template <typename Input> class AsyncCompositionInput {
 
     auto awaiter() noexcept -> Awaiter & { return awaiter_.get(); }
 
-    auto ready() -> bool {
+    auto ready(const std::source_location &loc) -> bool {
         if (!checked_) {
-            ready_   = static_cast<bool>(awaiter().await_ready());
+            // Without this location a directly joined future would report this file.
+            if constexpr (is_async_future<std::remove_cvref_t<Input>>) {
+                ready_ = static_cast<bool>(awaiter().await_ready(loc));
+            } else {
+                ready_ = static_cast<bool>(awaiter().await_ready());
+            }
             checked_ = true;
         }
         return ready_;
@@ -141,6 +149,11 @@ class AsyncCompositionState : public std::enable_shared_from_this<AsyncCompositi
     }
 
     auto ready() -> bool {
+        // Claim the operation before inspecting inputs. A second waiter can arrive
+        // while the first is suspended or after its inputs have been released.
+        if (std::exchange(awaited_, true)) {
+            async_contract_violation("gentest::async composition was already awaited; create a new one for each co_await");
+        }
         if constexpr (timed) {
             if (input_ready<0>()) {
                 selection_ = Selection::Ready;
@@ -282,13 +295,13 @@ class AsyncCompositionState : public std::enable_shared_from_this<AsyncCompositi
 
     // Defer tuple indexing until this helper is instantiated. MSVC otherwise
     // checks get<0> in ready's discarded timed branch for an empty when_all.
-    template <std::size_t Index> auto input_ready() -> bool { return std::get<Index>(inputs_)->ready(); }
+    template <std::size_t Index> auto input_ready() -> bool { return std::get<Index>(inputs_)->ready(loc_); }
 
     template <std::size_t Index> class ObservedAwaiter {
       public:
         explicit ObservedAwaiter(Self &state) noexcept : state_(state) {}
 
-        auto await_ready() -> bool { return std::get<Index>(state_.inputs_)->ready(); }
+        auto await_ready() -> bool { return std::get<Index>(state_.inputs_)->ready(state_.loc_); }
 
         template <typename Promise> auto await_suspend(std::coroutine_handle<Promise> handle) -> std::coroutine_handle<> {
             if constexpr (timed) {
@@ -351,7 +364,7 @@ class AsyncCompositionState : public std::enable_shared_from_this<AsyncCompositi
             if constexpr (timed) {
                 // The runner may not enter this prepared adapter until after
                 // the deadline. Do not register a pending backend at that point.
-                if (!std::get<Index>(state->inputs_)->ready() && Clock::now() >= state->deadline_) {
+                if (!std::get<Index>(state->inputs_)->ready(state->loc_) && Clock::now() >= state->deadline_) {
                     state->select_timeout();
                     co_return;
                 }
@@ -409,7 +422,7 @@ class AsyncCompositionState : public std::enable_shared_from_this<AsyncCompositi
             if (selection_ == Selection::None) {
                 selection_ = Selection::Ready;
                 winner_    = Index;
-                exception_ = errors_[Index];
+                hold_exception(Index);
                 stop_.request_stop();
             }
         } else if constexpr (timed) {
@@ -423,11 +436,17 @@ class AsyncCompositionState : public std::enable_shared_from_this<AsyncCompositi
             // deadline. A second queued timer receipt cannot claim its frame.
             timer_->post();
         } else if (errors_[Index] && !exception_) {
-            exception_ = errors_[Index];
+            hold_exception(Index);
         }
 
         --remaining_;
         publish_join();
+    }
+
+    // Rethrown after the join. Until then the runner can only find it on the frame.
+    void hold_exception(std::size_t index) noexcept {
+        exception_                               = errors_[index];
+        adapters_[index].frame()->held_exception = exception_;
     }
 
     void observe_completion(AsyncResumeReason reason, AsyncTimePoint admitted) noexcept {
@@ -535,6 +554,7 @@ class AsyncCompositionState : public std::enable_shared_from_this<AsyncCompositi
     std::size_t                                                  winner_    = 0;
     Selection                                                    selection_ = Selection::None;
     bool                                                         started_   = false;
+    bool                                                         awaited_   = false;
 };
 
 template <AsyncCompositionKind Kind, typename Clock, typename... Input> class AsyncCompositionAwaitable {

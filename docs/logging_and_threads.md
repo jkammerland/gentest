@@ -94,7 +94,15 @@ the same way.
 Work that can outlive the case body, such as a thread owned by a suite fixture,
 can watch `context.stop_requested()` or `context.stop_token()` and finish
 early. The runner also requests stop when it cancels an async case, for example
-after a failure under `--fail-fast`.
+after a failure under `--fail-fast`. During cancellation gentest requests stop
+and waits for guards to drain before destroying the suspended case body and
+running local fixture teardown.
+
+Stop and join workers that the body owns or that borrow its data before those
+objects go out of scope. Ensure these workers can finish independently of local
+fixture teardown. A worker holding a guard must release it without waiting for
+the body's destructor. On normal completion, a worker joined inside the body
+must also be able to finish before gentest requests stop.
 
 > [!WARNING]
 > If a worker never destroys its guard, for example a detached or stuck thread,
@@ -110,7 +118,40 @@ before the callback returns.
 In an [async case](async.md), gentest sets the context for the case's own
 coroutines and for results delivered through a continuation. Use a guard on
 worker threads that log or publish progress. While a worker holds a guard,
-gentest waits for it instead of reporting that the case can't resume.
+gentest waits for it instead of reporting that the case can't resume. Let the
+worker acquire its guard before suspending the case.
+
+```cpp
+#include "gentest/async.h"
+#include "gentest/test.h"
+
+#include <latch>
+#include <thread>
+
+[[gentest::test]]
+inline gentest::awaitable<> reply_arrives() {
+    gentest::async::manual_event replied;
+    std::latch                   started{1};
+
+    std::jthread worker([&, context = gentest::current_context()] {
+        auto guard = gentest::use_context(context);
+        started.count_down();
+        gentest::log("sending the reply");
+        replied.set("reply");
+    });
+
+    started.wait();
+    co_await replied.wait("reply");
+}
+```
+
+A copied context alone doesn't keep the case alive. Without the latch, the case
+can fail with `cannot resume async test` before the worker starts. If cancellation
+can precede adoption, check `if (!gentest::current_context()) return;` immediately
+after calling `use_context()` in the worker. A worker denied a guard must leave
+without logging. For a single result, a
+[guarded continuation](async.md#adapt-a-callback) can keep the case waiting
+without a worker context.
 
 ## Context API
 

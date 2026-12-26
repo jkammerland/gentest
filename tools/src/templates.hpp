@@ -261,17 +261,14 @@ struct gentest_async_local_teardown_guard {
     std::array<hook, Capacity> hooks{};
     std::size_t count = 0;
     bool teardown_started = false;
-    ::gentest::detail::ContextCancelHookToken cancel_hook =
-        ::gentest::detail::register_context_cancel_hook({&run, this});
 
     gentest_async_local_teardown_guard() = default;
     gentest_async_local_teardown_guard(const gentest_async_local_teardown_guard &) = delete;
     gentest_async_local_teardown_guard &operator=(const gentest_async_local_teardown_guard &) = delete;
 
-    ~gentest_async_local_teardown_guard() {
-        ::gentest::detail::unregister_context_cancel_hook(cancel_hook);
-        run(this);
-    }
+    // On cancellation, the suspended body must be destroyed before its fixtures.
+    // The co_await temporary is destroyed before this guard.
+    ~gentest_async_local_teardown_guard() { run(this); }
 
     template <typename T> void arm(T &fixture) {
         if constexpr (std::is_base_of_v<gentest::AsyncFixtureTearDown, T> || std::is_base_of_v<gentest::FixtureTearDown, T>) {

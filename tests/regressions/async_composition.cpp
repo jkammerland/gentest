@@ -10,6 +10,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <ratio>
 #include <source_location>
 #include <stdexcept>
@@ -67,13 +68,11 @@ class Scheduler final : public gentest::detail::AsyncScheduler {
     void schedule_timer(TimePoint deadline, const Token &token) override { timers_.emplace_back(deadline, token); }
     void cancel_waiters(std::coroutine_handle<> handle) noexcept override { core_.cancel_waiters(handle); }
 
+    // The newest timer, so a wait that starts again is found by its deadline too.
     auto timer_at(TimePoint deadline) const -> Token {
-        for (const auto &[scheduled, token] : timers_) {
-            if (scheduled == deadline) {
-                return token;
-            }
-        }
-        return {};
+        const auto newest = std::views::reverse(timers_);
+        const auto timer  = std::ranges::find(newest, deadline, [](const auto &entry) { return entry.first; });
+        return timer == newest.end() ? Token{} : timer->second;
     }
 
     void start(gentest::detail::AsyncTask &task) {
@@ -264,6 +263,55 @@ void compositionsCaptureCallerLocation() {
         require(!std::string_view(location.file_name()).ends_with("async_composition.h"),
                 "a composition reported a location inside the gentest header");
     }
+}
+
+// Awaiting a future directly reports the awaiting line, inside a composition the
+// composition's line, and an explicit wait() keeps the line it was created on.
+void futuresCaptureCallerLocation() {
+    gentest::async::promise<int>  value;
+    gentest::async::promise<void> done;
+    gentest::async::promise<int>  joined;
+    gentest::async::promise<int>  named;
+    std::source_location          expected_value;
+    std::source_location          expected_void;
+    std::source_location          expected_joined;
+    std::source_location          expected_named;
+    auto                          operation = [&]() -> gentest::awaitable<> {
+        auto value_future  = value.get_future();
+        auto done_future   = done.get_future();
+        auto joined_future = joined.get_future();
+        auto named_future  = named.get_future();
+        // clang-format off
+        expected_value = std::source_location::current(); (void)co_await value_future;
+        expected_void = std::source_location::current(); co_await std::move(done_future);
+        expected_joined = std::source_location::current(); (void)co_await gentest::async::when_all(std::move(joined_future), voidValue());
+        expected_named = std::source_location::current(); auto wait = named_future.wait();
+        // clang-format on
+        (void)co_await wait;
+    };
+    auto      task = operation();
+    Scheduler scheduler;
+    scheduler.start(task);
+
+    const auto latest = [&](const std::source_location &expected) {
+        require(!scheduler.blocked_at.empty(), "future did not suspend");
+        const auto &actual = scheduler.blocked_at.back();
+        return actual.line() == expected.line() && std::string_view(actual.file_name()) == expected.file_name();
+    };
+    scheduler.pump();
+    require(latest(expected_value), "future<T> reported a location other than its co_await");
+    value.set_value(1);
+    scheduler.pump();
+    require(latest(expected_void), "future<void> reported a location other than its co_await");
+    done.set_value();
+    scheduler.pump();
+    require(latest(expected_joined), "a joined future reported a location other than its composition");
+    joined.set_value(2);
+    scheduler.pump();
+    require(latest(expected_named), "an explicit wait() lost its own location");
+    named.set_value(3);
+    scheduler.pump();
+    requireDone(task);
 }
 
 void readyFormsAndOwningResults() {
@@ -858,6 +906,228 @@ void pendingFutureTimeoutPreservesValue() {
     require(second.await_resume() == 71, "canceled future waiter consumed a later producer value");
 }
 
+// A wait object that a deadline cancelled is not spent: awaiting it again waits again.
+void cancelledWaitsCanBeAwaitedAgain() {
+    using Timeout = gentest::async::wait_status;
+    gentest::async::event<int>                 events;
+    gentest::async::promise<int>               producer;
+    std::vector<Timeout>                       statuses;
+    std::vector<int>                           values;
+    std::optional<gentest::async::future<int>> future = producer.get_future();
+
+    const auto bounded = [](auto &wait, std::chrono::milliseconds deadline) {
+        return gentest::async::timeout_detail::timeout_awaitable<decltype(wait), ManualClock>{wait, TimePoint{deadline},
+                                                                                              std::source_location::current()};
+    };
+    auto operation = [&]() -> gentest::awaitable<> {
+        auto event_wait  = events.wait("reply");
+        auto future_wait = future->wait();
+        auto sleep_wait  = gentest::async::sleep_until(TimePoint::max());
+        statuses.push_back((co_await bounded(event_wait, 100ms)).status());
+        statuses.push_back((co_await bounded(future_wait, 200ms)).status());
+        statuses.push_back((co_await bounded(sleep_wait, 300ms)).status());
+
+        values.push_back(co_await event_wait);
+        values.push_back(co_await future_wait);
+        co_await sleep_wait;
+    };
+    auto      task = operation();
+    Scheduler scheduler;
+    scheduler.start(task);
+    for (const auto deadline : {100ms, 200ms, 300ms}) {
+        scheduler.pump();
+        scheduler.advance(deadline);
+    }
+    scheduler.pump();
+    require(statuses == std::vector<Timeout>(3, Timeout::timeout), "bounded waits did not time out");
+
+    events.set("reply", 5);
+    scheduler.pump();
+    producer.set_value(7);
+    scheduler.pump();
+    if (task.exception()) {
+        std::rethrow_exception(task.exception());
+    }
+    require(!task.handle().done(), "a retried sleep did not wait again");
+    scheduler.timer_at(TimePoint::max())->post();
+    scheduler.pump();
+    requireDone(task);
+    require(values == std::vector<int>{5, 7}, "a retried wait lost its value");
+}
+
+// Awaiters that add to a gentest wait usually declare these members const.
+template <typename Wait> struct WrappedFuture {
+    Wait wait;
+
+    auto await_ready() const -> bool { return wait.await_ready(); }
+    void await_suspend(std::coroutine_handle<> handle) { wait.await_suspend(handle); }
+    auto await_resume() { return wait.await_resume(); }
+};
+template <typename Wait> WrappedFuture(Wait) -> WrappedFuture<Wait>;
+
+template <typename Wait> struct WrappedPause {
+    Wait wait;
+
+    auto await_ready() const -> bool { return wait.await_ready(); }
+    void await_suspend(std::coroutine_handle<> handle) { wait.await_suspend(handle); }
+    void await_resume() const { wait.await_resume(); }
+};
+template <typename Wait> WrappedPause(Wait) -> WrappedPause<Wait>;
+
+void waitsCanBeWrapped() {
+    gentest::async::promise<int>  producer;
+    gentest::async::promise<void> signal;
+    auto                          future   = producer.get_future();
+    auto                          signaled = signal.get_future();
+    int                           received = 0;
+
+    auto operation = [&]() -> gentest::awaitable<> {
+        co_await WrappedPause{gentest::async::yield()};
+        co_await WrappedPause{gentest::async::sleep_until(TimePoint::min())};
+        co_await WrappedFuture{signaled.wait()};
+        received = co_await WrappedFuture{future.wait()};
+    };
+    auto      task = operation();
+    Scheduler scheduler;
+    scheduler.start(task);
+    scheduler.pump();
+    signal.set_value();
+    scheduler.pump();
+    producer.set_value(7);
+    scheduler.pump();
+    requireDone(task);
+    require(received == 7, "a wrapped wait lost its value");
+}
+
+template <typename Operation> auto rejectsReuse(Operation operation) -> bool {
+    auto      task = operation();
+    Scheduler scheduler;
+    scheduler.start(task);
+    scheduler.pump();
+    require(task.handle().done(), "reused operation did not finish");
+    try {
+        if (task.exception()) {
+            std::rethrow_exception(task.exception());
+        }
+    } catch (const std::logic_error &) { return true; }
+    return false;
+}
+
+// Compositions and value-returning coroutines hand over their result once.
+void consumedOperationsReportReuse() {
+    const auto text = []() -> gentest::awaitable<std::string> { co_return "a value that a second await must not lose"; };
+
+    const auto value = [&]() -> gentest::awaitable<> {
+        auto named = text();
+        require(!(co_await named).empty(), "first await lost its value");
+        (void)co_await named;
+    };
+    require(rejectsReuse(value), "a second await of an awaitable returned a moved-from value");
+
+    const auto all = [&]() -> gentest::awaitable<> {
+        auto named = gentest::async::when_all(text(), voidValue());
+        (void)co_await named;
+        (void)co_await named;
+    };
+    require(rejectsReuse(all), "a second await of when_all was not reported");
+
+    const auto any = [&]() -> gentest::awaitable<> {
+        auto named = gentest::async::when_any(text(), voidValue());
+        (void)co_await named;
+        (void)co_await named;
+    };
+    require(rejectsReuse(any), "a second await of when_any was not reported");
+
+    const auto bounded = []() -> gentest::awaitable<> {
+        auto named = gentest::async::wait_for(gentest::async::yield(), 1h);
+        require((co_await named).ready(), "bounded yield timed out");
+        (void)co_await named;
+    };
+    require(rejectsReuse(bounded), "a second await of a completed wait_for was not reported");
+
+    const auto expired = []() -> gentest::awaitable<> {
+        gentest::async::event<int> events;
+        auto                       named = gentest::async::wait_for(events.wait("missing"), -1ms);
+        require((co_await named).timed_out(), "expired wait did not time out");
+        (void)co_await named;
+    };
+    require(rejectsReuse(expired), "a second await of a timed out wait_for was not reported");
+
+    // This wait keeps its input alive because its result refers to the event.
+    const auto borrowed = []() -> gentest::awaitable<> {
+        gentest::async::event<int> events;
+        auto                       named  = gentest::async::wait_for(events.wait("reply"), 1h);
+        auto                       setter = [&]() -> gentest::awaitable<> {
+            events.set("reply", 1);
+            co_return;
+        };
+        (void)co_await gentest::async::when_all(named, setter());
+        (void)co_await named;
+    };
+    require(rejectsReuse(borrowed), "a second await of a wait_for that suspended was not reported");
+
+    const auto ready = []() -> gentest::awaitable<> {
+        gentest::async::event<int> events;
+        events.set("ready", 9);
+        auto named = gentest::async::wait_for(events.wait("ready"), 1h);
+        require((co_await named).value() == 9, "a ready event lost its first value");
+        (void)co_await named;
+    };
+    require(rejectsReuse(ready), "a second await of an immediately ready wait_for was not reported");
+
+    const auto concurrent = []() -> gentest::awaitable<> {
+        auto named = gentest::async::when_all(gentest::async::yield());
+        (void)co_await gentest::async::when_all(named, named);
+    };
+    require(rejectsReuse(concurrent), "concurrent awaits of a composition were not reported");
+}
+
+// A second await that loses nothing keeps working.
+void intactResultsCanBeReadAgain() {
+    auto operation = []() -> gentest::awaitable<> {
+        auto done = voidValue();
+        co_await done;
+        co_await done;
+
+        auto number = []() -> gentest::awaitable<int> { co_return 3; }();
+        require(co_await number == 3 && co_await number == 3, "a completed int coroutine could not be read again");
+    };
+    auto      task = operation();
+    Scheduler scheduler;
+    scheduler.start(task);
+    scheduler.pump();
+    requireDone(task);
+}
+
+template <typename T, typename U>
+concept CanReturn = requires(typename gentest::awaitable<T>::promise_type promise, U value) { promise.return_value(value); };
+
+static_assert(CanReturn<std::string, const char *>);
+static_assert(!CanReturn<std::vector<int>, int>);
+
+void bracedResultsConvertLikeReturn() {
+    struct Aggregate {
+        int first  = 0;
+        int second = 0;
+    };
+    auto operation = []() -> gentest::awaitable<> {
+        auto empty     = []() -> gentest::awaitable<std::vector<int>> { co_return {}; };
+        auto pair      = []() -> gentest::awaitable<std::pair<int, std::string>> { co_return {1, "two"}; };
+        auto aggregate = []() -> gentest::awaitable<Aggregate> { co_return {.first = 3, .second = 4}; };
+        auto moved     = []() -> gentest::awaitable<std::unique_ptr<int>> { co_return std::make_unique<int>(5); };
+        require((co_await empty()).empty(), "co_return {} did not value-initialize the result");
+        require(co_await pair() == std::pair<int, std::string>{1, "two"}, "co_return lost a braced pair");
+        const auto values = co_await aggregate();
+        require(values.first == 3 && values.second == 4, "co_return lost designated initializers");
+        require(*co_await moved() == 5, "co_return lost a move-only value");
+    };
+    auto      task = operation();
+    Scheduler scheduler;
+    scheduler.start(task);
+    scheduler.pump();
+    requireDone(task);
+}
+
 void inheritedStopPrecedesReadyBuiltins() {
     auto operation = []() -> gentest::awaitable<> {
         gentest::async::event<int> event;
@@ -935,6 +1205,12 @@ int main() {
         {.name = "empty composition is immediately ready", .run = &emptyCompositionIsImmediatelyReady},
         {.name = "ready forms and owning results", .run = &readyFormsAndOwningResults},
         {.name = "compositions capture caller location", .run = &compositionsCaptureCallerLocation},
+        {.name = "futures capture caller location", .run = &futuresCaptureCallerLocation},
+        {.name = "cancelled waits can be awaited again", .run = &cancelledWaitsCanBeAwaitedAgain},
+        {.name = "waits can be wrapped", .run = &waitsCanBeWrapped},
+        {.name = "consumed operations report reuse", .run = &consumedOperationsReportReuse},
+        {.name = "intact results can be read again", .run = &intactResultsCanBeReadAgain},
+        {.name = "braced results convert like return", .run = &bracedResultsConvertLikeReturn},
         {.name = "named composition releases inputs", .run = &namedCompositionReleasesInputs},
         {.name = "ordinary suspension forms and ordered join", .run = &suspensionFormsAndOrderedJoin},
         {.name = "group owner release during result extraction", .run = &releasingGroupOwnerDuringExtraction},

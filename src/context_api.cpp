@@ -1,6 +1,9 @@
 #include "gentest/context.h"
+#include "gentest/detail/async_completion.h"
 #include "gentest/detail/runtime_context.h"
 
+#include <cstdio>
+#include <exception>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -157,6 +160,14 @@ void log(std::string_view message) {
 
 [[noreturn]] void skip(std::string_view reason, const std::source_location &loc) {
     (void)loc;
+    // A skip throws through the caller. A coroutine compiled without exception
+    // handling would be left at a stale suspension point and cannot be destroyed.
+    if (const auto *frame = detail::current_async_frame(); frame && !frame->catches_exceptions()) {
+        (void)std::fputs("gentest: fatal: gentest::skip() in a coroutine requires exceptions\n", stderr);
+        (void)std::fflush(stderr);
+        std::terminate();
+    }
+
     detail::request_runtime_skip(reason, detail::TestContextInfo::RuntimeSkipKind::User);
 #if GENTEST_EXCEPTIONS_ENABLED
     // NOLINTNEXTLINE(bugprone-std-exception-baseclass): framework control signal bypasses std::exception handlers.

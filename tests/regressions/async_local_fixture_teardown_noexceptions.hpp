@@ -13,6 +13,20 @@ extern gentest::async::manual_event plain_waiting;
 extern gentest::async::manual_event release_plain;
 extern gentest::async::manual_event keep_fixture_suspended;
 
+struct SkipSetup : gentest::AsyncFixtureSetup {
+    gentest::awaitable<void> setUp() override {
+        co_await gentest::async::yield();
+        gentest::skip("runtime skip in setup");
+    }
+};
+
+[[using gentest: test("regressions/async_local_fixture_teardown_noexceptions/escaped_exception")]]
+gentest::awaitable<void> escaped_exception();
+[[using gentest: test("regressions/async_local_fixture_teardown_noexceptions/skip_body")]]
+gentest::awaitable<void> skip_body();
+[[using gentest: test("regressions/async_local_fixture_teardown_noexceptions/skip_setup")]]
+gentest::awaitable<void> skip_setup(SkipSetup &);
+
 struct LocalFx : gentest::AsyncFixtureSetup, gentest::AsyncFixtureTearDown {
     gentest::awaitable<void> setUp() override { co_await gentest::async::yield(); }
     gentest::awaitable<void> tearDown() override {

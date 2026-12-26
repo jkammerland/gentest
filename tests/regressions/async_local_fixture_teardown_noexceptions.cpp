@@ -11,6 +11,24 @@ gentest::async::manual_event plain_waiting;
 gentest::async::manual_event release_plain;
 gentest::async::manual_event keep_fixture_suspended;
 
+// This helper is linked from a translation unit compiled with exceptions.
+void throw_from_library();
+
+gentest::awaitable<void> escaped_exception() {
+    co_await gentest::async::yield();
+    throw_from_library();
+}
+
+gentest::awaitable<void> skip_body() {
+    co_await gentest::async::yield();
+    gentest::skip_if(true, "runtime skip in body");
+}
+
+gentest::awaitable<void> skip_setup(SkipSetup &) {
+    gentest::fail("body ran after a skip in setup");
+    co_return;
+}
+
 gentest::awaitable<void> fatal_assert(LocalFx &) {
     co_await gentest::async::yield();
     ASSERT_TRUE(false, "intentional async fatal assert in no-exception mode");

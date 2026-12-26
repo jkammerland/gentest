@@ -8,6 +8,8 @@
 #include <algorithm>
 #include <chrono>
 #include <condition_variable>
+#include <cstdio>
+#include <exception>
 #include <fmt/format.h>
 #include <mutex>
 
@@ -140,12 +142,9 @@ class BlockingAsyncScheduler final : public AsyncScheduler {
             return BlockingAsyncStatus::Completed;
         }
 
-        const auto blocked_reason_snapshot = core_.first_blocked_reason();
-        if (!blocked_reason_snapshot.empty()) {
-            blocked_reason = blocked_reason_snapshot;
-        } else {
-            blocked_reason = "async task cannot resume";
-        }
+        const auto suspended = core_.suspended_state_for(0);
+        blocked_reason       = suspended.sequence != 0 ? suspended.reason : "async task cannot resume";
+        gentest::runner::append_held_exceptions(blocked_reason, core_.held_exceptions_for(0));
         cancel_all_waiters();
         return BlockingAsyncStatus::Blocked;
     }
@@ -213,6 +212,26 @@ auto current_async_frame_scope() noexcept -> AsyncFrameScope * { return g_curren
 
 auto set_current_async_frame_scope(AsyncFrameScope *scope) noexcept -> AsyncFrameScope * {
     return std::exchange(g_current_async_frame_scope, scope);
+}
+
+void AsyncFrame::terminate_escaped_exception() noexcept {
+    (void)std::fputs("gentest: fatal: exception escaped a coroutine built without exceptions\n", stderr);
+    (void)std::fflush(stderr);
+    std::terminate();
+}
+
+void AsyncFrame::resume_claimed() {
+    prepare_resume();
+    try {
+        handle.resume();
+    } catch (...) {
+        // A symmetric transfer can leave a different coroutine running. If it
+        // cannot unwind, even destroying it at its last suspension is unsafe.
+        if (const auto *last = current_async_frame(); last && !last->catches_exceptions()) {
+            terminate_escaped_exception();
+        }
+        throw;
+    }
 }
 
 auto set_current_async_scheduler(AsyncScheduler *scheduler) noexcept -> AsyncScheduler * {
