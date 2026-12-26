@@ -328,7 +328,7 @@ template <typename Param, typename Value> bool holds_value([[maybe_unused]] cons
         return holds_value<Param>(static_cast<std::underlying_type_t<Value>>(value));
     } else if constexpr (std::is_floating_point_v<Param> && std::is_floating_point_v<Value>) {
         // A finite expectation must not become an infinity during conversion.
-        return !std::isfinite(value) || (value >= std::numeric_limits<Param>::lowest() && value <= std::numeric_limits<Param>::max());
+        return !std::isfinite(value) || (value >= std::numeric_limits<Param>::lowest() && value <= (std::numeric_limits<Param>::max)());
     } else if constexpr (std::is_arithmetic_v<Param> && std::is_arithmetic_v<Value>) {
         if (!can_convert_number<Param>(value))
             return false;
