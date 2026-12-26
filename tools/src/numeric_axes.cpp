@@ -307,11 +307,11 @@ struct AxisGenerator {
                 return false;
             }
 
-            // The input bounds also round. Cap that allowance relative to the
-            // step, keeping at least half the precision of a double in step units.
-            constexpr double epsilon   = std::numeric_limits<double>::epsilon();
-            const double     rounding  = 4.0 * epsilon * std::max(std::abs(a), std::abs(b));
-            const double     tolerance = std::clamp(rounding, std::abs(st) * 1e-12, std::abs(st) * std::sqrt(epsilon));
+            // The bounds and the product round independently. At large offsets
+            // keep at least four bits of separation within a step so a nearby
+            // off-grid bound cannot replace a distinct grid point.
+            const double rounding  = 4.0 * std::numeric_limits<double>::epsilon() * std::max(std::abs(a), std::abs(b));
+            const double tolerance = std::clamp(rounding, std::abs(st) * 1e-12, std::abs(st) / 16.0);
             for (std::size_t i = 0;; ++i) {
                 const double v = a + st * static_cast<double>(i);
                 if (!std::isfinite(v)) {
