@@ -346,6 +346,11 @@ five seconds for half the producer queue to be free. This gives the monitor
 time to catch up during a burst of short cases. A timeout fails the run
 and stops further waits.
 
+`gentest_supervise --inactivity-ms` reads a separate queue of 256 records
+every few milliseconds. When the queue is at least half full, consecutive
+progress reports for the same subject can share a slot. The watchdog keeps
+the latest nonempty label.
+
 For a custom transport, include `<gentest/notification.h>` and link
 `gentest::notifications`. `import gentest;` exports the portable and
 framework APIs. Include platform transport headers separately.

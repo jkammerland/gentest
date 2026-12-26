@@ -147,6 +147,17 @@ if(_gentest_host_supervisor AND (NOT CMAKE_CROSSCOMPILING OR CMAKE_CROSSCOMPILIN
     set_tests_properties(death_supervisor PROPERTIES LABELS "runner;death")
 endif()
 
+add_executable(gentest_death_watchdog_tests death_supervisor/watchdog.cpp "${PROJECT_SOURCE_DIR}/src/death_watchdog.cpp")
+target_compile_features(gentest_death_watchdog_tests PRIVATE cxx_std_20)
+target_include_directories(gentest_death_watchdog_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
+target_link_libraries(gentest_death_watchdog_tests PRIVATE gentest::notifications Threads::Threads)
+if(WIN32)
+    target_link_libraries(gentest_death_watchdog_tests PRIVATE shell32)
+endif()
+add_dependencies(gentest_test_suites gentest_death_watchdog_tests)
+add_test(NAME death_watchdog_channel COMMAND gentest_death_watchdog_tests "${CMAKE_CURRENT_BINARY_DIR}/death_watchdog_channel")
+set_tests_properties(death_watchdog_channel PROPERTIES LABELS "death;notifications" TIMEOUT 60)
+
 if(TARGET gentest_supervise)
     add_executable(gentest_process_checks process_owner/main.cpp)
     target_link_libraries(gentest_process_checks PRIVATE gentest::process)
