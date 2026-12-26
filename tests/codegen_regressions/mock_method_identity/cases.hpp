@@ -37,4 +37,22 @@ void foreign_static_death();
 [[using gentest: test("mock_method_identity/noexcept_template_death"), death]]
 void noexcept_template_death();
 
+[[using gentest: test("mock_method_identity/unique_cast_base_death"), death]]
+void unique_cast_base_death();
+
+[[using gentest: test("mock_method_identity/constant_final_method_death"), death]]
+void constant_final_method_death();
+
+[[using gentest: test("mock_method_identity/noexcept_collision_death"), death]]
+void noexcept_collision_death();
+
+[[using gentest: test("mock_method_identity/null_member_death"), death]]
+void null_member_death();
+
+[[using gentest: test("mock_method_identity/assignment_death"), death]]
+void assignment_death();
+
+[[using gentest: test("mock_method_identity/runtime_foreign_static_death"), death]]
+void runtime_foreign_static_death();
+
 } // namespace fixture

@@ -27,6 +27,7 @@ using ::gentest::detail::mocking::is_template_pointer;
 using ::gentest::detail::mocking::matches_method;
 using ::gentest::detail::mocking::may_name_ordinary_method;
 using ::gentest::detail::mocking::method_constant_identity;
+using ::gentest::detail::mocking::method_key;
 using ::gentest::detail::mocking::MethodTraits;
 using ::gentest::detail::mocking::ProtectedOperator;
 using ::gentest::detail::mocking::reject_method_pointer;

@@ -53,6 +53,7 @@ struct Left {
     virtual int close()   = 0;
     virtual int open()    = 0;
     int         knock(int value) { return value; }
+    int         inspect() const { return 1; }
 };
 
 struct Service : Left, Right {
@@ -63,11 +64,20 @@ struct Service : Left, Right {
 };
 
 struct Overloads {
-    virtual ~Overloads()             = default;
-    virtual int            read(int) = 0;
-    int                    unused(int);
+    virtual ~Overloads()  = default;
+    virtual int read(int) = 0;
+    int         unused(int);
+    virtual int value() noexcept = 0;
+    int         unused();
+
     template <class T> int read(T *p) { return *p; }
     template <class T> int read(T value) { return value; }
+
+    // Matching these signatures alone would accept operator= or a free function.
+    Overloads &copy(const Overloads &) { return *this; }
+    Overloads &replace(const Overloads &) { return *this; }
+    static int first(int n) { return n; }
+    static int second(int n) { return n + 1; }
 };
 
 struct PartiallyOverridden : InheritedBase {

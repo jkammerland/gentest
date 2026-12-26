@@ -48,8 +48,18 @@ void hidden_overloads() {
     using Read = int (Overloads::*)(int);
     gentest::expect<static_cast<Read>(&Overloads::read)>(overloaded, "read").returns(10);
     gentest::expect<static_cast<Read>(&Overloads::read<int>)>(overloaded, "read<int>").returns(11);
+#if !defined(_MSC_VER)
+    // Selecting a pointer at runtime must not require a definition of unused(int).
+    gentest::expect(overloaded, static_cast<Read>(&Overloads::read)).returns(12);
+    gentest::expect(overloaded, static_cast<Read>(&Overloads::read<int>)).returns(13);
+#endif
     gentest::expect_eq(overloaded.read(3), 10, "ordinary overload without linking unused(int)");
     gentest::expect_eq(overloaded.read<int>(3), 11, "template overload with the same signature");
+
+#if !defined(_MSC_VER)
+    gentest::expect_eq(overloaded.read<int>(3), 13, "runtime template pointer");
+    gentest::expect_eq(overloaded.read(3), 12, "runtime ordinary pointer");
+#endif
 
     gentest::mock<Buffer> buffer;
     EXPECT_CALL(buffer, read).returns(14);
@@ -109,6 +119,34 @@ void cast_base_death() {
     (void)mock.knock(1);
 }
 
+void unique_cast_base_death() {
+    gentest::mock<Service> mock;
+    gentest::expect(mock, static_cast<int (Service::*)() const>(&Left::inspect)).times(0);
+}
+
+void constant_final_method_death() {
+    gentest::mock<Service> mock;
+    gentest::expect<&Service::fixed>(mock, "fixed").times(0);
+}
+
+void noexcept_collision_death() {
+    gentest::mock<Overloads> mock;
+    gentest::make_nice(mock);
+    gentest::expect(mock, &Overloads::value).times(0);
+    (void)mock.value();
+}
+
+void null_member_death() {
+    gentest::mock<Overloads> mock;
+    gentest::expect(mock, static_cast<int (Overloads::*)(int)>(nullptr)).times(0);
+}
+
+void assignment_death() {
+    using Assign = Overloads &(Overloads::*)(const Overloads &);
+    gentest::mock<Overloads> mock;
+    gentest::expect(mock, static_cast<Assign>(&Overloads::operator=)).times(0);
+}
+
 void noexcept_template_death() {
     gentest::mock<Service> mock;
     gentest::make_nice(mock);
@@ -125,6 +163,11 @@ void final_method_death() {
 }
 
 int unrelated(int value) { return value; }
+
+void runtime_foreign_static_death() {
+    gentest::mock<Overloads> mock;
+    gentest::expect(mock, &unrelated).times(0);
+}
 
 void foreign_static_death() {
     gentest::mock<Service> mock;

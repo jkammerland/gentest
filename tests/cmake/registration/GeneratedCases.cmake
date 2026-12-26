@@ -121,14 +121,37 @@ gentest_add_check_death(
     REQUIRED_SUBSTRING "unexpected call to ::fixture::Service::open"
     ARGS --include-death --run=fixture/mock_method_identity/noexcept_template_death)
 
-foreach(_selector IN ITEMS inherited_non_virtual cast_base final_method foreign_static)
+function(_gentest_check_selector selector diagnostic)
     gentest_add_check_death(
-        NAME gentest_codegen_mock_method_identity_${_selector}
+        NAME gentest_codegen_mock_method_identity_${selector}
         PROG gentest_cgr_mock_method_identity
-        REQUIRED_SUBSTRING "gentest::mock<::fixture::Service> does not intercept this method"
-        ARGS --include-death --run=fixture/mock_method_identity/${_selector}_death)
-    set_property(TEST gentest_codegen_mock_method_identity_${_selector} APPEND PROPERTY LABELS "codegen")
-endforeach()
+        REQUIRED_SUBSTRING "${diagnostic}"
+        ARGS --include-death --run=fixture/mock_method_identity/${selector}_death)
+    set_property(TEST gentest_codegen_mock_method_identity_${selector} APPEND PROPERTY LABELS "codegen")
+endfunction()
+
+set(_service_rejected "gentest::mock<::fixture::Service> does not intercept this method")
+_gentest_check_selector(inherited_non_virtual "${_service_rejected}")
+_gentest_check_selector(unique_cast_base "${_service_rejected}")
+_gentest_check_selector(constant_final_method "${_service_rejected}")
+_gentest_check_selector(foreign_static "${_service_rejected}")
+
+# On MSVC a runtime pointer matching multiple declarations fails before lookup.
+if(WIN32 AND (MSVC OR CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC"))
+    set(_service_collision "ambiguous mock method pointer for ::fixture::Service")
+    set(_overloads_collision "ambiguous mock method pointer for ::fixture::Overloads")
+    set(_noexcept_collision "${_overloads_collision}")
+else()
+    set(_service_collision "${_service_rejected}")
+    set(_overloads_collision "gentest::mock<::fixture::Overloads> does not intercept this method")
+    set(_noexcept_collision "unexpected call to ::fixture::Overloads::value")
+endif()
+_gentest_check_selector(cast_base "${_service_collision}")
+_gentest_check_selector(final_method "${_service_collision}")
+_gentest_check_selector(null_member "${_overloads_collision}")
+_gentest_check_selector(assignment "${_overloads_collision}")
+_gentest_check_selector(runtime_foreign_static "${_overloads_collision}")
+_gentest_check_selector(noexcept_collision "${_noexcept_collision}")
 
 _gentest_add_codegen_regression(gentest_cgr_mock_generated_shapes mock_generated_shapes
     TESTS

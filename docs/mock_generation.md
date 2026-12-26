@@ -306,9 +306,10 @@ method, use a constant pointer. Matching a template pointer can instantiate
 other templates with the same signature, so their definitions must also be
 valid for those argument types. Gentest rejects pointers it cannot identify.
 
-On MSVC, prefer `EXPECT_CALL` or `gentest::expect<&T::method>(mock, "method")`
-when two methods have identical signatures. `ASSERT_CALL` is an alias of
-`EXPECT_CALL`. Both allow the test to continue.
+On MSVC, use `EXPECT_CALL` or `gentest::expect<&T::method>(mock, "method")`
+when several methods match the pointer type, even if they differ in
+`noexcept`. Gentest rejects ambiguous runtime pointers on this platform.
+`ASSERT_CALL` is an alias of `EXPECT_CALL`. Both allow the test to continue.
 
 ### Failure messages
 
