@@ -68,6 +68,9 @@ arrays compares addresses, so `EXPECT_NE(name, "red")` passes for a
 `const char *name` that holds the same text. Compare `std::string_view` values
 to compare the text.
 
+Pass a bit-field by value, for example `EXPECT_EQ(static_cast<int>(flags.ready), 1)`.
+A mutable bit-field cannot bind to the comparison function's reference parameter.
+
 Each check also has a lowercase name in `gentest`. `EXPECT_EQ` is
 `gentest::expect_eq` and `ASSERT_EQ` is `gentest::require_eq`, and likewise for
 `NE`, `LT`, `LE`, `GT`, `GE` and `THAT`. The others are:

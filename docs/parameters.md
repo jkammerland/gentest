@@ -108,8 +108,10 @@ inside the case's namespace. The case name shows the expression that codegen
 passes, not its computed value: `parameters(limit, kLimit)` gives a name ending
 in `(kLimit)`.
 
-When a macro supplies the attribute list, codegen uses the values expanded
-at the declaration. For values that depend on the target compiler, pass a
+When a macro supplies the attribute or its entire list, codegen uses the
+values expanded at the declaration. If you write the attribute directly,
+macros in its arguments must also be available in the generated file.
+For values that depend on the target compiler, pass a
 C++ constant such as `kLimit`. Use [named rows](#name-parameter-rows) for
 stable case names across builds.
 

@@ -181,7 +181,9 @@ EXPECT_CALL(store, put)
     compares with `get()` without transferring ownership. For a custom
     owning type, pass the object or use `.where(...)` to compare its address.
   - A number that the parameter type can't hold, such as `.with(300)` for a
-    `std::uint8_t`, fails the test at the expectation.
+    `std::uint8_t` or `.with(-1)` for an unsigned integer, fails the test at
+    the expectation. Floating-point expectations round to the parameter's
+    floating-point precision.
   - The conversion can use an explicit constructor: `.with(3)` for a
     `std::vector<int>` parameter expects three zeros. Pass the vector itself.
   - The copy is only as deep as the type. For a `std::optional<std::string_view>`
@@ -656,20 +658,23 @@ Choose a complete, non-`final` class or struct with an accessible destructor.
 Define it in a header or [module interface](modules.md#rules-for-module-mocks)
 before declaring the alias. Avoid local classes and anonymous namespaces.
 A polymorphic type needs an accessible constructor beyond copy or move.
+For a template specialization, prefer type and integral arguments. A class
+value or a pointer to an array element can require names the generator
+cannot qualify in the mock header.
 
 ### Choosing methods
 
 Mock public and protected methods declared on the target and inherited virtual
 methods. Inherited non-virtual methods run the original code on polymorphic
 targets and are absent from non-polymorphic mocks. Private and deleted methods
-and allocation and deallocation operators are omitted.
+are omitted, as are allocation and deallocation operators.
 
 Use explicit return types for member templates. The generator rejects
 abbreviated and constrained member templates and templates with deduced or
 parameter-dependent `decltype` returns.
 
 Avoid private or `final` pure virtuals, conversion operators, C-style variadics,
-`volatile` methods and pure virtual assignment operators.
+`va_list` parameters, `volatile` methods and pure virtual assignment operators.
 
 | Backend | Additional constraints |
 |---|---|

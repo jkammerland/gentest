@@ -158,18 +158,25 @@ report.
 | Code | Meaning |
 | --- | --- |
 | `0` | Every selected occurrence passed, skipped, or failed as expected (XFAIL). An empty selection without `--fail-on-empty`, `--help` and the listing options also return `0`; `--list-selected` returns the same selection errors as a run. |
-| `1` | A case failed, passed unexpectedly (XPASS) or was blocked; shared fixture setup or teardown failed; a report file, a measured report on stdout or a listing could not be written completely; a notification could not be delivered (see [Notifications](notifications.md)); or the command line was invalid. Errors found before any case runs also exit with `1`: every [selection error](test_selection.md#selection-errors) except `Case not found` (for example a `--filter` that matches no case of the kind given by `--kind=bench` or `--kind=jitter`; `--kind=bench` alone with no benchmarks exits with `0`), `--report-format=csv` or `json` with a selection that contains tests, and invalid benchmark options in a [hand-written case](runner_api.md). |
+| `1` | A case failed, passed unexpectedly (XPASS) or was blocked. Also covers fixture failures, incomplete reports or listings, failed [notifications](notifications.md) and invalid options. |
 | `3` | `--run` matched no case. The runner prints `Case not found: <name>`. |
 | `4` to `255` | The value of `--skip-return-code` when every selected occurrence skipped and nothing failed. Without that option, such a run exits with `0`. |
 
-An XFAIL keeps the run successful and prevents the `--skip-return-code` status:
-a run where every case either skipped or failed as expected exits with `0`.
+A run with only skips and expected failures exits with `0` if any case was
+XFAIL, even when you set `--skip-return-code`.
 
-If a case, or code it calls, ends the process with `std::exit()`, the runner
-attempts a short diagnostic on stderr and exits with `1`. Buffered output may be lost.
-Later cases don't run, and the summary and reports are missing. `std::_Exit()`,
-`_exit()` and `std::quick_exit()` bypass this check: the process ends with their
-status, even `0`. To test code that exits, write a [death test](death_tests.md).
+The runner can exit with `1` before any case starts. This includes
+[selection errors](test_selection.md#selection-errors) other than a missing
+`--run` name, JSON or CSV output with ordinary tests selected, and invalid
+benchmark options in a [hand-written case](runner_api.md). A filter that
+matches no case of the requested kind is an error. Selecting `--kind=bench`
+alone in a suite without benchmarks succeeds unless you use `--fail-on-empty`.
+
+During an ordinary run, `std::exit()` in a case, callback or worker stops the
+run with status `1`. Gentest attempts a short diagnostic on stderr. Buffered
+output, the summary and reports may be lost. `std::_Exit()`, `_exit()` and
+`std::quick_exit()` bypass this check and keep their chosen status, even `0`.
+To test code that exits, write a [death test](death_tests.md).
 
 [CTest integration](discover_tests.md) registers each case with
 `--skip-return-code=77` and the CTest property `SKIP_RETURN_CODE 77`, so skipped

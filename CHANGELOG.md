@@ -14,6 +14,12 @@
   Single-config builds share one compilation database across test targets.
 - Repeated log writes and rerun hints for large numbers of failures require
   less work.
+- [CMake code generation](docs/writing_tests.md#generated-headers) accepts
+  explicit `DEPENDS` for generated headers. Add test sources before attaching
+  codegen.
+- In [async tests](docs/async.md), create a fresh timed wait, `when_all()`
+  or `when_any()` for each await. A runtime skip from a coroutine requires
+  exceptions.
 
 ### Fixed
 
@@ -30,6 +36,19 @@
   methods and leave ordinary boolean assertions available.
 - The Linux watchdog preserves progress labels when a subject returns to a
   previous label. Process supervision bounds waits by the earliest deadline.
+- Codegen finds macro-generated declarations and handles large parameter
+  lists without exceeding Clang's default constant evaluation limit.
+- [Mocks](docs/mock_generation.md) reject expectations on methods they cannot
+  intercept, including forbidden calls. Raw pointers match smart pointer
+  arguments by address without taking ownership.
+- Cancellation destroys suspended case locals before local fixture teardown.
+  [Workers with context guards](docs/logging_and_threads.md#when-the-case-ends)
+  must be able to finish before teardown starts.
+- An early `std::exit(0)` during a run, an incomplete report write or a failed
+  notification makes the run fail. Death tests keep their chosen exit status.
+- [Benchmark and jitter reports](docs/benchmarks.md) preserve failure details
+  and expected failures. Calibration checks the iteration count after a slow
+  first call.
 
 ## 2.5.0 - 2026-12-19
 
