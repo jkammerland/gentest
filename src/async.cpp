@@ -268,7 +268,27 @@ static auto run_async_task(gentest::awaitable<void> operation, std::string_view 
     {
         gentest::runner::detail::CurrentTestContextScope current_scope(ctx);
         task_ptr.reset();
-        if (!exception)
+
+        bool caught_skip = false;
+        if (status == BlockingAsyncStatus::Completed && exception) {
+            try {
+                std::rethrow_exception(exception);
+            } catch (const blocked_exception &e) { error_out = e.reason(); } catch (const skip_exception &) {
+                caught_skip = true;
+                error_out   = runtime_skip_reason_or_default(ctx);
+            } catch (const gentest::assertion &e) {
+                error_out = first_failure_or_empty(ctx);
+                if (error_out.empty()) {
+                    error_out = e.message();
+                }
+            } catch (const gentest::failure &e) {
+                error_out = fmt::format("std::exception: {}", e.what());
+            } catch (const std::exception &e) { error_out = fmt::format("std::exception: {}", e.what()); } catch (...) {
+                error_out = "unknown exception";
+            }
+        }
+
+        if (!caught_skip)
             report_pending_mock_failures(*ctx);
     }
 
@@ -299,21 +319,6 @@ static auto run_async_task(gentest::awaitable<void> operation, std::string_view 
     if (status != BlockingAsyncStatus::Completed) {
         error_out = blocked_reason.empty() ? std::string("async task cannot resume") : std::move(blocked_reason);
         return false;
-    }
-
-    if (exception) {
-        try {
-            std::rethrow_exception(exception);
-        } catch (const blocked_exception &e) { error_out = e.reason(); } catch (const skip_exception &) {
-            error_out = runtime_skip_reason_or_default(ctx);
-        } catch (const gentest::assertion &e) {
-            error_out = first_failure_or_empty(ctx);
-            if (error_out.empty()) {
-                error_out = e.message();
-            }
-        } catch (const gentest::failure &e) { error_out = fmt::format("std::exception: {}", e.what()); } catch (const std::exception &e) {
-            error_out = fmt::format("std::exception: {}", e.what());
-        } catch (...) { error_out = "unknown exception"; }
     }
 
     if (error_out.empty()) {

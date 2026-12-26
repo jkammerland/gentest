@@ -307,26 +307,6 @@ void terminate_after_assertion(std::string_view origin, std::string diagnostic, 
     terminate_no_exceptions_fatal(origin);
 }
 
-auto request_runtime_skip(std::string_view reason, TestContextInfo::RuntimeSkipKind kind) -> skip_exception {
-    require_owner_context("skip called");
-    auto ctx = current_test_storage();
-    if (ctx->preserve_skip_reason)
-        return {ctx->pending_skip};
-
-    // A joined coroutine may still hold the first skip while another requests
-    // one. Only the context remains when user code caught and discarded it.
-    if (!ctx->pending_skip)
-        ctx->pending_skip = std::make_shared<SkipState>();
-    else if (ctx->pending_skip.use_count() == 1)
-        report_pending_mock_failures(*ctx);
-
-    std::lock_guard<std::mutex> lock(ctx->mtx);
-    ctx->runtime_skip_requested.store(true, std::memory_order_relaxed);
-    ctx->runtime_skip_reason = std::string(reason);
-    ctx->runtime_skip_kind   = kind;
-    return {ctx->pending_skip};
-}
-
 void preserve_local_fixture_skip() {
     auto ctx = current_test();
     if (!ctx)
@@ -344,8 +324,9 @@ void record_missing_mock_call(std::string message, const std::source_location &l
 
     // A destructor cannot tell whether the caller will catch the skip. Save
     // the diagnostic before its scope unwinds and let the runner decide.
-    if (ctx->pending_skip.use_count() > 1 && std::uncaught_exceptions() > 0) {
-        ctx->pending_skip->missing_calls.push_back({with_diagnostic_context(std::move(message)), failure_location(location)});
+    if (ctx->runtime_skip_requested.load(std::memory_order_relaxed) && std::uncaught_exceptions() > 0) {
+        ctx->pending_mock_failures.push_back({with_diagnostic_context(std::move(message)), location});
+        record_supervised_pending_failure(ctx->pending_mock_failures.back().message);
 
         // A measured call cannot skip. Stop the loop before another iteration.
         if (bench_phase() == BenchPhase::Call)
@@ -356,13 +337,28 @@ void record_missing_mock_call(std::string message, const std::source_location &l
 }
 
 void report_pending_mock_failures(TestContextInfo &ctx) {
-    if (!ctx.pending_skip || ctx.pending_skip->missing_calls.empty())
+    if (ctx.pending_mock_failures.empty())
         return;
 
     DeferredFailureScope deferred;
-    for (auto &failure : ctx.pending_skip->missing_calls)
-        append_failure(std::move(failure.message), std::move(failure.location), FailureOutcome::ReportCaptured);
-    ctx.pending_skip->missing_calls.clear();
+    for (auto &failure : ctx.pending_mock_failures)
+        append_failure(std::move(failure.message), failure_location(failure.location), FailureOutcome::ReportCaptured);
+    ctx.pending_mock_failures.clear();
+}
+
+void JoinedSkip::hold_missing_calls() {
+    if (auto ctx = current_test()) {
+        append_moved(missing_calls, ctx->pending_mock_failures);
+        ctx->pending_mock_failures.clear();
+    }
+}
+
+void JoinedSkip::restore_missing_calls() {
+    if (auto ctx = current_test()) {
+        // Calls still in the context belong to siblings that caught their skip.
+        report_pending_mock_failures(*ctx);
+        ctx->pending_mock_failures = std::move(missing_calls);
+    }
 }
 
 void block_shared_fixture_unavailable(std::string_view reason) {
@@ -371,11 +367,11 @@ void block_shared_fixture_unavailable(std::string_view reason) {
 
 [[noreturn]] void skip_shared_fixture_unavailable(std::string_view reason, const std::source_location &loc) {
     (void)loc;
+    block_shared_fixture_unavailable(reason);
 #if GENTEST_EXCEPTIONS_ENABLED
     // NOLINTNEXTLINE(bugprone-std-exception-baseclass): framework control signal bypasses std::exception handlers.
-    throw request_runtime_skip(reason, TestContextInfo::RuntimeSkipKind::SharedFixtureInfra);
+    throw skip_exception{};
 #else
-    block_shared_fixture_unavailable(reason);
     terminate_no_exceptions_fatal("gentest::detail::skip_shared_fixture_unavailable");
 #endif
 }

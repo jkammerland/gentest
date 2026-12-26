@@ -193,13 +193,13 @@ auto run_registered_cases(std::span<const char *> args, const gentest::RunConfig
 } // namespace
 
 namespace gentest::detail {
-void record_supervised_failure(std::string_view message) {
+static void write_supervised_failure(std::string_view message, const char *suffix) {
     if (!death_test_marker)
         return;
 
     // The body can exit before the runner flushes its buffered failures.
     auto          path = *death_test_marker;
-    std::ofstream failure(path += ".failure", std::ios::binary | std::ios::app);
+    std::ofstream failure(path += suffix, std::ios::binary | std::ios::app);
     failure << message << '\n';
     failure.close();
     if (!failure) {
@@ -208,6 +208,10 @@ void record_supervised_failure(std::string_view message) {
         std::_Exit(0);
     }
 }
+
+void record_supervised_failure(std::string_view message) { write_supervised_failure(message, ".failure"); }
+
+void record_supervised_pending_failure(std::string_view message) { write_supervised_failure(message, ".pending"); }
 
 void notify_case_body_start() {
     if (!death_test_marker)

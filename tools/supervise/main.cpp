@@ -349,9 +349,13 @@ auto runDeath(Options options) -> int {
         return 1;
     };
 
+    // A pending missing call is excused only by a skip confirmed by the runner.
+    const bool skipped = child.status == 77 && phase == options.name + "\nskipped";
     const auto failure = tmp.path / "body.failure";
-    if (fs::exists(failure)) {
-        printOutput(failure);
+    const auto pending = tmp.path / "body.pending";
+    const bool failed  = fs::exists(failure);
+    if (failed || (!skipped && fs::exists(pending))) {
+        printOutput(failed ? failure : pending);
         if (completed)
             std::cerr << "Death test body completed without the expected termination.\n";
         return fail("Death test reported a normal test failure.");
@@ -359,7 +363,7 @@ auto runDeath(Options options) -> int {
     const bool missing = phase == options.name + "\nmissing";
     if (missing && !options.skip_missing)
         return fail("Death test case not found: " + options.name);
-    if (missing || (child.status == 77 && phase == options.name + "\nskipped")) {
+    if (missing || skipped) {
         std::cout << "[ SKIP ] " << options.name << (missing ? " is not present in this build\n" : "\n");
         return options.skip_as_pass ? 0 : 77;
     }

@@ -2,6 +2,8 @@
 
 // Included by async.h after awaitable and wait_result have been defined.
 
+#include "gentest/detail/runtime_hooks.h"
+
 #include <array>
 #include <tuple>
 
@@ -257,6 +259,9 @@ class AsyncCompositionState : public std::enable_shared_from_this<AsyncCompositi
             }
         } release{*this};
 
+        if (joined_skip_)
+            joined_skip_->restore_missing_calls();
+
         if constexpr (timed) {
             if (selection_ == Selection::Timeout) {
                 return Result::make_timeout();
@@ -385,6 +390,11 @@ class AsyncCompositionState : public std::enable_shared_from_this<AsyncCompositi
                 }
             }
 #if GENTEST_EXCEPTIONS_ENABLED
+        } catch (const skip_exception &) {
+            state->errors_[Index] = std::current_exception();
+            if (!state->joined_skip_)
+                state->joined_skip_.emplace();
+            state->joined_skip_->hold_missing_calls();
         } catch (...) { state->errors_[Index] = std::current_exception(); }
 #endif
     }
@@ -542,6 +552,7 @@ class AsyncCompositionState : public std::enable_shared_from_this<AsyncCompositi
     std::tuple<std::optional<StoredResult<Input>>...>            values_;
     std::array<awaitable<void>, count + (timed ? 1 : 0)>         adapters_;
     std::array<std::exception_ptr, count>                        errors_{};
+    std::optional<JoinedSkip>                                    joined_skip_;
     AsyncTimePoint                                               deadline_;
     std::source_location                                         loc_;
     std::stop_source                                             stop_;

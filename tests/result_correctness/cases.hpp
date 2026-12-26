@@ -144,6 +144,15 @@ struct VerifyingTeardown : gentest::FixtureSetup, gentest::FixtureTearDown {
 [[using gentest: test]] void                     swallowed_skip_during_mock_destruction();
 [[using gentest: test]] gentest::awaitable<void> async_swallowed_skip_during_mock_destruction();
 [[using gentest: test]] void                     swallowed_skip_before_another_skip_request();
+[[using gentest: test]] void                     saved_skip_before_another_skip_request();
+
+[[using gentest: test]] gentest::awaitable<void> swallowed_joined_skips();
+[[using gentest: test, parameters(swallow_first, true, false)]]
+gentest::awaitable<void> async_joined_swallowed_skip(bool swallow_first);
+
+[[using gentest: test, death]] void swallowed_skip_death();
+[[using gentest: test, death]] void skip_with_unmet_expectation_death();
+[[using gentest: test, death]] void failure_before_skip_death();
 
 struct [[gentest::fixture(suite)]] SwallowInSetup : gentest::FixtureSetup {
     void setUp() override;
@@ -153,6 +162,11 @@ struct [[gentest::fixture(suite)]] SwallowInAsyncSetup : gentest::AsyncFixtureSe
     gentest::awaitable<> setUp() override;
 };
 
+struct [[gentest::fixture(suite)]] ThrowAfterSwallowedSkip : gentest::AsyncFixtureSetup {
+    gentest::awaitable<> setUp() override;
+};
+
+[[using gentest: test]] void swallowed_skip_then_setup_error(ThrowAfterSwallowedSkip &);
 [[using gentest: test]] void swallowed_skip_in_setup(SwallowInSetup &);
 [[using gentest: test]] void swallowed_skip_in_async_setup(SwallowInAsyncSetup &);
 

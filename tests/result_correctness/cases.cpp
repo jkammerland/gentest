@@ -7,7 +7,9 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
+#include <exception>
 #include <limits>
+#include <stdexcept>
 #include <string_view>
 
 namespace result_correctness {
@@ -93,6 +95,49 @@ void swallowed_skip_before_another_skip_request() {
     swallowed_skip_during_mock_destruction();
     gentest::skip("second skip");
 }
+
+void saved_skip_before_another_skip_request() {
+    std::exception_ptr saved;
+    try {
+        skip_with_unmet_expectation();
+    } catch (...) { saved = std::current_exception(); }
+
+    gentest::skip("second skip");
+}
+
+gentest::awaitable<void> swallowed_joined_skips() {
+    try {
+        co_await async_joined_skips_with_unmet_expectations();
+    } catch (...) { gentest::log("the case continues after joining"); }
+}
+
+gentest::awaitable<void> async_joined_swallowed_skip(bool swallow_first) {
+    auto skipped   = async_skip_with_unmet_expectation();
+    auto swallowed = async_swallowed_skip_during_mock_destruction();
+    if (swallow_first)
+        (void)co_await gentest::async::when_all(swallowed, skipped);
+    else
+        (void)co_await gentest::async::when_all(skipped, swallowed);
+}
+
+void swallowed_skip_death() {
+    swallowed_skip_during_mock_destruction();
+    std::_Exit(23);
+}
+
+void skip_with_unmet_expectation_death() { skip_with_unmet_expectation(); }
+
+void failure_before_skip_death() {
+    gentest::expect(false, "earlier hard failure");
+    skip_with_unmet_expectation();
+}
+
+gentest::awaitable<> ThrowAfterSwallowedSkip::setUp() {
+    co_await async_swallowed_skip_during_mock_destruction();
+    throw std::runtime_error("later setup error");
+}
+
+void swallowed_skip_then_setup_error(ThrowAfterSwallowedSkip &) { gentest::log("body ran after setup failure"); }
 
 void                 SwallowInSetup::setUp() { swallowed_skip_during_mock_destruction(); }
 gentest::awaitable<> SwallowInAsyncSetup::setUp() { co_await async_swallowed_skip_during_mock_destruction(); }

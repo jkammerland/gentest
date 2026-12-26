@@ -48,7 +48,7 @@ static void read_async_exception(AsyncCaseRun &run) {
 void classify_async_exception(AsyncCaseRun &run) {
     read_async_exception(run);
 
-    if (run.exception != InvokeException::Skip && run.ctxinfo->pending_skip) {
+    if (run.exception != InvokeException::Skip && !run.ctxinfo->pending_mock_failures.empty()) {
         gentest::runner::detail::CurrentTestContextScope current_scope(run.ctxinfo);
         gentest::detail::report_pending_mock_failures(*run.ctxinfo);
     }

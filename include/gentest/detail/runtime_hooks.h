@@ -9,6 +9,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace gentest::detail {
 
@@ -17,9 +18,18 @@ struct TestContextInfo;
 inline constexpr bool exceptions_enabled = GENTEST_EXCEPTIONS_ENABLED != 0;
 
 // Skip is a framework control signal and must bypass user std::exception handlers.
-struct SkipState;
-struct skip_exception {
-    std::shared_ptr<SkipState> state;
+struct skip_exception {};
+
+struct PendingMockFailure {
+    std::string          message;
+    std::source_location location;
+};
+
+// A composition holds skipped inputs' missing calls until it delivers its result.
+struct JoinedSkip {
+    std::vector<PendingMockFailure> missing_calls;
+    GENTEST_RUNTIME_API void        hold_missing_calls();
+    GENTEST_RUNTIME_API void        restore_missing_calls();
 };
 
 // Generated local cleanup propagates the first skip after all armed hooks return.
