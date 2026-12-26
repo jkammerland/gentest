@@ -905,10 +905,9 @@ std::string build_mock_access(const MockClassInfo &cls, bool module_mode = false
         // A speculative address can instantiate a template whose body is ill-formed
         // for the ordinary overload's argument types.
         if (has_static_template || !cls.all_members_mocked) {
-            body.append(
-                "        if constexpr (::gentest::detail::mocking::is_template_pointer<MethodPtr, {}> &&\n"
-                "                      (!runtime || !::gentest::detail::mocking::may_name_ordinary_method<Constant, MethodPtr{}>())) {{\n",
-                fq_type, ordinary_methods);
+            body.append("        if constexpr (::gentest::detail::mocking::is_template_pointer<MethodPtr, {}> &&\n"
+                        "                      !::gentest::detail::mocking::may_name_ordinary_method<Constant, MethodPtr{}>(false)) {{\n",
+                        fq_type, ordinary_methods);
             for (std::size_t i = 0; i < cls.methods.size(); ++i) {
                 const auto &method = cls.methods[i];
                 if (method.template_prefix.empty() || (cls.all_members_mocked && !method.is_static)) {

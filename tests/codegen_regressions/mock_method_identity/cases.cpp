@@ -73,8 +73,13 @@ void hidden_overloads() {
 #else
     gentest::expect(buffer, static_cast<int (Buffer::*)(int)>(&Buffer::read)).returns(15);
 #endif
+
+    // An ordinary static method must not instantiate length<int> or count<int>.
+    EXPECT_CALL(buffer, capacity).with(3).returns(17);
+
     gentest::expect_eq(buffer.read(1), 14, "constant ordinary pointer");
     gentest::expect_eq(buffer.read(2), 15, "explicit ordinary pointer");
+    gentest::expect_eq(buffer.capacity(3), 17, "ordinary method beside unrelated static templates");
 
     gentest::mock<Holder::Api> api;
     EXPECT_CALL(api, get).returns(13);

@@ -110,6 +110,12 @@ struct Buffer : Source {
 
     // Taking the address of size<int> would instantiate an invalid body.
     template <class T> int size(T buffer) { return static_cast<int>(buffer.size()); }
+
+    static int                    capacity(int n) { return n; }
+    template <class T> static int length(T buffer) { return static_cast<int>(buffer.length()); }
+
+  protected:
+    template <class T> static int count(T buffer) { return static_cast<int>(buffer.size()); }
 };
 
 } // namespace fixture
