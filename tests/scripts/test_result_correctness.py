@@ -59,6 +59,8 @@ def main():
     for order in ("true", "false"):
         text = run(f"--run=result_correctness/async_joined_swallowed_skip({order})", "--skip-return-code=77", expected=1)
         assert missing_call in text and "context: before the catch" in text, text
+        assert "Skip requested: unmet expectation" in text, text
+        assert "Skip requested: swallowed" not in text, text
         assert "1 issue(s)" in text, text
 
     text = run("--run=result_correctness/swallowed_skip_then_setup_error", "--skip-return-code=77", expected=1)

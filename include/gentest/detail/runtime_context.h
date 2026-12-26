@@ -114,10 +114,7 @@ struct TestContextInfo {
     std::atomic<bool>               runtime_skip_requested{false};
     bool                            preserve_skip_reason = false;
     std::string                     runtime_skip_reason;
-    enum class RuntimeSkipKind {
-        User,
-        SharedFixtureInfra,
-    };
+    using RuntimeSkipKind = gentest::detail::RuntimeSkipKind;
     RuntimeSkipKind runtime_skip_kind{RuntimeSkipKind::User};
 
     bool        xfail_requested{false};

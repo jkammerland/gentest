@@ -25,11 +25,16 @@ struct PendingMockFailure {
     std::source_location location;
 };
 
-// A composition holds skipped inputs' missing calls until it delivers its result.
+enum class RuntimeSkipKind { User, SharedFixtureInfra };
+
+// A join propagates the first skip and holds all skipped inputs' missing calls.
 struct JoinedSkip {
+    std::optional<RuntimeSkipKind>  first_kind;
+    std::string                     first_reason;
     std::vector<PendingMockFailure> missing_calls;
-    GENTEST_RUNTIME_API void        hold_missing_calls();
-    GENTEST_RUNTIME_API void        restore_missing_calls();
+
+    GENTEST_RUNTIME_API void capture();
+    GENTEST_RUNTIME_API void restore();
 };
 
 // Generated local cleanup propagates the first skip after all armed hooks return.

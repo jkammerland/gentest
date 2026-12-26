@@ -79,7 +79,7 @@ void swallowed_skip_with_unmet_expectation() {
 
 void swallowed_skip_during_mock_destruction() {
     try {
-        auto                               context = gentest::diagnostic_context("before the catch");
+        [[maybe_unused]] auto              context = gentest::diagnostic_context("before the catch");
         gentest::mock<mocking::Calculator> calculator;
         gentest::expect(calculator, &mocking::Calculator::reset).times(1);
         gentest::skip("swallowed");

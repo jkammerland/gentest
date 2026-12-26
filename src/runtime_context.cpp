@@ -325,7 +325,7 @@ void record_missing_mock_call(std::string message, const std::source_location &l
     // A destructor cannot tell whether the caller will catch the skip. Save
     // the diagnostic before its scope unwinds and let the runner decide.
     if (ctx->runtime_skip_requested.load(std::memory_order_relaxed) && std::uncaught_exceptions() > 0) {
-        ctx->pending_mock_failures.push_back({with_diagnostic_context(std::move(message)), location});
+        ctx->pending_mock_failures.push_back({.message = with_diagnostic_context(std::move(message)), .location = location});
         record_supervised_pending_failure(ctx->pending_mock_failures.back().message);
 
         // A measured call cannot skip. Stop the loop before another iteration.
@@ -346,18 +346,29 @@ void report_pending_mock_failures(TestContextInfo &ctx) {
     ctx.pending_mock_failures.clear();
 }
 
-void JoinedSkip::hold_missing_calls() {
+void JoinedSkip::capture() {
     if (auto ctx = current_test()) {
+        // A later sibling can request and catch a different skip before the join returns.
+        if (!first_kind) {
+            std::lock_guard<std::mutex> lock(ctx->mtx);
+            first_kind   = ctx->runtime_skip_kind;
+            first_reason = ctx->runtime_skip_reason;
+        }
+
         append_moved(missing_calls, ctx->pending_mock_failures);
         ctx->pending_mock_failures.clear();
     }
 }
 
-void JoinedSkip::restore_missing_calls() {
+void JoinedSkip::restore() {
     if (auto ctx = current_test()) {
         // Calls still in the context belong to siblings that caught their skip.
         report_pending_mock_failures(*ctx);
         ctx->pending_mock_failures = std::move(missing_calls);
+
+        std::lock_guard<std::mutex> lock(ctx->mtx);
+        ctx->runtime_skip_kind   = *first_kind;
+        ctx->runtime_skip_reason = std::move(first_reason);
     }
 }
 
