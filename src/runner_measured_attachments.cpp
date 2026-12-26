@@ -2,6 +2,7 @@
 #include "runner_json.h"
 #include "runner_measured_report.h"
 #include "runner_measured_report_data.h"
+#include "runner_text.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -21,7 +22,8 @@ namespace {
 
 using measured::per_item_ns;
 
-std::string escape_tsv_cell(std::string_view value) {
+std::string escape_tsv_cell(std::string_view text) {
+    const std::string  value = repair_utf8(text);
     fmt::memory_buffer out;
     out.reserve(value.size());
     for (char ch : value) {
@@ -51,7 +53,8 @@ template <typename Int>
 
 void append_tsv_metric(std::string &out, std::string_view key, std::size_t value) { append_tsv_metric(out, key, fmt::format("{}", value)); }
 
-std::string escape_xml_text(std::string_view value) {
+std::string escape_xml_text(std::string_view text) {
+    const std::string  value = sanitize_xml_text(text);
     fmt::memory_buffer out;
     out.reserve(value.size());
     for (char ch : value) {

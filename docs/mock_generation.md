@@ -177,6 +177,19 @@ EXPECT_CALL(store, put)
   `const char *`, `char *`) compare by content; a null `const char *` equals
   only `nullptr`. Other values are converted to the parameter type if needed. If
   the parameter type has no usable `==`, `.with(...)` doesn't compile.
+  - For `std::unique_ptr` and `std::shared_ptr` parameters, a raw pointer
+    compares with `get()` without transferring ownership. For a custom
+    owning type, pass the object or use `.where(...)` to compare its address.
+  - A number that the parameter type can't hold, such as `.with(300)` for a
+    `std::uint8_t` or `.with(-1)` for an unsigned integer, fails the test at
+    the expectation. For a `float` parameter, `.with(0.1)` matches `0.1F`.
+    Finite values outside the `float` range fail even if conversion would
+    produce infinity. Use `.with(std::numeric_limits<float>::infinity())`
+    to match infinity.
+  - The conversion can use an explicit constructor: `.with(3)` for a
+    `std::vector<int>` parameter expects three zeros. Pass the vector itself.
+  - The copy is only as deep as the type. For a `std::optional<std::string_view>`
+    parameter, pass a `std::string` or text that outlives the mock.
 - `.where(...)` takes one matcher per parameter: a `gentest::match` matcher such
   as `Any()`, `Eq(x)`, `InRange(lo, hi)` or `StartsWith(s)`, or a callable that
   takes the argument and returns `bool`. Assertions use the same matchers;
@@ -196,7 +209,7 @@ Parameter types need nothing unless you check them: they may lack
 
 | Option | Effect |
 |---|---|
-| `.returns(value)` | returns a copy of `value` on each call |
+| `.returns(value)` | stores the value and returns a copy on each call when the value is copyable |
 | `.returns_ref(object)` | returns a reference to `object`, for methods that return an lvalue reference |
 | `.invokes(callable)` | calls `callable` with the arguments and returns its result |
 
@@ -210,10 +223,14 @@ EXPECT_CALL(store, load).invokes([](std::string &out) {
 });
 ```
 
-- `.returns(...)` doesn't compile for a method that returns a reference. A
-  move-only value such as `std::make_unique<T>()` is moved out by the first
-  call, and later calls get the moved-from value; use `.invokes(...)` to make a
-  fresh object for each call.
+- For a `std::string` or `std::filesystem::path` result, `.returns(...)` copies
+  implicitly convertible text when you set the expectation. For a custom
+  owning type, pass the result object itself, as in `.returns(Text{buffer})`.
+  If the result is a pointer or a view, keep the text alive.
+- `.returns(...)` requires a value result. A move-only value such as
+  `std::make_unique<T>()` is moved out by the first call, and later calls
+  get the moved-from value. Use `.invokes(...)` to make a fresh object for
+  each call.
 - `.returns_ref(...)` borrows an addressable lvalue. Keep the object alive
   while its reference is in use. For a method returning `const std::string &`,
   pass a named `std::string`. A temporary string or a string literal won't compile.
@@ -223,6 +240,12 @@ EXPECT_CALL(store, load).invokes([](std::string &out) {
   `std::unique_ptr<Job>`. It can also take only const references. The callable
   is stored once, so a `mutable` lambda keeps its state between calls, and it
   may be move-only. Argument checks run before the action.
+- For a member pointer such as `.invokes(&Shape::area)`, the first argument
+  supplies the object. To return a reference, as in `.invokes(&Shape::height)`
+  for a method returning `const int &`, the first parameter must be a
+  reference, a raw pointer or a `std::reference_wrapper`. A pointer-like
+  parameter such as `const std::unique_ptr<Shape> &` must dereference to a
+  reference. Keep the object alive while using the result.
 
 Without an action, a call returns a value-initialized result such as `0`
 or an empty string. **A call that needs a reference or another result that
@@ -262,6 +285,20 @@ using WriteInt = void (app::Logger::*)(int);
 gentest::expect(logger, static_cast<WriteInt>(&app::Logger::write));
 ```
 
+Select a hidden or ambiguous virtual overload through its declaring class.
+For example, if both `Reader` and `Writer` declare `close()`, a single override
+handles calls through either base. Use `gentest::expect(stream, &Reader::close)`
+to set its expectation.
+
+Use pointers to methods declared on the target or its bases. Casting a
+subclass member pointer back to the target is unsupported. Such a pointer
+can pass the signature check even though the mock cannot intercept the call.
+
+For a class with bases or unmocked members, matching a runtime pointer can
+require definitions of other methods with the same signature. If a method
+is declared but undefined, select the one you need at compile time with
+`EXPECT_CALL(mock, read)` or `gentest::expect<&Api::read>(mock, "read")`.
+
 For a method template, select the instantiation your code calls. Use the
 function form when a comma would split a macro argument.
 
@@ -270,9 +307,18 @@ EXPECT_CALL(codec, encode<int>);
 gentest::expect<&T::name<A, B>>(mock, "name");
 ```
 
-On MSVC, prefer `EXPECT_CALL` or `gentest::expect<&T::method>(mock, "method")`
-when two methods have identical signatures. `ASSERT_CALL` is an alias of
-`EXPECT_CALL`. Both allow the test to continue.
+An expectation on an inherited non-virtual or a `final` method fails when you
+configure it, including with `.times(0)`. For static templates and types with
+bases or unmocked members, use a specialization whose template arguments can
+be deduced from its pointer type. When its signature matches an ordinary
+method, use a constant pointer. Matching a template pointer can instantiate
+other templates with the same signature, so their definitions must also be
+valid for those argument types. Gentest rejects pointers it cannot identify.
+
+On MSVC, use `EXPECT_CALL` or `gentest::expect<&T::method>(mock, "method")`
+when several methods match the pointer type, even if they differ in
+`noexcept`. Gentest rejects ambiguous runtime pointers on this platform.
+`ASSERT_CALL` is an alias of `EXPECT_CALL`. Both allow the test to continue.
 
 ### Failure messages
 
@@ -345,6 +391,12 @@ inline void emit_scales_then_writes() {
 
 If the original type has no default constructor, supply the same constructor
 arguments to the mock, for example `app::mocks::SeededMock seeded{42};`.
+A polymorphic mock can use public constructors inherited by the target.
+
+The generator warns when it omits a default argument, for example when it
+contains a C-style cast or a name defined as a macro in the translation unit.
+Supply that argument and any earlier arguments explicitly. For virtual
+methods, call through the declaring interface to use its original defaults.
 
 ## gMock and Trompeloeil
 
@@ -627,12 +679,23 @@ Choose a complete, non-`final` class or struct with an accessible destructor.
 Define it in a header or [module interface](modules.md#rules-for-module-mocks)
 before declaring the alias. Avoid local classes and anonymous namespaces.
 A polymorphic type needs an accessible constructor beyond copy or move.
+For a template specialization, prefer type and integral arguments. A class
+value or a pointer to an array element can require names the generator
+cannot qualify in the mock header.
 
 ### Choosing methods
 
-Mock public and protected methods. Private and deleted methods are omitted.
+Mock public and protected methods declared on the target and inherited virtual
+methods. Inherited non-virtual methods run the original code on polymorphic
+targets and are absent from non-polymorphic mocks. Private and deleted methods
+are omitted, as are allocation and deallocation operators.
+
+Use explicit return types for member templates. The generator rejects
+abbreviated and constrained member templates and templates with deduced or
+parameter-dependent `decltype` returns.
+
 Avoid private or `final` pure virtuals, conversion operators, C-style variadics,
-`volatile` methods and pure virtual assignment operators.
+`va_list` parameters, `volatile` methods and pure virtual assignment operators.
 
 | Backend | Additional constraints |
 |---|---|

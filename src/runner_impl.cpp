@@ -3,18 +3,24 @@
 #include "gentest/detail/registry_runtime.h"
 #include "gentest/detail/runtime_context.h"
 #include "gentest/runner.h"
+#include "output_capture_internal.h"
 #include "runner_cli.h"
 #include "runner_entry.h"
 #include "runner_orchestrator.h"
 #include "runner_paths.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <mutex>
 #include <span>
 #include <vector>
+
+#if !defined(_WIN32)
+#include <unistd.h>
+#endif
 
 namespace {
 thread_local const std::filesystem::path *death_test_marker = nullptr;
@@ -33,6 +39,51 @@ struct DeathTestProtocolScope {
         gentest::detail::notify_case_body_finish();
         death_test_marker = previous;
     }
+};
+
+#if defined(_WIN32)
+auto process_id() -> long { return 1; } // Without fork, one process owns every run it knows about.
+#else
+auto process_id() -> long { return static_cast<long>(::getpid()); }
+#endif
+
+std::atomic<long> guarded_process{0};
+std::atomic<int>  guarded_runs{0};
+
+void fail_early_exit() {
+    // A forked child inherits this handler, but its exit does not end the run.
+    if (guarded_runs.load() <= 0 || guarded_process.load() != process_id())
+        return;
+
+    gentest::detail::failProcessExit();
+}
+
+// A case, or code it calls, can end the process with std::exit(0). That status would hide
+// recorded failures and the cases that never ran.
+class EarlyExitGuard {
+  public:
+    explicit EarlyExitGuard(bool armed) : armed_(armed) {
+        if (!armed_)
+            return;
+
+        static const bool registered = std::atexit(&fail_early_exit) == 0;
+        if (!registered)
+            gentest::detail::failProcessExit();
+
+        // A forked child that starts its own run does not own the runs it inherited.
+        if (guarded_process.exchange(process_id()) != process_id())
+            guarded_runs.store(0);
+        ++guarded_runs;
+    }
+    EarlyExitGuard(const EarlyExitGuard &)            = delete;
+    EarlyExitGuard &operator=(const EarlyExitGuard &) = delete;
+    ~EarlyExitGuard() {
+        if (armed_)
+            --guarded_runs;
+    }
+
+  private:
+    bool armed_;
 };
 
 struct CaseRegistry {
@@ -110,6 +161,10 @@ auto run_sorted_cases(std::span<const gentest::Case> cases, const gentest::runne
             return 1;
         }
     }
+    // onRunStart can already call std::exit. A supervised death test
+    // must keep its chosen status throughout the run.
+    const EarlyExitGuard early_exit(options.mode == gentest::runner::Mode::Execute && !options.death_test_marker);
+
     gentest::detail::FrameworkRunScope events(watched);
     DeathTestProtocolScope             protocol(options.death_test_marker ? &marker : nullptr);
     const int                          result = gentest::runner::run_from_options(cases, options);
@@ -138,13 +193,13 @@ auto run_registered_cases(std::span<const char *> args, const gentest::RunConfig
 } // namespace
 
 namespace gentest::detail {
-void record_supervised_failure(std::string_view message) {
+static void write_supervised_failure(std::string_view message, const char *suffix) {
     if (!death_test_marker)
         return;
 
     // The body can exit before the runner flushes its buffered failures.
     auto          path = *death_test_marker;
-    std::ofstream failure(path += ".failure", std::ios::binary | std::ios::app);
+    std::ofstream failure(path += suffix, std::ios::binary | std::ios::app);
     failure << message << '\n';
     failure.close();
     if (!failure) {
@@ -153,6 +208,10 @@ void record_supervised_failure(std::string_view message) {
         std::_Exit(0);
     }
 }
+
+void record_supervised_failure(std::string_view message) { write_supervised_failure(message, ".failure"); }
+
+void record_supervised_pending_failure(std::string_view message) { write_supervised_failure(message, ".pending"); }
 
 void notify_case_body_start() {
     if (!death_test_marker)

@@ -117,6 +117,50 @@ precompiled header on an object library that builds the test bodies.
 The [declaration headers example](../examples/declaration_headers/)
 shows that layout and how to limit parallel scans.
 
+You can also call `target_precompile_headers()` on the attached target. The
+generator reads the header as text. To share one precompiled header with
+`REUSE_FROM`, build it in a target that has no attached codegen.
+
+A file that you build yourself and pass with `-include-pch` is read as it is.
+Build it with the Clang version of the generator and list it in `DEPENDS`.
+
+### Generated headers
+
+List the targets or files that produce your test headers in `DEPENDS`.
+Codegen reads the headers before compilation. Linking the producer to the
+test executable alone does not guarantee that the header exists at scan time.
+
+```cmake
+gentest_attach_codegen(my_tests DEPENDS generate_tables)
+```
+
+Add test sources before calling `gentest_attach_codegen()`. For a target
+created in another directory, relative target sources and their compile
+properties belong to that directory.
+
+### Tests in a library
+
+Put shared tests in an object library and link it to each executable:
+
+```cmake
+add_library(parser_tests OBJECT parser_cases.cpp parser_cases.hpp)
+target_compile_features(parser_tests PUBLIC cxx_std_20)
+target_link_libraries(parser_tests PUBLIC gentest::gentest)
+gentest_attach_codegen(parser_tests)
+
+target_link_libraries(my_tests PRIVATE parser_tests)
+```
+
+The linker drops tests from a static library, because nothing refers to them
+by name. If you need one, link the whole archive and tell
+`gentest_attach_codegen()` that you do:
+
+```cmake
+gentest_attach_codegen(parser_tests LINKED_WHOLE_ARCHIVE)
+target_link_libraries(my_tests PRIVATE
+    "$<LINK_LIBRARY:WHOLE_ARCHIVE,parser_tests>")
+```
+
 ## Attribute spelling
 
 gentest attributes are standard C++ attributes in the `gentest` namespace. Write
@@ -130,9 +174,18 @@ inline void add() {}
 inline void subtract() {}
 ```
 
-Keep the attribute next to the declaration. If you use `#if`, put the
-attribute and the declaration inside the same conditional block. A directive
-between them can silently leave the case out of the test list.
+A macro can stand for the attribute, for a class as well as a function:
+
+```cpp
+#define SLOW_TEST(name) [[using gentest: test(name), tag("slow")]]
+
+SLOW_TEST("divide/large")
+inline void divide_large_numbers() {}
+```
+
+Write names, tags, owners, requirement IDs and skip reasons as string literals.
+Adjacent literals are joined, and `R"(...)"` works too. Prefixes such as `u8` and
+expressions around a literal are errors.
 
 ## Names
 
@@ -189,7 +242,7 @@ inline void read() {}
 
 Use `tag("integration", "gpu")` for labels chosen by your project. Tags are
 available before execution for selection and CTest discovery. Each argument
-must be a nonempty ordinary or raw string literal without NUL characters.
+must be a nonempty string literal without NUL characters.
 Ordinary literals support C++20 escape sequences; raw literals preserve their text.
 You may repeat `tag(...)`; duplicate labels are combined ignoring ASCII case,
 retaining the first spelling. Labels such as
@@ -275,8 +328,12 @@ fixture.
 ## If a case is missing
 
 Check `./my_tests --list` after rebuilding. Make sure the target lists or
-includes the header as a project header. Headers on an `-isystem` path are
-ignored. Use concrete source paths in `gentest_attach_codegen()` targets.
+includes the header. If the header is on an `-isystem` path or in a precompiled
+header, list it in the target. Use concrete source paths in `gentest_attach_codegen()` targets.
+
+Call `gentest_attach_codegen()` after all sources and their properties are
+set, including those set in subdirectories. Sources added later are compiled
+but not scanned, and CMake prints a warning that names them.
 
 If multiple source files include the header, keep the same declaration and
 attributes in every build configuration that contributes to the executable.

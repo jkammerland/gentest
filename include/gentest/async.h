@@ -407,7 +407,7 @@ class yield_awaitable {
         scheduler->yield_at(handle, loc_);
     }
 
-    void await_resume() const { cancellation_.check(); }
+    void await_resume() const { cancellation_.finish(); }
 
   private:
     std::source_location          loc_;
@@ -449,7 +449,7 @@ class sleep_awaitable {
         scheduler->schedule_timer(deadline_, token_);
     }
 
-    void await_resume() const { cancellation_.check(); }
+    void await_resume() const { cancellation_.finish(); }
 
     ~sleep_awaitable() {
         if (token_) {
@@ -675,7 +675,7 @@ template <typename T = std::any> class event {
 
         auto await_resume() -> T & {
             unregister();
-            cancellation_.check();
+            cancellation_.finish();
             if (!state_ || state_->value == nullptr) {
 #if GENTEST_EXCEPTIONS_ENABLED
                 throw std::runtime_error("gentest::async::event resumed without payload slot");
@@ -763,9 +763,10 @@ template <typename T = std::any> class event {
     void post_waiters(std::vector<Waiter> &waiters, T *payload) {
         for (auto &waiter : waiters) {
             if (auto state = waiter.state.lock()) {
-                state->value = payload;
+                // A timeout can release this wait for reuse before the worker
+                // posts. Only the winning suspension may publish its payload.
                 if (waiter.token) {
-                    waiter.token->post();
+                    (void)waiter.token->try_invoke([state = std::move(state), payload]() noexcept { state->value = payload; });
                 }
             } else if (waiter.token) {
                 waiter.token->cancel();
@@ -833,8 +834,15 @@ struct final_resume_awaiter {
 };
 
 template <typename T> struct AsyncTaskResult {
-    std::optional<T>           value;
-    template <typename U> void return_value(U &&result) { value.emplace(std::forward<U>(result)); }
+    std::optional<T> value;
+    bool             consumed = false;
+
+    // The default argument lets a braced list initialize T, as it does in return.
+    template <typename U = T>
+        requires std::is_convertible_v<U &&, T>
+    void return_value(U &&result) {
+        value.emplace(std::forward<U>(result));
+    }
 };
 
 template <> struct AsyncTaskResult<void> {
@@ -852,7 +860,7 @@ template <> struct AsyncTaskResult<void> {
 
 } // namespace detail
 
-template <typename T> class awaitable final : public detail::AsyncTask {
+template <typename T> class [[nodiscard]] awaitable final : public detail::AsyncTask {
   public:
     struct promise_type : detail::AsyncTaskResult<T> {
         detail::AsyncFrame               *frame     = nullptr;
@@ -865,15 +873,25 @@ template <typename T> class awaitable final : public detail::AsyncTask {
             return async::make_continuation(std::coroutine_handle<promise_type>::from_promise(*this), "custom asynchronous operation", loc);
         }
 
-        [[nodiscard]] auto get_return_object() -> awaitable { return awaitable{std::coroutine_handle<promise_type>::from_promise(*this)}; }
+        // The coroutine's translation unit supplies this default, even with a mixed-mode runtime.
+        [[nodiscard]] auto get_return_object(bool catches_exceptions = GENTEST_EXCEPTIONS_ENABLED != 0) -> awaitable {
+            return awaitable{std::coroutine_handle<promise_type>::from_promise(*this), catches_exceptions};
+        }
 
         [[nodiscard]] constexpr auto initial_suspend() const noexcept -> std::suspend_always { return {}; }
         [[nodiscard]] constexpr auto final_suspend() const noexcept -> detail::final_resume_awaiter { return {}; }
-        void                         unhandled_exception() noexcept { exception = std::current_exception(); }
+        void                         unhandled_exception() noexcept {
+            // MSVC may call this hook even when the coroutine cannot unwind its locals.
+            if (!frame->catches_exceptions()) {
+                detail::AsyncFrame::terminate_escaped_exception();
+            }
+            exception = std::current_exception();
+        }
     };
 
     awaitable() = default;
-    explicit awaitable(std::coroutine_handle<promise_type> handle) : frame_(std::make_shared<detail::AsyncFrame>(handle)) {
+    explicit awaitable(std::coroutine_handle<promise_type> handle, bool catches_exceptions = GENTEST_EXCEPTIONS_ENABLED != 0)
+        : frame_(std::make_shared<detail::AsyncFrame>(handle, catches_exceptions)) {
         handle.promise().frame = frame_.get();
     }
     awaitable(awaitable &&other) noexcept : frame_(std::move(other.frame_)) {}
@@ -947,6 +965,10 @@ template <typename T> class awaitable final : public detail::AsyncTask {
         if constexpr (!std::is_void_v<T>) {
             if (!handle.promise().value) {
                 detail::async_task_error("gentest::awaitable resumed without return value");
+            }
+            // Moving a trivially copyable value leaves it intact for the next reader.
+            if (std::exchange(handle.promise().consumed, true) && !std::is_trivially_copyable_v<T>) {
+                detail::async_task_error("gentest::awaitable value was already consumed");
             }
             return std::move(*handle.promise().value);
         }

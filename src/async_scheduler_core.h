@@ -2,6 +2,7 @@
 
 #include "async_timer_queue.h"
 #include "gentest/async.h"
+#include "gentest/detail/runtime_context.h"
 
 #include <algorithm>
 #include <chrono>
@@ -9,10 +10,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <exception>
 #include <functional>
 #include <limits>
 #include <mutex>
 #include <optional>
+#include <ranges>
 #include <source_location>
 #include <string>
 #include <unordered_map>
@@ -367,12 +370,30 @@ class AsyncSchedulerCore {
         return result;
     }
 
-    [[nodiscard]] auto first_blocked_reason() const -> std::string {
-        std::lock_guard<std::mutex> lk(mtx_);
-        if (blocked_.empty()) {
-            return {};
+    // Exceptions waiting for a join that can no longer finish, outermost join first.
+    [[nodiscard]] auto held_exceptions_for(std::size_t owner) const -> std::vector<std::exception_ptr> {
+        std::vector<std::exception_ptr> held;
+        std::vector<void *>             pending;
+        std::lock_guard<std::mutex>     lk(mtx_);
+        for (const auto &[address, frame_owner] : owners_) {
+            if (frame_owner == owner && !parents_.contains(address)) {
+                pending.push_back(address);
+            }
         }
-        return blocked_.begin()->second.reason;
+
+        while (!pending.empty()) {
+            auto *address = pending.back();
+            pending.pop_back();
+            if (const auto frame = frame_for_locked(address); frame && frame->held_exception) {
+                held.push_back(frame->held_exception);
+            }
+            if (const auto children = children_.find(address); children != children_.end()) {
+                for (const auto &child : std::views::reverse(children->second)) {
+                    pending.push_back(child.child);
+                }
+            }
+        }
+        return held;
     }
 
   private:
@@ -560,5 +581,24 @@ class AsyncSchedulerCore {
     gentest::detail::AsyncTimerQueue                                                     timers_;
     std::uint64_t                                                                        suspend_sequence_ = 0;
 };
+
+// Completes the message for an operation that cannot resume.
+inline void append_held_exceptions(std::string &message, const std::vector<std::exception_ptr> &held) {
+    for (const auto &exception : held) {
+        try {
+            std::rethrow_exception(exception);
+        } catch (const gentest::detail::blocked_exception &e) {
+            message.append("; another operation was already blocked: ").append(e.reason());
+        } catch (const gentest::detail::skip_exception &) {
+            message.append("; another operation already requested a skip");
+        } catch (const gentest::assertion &) {
+            continue; // Already among the recorded failures.
+        } catch (const gentest::failure &e) {
+            message.append("; another operation already failed: ").append(e.what());
+        } catch (const std::exception &e) {
+            message.append("; another operation already threw std::exception: ").append(e.what());
+        } catch (...) { message.append("; another operation already threw an unknown exception"); }
+    }
+}
 
 } // namespace gentest::runner

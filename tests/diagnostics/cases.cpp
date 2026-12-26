@@ -33,6 +33,35 @@ void distinct_pointer_failure() {
     gentest::expect_eq(left, second.c_str());
 }
 
+void equal_text_failure(int mode) {
+    using namespace gentest::match;
+    static const char literal[] = "same";
+    const std::string text      = "same";
+    const char       *pointer   = text.c_str();
+    char              buffer[8] = "same";
+    switch (mode) {
+    case 0: gentest::expect_eq(pointer, literal); break;
+    case 1: gentest::expect_eq(buffer, pointer); break;
+    case 2: gentest::expect_that(pointer, Eq("same")); break;
+    case 3: gentest::expect_that(buffer, Eq("same")); break;
+    case 4: gentest::expect_that(std::vector{pointer}, ElementsAre("same")); break;
+    case 5: gentest::expect_that(pointer, AnyOf(Eq("same"), Eq("same"))); break;
+    default: gentest::fail("unsupported equal text mode");
+    }
+}
+
+// The hint would mislead when the text itself or a null pointer explains the failure.
+void text_mismatch_without_hint() {
+    using gentest::match::Eq;
+    const char *left   = "left";
+    const char *absent = nullptr;
+    gentest::expect_eq(left, "right");
+    gentest::expect_that(left, Eq("right"));
+    gentest::expect_that(absent, Eq("same"));
+    gentest::expect_eq(absent, "same");
+    gentest::expect_that(std::string("same"), Eq(std::string_view("other")));
+}
+
 void check_packet() { gentest::expect_that(std::vector{1, 9}, gentest::match::ElementsAre(1, 2)); }
 
 void scoped_failure() {

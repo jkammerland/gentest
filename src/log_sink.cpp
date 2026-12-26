@@ -27,11 +27,13 @@
 namespace gentest {
 namespace {
 
-void write_line(std::ostream &out, std::string_view message) noexcept {
+void write_line(std::ostream &out, std::string_view message, [[maybe_unused]] bool flush = false) noexcept {
     try {
 #if GENTEST_HAS_OSYNCSTREAM
         std::osyncstream synced(out);
         synced << message << '\n';
+        if (flush)
+            synced << std::flush;
 #else
         static std::mutex           fallback_mtx;
         std::lock_guard<std::mutex> lk(fallback_mtx);
@@ -89,7 +91,12 @@ auto default_stdout_writer_state() -> DefaultStdoutWriterState & {
     return state;
 }
 
-void write_stdout_fallback(std::string_view message) noexcept { write_line(detail::frameworkStdout(), message); }
+// Redirected output is buffered. A process that then hangs or crashes would lose the messages that explain it.
+void write_stdout_fallback(std::string_view message) noexcept {
+    const auto ctx      = detail::current_test_storage();
+    const bool buffered = ctx && ctx->buffer_stdout_log.load(std::memory_order_acquire);
+    write_line(detail::frameworkStdout(), message, !buffered);
+}
 
 auto sink_active(std::size_t id) noexcept -> bool {
     if (id == 0) {

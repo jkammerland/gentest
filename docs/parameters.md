@@ -108,6 +108,17 @@ inside the case's namespace. The case name shows the expression that codegen
 passes, not its computed value: `parameters(limit, kLimit)` gives a name ending
 in `(kLimit)`.
 
+When a macro supplies the attribute or its entire list, codegen uses the
+values expanded at the declaration. If you write the attribute directly,
+macros in its arguments must also be available in the generated file.
+For values that depend on the target compiler, pass a
+C++ constant such as `kLimit`. Use [named rows](#name-parameter-rows) for
+stable case names across builds.
+
+Commas inside brackets, literals and template arguments belong to the value.
+Without name lookup, codegen can't always tell `a < b, c > (d)` from a template,
+so put comparisons in parentheses: `parameters(ok, (a < b), (c > d))`.
+
 String and character parameters are quoted for you:
 
 - For a string parameter (`std::string`, `std::string_view`, `const char*` and
@@ -115,7 +126,7 @@ String and character parameters are quoted for you:
   literal into one. `parameters(s, hello, "world")` passes `"hello"` and
   `"world"`, and `parameters(s, kName)` passes the text `"kName"`, not the
   constant's value. Codegen adds the `L`, `u8`, `u` or `U` prefix the
-  parameter type needs.
+  parameter type needs, to raw literals too.
 - For a character parameter, a single character becomes a character literal.
   `parameters(c, a, 'z')` passes `'a'` and `'z'`.
 
@@ -149,7 +160,11 @@ Codegen computes these values while it generates code, so:
   expression is an error.
 - The parameter must have an integer or floating-point type. For an integer
   parameter, `linspace`, `geom` and `logspace` round each value to the nearest
-  integer.
+  integer. `geom` and `logspace` calculate with `double` when the factor, base
+  or an exponent is not a whole number, so such values are exact only up to
+  2^53.
+- `linspace` ends at exactly `end`, and so does a floating-point `range` when
+  a step lands within rounding error of it.
 - A step of 0 counts as 1, and a count below 1 counts as 1. A step that moves
   away from `end` is an error. Each parameter can have at most 1,000,000 values.
 - Floating-point values appear in names with up to 17 significant digits, so
@@ -211,6 +226,43 @@ For example, `template(T, int, long)` and `parameters(v, 2, 4)` generate
 four cases, including `typed_values<int>(2)`. See the
 [parameterized project](../examples/parameterized) for a complete example.
 
+### Strings as template arguments
+
+A type with a constructor for string literals can be a template parameter.
+Pass it the literal:
+
+```cpp
+#pragma once
+
+#include "gentest/test.h"
+
+#include <cstddef>
+#include <string_view>
+
+namespace formats {
+
+template <std::size_t N> struct FixedString {
+    char text[N]{};
+
+    consteval FixedString(const char (&literal)[N]) {
+        for (std::size_t i = 0; i < N; ++i) {
+            text[i] = literal[i];
+        }
+    }
+};
+
+template <FixedString Pattern>
+[[using gentest: template(Pattern, "%d", "%s")]]
+void has_placeholder() {
+    gentest::expect(std::string_view{Pattern.text}.starts_with('%'));
+}
+
+} // namespace formats
+```
+
+For every other template parameter, codegen removes the quotes around an
+argument, so `template(T, "std::pair<int, int>")` binds the type.
+
 ### Template parameter packs
 
 For a template parameter pack, write each set of arguments as a parenthesized
@@ -241,7 +293,8 @@ void tt_pack() {
 This expands to three cases: `packs/tt_pack<>`, `packs/tt_pack<std::vector>`
 and `packs/tt_pack<std::vector,std::list>`.
 
-A pack needs parenthesized rows, and a row can't have an empty entry. A type or
+A pack needs parenthesized rows, and a row can't have an empty entry. Quotes
+around an entry work as they do for other template arguments. A type or
 template template parameter that isn't a pack doesn't accept a parenthesized
 row.
 

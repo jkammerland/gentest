@@ -161,6 +161,7 @@ template <typename T> class FixtureHandle {
     operator T &() { return ref(); }
     operator T *() { return get(); }
     operator std::shared_ptr<T>() { return shared(); }
+    operator std::shared_ptr<const T>() { return shared(); }
 
   private:
     struct EmptyTag {

@@ -3,6 +3,7 @@
 #include "gentest/detail/runtime_context.h"
 
 #include <cstddef>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -159,6 +160,16 @@ void interface_protected_virtual() {
 
     EXPECT_EQ(derived(6), 10);
     EXPECT_EQ(derived[7], 11);
+
+    gentest::mock<QualifiedOperators> qualified;
+    EXPECT_CALL(qualified, operator()).times(1).with(1).returns(10);
+    EXPECT_CALL(qualified, operator[]).times(1).with(2).returns(20);
+    EXPECT_CALL(qualified, operator+).times(1).with(3).returns(30);
+
+    QualifiedOperators &operators = qualified;
+    EXPECT_EQ(operators.call(1), 10);
+    EXPECT_EQ(operators.index(2), 20);
+    EXPECT_EQ(operators.add(3), 30);
 }
 
 void interface_non_default_ctor() {
@@ -829,6 +840,16 @@ void matchers_near() {
     mock_fl.feed(3.14);
     mock_fl.feed(3.149);
     EXPECT_EQ(hits, 2);
+
+    // The difference of two infinities is NaN, but equal values are near each other.
+    const auto inf = std::numeric_limits<double>::infinity();
+    const auto nan = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_THAT(inf, Near(inf, 0.1));
+    EXPECT_THAT(-inf, Near(-inf, 0.0));
+    EXPECT_THAT(-inf, Not(Near(inf, 0.1)));
+    EXPECT_THAT(1.0, Not(Near(inf, 0.1)));
+    EXPECT_THAT(nan, Not(Near(nan, inf)));
+    EXPECT_THAT(3.2, Not(Near(3.14, 0.01)));
 }
 
 } // namespace mocking

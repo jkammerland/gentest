@@ -38,13 +38,22 @@ inline auto yield_and_return() -> awaitable<> {
 
 In [this example](../examples/async/01_awaitables.hpp), `yield()` gives
 other ready tests a turn. Awaiting `answer()` starts it and returns its
-value or rethrows its exception. Gentest discards the test's own return value.
+value or rethrows its exception. Dropping the returned `awaitable` without
+awaiting it leaves the helper unstarted. Compilers can warn about a discarded
+result. Gentest discards the test's own return value.
+
+For an `awaitable<std::pair<int, int>>`, use `co_return {1, 2};`. The result
+must be implicitly convertible to the return type. Spell out any explicit
+construction, for example `co_return std::vector<int>(5);`.
 
 To pause without blocking other tests, use `sleep_for()` for a duration or
 `sleep_until()` for a deadline on `std::chrono::steady_clock`.
 
-Await a result from one coroutine at a time, within the same test. For a
-library that delivers results through callbacks, [adapt the callback](#adapt-a-callback).
+Await a helper from one coroutine at a time, within the same test. A result
+that isn't trivially copyable can be moved out only once. A second read throws
+`std::logic_error`.
+
+For a library that delivers results through callbacks, [adapt the callback](#adapt-a-callback).
 
 ## Run operations concurrently
 
@@ -58,7 +67,8 @@ EXPECT_EQ(left + right, 84);
 `when_all()` starts its operations and waits for every one to finish. The result
 is an owning `std::tuple` in input order, even if completion order differs. A
 void operation contributes `std::monostate`. If an operation throws, the others
-run to completion before the first exception is rethrown.
+run to completion before the first exception is rethrown. If gentest reports
+that the case cannot resume, it includes the pending exception in the diagnostic.
 
 `when_any()` selects the first value or exception, requests stop for the other
 operations, and waits for all of them to finish. It then returns an owning
@@ -67,7 +77,9 @@ exception. A void result contributes `std::monostate`. Losing operations never
 continue detached after the call returns.
 
 Keep inputs passed by reference alive until the wait finishes. Both helpers
-own temporary inputs and copy results returned by reference.
+own temporary inputs and copy results returned by reference. Create a fresh
+`when_all()` or `when_any()` for each await. A second or concurrent await of the
+same composition throws `std::logic_error` when exceptions are enabled.
 
 ## Wait for events and results
 
@@ -117,6 +129,9 @@ A timeout leaves the decision to fail or continue to the test. Check
 `ready()` before reading `value()`. A result already available when the
 wait begins wins even if the deadline has passed.
 
+Each `wait_for()` or `wait_until()` can be awaited only once, even if its input
+was ready immediately. Create a new timed wait to try again.
+
 The deadline requests cancellation. Gentest still waits for the operation
 to finish, so a slow or unresponsive operation can delay the test.
 
@@ -139,10 +154,14 @@ co_await yield(std::stop_token{}); // Cleanup may need an uncancelled wait.
 ```
 
 Use an empty token only for cleanup that must finish after cancellation.
-A cancelled wait leaves the event or future usable.
+After a timeout you can reuse the event or future wait object with a fresh
+deadline. An explicit stop token that has already been stopped stays stopped.
 
 In builds without exceptions, use `when_all()` and waits without explicit
-stop tokens. Racing operations, deadlines and token overloads require exceptions.
+stop tokens. Racing operations, deadlines, token overloads and
+[runtime skips](assertions.md#how-a-fatal-check-stops-a-case) require exceptions.
+An exception escaping into a coroutine built without exceptions terminates
+the process.
 
 ## Share a service between tests
 
@@ -161,7 +180,8 @@ inline auto local_connection(Connection &connection, Server &server) -> awaitabl
 See [fixture setup and teardown](fixtures.md#setup-and-teardown) for the
 hooks to use when synchronous and async cases share a fixture.
 
-Stop outstanding work and join worker threads before destroying the fixture.
+For workers that borrow case data, follow the
+[worker lifetime rules](logging_and_threads.md#when-the-case-ends).
 
 ## Integrate an event loop
 
@@ -223,6 +243,11 @@ workers holding context guards can never resume. It fails with `cannot resume as
 followed by where it is suspended and what it waits for. For example, an event
 that nothing will set fails this way. Use `promise::set_blocked()` when the case
 should end as blocked instead.
+
+Gentest fails stalled cases one at a time. If cleanup releases another case,
+such as by dropping a promise, the runner processes that work before diagnosing
+another stall. Cancellation destroys nested coroutines recursively, so prefer a
+loop over deeply recursive waits that could exhaust the thread stack.
 
 Assertions, failures, skips and mock configuration belong to the case's own
 coroutines. A worker thread needs a [test context](logging_and_threads.md)

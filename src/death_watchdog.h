@@ -18,6 +18,8 @@ class DeathWatchdog {
     [[nodiscard]] bool attached() const noexcept;
 
   private:
+    void drain(std::chrono::steady_clock::time_point now);
+
     struct State;
     std::unique_ptr<State> state_;
 };

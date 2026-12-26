@@ -63,6 +63,14 @@ The checks are functions in `gentest::asserts`, not macros, so each argument
 (including the message) is evaluated exactly once, even when the check passes.
 They work the same with `#include` and with `import gentest;`.
 
+The checks use the operands' own operators. `==` on two character pointers or
+arrays compares addresses, so `EXPECT_NE(name, "red")` passes for a
+`const char *name` that holds the same text. Compare `std::string_view` values
+to compare the text.
+
+Pass a bit-field by value, for example `EXPECT_EQ(static_cast<int>(flags.ready), 1)`.
+A mutable bit-field cannot bind to the comparison function's reference parameter.
+
 Each check also has a lowercase name in `gentest`. `EXPECT_EQ` is
 `gentest::expect_eq` and `ASSERT_EQ` is `gentest::require_eq`, and likewise for
 `NE`, `LT`, `LE`, `GT`, `GE` and `THAT`. The others are:
@@ -267,9 +275,13 @@ through, and destructors run as usual. A `catch (...)` catches them too, so
 rethrow what you don't handle.
 
 In a build without exceptions (`-fno-exceptions`), a failing `ASSERT_*` check
-and `gentest::fail()` end the process with `std::terminate()`; run such cases as
-[death tests](death_tests.md). `gentest::skip()` reports a skip, but the case's
-local objects aren't destroyed and its local fixtures aren't torn down.
+and `gentest::fail()` end the process with `std::terminate()`. Run such cases as
+[death tests](death_tests.md). In a synchronous case, `gentest::skip()` reports
+a skip, but the case's local objects aren't destroyed and its local fixtures
+aren't torn down. In an async case or fixture hook, calling `gentest::skip()`
+from a coroutine built without exceptions terminates the process. Use a
+[static skip](#static-skip) or enable exceptions for runtime skips.
+
 In that build `EXPECT_THROW` records
 `exceptions are disabled; cannot verify thrown exception` without running the
 statement, `ASSERT_THROW` ends the process, and the `*_NO_THROW` checks just run
@@ -357,11 +369,15 @@ inline void rounds_half_up() {
 | `gentest::xfail("reason")` | Marks the case as an expected failure and lets it continue. If it then fails or throws, it is reported as XFAIL. If it passes, it is reported as XPASS, which counts as a failure. |
 | `gentest::xfail_if(condition, "reason")` | Calls `xfail` when `condition` is true. |
 
-The reason is optional in all four. A skip doesn't hide a failure recorded
-before it: the case is reported as failed. A skip after `xfail` wins, and the
-case is reported as skipped. The end-of-run summary counts XFAIL cases as
-skipped too. [Reports](reports.md) shows how each outcome appears in JUnit and
-Allure reports.
+The reason is optional in all four. A failure recorded before a skip still
+fails the case, including a [mock](mock_generation.md) call with wrong arguments.
+When `skip()` ends the case, Gentest ignores missing calls during unwinding and
+local fixture cleanup. If you catch the skip and continue, missing calls still
+count even when the mock was destroyed before the catch.
+
+A skip after `xfail` wins, and the case is reported as skipped. The end-of-run
+summary counts XFAIL cases as skipped too. [Reports](reports.md) shows how each
+outcome appears in JUnit and Allure reports.
 
 ### Static skip
 

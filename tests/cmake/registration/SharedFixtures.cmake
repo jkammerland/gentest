@@ -7,6 +7,26 @@ gentest_add_check_counts(
     BLOCKED 2
     EXPECT_RC 1)
 
+# A build without exceptions cannot unwind out of the case, but reports the same
+# outcome.
+gentest_add_check_counts(
+    NAME regression_shared_fixture_setup_failure_noexceptions
+    PROG $<TARGET_FILE:gentest_regression_shared_fixture_setup_failure_noexceptions>
+    PASS 0
+    FAIL 0
+    SKIP 0
+    BLOCKED 6
+    EXPECT_RC 1)
+
+gentest_add_cmake_script_test(
+    NAME regression_shared_fixture_setup_failure_noexceptions_skips_bodies
+    PROG $<TARGET_FILE:gentest_regression_shared_fixture_setup_failure_noexceptions>
+    SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckNoSubstring.cmake"
+    DEFINES
+        "EXPECT_RC=1"
+        "REQUIRED_SUBSTRING=intentional shared setup failure"
+        "FORBID_SUBSTRING=shared-setup-failure-noexc-body-ran")
+
 gentest_add_check_counts(
     NAME regression_shared_fixture_setup_skip_member
     PROG $<TARGET_FILE:gentest_regression_member_shared_fixture_setup_skip>

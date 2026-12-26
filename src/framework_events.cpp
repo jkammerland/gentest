@@ -24,6 +24,7 @@ struct FrameworkRunState {
     Notifier                                     notifier;
     std::shared_ptr<FrameworkEventVisitor>       visitor;
     std::atomic<bool>                            failed{false};
+    std::atomic<bool>                            stuck{false};
     std::vector<std::weak_ptr<FrameworkSubject>> subjects;
     std::chrono::nanoseconds                     suspend_progress_interval{};
     bool                                         finished = false;
@@ -35,6 +36,8 @@ thread_local std::shared_ptr<FrameworkSubject>  active_subject;
 thread_local bool                               in_callback = false;
 std::atomic<std::uint64_t>                      next_subject{1};
 FrameworkEventVisitor                           default_visitor;
+// Long enough for a monitor on an overloaded machine to run again.
+constexpr std::chrono::seconds capacity_limit{5};
 
 void note_result(FrameworkRunState &run, NotifyResult result) noexcept {
     if (result != NotifyResult::accepted && result != NotifyResult::disabled) {
@@ -50,8 +53,9 @@ class ContextNotificationSink final : public NotificationSink {
         : run_(std::move(run)), upstream_(run_->notifier.forSubject(subject)) {}
 
     void onError(NotifyResult result) noexcept override {
-        NotificationForwarder::onError(upstream_, result);
-        note_result(*run_, result);
+        // Notifier validates records before submit() can check the subject.
+        if (!closed_.load(std::memory_order_acquire))
+            fail(result);
     }
 
     auto submit(const Notification &record) noexcept -> NotifyResult override {
@@ -62,14 +66,32 @@ class ContextNotificationSink final : public NotificationSink {
             onError(NotifyResult::invalid_record);
             return NotifyResult::invalid_record;
         }
+
+        // Retire retained handles even if the transport never accepts the finish.
         if (record.kind == NotificationKind::subject_finished)
             closed_.store(true, std::memory_order_release);
+
+        // Reports from the case itself never wait. Records the runner publishes at
+        // its own boundaries do, and that leaves room for the reports in between.
+        // A transport that stays full holds back the run once, not at every record.
+        if ((in_callback || record.kind == NotificationKind::subject_started || record.kind == NotificationKind::subject_finished) &&
+            !run_->stuck.load(std::memory_order_acquire) && !NotificationForwarder::awaitCapacity(upstream_, capacity_limit)) {
+            run_->stuck.store(true, std::memory_order_release);
+            fail(NotifyResult::queue_overflow);
+            return NotifyResult::queue_overflow;
+        }
+
         const auto result = NotificationForwarder::submit(upstream_, record);
         note_result(*run_, result);
         return result;
     }
 
   private:
+    void fail(NotifyResult result) noexcept {
+        NotificationForwarder::onError(upstream_, result);
+        note_result(*run_, result);
+    }
+
     std::shared_ptr<FrameworkRunState> run_;
     Notifier                           upstream_;
     std::atomic<bool>                  closed_{false};

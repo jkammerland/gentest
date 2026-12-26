@@ -8,6 +8,8 @@
 #include <algorithm>
 #include <chrono>
 #include <condition_variable>
+#include <cstdio>
+#include <exception>
 #include <fmt/format.h>
 #include <mutex>
 
@@ -140,12 +142,9 @@ class BlockingAsyncScheduler final : public AsyncScheduler {
             return BlockingAsyncStatus::Completed;
         }
 
-        const auto blocked_reason_snapshot = core_.first_blocked_reason();
-        if (!blocked_reason_snapshot.empty()) {
-            blocked_reason = blocked_reason_snapshot;
-        } else {
-            blocked_reason = "async task cannot resume";
-        }
+        const auto suspended = core_.suspended_state_for(0);
+        blocked_reason       = suspended.sequence != 0 ? suspended.reason : "async task cannot resume";
+        gentest::runner::append_held_exceptions(blocked_reason, core_.held_exceptions_for(0));
         cancel_all_waiters();
         return BlockingAsyncStatus::Blocked;
     }
@@ -215,6 +214,26 @@ auto set_current_async_frame_scope(AsyncFrameScope *scope) noexcept -> AsyncFram
     return std::exchange(g_current_async_frame_scope, scope);
 }
 
+void AsyncFrame::terminate_escaped_exception() noexcept {
+    (void)std::fputs("gentest: fatal: exception escaped a coroutine built without exceptions\n", stderr);
+    (void)std::fflush(stderr);
+    std::terminate();
+}
+
+void AsyncFrame::resume_claimed() {
+    prepare_resume();
+    try {
+        handle.resume();
+    } catch (...) {
+        // A symmetric transfer can leave a different coroutine running. If it
+        // cannot unwind, even destroying it at its last suspension is unsafe.
+        if (const auto *last = current_async_frame(); last && !last->catches_exceptions()) {
+            terminate_escaped_exception();
+        }
+        throw;
+    }
+}
+
 auto set_current_async_scheduler(AsyncScheduler *scheduler) noexcept -> AsyncScheduler * {
     auto *previous            = g_current_async_scheduler;
     g_current_async_scheduler = scheduler;
@@ -249,6 +268,28 @@ static auto run_async_task(gentest::awaitable<void> operation, std::string_view 
     {
         gentest::runner::detail::CurrentTestContextScope current_scope(ctx);
         task_ptr.reset();
+
+        bool caught_skip = false;
+        if (status == BlockingAsyncStatus::Completed && exception) {
+            try {
+                std::rethrow_exception(exception);
+            } catch (const blocked_exception &e) { error_out = e.reason(); } catch (const skip_exception &) {
+                caught_skip = true;
+                error_out   = runtime_skip_reason_or_default(ctx);
+            } catch (const gentest::assertion &e) {
+                error_out = first_failure_or_empty(ctx);
+                if (error_out.empty()) {
+                    error_out = e.message();
+                }
+            } catch (const gentest::failure &e) {
+                error_out = fmt::format("std::exception: {}", e.what());
+            } catch (const std::exception &e) { error_out = fmt::format("std::exception: {}", e.what()); } catch (...) {
+                error_out = "unknown exception";
+            }
+        }
+
+        if (!caught_skip)
+            report_pending_mock_failures(*ctx);
     }
 
     // The owning phase decides whether to print captured hook logs. All
@@ -262,6 +303,12 @@ static auto run_async_task(gentest::awaitable<void> operation, std::string_view 
     close_context_to_late_operations(*ctx);
     flush_current_buffer_for(ctx.get());
 
+    // The caller gets one error text. A shared fixture reports the other failures too.
+    if (parent && !ctx->failures.empty()) {
+        std::lock_guard lock(parent->mtx);
+        parent->hook_failures.insert(parent->hook_failures.end(), ctx->failures.begin(), ctx->failures.end());
+    }
+
     // Canceled fixture teardown runs in a nested context. Only the owning
     // case knows whether to retain directories after all hooks finish.
     if (const auto owner = current_test(); owner && !ctx->temporary_directories.empty()) {
@@ -272,21 +319,6 @@ static auto run_async_task(gentest::awaitable<void> operation, std::string_view 
     if (status != BlockingAsyncStatus::Completed) {
         error_out = blocked_reason.empty() ? std::string("async task cannot resume") : std::move(blocked_reason);
         return false;
-    }
-
-    if (exception) {
-        try {
-            std::rethrow_exception(exception);
-        } catch (const blocked_exception &e) { error_out = e.reason(); } catch (const skip_exception &) {
-            error_out = runtime_skip_reason_or_default(ctx);
-        } catch (const gentest::assertion &e) {
-            error_out = first_failure_or_empty(ctx);
-            if (error_out.empty()) {
-                error_out = e.message();
-            }
-        } catch (const gentest::failure &e) { error_out = fmt::format("std::exception: {}", e.what()); } catch (const std::exception &e) {
-            error_out = fmt::format("std::exception: {}", e.what());
-        } catch (...) { error_out = "unknown exception"; }
     }
 
     if (error_out.empty()) {

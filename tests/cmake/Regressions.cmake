@@ -226,11 +226,30 @@ target_compile_definitions(gentest_regression_async_local_fixture_teardown_noexc
         FMT_EXCEPTIONS=0
         _HAS_EXCEPTIONS=0)
 
+add_library(gentest_async_throw_from_library STATIC ${CMAKE_CURRENT_SOURCE_DIR}/regressions/async_throw_from_library.cpp)
+target_compile_features(gentest_async_throw_from_library PRIVATE cxx_std_20)
+target_link_libraries(gentest_regression_async_local_fixture_teardown_noexceptions PRIVATE gentest_async_throw_from_library)
+
 gentest_add_suite(regression_shared_fixture_setup_skip
     TARGET gentest_regression_shared_fixture_setup_skip
     CASES ${CMAKE_CURRENT_SOURCE_DIR}/regressions/shared_fixture_setup_skip.cpp
     OUTPUT_DIR regressions/shared_fixture_setup_skip
     NO_CTEST)
+
+gentest_add_suite(regression_shared_fixture_setup_failure_noexceptions
+    TARGET gentest_regression_shared_fixture_setup_failure_noexceptions
+    CASES ${CMAKE_CURRENT_SOURCE_DIR}/regressions/shared_fixture_setup_failure_noexceptions.cpp
+    OUTPUT_DIR regressions/shared_fixture_setup_failure_noexceptions
+    NO_CTEST)
+target_compile_options(gentest_regression_shared_fixture_setup_failure_noexceptions
+    PRIVATE
+        $<$<STREQUAL:${CMAKE_CXX_COMPILER_FRONTEND_VARIANT},MSVC>:/EHs-c->
+        $<$<NOT:$<STREQUAL:${CMAKE_CXX_COMPILER_FRONTEND_VARIANT},MSVC>>:-fno-exceptions>)
+target_compile_definitions(gentest_regression_shared_fixture_setup_failure_noexceptions
+    PRIVATE
+        FMT_USE_EXCEPTIONS=0
+        FMT_EXCEPTIONS=0
+        _HAS_EXCEPTIONS=0)
 
 gentest_add_suite(regression_shared_fixture_setup_skip_bench_jitter
     TARGET gentest_regression_shared_fixture_setup_skip_bench_jitter
@@ -290,6 +309,14 @@ gentest_add_cmake_script_test(
     SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/cmake/scripts/CheckArtifactManifestSchemaContract.cmake"
     DEFINES
         "SCHEMA=${PROJECT_SOURCE_DIR}/docs/schemas/gentest.artifact_manifest.v1.schema.json")
+
+# Check a manifest that this build wrote, not only the schema text.
+get_target_property(_gentest_schema_manifest gentest_integration_tests GENTEST_CODEGEN_OUTPUTS)
+list(FILTER _gentest_schema_manifest INCLUDE REGEX "\\.artifact_manifest\\.json$")
+add_test(NAME regression_artifact_manifest_schema_accepts_codegen_output
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_artifact_manifest_schema.py"
+        "${PROJECT_SOURCE_DIR}/docs/schemas/gentest.artifact_manifest.v1.schema.json" "${_gentest_schema_manifest}")
+unset(_gentest_schema_manifest)
 
 gentest_add_cmake_script_test(
     NAME regression_mock_manifest_schema_matches_serializer_contract
@@ -731,6 +758,20 @@ gentest_add_check_death(
     ARGS --run=regressions/local_fixture_teardown_noexceptions/fatal_assert)
 
 gentest_add_check_death(
+    NAME regression_async_noexceptions_escaped_exception
+    PROG $<TARGET_FILE:gentest_regression_async_local_fixture_teardown_noexceptions>
+    REQUIRED_SUBSTRING "exception escaped a coroutine built without exceptions"
+    ARGS --run=regressions/async_local_fixture_teardown_noexceptions/escaped_exception)
+
+foreach(_phase IN ITEMS body setup)
+    gentest_add_check_death(
+        NAME regression_async_noexceptions_skip_${_phase}
+        PROG $<TARGET_FILE:gentest_regression_async_local_fixture_teardown_noexceptions>
+        REQUIRED_SUBSTRING "gentest::skip() in a coroutine requires exceptions"
+        ARGS --run=regressions/async_local_fixture_teardown_noexceptions/skip_${_phase})
+endforeach()
+
+gentest_add_check_death(
     NAME regression_async_local_fixture_teardown_noexceptions_fatal_assert_runs_teardown
     PROG $<TARGET_FILE:gentest_regression_async_local_fixture_teardown_noexceptions>
     REQUIRED_SUBSTRING "async-local-fixture-teardown-noexc-marker"
@@ -809,6 +850,21 @@ if(NOT CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
             "CXX_COMPILER_TARGET=${CMAKE_CXX_COMPILER_TARGET}"
             "CXX_SYSROOT=${CMAKE_SYSROOT}"
             "CXX_FLAGS=${CMAKE_CXX_FLAGS}")
+
+    gentest_add_cmake_script_test(
+        NAME regression_async_discarded_awaitable_is_diagnosed
+        NO_EMULATOR
+        PROG ${CMAKE_COMMAND}
+        SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckAsyncDiscardedAwaitable.cmake"
+        DEFINES
+            "BUILD_ROOT=${CMAKE_CURRENT_BINARY_DIR}/async_discarded_awaitable"
+            "SOURCE_DIR=${PROJECT_SOURCE_DIR}"
+            "CXX_COMPILER=${CMAKE_CXX_COMPILER}"
+            "CXX_COMPILER_ID=${CMAKE_CXX_COMPILER_ID}"
+            "CXX_COMPILER_ARG1=${CMAKE_CXX_COMPILER_ARG1}"
+            "CXX_COMPILER_TARGET=${CMAKE_CXX_COMPILER_TARGET}"
+            "CXX_SYSROOT=${CMAKE_SYSROOT}"
+            "CXX_FLAGS=${CMAKE_CXX_FLAGS}")
 endif()
 
 gentest_add_cmake_script_test(
@@ -856,6 +912,9 @@ if(WIN32 AND GENTEST_SKIP_WINDOWS_DEBUG_DEATH_TESTS)
         regression_local_fixture_teardown_noexceptions_fatal_assert_runs_teardown
         regression_temporary_directory_noexceptions
         regression_local_fixture_teardown_noexceptions_fatal_assert_termination_message
+        regression_async_noexceptions_escaped_exception
+        regression_async_noexceptions_skip_body
+        regression_async_noexceptions_skip_setup
         regression_async_local_fixture_teardown_noexceptions_fatal_assert_runs_teardown
         regression_async_local_fixture_teardown_noexceptions_fatal_assert_termination_message
         regression_async_local_fixture_teardown_noexceptions_interleaved_uses_current_teardown

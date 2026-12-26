@@ -275,6 +275,24 @@ void printOutput(const fs::path &path) {
         std::cerr << log.rdbuf();
 }
 
+// A child stopped at a deadline can have logged without bound. The end of its
+// output shows what it was doing.
+void printLastOutput(const fs::path &path) {
+    constexpr std::streamoff limit = 65536;
+    std::ifstream            log(path, std::ios::binary | std::ios::ate);
+    const auto               size = static_cast<std::streamoff>(log.tellg());
+    if (size <= 0)
+        return;
+    if (size > limit)
+        std::cerr << "[first " << size - limit << " bytes of output omitted]\n";
+    // A descendant can still append to the file while we read it.
+    const auto count = std::min(size, limit);
+    log.seekg(size - count);
+    std::string tail(static_cast<std::size_t>(count), '\0');
+    log.read(tail.data(), count);
+    std::cerr.write(tail.data(), log.gcount());
+}
+
 auto runDeath(Options options) -> int {
     TemporaryDirectory tmp;
     const auto         marker      = tmp.path / "body";
@@ -307,13 +325,20 @@ auto runDeath(Options options) -> int {
     gentest::supervisor::ChildResult child;
     try {
         child = gentest::supervisor::runChild(options.command, output, nextDeadline, pollInterval);
-    } catch (const std::system_error &e) { throw std::runtime_error(std::string("Death test process could not execute: ") + e.what()); }
-    // The death test's hard limit also covers retiring its process tree.
-    if (child.exit == ChildExit::timedOut || Clock::now() >= deadline)
-        throw std::runtime_error("Death test timed out: " + options.name);
-    // Drain progress published immediately before death. The selected body can end with an active subject.
-    if (watchdog)
-        watchdog->finish();
+        // The death test's hard limit also covers retiring its process tree.
+        if (child.exit == ChildExit::timedOut || Clock::now() >= deadline)
+            throw std::runtime_error("Death test timed out: " + options.name);
+        // Drain progress published immediately before death. The selected body can end with an active subject.
+        if (watchdog)
+            watchdog->finish();
+    } catch (const std::system_error &e) {
+        throw std::runtime_error(std::string("Death test process could not execute: ") + e.what());
+    } catch (const std::exception &e) {
+        // runChild() has stopped the process tree, so the output is complete.
+        std::cerr << e.what() << '\n';
+        printLastOutput(output);
+        return 1;
+    }
 
     const auto phase     = fs::exists(marker) ? readFile(marker) : std::string{};
     const bool entered   = phase == options.name;
@@ -324,9 +349,13 @@ auto runDeath(Options options) -> int {
         return 1;
     };
 
+    // A pending missing call is excused only by a skip confirmed by the runner.
+    const bool skipped = child.status == 77 && phase == options.name + "\nskipped";
     const auto failure = tmp.path / "body.failure";
-    if (fs::exists(failure)) {
-        printOutput(failure);
+    const auto pending = tmp.path / "body.pending";
+    const bool failed  = fs::exists(failure);
+    if (failed || (!skipped && fs::exists(pending))) {
+        printOutput(failed ? failure : pending);
         if (completed)
             std::cerr << "Death test body completed without the expected termination.\n";
         return fail("Death test reported a normal test failure.");
@@ -334,7 +363,7 @@ auto runDeath(Options options) -> int {
     const bool missing = phase == options.name + "\nmissing";
     if (missing && !options.skip_missing)
         return fail("Death test case not found: " + options.name);
-    if (missing || (child.status == 77 && phase == options.name + "\nskipped")) {
+    if (missing || skipped) {
         std::cout << "[ SKIP ] " << options.name << (missing ? " is not present in this build\n" : "\n");
         return options.skip_as_pass ? 0 : 77;
     }

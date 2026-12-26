@@ -11,6 +11,18 @@
 
 namespace gentest::supervisor {
 
+#ifndef _WIN32
+// Set up the liveness pipe and its fallback close range before fork.
+struct GuardianPipe {
+    int reader;
+    int writer;
+    int last;
+};
+
+auto makeGuardianPipe(long openMax) -> GuardianPipe;
+void closeGuardianDescriptors(int writer, int last) noexcept;
+#endif
+
 enum class ChildExit { exited, signaled, timedOut };
 
 struct ChildResult {

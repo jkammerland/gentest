@@ -169,7 +169,8 @@ using snapshot::digest;
 // the buffers Clang actually reads, including comments and presumed paths.
 class Inputs final : public clang::PPCallbacks {
   public:
-    Inputs(clang::SourceManager &sources, llvm::SHA256 &key, bool &usable) : sources_(sources), key_(key), usable_(usable) {}
+    Inputs(clang::SourceManager &sources, const ListedInputs &listed_inputs, llvm::SHA256 &key, bool &usable)
+        : sources_(sources), listed_inputs_(listed_inputs), key_(key), usable_(usable) {}
 
     void FileChanged(clang::SourceLocation loc, FileChangeReason reason, clang::SrcMgr::CharacteristicKind kind, clang::FileID) override {
         if (reason != EnterFile || loc.isInvalid())
@@ -183,9 +184,18 @@ class Inputs final : public clang::PPCallbacks {
         }
         append(key_, "file");
         append(key_, std::to_string(kind));
+        // A pragma can turn an ordinary include into a system header after entry.
+        // Its listed status then determines whether its cases are visible.
+        if (listed_inputs_.contains(sources_, loc))
+            append(key_, "listed");
         if (auto entry = sources_.getFileEntryRefForID(id)) {
             append(key_, entry->getName());
             append(key_, entry->getFileEntry().tryGetRealPathName());
+            // Results identify a declaration by its file. Reusing one after the
+            // file was replaced could match an unrelated file with that identity.
+            const auto identity = entry->getFileEntry().getUniqueID();
+            append(key_, std::to_string(identity.getDevice()));
+            append(key_, std::to_string(identity.getFile()));
         }
         append(key_, buffer);
     }
@@ -212,6 +222,7 @@ class Inputs final : public clang::PPCallbacks {
 
   private:
     clang::SourceManager &sources_;
+    const ListedInputs   &listed_inputs_;
     llvm::SHA256         &key_;
     bool                 &usable_;
 };
@@ -262,10 +273,11 @@ std::string DiscoveryCache::generator_id(const char *program) {
     return snapshot::binary_id(llvm::sys::fs::getMainExecutable(program, &anchor));
 }
 
-DiscoveryCache::DiscoveryCache(const CollectorOptions &options, std::string_view generator, std::size_t slot, DiscoveryContext context)
+DiscoveryCache::DiscoveryCache(const CollectorOptions &options, const ListedInputs &listed_inputs, std::string_view generator,
+                               std::size_t slot, DiscoveryContext context)
     : registration_(options.module_importer_registration ? options.module_registration_outputs[slot]
                                                          : options.header_registration_outputs[slot]),
-      module_arg_(context.module_arg),
+      listed_inputs_(&listed_inputs), module_arg_(context.module_arg),
       fallback_(slot < options.scan_slot_kinds.size() && options.scan_slot_kinds[slot] == "fallback-header") {
     path_ = options.tu_output_dir / ".gentest-discovery" / (std::to_string(slot) + ".bin");
     append(key_, generator);
@@ -316,7 +328,7 @@ void DiscoveryCache::observe(clang::CompilerInstance &compiler) {
             append(key_, arg);
     }
     append(key_, pp.getPredefines());
-    pp.addPPCallbacks(std::make_unique<Inputs>(compiler.getSourceManager(), key_, usable_));
+    pp.addPPCallbacks(std::make_unique<Inputs>(compiler.getSourceManager(), *listed_inputs_, key_, usable_));
 }
 
 bool DiscoveryCache::load(clang::tooling::ClangTool &tool, Discovery &out) const {

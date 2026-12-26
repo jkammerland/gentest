@@ -312,6 +312,15 @@ file(REMOVE_RECURSE "${_fixture_dir}")
 file(MAKE_DIRECTORY "${_workspace_dir}")
 file(COPY "${SOURCE_DIR}/tests/downstream/bazel_bzlmod_consumer/" DESTINATION "${_workspace_dir}")
 file(WRITE "${_workspace_dir}/tests/unrelated.hpp" "#pragma once\n")
+
+# Give the dependency the same mock package at a path the main repository
+# lacks, so only the dependency's own root can resolve it.
+file(GLOB _clock_files RELATIVE "${_workspace_dir}/clock" "${_workspace_dir}/clock/*")
+foreach(_clock_file IN LISTS _clock_files)
+  file(READ "${_workspace_dir}/clock/${_clock_file}" _clock_text)
+  string(REPLACE "clock/" "gauge/" _clock_text "${_clock_text}")
+  file(WRITE "${_workspace_dir}/widget_checks/gauge/${_clock_file}" "${_clock_text}")
+endforeach()
 set(GENTEST_SOURCE_DIR "${SOURCE_DIR}")
 configure_file(
   "${SOURCE_DIR}/tests/downstream/bazel_bzlmod_consumer/MODULE.bazel.in"
@@ -406,6 +415,29 @@ if(NOT GENTEST_BAZEL_HELPER_CONTRACT)
     if(NOT _rc STREQUAL "1" OR NOT _log MATCHES "\\[ FAIL \\] widget/optional"
        OR NOT _log MATCHES "lhs=4, rhs=5" OR NOT _log MATCHES "passed 1/2; failed 1")
       message(FATAL_ERROR "${_suite} did not execute the conditional failure (exit ${_rc}).\n${_log}")
+    endif()
+  endforeach()
+
+  # The macros must load in projects that turn off Bazel's deprecated label APIs.
+  set(_query_args --output_user_root=${_output_root} query --repo_contents_cache=${_repo_cache})
+  execute_process(
+    COMMAND "${CMAKE_COMMAND}" -E env ${_bazel_env} ${_bazel_command} ${_query_args}
+            --noincompatible_enable_deprecated_label_apis "//clock:all + @widget_checks//gauge:all"
+    WORKING_DIRECTORY "${_workspace_dir}"
+    RESULT_VARIABLE _query_rc OUTPUT_VARIABLE _query_out ERROR_VARIABLE _query_err)
+  if(NOT _query_rc EQUAL 0 OR NOT _query_out MATCHES "//clock:suite" OR NOT _query_out MATCHES "//gauge:suite")
+    message(FATAL_ERROR "The macros did not load without deprecated label APIs.\n${_query_out}\n${_query_err}")
+  endif()
+
+  foreach(_suite IN ITEMS //clock:suite @widget_checks//gauge:suite)
+    execute_process(
+      COMMAND "${CMAKE_COMMAND}" -E env ${_bazel_env} ${_bazel_command}
+              ${_run_args} "${_suite}" -- --no-color
+      WORKING_DIRECTORY "${_workspace_dir}"
+      RESULT_VARIABLE _rc OUTPUT_VARIABLE _stdout ERROR_VARIABLE _stderr)
+    set(_log "${_stdout}\n${_stderr}")
+    if(NOT _rc EQUAL 0 OR NOT _log MATCHES "passed 1/1; failed 0")
+      message(FATAL_ERROR "${_suite} did not build and pass (exit ${_rc}).\n${_log}")
     endif()
   endforeach()
 

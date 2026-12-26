@@ -88,14 +88,16 @@ foreach(_mode IN ITEMS installed local)
   # Exercise Ninja's incremental graph through an indirect, private include.
   # Check the registration command itself because recompiling the BMI alone
   # would also rebuild and relink a passing executable.
+  # On Windows the arguments are in a response file.
+  set(_codegen_command "--tu-out-dir|[.]codegen[.][^ ]*[.]rsp")
   file(APPEND "${_header}" "\n// Updated scale header\n")
   gentest_check_run_or_fail(COMMAND ${_build_cmd} --target suite --verbose OUTPUT_VARIABLE _changed)
-  if(NOT _changed MATCHES "--tu-out-dir")
+  if(NOT _changed MATCHES "${_codegen_command}")
     message(FATAL_ERROR "${_mode}: modifying ${_header} did not regenerate registration:\n${_changed}")
   endif()
   gentest_check_run_or_fail(COMMAND ${_ctest} -R "^${_case}$")
   gentest_check_run_or_fail(COMMAND ${_build_cmd} --target suite --verbose OUTPUT_VARIABLE _unchanged)
-  if(_unchanged MATCHES "--tu-out-dir")
+  if(_unchanged MATCHES "${_codegen_command}")
     message(FATAL_ERROR "${_mode}: unchanged providers regenerated registration:\n${_unchanged}")
   endif()
 endforeach()

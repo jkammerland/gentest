@@ -60,6 +60,7 @@ struct ProcessResult {
 // independently of the caller. Destruction requests stop and joins it.
 class Process {
   public:
+    // Return once the launch has succeeded or failed. A failure is in the result.
     explicit Process(ProcessOptions options);
     ~Process();
     Process(const Process &)            = delete;

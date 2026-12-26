@@ -133,6 +133,7 @@ function(_gentest_extract_codegen_command build_dir out_var)
       set(_command_text "${_launcher_text}")
     endif()
   endif()
+  gentest_append_codegen_response_files(_command_text "${build_dir}")
   set(${out_var} "${_command_text}" PARENT_SCOPE)
 endfunction()
 

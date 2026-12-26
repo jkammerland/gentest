@@ -50,8 +50,9 @@ The runner calls `start()` and `finish()` for each
 [case occurrence](command_line.md) and for each shared fixture setup and
 teardown. Use the handle you receive without changing its subject. Local
 fixtures, nested async work and [worker threads](logging_and_threads.md)
-report for their owning case or fixture. After the case finishes, calls on a retained
-handle return `closed` without failing the run.
+report for their owning case or fixture. After the case finishes, a retained
+handle returns `closed` for valid records. Invalid records still return a
+validation error. Neither reaches the transport or fails the run.
 
 By default, fixture and measured phase boundaries report progress, as do
 [async suspensions](#framework-events). A measurement loop counts as a
@@ -67,6 +68,11 @@ If a step can legitimately take eight seconds without a progress report,
 call `(void)events.allowSilenceFor(8s, "waiting for transfer")` before it
 with `using namespace std::chrono_literals;` in scope. The next progress
 report, including automatic progress, restores the normal timeout.
+
+A `co_await` can end an allowance requested just before it. The default
+visitor reports progress on suspension if `suspendProgressInterval` has
+elapsed since its last suspension report. To keep the allowance through
+the wait, use a [visitor that skips those suspensions](#framework-events).
 
 An allowance **replaces** the current deadline. If the monitor receives a
 request for eight seconds with two seconds left, the subject has eight
@@ -193,6 +199,9 @@ process handle with query, synchronize and terminate access. The monitor
 supervises only that process. The launcher must still clean up if setup
 throws or shutdown reaches its cutoff.
 
+A child created with `fork()` cannot use the parent's sink. After `exec()`,
+attach a new sink to the endpoint of another channel.
+
 ### Choose timeouts
 
 Both transports use `gentest::WatchdogConfig`. Set a positive
@@ -213,7 +222,8 @@ Both transports use `gentest::WatchdogConfig`. Set a positive
 
 Use positive intervals up to 365 days. Only the grace period can be zero,
 and it must be shorter than the cutoff. Check
-`sink->stopRequested()` during work to clean up cooperatively. After the
+`sink->stopRequested()` during work to clean up cooperatively. It also
+returns true after the sink fails or loses its monitor. After the
 grace period the monitor uses `SIGKILL` or `TerminateProcess` to end a
 blocked child.
 
@@ -268,6 +278,10 @@ stop eventfd passed to `setProcessOwner(pidfd, stopEventFd)`. After
 `shutdownGrace` (default 1 s) it sends `SIGKILL` to the process or to
 the targets registered with `addEscalationPidfd()`. Set `shutdownCutoff`
 (default 2 s) longer than the grace period.
+
+A failed monitor also disconnects the producer. Once the sink detects this,
+`status()` returns `transport_error` and the runner can complete cleanup
+without waiting for queue space.
 
 ## Diagnose a failed run
 
@@ -327,6 +341,17 @@ options. `accepted` means queued locally. Keep the receiver running while
 for errors such as `queue_overflow`. The Linux sink can combine identical
 pending progress reports for the same subject.
 
+Reports from test bodies never wait for queue space. Before publishing
+lifecycle records or reports from visitor hooks, the runner waits up to
+five seconds for half the producer queue to be free. This gives the monitor
+time to catch up during a burst of short cases. A timeout fails the run
+and stops further waits.
+
+`gentest_supervise --inactivity-ms` reads a separate queue of 256 records
+every few milliseconds. When the queue is at least half full, consecutive
+progress reports for the same subject can share a slot. The watchdog keeps
+the latest nonempty label.
+
 For a custom transport, include `<gentest/notification.h>` and link
 `gentest::notifications`. `import gentest;` exports the portable and
 framework APIs. Include platform transport headers separately.
@@ -335,7 +360,9 @@ framework APIs. Include platform transport headers separately.
   and assign increasing sequence numbers per producer generation. Use
   `encodeNotification()` and `decodeNotification()` for the
   [wire format](../include/gentest/notification.h). Each record fits in
-  4096 bytes including the header.
+  4096 bytes including the header. If its queue is bounded, override
+  `awaitCapacity()` so that the runner can wait for room. Once it returns
+  false, the runner stops waiting for the rest of the run.
 - To track deadlines yourself, feed `WatchdogModel::accept()` and
   `advance()` monotonic time. Schedule the next check with `nextDeadline()`.
   The model retains the first failure but cannot stop a process on its own.

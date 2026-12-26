@@ -11,6 +11,7 @@
 #include <coroutine>
 #include <cstdint>
 #include <cstdlib>
+#include <exception>
 #include <functional>
 #include <memory>
 #include <stop_token>
@@ -101,7 +102,8 @@ struct AsyncSuspension {
 
 class AsyncFrame {
   public:
-    explicit AsyncFrame(std::coroutine_handle<> coroutine) noexcept : handle(coroutine) {}
+    explicit AsyncFrame(std::coroutine_handle<> coroutine, bool catches_exceptions = true) noexcept
+        : handle(coroutine), catches_exceptions_(catches_exceptions) {}
     AsyncFrame(const AsyncFrame &)                     = delete;
     auto operator=(const AsyncFrame &) -> AsyncFrame & = delete;
 
@@ -118,7 +120,10 @@ class AsyncFrame {
     std::weak_ptr<TestContextInfo> framework_context;
     // Inherited snapshots isolate lexical scopes in concurrently running children.
     std::shared_ptr<DiagnosticContextState> diagnostic_context;
+    // Set when a joined operation threw. A join that never finishes cannot rethrow it.
+    std::exception_ptr held_exception;
 
+    [[nodiscard]] auto catches_exceptions() const noexcept -> bool { return catches_exceptions_; }
     [[nodiscard]] auto address() const noexcept -> void * { return handle.address(); }
     [[nodiscard]] auto done() const noexcept -> bool { return !handle || completed_; }
     void               mark_completed() noexcept { completed_ = true; }
@@ -211,10 +216,8 @@ class AsyncFrame {
         suspension_.reset();
     }
 
-    void resume_claimed() {
-        prepare_resume();
-        handle.resume();
-    }
+    GENTEST_RUNTIME_API void                     resume_claimed();
+    [[noreturn]] GENTEST_RUNTIME_API static void terminate_escaped_exception() noexcept;
 
     std::coroutine_handle<> handle{};
 
@@ -227,7 +230,8 @@ class AsyncFrame {
     std::weak_ptr<void>                                        execution_lifetime_;
     std::shared_ptr<void>                                      execution_lifetime_pin_;
     std::shared_ptr<AsyncSuspension>                           suspension_;
-    std::uint64_t                                              generation_     = 0;
+    std::uint64_t                                              generation_ = 0;
+    bool                                                       catches_exceptions_;
     bool                                                       canceled_       = false;
     bool                                                       completed_      = false;
     bool                                                       waiter_claimed_ = false;

@@ -375,8 +375,16 @@ class DefaultArgumentDeclRefQualifier : public RecursiveASTVisitor<DefaultArgume
 
     // RecursiveASTVisitor dispatch requires these exact callback names.
     // NOLINTBEGIN(bugprone-derived-method-shadowing-base-method)
+    bool VisitStmt(Stmt *stmt) {
+        // Re-expanding even a nested macro can change name lookup or __LINE__.
+        return !stmt->getBeginLoc().isMacroID() && !stmt->getEndLoc().isMacroID();
+    }
+
+    // A cast such as (Byte)256 can resolve Byte in a different class.
+    bool VisitCStyleCastExpr(CStyleCastExpr *) { return false; }
+
     bool VisitDeclRefExpr(DeclRefExpr *expr) {
-        if (expr == nullptr || expr->hasQualifier()) {
+        if (expr == nullptr) {
             return true;
         }
         const auto *decl = expr->getDecl();
@@ -388,7 +396,14 @@ class DefaultArgumentDeclRefQualifier : public RecursiveASTVisitor<DefaultArgume
             return true;
         }
 
-        add_token_replacement(expr->getLocation(), replacement);
+        if (decl->getAccess() == AS_private || expr->hasExplicitTemplateArgs()) {
+            return false;
+        }
+        if (expr->hasQualifier()) {
+            add_range_replacement(expr->getSourceRange(), replacement);
+        } else {
+            add_token_replacement(expr->getLocation(), replacement);
+        }
         return true;
     }
 
@@ -474,16 +489,14 @@ class DefaultArgumentDeclRefQualifier : public RecursiveASTVisitor<DefaultArgume
             return;
         }
         const QualType type = type_info->getType();
-        if (type.isNull() || type->isDependentType() || !type->isRecordType()) {
+        if (type.isNull() || type->isDependentType() ||
+            (!type->isRecordType() && !type->isEnumeralType() && !type->isArrayType() && !llvm::isa<TypedefType>(type.getTypePtr()))) {
             return;
         }
 
         std::string replacement = print_type(type, ctx_);
         if (replacement.empty()) {
             return;
-        }
-        if (!replacement.starts_with("::")) {
-            replacement.insert(0, "::");
         }
         add_range_replacement(type_info->getTypeLoc().getSourceRange(), std::move(replacement));
     }
@@ -498,20 +511,40 @@ class DefaultArgumentDeclRefQualifier : public RecursiveASTVisitor<DefaultArgume
 };
 
 void apply_default_argument_replacements(std::string &text, std::vector<DefaultArgumentReplacement> replacements) {
-    std::ranges::sort(replacements,
-                      [](const DefaultArgumentReplacement &lhs, const DefaultArgumentReplacement &rhs) { return lhs.offset > rhs.offset; });
+    // A qualified type already includes nested expressions such as array bounds.
+    std::ranges::sort(replacements, [](const auto &lhs, const auto &rhs) {
+        return lhs.offset == rhs.offset ? lhs.length > rhs.length : lhs.offset < rhs.offset;
+    });
+
+    std::string result;
+    std::size_t next = 0;
     for (const auto &replacement : replacements) {
-        text.replace(replacement.offset, replacement.length, replacement.text);
+        if (replacement.offset < next) {
+            if (replacement.offset + replacement.length > next) {
+                text.clear();
+                return;
+            }
+            continue;
+        }
+        result.append(text, next, replacement.offset - next);
+        result += replacement.text;
+        next = replacement.offset + replacement.length;
     }
+    result.append(text, next);
+    text = std::move(result);
 }
 
 [[nodiscard]] std::string print_default_argument(const ParmVarDecl &param, const ASTContext &ctx) {
-    if (!param.hasDefaultArg()) {
+    if (!param.hasDefaultArg() || param.hasUnparsedDefaultArg()) {
         return {};
     }
 
-    const SourceRange range = param.getDefaultArgRange();
-    if (range.isInvalid()) {
+    const Expr *expr = param.hasUninstantiatedDefaultArg() ? param.getUninstantiatedDefaultArg() : param.getDefaultArg();
+    if (expr == nullptr || (param.hasUninstantiatedDefaultArg() && expr->isInstantiationDependent())) {
+        return {};
+    }
+    const SourceRange range = expr->getSourceRange();
+    if (range.isInvalid() || range.getBegin().isMacroID() || range.getEnd().isMacroID()) {
         return {};
     }
 
@@ -525,32 +558,78 @@ void apply_default_argument_replacements(std::string &text, std::vector<DefaultA
         return {};
     }
 
-    if (const Expr *expr = param.getDefaultArg()) {
+    // A macro can be buried in a type or operator without appearing at
+    // either end of any statement. Check the original tokens, even after #undef.
+    Lexer lexer(begin, lang_opts, text.data(), text.data(), text.data() + text.size());
+    Token token;
+    do {
+        lexer.LexFromRawLexer(token);
+        if (token.is(tok::raw_identifier) &&
+            (token.needsCleaning() || token.hasUCN() || ctx.Idents.get(token.getRawIdentifier()).hadMacroDefinition())) {
+            return {};
+        }
+    } while (token.isNot(tok::eof));
+
+    {
         const FileID                    file_id = sm.getFileID(begin);
         DefaultArgumentDeclRefQualifier qualifier(
             ctx, sm, lang_opts, file_id, DefaultArgumentTextRange{.begin_offset = sm.getFileOffset(begin), .text_size = text.size()});
-        qualifier.TraverseStmt(const_cast<Expr *>(expr));
+        if (!qualifier.TraverseStmt(const_cast<Expr *>(expr))) {
+            return {};
+        }
         apply_default_argument_replacements(text, qualifier.replacements());
     }
 
     return llvm::StringRef(text).trim().str();
 }
 
-[[nodiscard]] MockParamInfo build_param_info(const ParmVarDecl &param, const ASTContext &ctx, bool is_template, unsigned index) {
-    MockParamInfo info;
-    const auto    spelling = is_template ? MockTypeSpelling::AsWritten : MockTypeSpelling::Canonical;
-    info.type              = print_mock_type(param.getType(), ctx, spelling);
-    info.pass_style        = classify_param_pass_style(param);
-    info.default_arg       = print_default_argument(param, ctx);
-    if (!param.getNameAsString().empty()) {
-        info.name = param.getNameAsString();
-    } else {
-        info.name = fmt::format("arg{}", index);
+// Top-level qualifiers (`const int`, `int *__restrict`) are not part of the
+// function type. The mock drops them, because dispatch moves by-value arguments
+// into an expectation that is typed on the function's own parameter types.
+[[nodiscard]] QualType without_top_level_qualifiers(QualType type, const ASTContext &ctx) {
+    if (const auto *expansion = type->getAs<PackExpansionType>()) {
+        const QualType pattern = expansion->getPattern().getUnqualifiedType();
+        return const_cast<ASTContext &>(ctx).getPackExpansionType(pattern, expansion->getNumExpansions());
     }
+    return type.getUnqualifiedType();
+}
+
+[[nodiscard]] MockParamInfo build_param_info(const ParmVarDecl &param, const ASTContext &ctx, bool is_template, std::string name) {
+    MockParamInfo  info;
+    const auto     spelling = is_template ? MockTypeSpelling::AsWritten : MockTypeSpelling::Canonical;
+    const QualType type     = without_top_level_qualifiers(param.getType(), ctx);
+    info.type               = print_mock_type(type, ctx, spelling);
+    info.pass_style         = classify_param_pass_style(param);
+    info.default_arg        = print_default_argument(param, ctx);
+    info.name               = std::move(name);
     // The name belongs inside the declarator for pointers and references to
     // functions or arrays: `void (*cb)(int)`, `const int (&values)[3]`.
-    info.declaration = print_mock_type(param.getType(), ctx, spelling, info.name);
+    info.declaration = print_mock_type(type, ctx, spelling, info.name);
     return info;
+}
+
+// Names for the parameters of the mocked function. Clang gives every parameter
+// that a pack of a class template expands to the name of the pack.
+[[nodiscard]] std::vector<std::string> parameter_names(const FunctionDecl &function) {
+    std::vector<std::string> names;
+    const auto              *templ   = function.getDescribedFunctionTemplate();
+    const auto               is_used = [&](const std::string &name) {
+        const auto has_name = [&](const NamedDecl *decl) { return decl->getNameAsString() == name; };
+        return std::ranges::find(names, name) != names.end() || std::ranges::any_of(function.parameters(), has_name) ||
+               (templ != nullptr && std::ranges::any_of(*templ->getTemplateParameters(), has_name));
+    };
+    for (const auto *param : function.parameters()) {
+        std::string name = param->getNameAsString();
+        if (name.empty() || std::ranges::find(names, name) != names.end()) {
+            const std::string prefix = name.empty() ? "arg" : name;
+            std::size_t       suffix = names.size();
+            do {
+                name = fmt::format("{}{}", prefix, suffix++);
+            } while (is_used(name));
+        }
+        names.push_back(std::move(name));
+    }
+    return names;
 }
 
 struct CallableTemplateInfo {
@@ -578,10 +657,18 @@ struct CallableTemplateInfo {
     parameters.reserve(function.getNumParams());
 
     const bool is_template = function.getDescribedFunctionTemplate() != nullptr;
-    unsigned   arg_index   = 0;
+    auto       names       = parameter_names(function);
     for (const auto *param : function.parameters()) {
-        parameters.push_back(build_param_info(*param, ctx, is_template, arg_index));
-        ++arg_index;
+        parameters.push_back(build_param_info(*param, ctx, is_template, std::move(names[parameters.size()])));
+        if (param->hasDefaultArg() && parameters.back().default_arg.empty()) {
+            // Defaults must form a trailing sequence. Keep any later safe ones.
+            for (auto &prior : parameters) {
+                prior.default_arg.clear();
+            }
+            log_err("gentest_codegen: {}: warning: omitting default arguments through parameter {} of {} because the expression "
+                    "cannot be reproduced safely\n",
+                    param->getLocation().printToString(ctx.getSourceManager()), parameters.size(), function.getQualifiedNameAsString());
+        }
     }
     return parameters;
 }
@@ -621,7 +708,6 @@ struct CallableTemplateInfo {
     }
     key += static_cast<char>('0' + static_cast<int>(method.qualifiers.cv));
     key += static_cast<char>('0' + static_cast<int>(method.qualifiers.ref));
-    key += method.qualifiers.is_noexcept ? 'N' : 'n';
     key += method.template_prefix;
     key += '\0';
     key += method.return_type;
@@ -635,8 +721,20 @@ struct CallableTemplateInfo {
     return type;
 }
 
-[[nodiscard]] bool is_accessible_ctor_callable_without_args(const CXXConstructorDecl &ctor) {
-    if (ctor.isCopyConstructor() || ctor.isMoveConstructor() || ctor.isDeleted() || !is_supported_access(ctor.getAccess())) {
+// False for a member such as `void f() requires std::integral<T>` when the
+// arguments of the class template do not satisfy the constraint. Such a member
+// can be neither called nor named.
+[[nodiscard]] bool satisfies_constraints(const FunctionDecl &function, Sema *sema) {
+    if (!function.getTrailingRequiresClause() || function.getDescribedFunctionTemplate() != nullptr || sema == nullptr) {
+        return true;
+    }
+    ConstraintSatisfaction satisfaction;
+    return !sema->CheckFunctionConstraints(&function, satisfaction, function.getLocation()) && satisfaction.IsSatisfied;
+}
+
+[[nodiscard]] bool is_accessible_ctor_callable_without_args(const CXXConstructorDecl &ctor, Sema *sema) {
+    if (ctor.isCopyConstructor() || ctor.isMoveConstructor() || ctor.isDeleted() || !is_supported_access(ctor.getAccess()) ||
+        !satisfies_constraints(ctor, sema)) {
         return false;
     }
     for (const auto *param : ctor.parameters()) {
@@ -651,19 +749,19 @@ struct CallableTemplateInfo {
     return ctor.isDefaultConstructor() && ctor.getNumParams() == 0;
 }
 
-[[nodiscard]] bool has_accessible_non_zero_param_ctor_callable_without_args(const CXXRecordDecl &record) {
+[[nodiscard]] bool has_accessible_non_zero_param_ctor_callable_without_args(const CXXRecordDecl &record, Sema *sema) {
     for (const auto *ctor : record.ctors()) {
-        if (ctor != nullptr && ctor->getNumParams() != 0 && is_accessible_ctor_callable_without_args(*ctor)) {
+        if (ctor != nullptr && ctor->getNumParams() != 0 && is_accessible_ctor_callable_without_args(*ctor, sema)) {
             return true;
         }
     }
     return false;
 }
 
-[[nodiscard]] const CXXConstructorDecl *single_accessible_ctor_callable_without_args(const CXXRecordDecl &record) {
+[[nodiscard]] const CXXConstructorDecl *single_accessible_ctor_callable_without_args(const CXXRecordDecl &record, Sema *sema) {
     const CXXConstructorDecl *match = nullptr;
     for (const auto *ctor : record.ctors()) {
-        if (ctor == nullptr || !is_accessible_ctor_callable_without_args(*ctor)) {
+        if (ctor == nullptr || !is_accessible_ctor_callable_without_args(*ctor, sema)) {
             continue;
         }
         if (match != nullptr) {
@@ -680,6 +778,7 @@ enum class DefaultCtorMode {
 };
 
 struct DefaultCtorVisitState {
+    Sema                                        *sema;
     llvm::SmallPtrSet<const CXXRecordDecl *, 16> default_initializable;
     llvm::SmallPtrSet<const CXXRecordDecl *, 16> const_default_initializable;
 
@@ -741,7 +840,7 @@ struct DefaultCtorVisitState {
     if (!visited.enter(canonical, mode)) {
         return true;
     }
-    if (const auto *ctor = single_accessible_ctor_callable_without_args(*definition)) {
+    if (const auto *ctor = single_accessible_ctor_callable_without_args(*definition, visited.sema)) {
         if (mode == DefaultCtorMode::DefaultInitializable || ctor->isUserProvided()) {
             return true;
         }
@@ -753,15 +852,15 @@ struct DefaultCtorVisitState {
     return false;
 }
 
-[[nodiscard]] bool has_accessible_default_ctor(const CXXRecordDecl &record, const ASTContext &ctx) {
-    DefaultCtorVisitState visited;
+[[nodiscard]] bool has_accessible_default_ctor(const CXXRecordDecl &record, const ASTContext &ctx, Sema *sema) {
+    DefaultCtorVisitState visited{.sema = sema, .default_initializable = {}, .const_default_initializable = {}};
     if (!has_accessible_default_ctor_impl(record, ctx, visited, DefaultCtorMode::DefaultInitializable)) {
         return false;
     }
     const auto *definition = record.getDefinition();
-    return definition != nullptr && !has_accessible_non_zero_param_ctor_callable_without_args(*definition) &&
-           (!definition->hasUserDeclaredConstructor() || std::ranges::any_of(definition->ctors(), [](const CXXConstructorDecl *ctor) {
-               return ctor != nullptr && is_zero_param_default_ctor(*ctor) && is_accessible_ctor_callable_without_args(*ctor);
+    return definition != nullptr && !has_accessible_non_zero_param_ctor_callable_without_args(*definition, sema) &&
+           (!definition->hasUserDeclaredConstructor() || std::ranges::any_of(definition->ctors(), [&](const CXXConstructorDecl *ctor) {
+               return ctor != nullptr && is_zero_param_default_ctor(*ctor) && is_accessible_ctor_callable_without_args(*ctor, sema);
            }));
 }
 
@@ -825,12 +924,59 @@ struct ExceptionSpecResult {
     };
 }
 
+[[nodiscard]] bool is_publicly_nameable(const TagDecl &tag);
+
+[[nodiscard]] bool is_publicly_nameable(QualType type) {
+    while (!type->getPointeeType().isNull()) {
+        type = type->getPointeeType();
+    }
+    const auto *tag = type->getAsTagDecl();
+    return tag == nullptr || is_publicly_nameable(*tag);
+}
+
+[[nodiscard]] bool is_publicly_nameable(const TemplateArgument &argument) {
+    if (argument.getKind() == TemplateArgument::Pack) {
+        return std::ranges::all_of(argument.pack_elements(), [](const TemplateArgument &element) { return is_publicly_nameable(element); });
+    }
+    return argument.getKind() != TemplateArgument::Type || is_publicly_nameable(argument.getAsType());
+}
+
+// True when generated code outside every class can write the name of `tag`.
+[[nodiscard]] bool is_publicly_nameable(const TagDecl &tag) {
+    const NamedDecl *decl = &tag;
+    while (decl != nullptr) {
+        if (const auto *specialization = llvm::dyn_cast<ClassTemplateSpecializationDecl>(decl)) {
+            if (!std::ranges::all_of(specialization->getTemplateArgs().asArray(),
+                                     [](const TemplateArgument &argument) { return is_publicly_nameable(argument); })) {
+                return false;
+            }
+            decl = specialization->getSpecializedTemplate();
+        }
+        if (decl->getAccess() == AS_private || decl->getAccess() == AS_protected) {
+            return false;
+        }
+        decl = llvm::dyn_cast<CXXRecordDecl>(decl->getDeclContext());
+    }
+    return true;
+}
+
 [[nodiscard]] std::string unsupported_native_mock_method_reason(const CXXMethodDecl &method) {
     if (method.isPureVirtual() && (method.isCopyAssignmentOperator() || method.isMoveAssignmentOperator())) {
         return fmt::format("gentest::mock does not support pure virtual assignment operators: {}", method.getQualifiedNameAsString());
     }
     if (llvm::isa<CXXConversionDecl>(method)) {
         return fmt::format("gentest::mock does not support conversion operators: {}", method.getQualifiedNameAsString());
+    }
+    if (const auto *templ = method.getDescribedFunctionTemplate()) {
+        if (templ->isAbbreviated() || templ->hasAssociatedConstraints()) {
+            return fmt::format("gentest::mock does not support constrained or abbreviated member templates: {}",
+                               method.getQualifiedNameAsString());
+        }
+        const auto result = method.getReturnType();
+        if (result->getContainedAutoType() || (result->isDependentType() && result->getAs<DecltypeType>())) {
+            return fmt::format("gentest::mock does not support deduced or decltype member template returns: {}",
+                               method.getQualifiedNameAsString());
+        }
     }
     if (method.isVariadic()) {
         return fmt::format("gentest::mock does not support C-style variadic methods: {}", method.getQualifiedNameAsString());
@@ -1087,11 +1233,11 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
     }
 
     // `gentest::mock<Tmpl<Args>>` alone does not instantiate the target
-    // specialization. Instantiate it now, as the generated registry will, so
-    // members are read from the specialization rather than from the primary
-    // template's pattern (whose dependent signatures and exception
-    // specifications cannot be reproduced).
-    if (sema_ != nullptr && record->getDefinition() == nullptr && llvm::isa<ClassTemplateSpecializationDecl>(record)) {
+    // specialization, nor does `gentest::mock<Tmpl<Args>::Member>`. Instantiate
+    // it now, as the generated registry will, so members are read from the
+    // specialization rather than from the primary template's pattern (whose
+    // dependent signatures and exception specifications cannot be reproduced).
+    if (sema_ != nullptr && record->getDefinition() == nullptr) {
         (void)sema_->isCompleteType(use_loc.isValid() ? use_loc : record->getLocation(), target_type);
     }
 
@@ -1199,6 +1345,7 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
     info.qualified_name             = trim_leading_global_qualifier(print_type(target_type, ctx));
     info.display_name               = info.qualified_name;
     info.derive_for_virtual         = definition_record->isPolymorphic();
+    info.all_members_mocked         = definition_record->getNumBases() == 0;
     info.is_template_specialization = llvm::isa<ClassTemplateSpecializationDecl>(definition_record->getCanonicalDecl());
     if (const auto enclosing_scope = find_non_namespace_attachment_scope(*definition_record)) {
         info.enclosing_record_scope = *enclosing_scope;
@@ -1208,7 +1355,7 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
     } else {
         info.has_virtual_destructor = false;
     }
-    info.has_accessible_default_ctor = has_accessible_default_ctor(*definition_record, ctx);
+    info.has_accessible_default_ctor = has_accessible_default_ctor(*definition_record, ctx, sema_);
 
     const std::string definition_file   = resolve_definition_file(sm, def_loc);
     const auto        definition_module = named_module_name_from_file(definition_file);
@@ -1270,10 +1417,18 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
             return;
         if (ctor->isCopyConstructor() || ctor->isMoveConstructor())
             return;
-        if (ctor->isDeleted())
+        if (ctor->isDeleted() || ctor->isInheritingConstructor())
             return;
-        if (!is_supported_access(ctor->getAccess()))
+        if (!is_supported_access(ctor->getAccess()) || !satisfies_constraints(*ctor, sema_))
             return;
+
+        // The compiler can inherit public passkey constructors without naming
+        // their private parameter types in the mock's declaration.
+        if (info.derive_for_virtual && ctor->getAccess() == AS_public &&
+            std::ranges::any_of(ctor->parameters(), [](const auto *param) { return !is_publicly_nameable(param->getType()); })) {
+            info.inherits_constructors = true;
+            return;
+        }
 
         MockCtorInfo ctor_info;
         ctor_info.is_explicit = ctor->isExplicit();
@@ -1301,6 +1456,18 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
         capture_ctor(ctor);
     }
     for (const auto *decl : definition_record->decls()) {
+        // Leave inherited constructors to normal C++ overload resolution.
+        // Discovering an unused one must not instantiate its body.
+        if (const auto *shadow = llvm::dyn_cast<ConstructorUsingShadowDecl>(decl); shadow && info.derive_for_virtual) {
+            const auto *candidate = shadow->getTargetDecl();
+            if (const auto *templ = llvm::dyn_cast<FunctionTemplateDecl>(candidate)) {
+                candidate = templ->getTemplatedDecl();
+            }
+            if (const auto *ctor = llvm::dyn_cast<CXXConstructorDecl>(candidate);
+                ctor && ctor->getAccess() == AS_public && !ctor->isDeleted() && !ctor->isCopyOrMoveConstructor()) {
+                info.inherits_constructors = true;
+            }
+        }
         const auto *ft = llvm::dyn_cast<FunctionTemplateDecl>(decl);
         if (ft == nullptr)
             continue;
@@ -1314,7 +1481,7 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
     // For polymorphic targets, require that at least one constructor is
     // accessible from the generated mock (default or non-default). Otherwise
     // the mock type would be impossible to instantiate.
-    if (info.derive_for_virtual && !info.has_accessible_default_ctor && info.constructors.empty()) {
+    if (info.derive_for_virtual && !info.has_accessible_default_ctor && info.constructors.empty() && !info.inherits_constructors) {
         had_error_ = true;
         report(*result.SourceManager, use_loc,
                fmt::format("gentest::mock<{}>: target has no accessible constructors", record->getQualifiedNameAsString()));
@@ -1329,10 +1496,18 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
         if (llvm::isa<CXXConstructorDecl>(method) || llvm::isa<CXXDestructorDecl>(method)) {
             return;
         }
-        if (!captured_method_decls.insert(method->getCanonicalDecl()).second) {
+        // The mock itself is allocated through these.
+        const auto operator_kind = method->getOverloadedOperator();
+        if (operator_kind == OO_New || operator_kind == OO_Array_New || operator_kind == OO_Delete || operator_kind == OO_Array_Delete) {
+            return;
+        }
+        if (!captured_method_decls.insert(method->getCanonicalDecl()).second || !satisfies_constraints(*method, sema_)) {
             return;
         }
         if (!is_supported_access(method->getAccess())) {
+            if (!method->isStatic() && !method->isDeleted()) {
+                info.all_members_mocked = false;
+            }
             inaccessible_method_names.push_back(method->getNameAsString());
             return;
         }
@@ -1351,6 +1526,7 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
             return;
         }
         if (method->isVirtual() && method->hasAttr<FinalAttr>()) {
+            info.all_members_mocked = false;
             if (method->isPureVirtual()) {
                 had_error_ = true;
                 const std::string message =
@@ -1395,8 +1571,33 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
         method_info.template_params        = std::move(template_info.params);
         method_info.parameters             = capture_callable_parameters(*method, ctx);
 
+        // Name a virtual overload through its declaring class, even if a derived
+        // overload hides it. Module consumers may see only the target's name.
+        if (method->isVirtual() && !method_info.is_protected && !from_named_module && is_publicly_nameable(*method->getParent())) {
+            auto add_owner = [&](const CXXMethodDecl &decl) {
+                method_info.declaring_classes.push_back(print_type(decl.getThisType()->getPointeeType().getUnqualifiedType(), ctx));
+            };
+            add_owner(*method);
+            for (const auto *base : method->overridden_methods()) {
+                if (base->getAccess() == AS_public && is_publicly_nameable(*base->getParent()) &&
+                    ctx.hasSameType(method->getReturnType(), base->getReturnType())) {
+                    add_owner(*base);
+                }
+            }
+        }
+
         const std::string signature = method_signature_key(method_info);
-        if (std::ranges::find(captured_method_signatures, signature) != captured_method_signatures.end()) {
+        const auto        existing  = std::ranges::find(captured_method_signatures, signature);
+        if (existing != captured_method_signatures.end()) {
+            // One override covers both bases and must honor the stricter exception specification.
+            auto &merged = info.methods[static_cast<std::size_t>(existing - captured_method_signatures.begin())];
+            if (method_info.qualifiers.is_noexcept && !merged.qualifiers.is_noexcept) {
+                std::swap(merged, method_info);
+            }
+            if (!merged.declaring_classes.empty()) {
+                merged.declaring_classes.insert(merged.declaring_classes.end(), method_info.declaring_classes.begin(),
+                                                method_info.declaring_classes.end());
+            }
             return;
         }
         captured_method_signatures.push_back(signature);

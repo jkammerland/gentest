@@ -695,6 +695,46 @@ if(_stale_module_emit_msg_pos EQUAL -1)
     "--- stdout ---\n${_stale_module_emit_out}\n--- stderr ---\n${_stale_module_emit_err}")
 endif()
 
+# Every change violates the schema. emit-mocks must report it instead of writing
+# a mock without the field.
+file(READ "${_manifest}" _valid_manifest_text)
+function(_gentest_expect_malformed_manifest_error value expected)
+  string(JSON _malformed_text SET "${_valid_manifest_text}" ${ARGN} "${value}")
+  set(_malformed_manifest "${_work_dir}/malformed.mock_manifest.json")
+  file(WRITE "${_malformed_manifest}" "${_malformed_text}")
+  execute_process(
+    COMMAND "${PROG}"
+      emit-mocks
+      --mock-manifest-input "${_malformed_manifest}"
+      --mock-registry "${_work_dir}/malformed_registry.hpp"
+      --mock-impl "${_work_dir}/malformed_impl.hpp"
+      --mock-domain-registry-output "${_work_dir}/malformed_registry__domain_0000_header.hpp"
+      --mock-domain-impl-output "${_work_dir}/malformed_impl__domain_0000_header.hpp"
+    RESULT_VARIABLE _rc
+    OUTPUT_VARIABLE _out
+    ERROR_VARIABLE _err)
+  string(FIND "${_out}\n${_err}" "${expected}" _message_pos)
+  if(NOT _rc EQUAL 1 OR _message_pos EQUAL -1)
+    message(FATAL_ERROR
+      "emit-mocks should reject '${ARGN}' set to ${value} with \"${expected}\" (exit code ${_rc}).\n"
+      "--- stdout ---\n${_out}\n--- stderr ---\n${_err}")
+  endif()
+endfunction()
+
+_gentest_expect_malformed_manifest_error([=["oops"]=] "invalid array field 'methods'" mocks 0 methods)
+_gentest_expect_malformed_manifest_error("{}" "invalid array field 'constructors'" mocks 0 constructors)
+_gentest_expect_malformed_manifest_error("1" "invalid array field 'use_files'" mocks 0 use_files)
+_gentest_expect_malformed_manifest_error("{}" "invalid array field 'attachment_namespace_chain'" mocks 0 attachment_namespace_chain)
+_gentest_expect_malformed_manifest_error("null" "invalid array field 'parameters'" mocks 0 methods 0 parameters)
+_gentest_expect_malformed_manifest_error("false" "invalid array field 'template_params'" mocks 0 methods 0 template_params)
+_gentest_expect_malformed_manifest_error("{}" "invalid array field 'declaring_classes'" mocks 0 methods 0 declaring_classes)
+_gentest_expect_malformed_manifest_error(
+  [=["12"]=] "invalid integer field 'attachment_insertion_offset'" mocks 0 attachment_insertion_offset)
+_gentest_expect_malformed_manifest_error("[]" "unknown field 'mock'" mock)
+_gentest_expect_malformed_manifest_error("[]" "unknown field 'method'" mocks 0 method)
+_gentest_expect_malformed_manifest_error("true" "unknown field 'is_const'" mocks 0 methods 0 is_const)
+_gentest_expect_malformed_manifest_error("true" "unknown field 'is_const'" mocks 0 methods 0 qualifiers is_const)
+
 set(_module_registry "${_work_dir}/module_mock_registry.hpp")
 set(_module_impl "${_work_dir}/module_mock_impl.hpp")
 set(_module_header_domain_registry "${_work_dir}/module_mock_registry__domain_0000_header.hpp")
@@ -704,8 +744,8 @@ set(_module_service_domain_impl "${_work_dir}/module_mock_impl__domain_0001_serv
 set(_module_aggregate "${_work_dir}/module_aggregate.cppm")
 set(_module_aggregate_depfile "${_work_dir}/module_aggregate.d")
 
-execute_process(
-  COMMAND "${PROG}"
+set(_module_emit_command
+    "${PROG}"
     emit-mocks
     --mock-manifest-input "${_module_manifest}"
     --mock-registry "${_module_registry}"
@@ -716,7 +756,9 @@ execute_process(
     --mock-domain-impl-output "${_module_service_domain_impl}"
     --mock-aggregate-module-output "${_module_aggregate}"
     --mock-aggregate-module-name mock_manifest_split.aggregate_mocks
-    --depfile "${_module_aggregate_depfile}"
+    --depfile "${_module_aggregate_depfile}")
+execute_process(
+  COMMAND ${_module_emit_command}
   RESULT_VARIABLE _module_emit_rc
   OUTPUT_VARIABLE _module_emit_out
   ERROR_VARIABLE _module_emit_err
@@ -775,6 +817,26 @@ foreach(_token IN ITEMS "mock_manifest_split_module::Service" "dispatch_with_fal
   string(FIND "${_module_service_impl_text}" "${_token}" _module_service_impl_token_pos)
   if(_module_service_impl_token_pos EQUAL -1)
     message(FATAL_ERROR "Expected named-module impl token '${_token}'.\n${_module_service_impl_text}")
+  endif()
+endforeach()
+
+# Importers of the aggregate module are rebuilt when any of these files is
+# replaced, so emitting the same content again must not touch them.
+set(_module_outputs
+  "${_module_registry}" "${_module_impl}"
+  "${_module_header_domain_registry}" "${_module_header_domain_impl}"
+  "${_module_service_domain_registry}" "${_module_service_domain_impl}"
+  "${_module_aggregate}")
+set(_timestamps_before)
+foreach(_generated IN LISTS _module_outputs)
+  file(TIMESTAMP "${_generated}" _timestamp "%s.%f" UTC)
+  list(APPEND _timestamps_before "${_timestamp}")
+endforeach()
+execute_process(COMMAND ${_module_emit_command} COMMAND_ERROR_IS_FATAL ANY)
+foreach(_generated _before IN ZIP_LISTS _module_outputs _timestamps_before)
+  file(TIMESTAMP "${_generated}" _after "%s.%f" UTC)
+  if(NOT _after STREQUAL _before)
+    message(FATAL_ERROR "emit-mocks rewrote '${_generated}' although its content did not change.")
   endif()
 endforeach()
 

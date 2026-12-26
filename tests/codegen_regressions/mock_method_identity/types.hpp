@@ -41,4 +41,75 @@ struct InheritedService : InheritedBase {
     virtual int visible(int value) = 0;
 };
 
+struct Right {
+    virtual ~Right()             = default;
+    virtual int read(long)       = 0;
+    virtual int close() noexcept = 0;
+};
+
+struct Left {
+    virtual ~Left()       = default;
+    virtual int read(int) = 0;
+    virtual int close()   = 0;
+    virtual int open()    = 0;
+    int         knock(int value) { return value; }
+    int         inspect() const { return 1; }
+};
+
+struct Service : Left, Right {
+    int                         open() override { return 7; }
+    virtual int                 fixed(int value) final { return value; }
+    template <class T> int      open(T value) noexcept { return value; }
+    template <class T> static T scale(T value) { return value; }
+};
+
+struct Overloads {
+    virtual ~Overloads()  = default;
+    virtual int read(int) = 0;
+    int         unused(int);
+    virtual int value() noexcept = 0;
+    int         unused();
+
+    template <class T> int read(T *p) { return *p; }
+    template <class T> int read(T value) { return value; }
+
+    // Matching these signatures alone would accept operator= or a free function.
+    Overloads &copy(const Overloads &) { return *this; }
+    Overloads &replace(const Overloads &) { return *this; }
+    static int first(int n) { return n; }
+    static int second(int n) { return n + 1; }
+};
+
+struct NonAssignable {
+    NonAssignable &operator=(const NonAssignable &) = delete;
+    int            read() { return 1; }
+    int            unused();
+};
+
+struct PartiallyOverridden : InheritedBase {
+    int inherited(int value) override { return value; }
+};
+
+class Holder {
+    struct Base {
+        virtual ~Base()   = default;
+        virtual int get() = 0;
+    };
+
+  public:
+    struct Api : Base {};
+};
+
+struct Source {
+    virtual ~Source()     = default;
+    virtual int read(int) = 0;
+};
+
+struct Buffer : Source {
+    int unused();
+
+    // Taking the address of size<int> would instantiate an invalid body.
+    template <class T> int size(T buffer) { return static_cast<int>(buffer.size()); }
+};
+
 } // namespace fixture

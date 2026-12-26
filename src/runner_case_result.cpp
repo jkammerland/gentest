@@ -133,11 +133,13 @@ CaseResult finish_invoke_result_impl(TestRunContext &state, const gentest::Case 
         rr.logs             = ctxinfo->logs;
         event_lines         = ctxinfo->event_lines;
         event_kinds         = ctxinfo->event_kinds;
-        should_skip         = runtime_skipped && ctxinfo->runtime_skip_requested.load(std::memory_order_relaxed);
         runtime_skip_reason = ctxinfo->runtime_skip_reason;
         runtime_skip_kind   = ctxinfo->runtime_skip_kind;
-        is_xfail            = ctxinfo->xfail_requested;
-        xfail_reason        = ctxinfo->xfail_reason;
+        // A case built without exceptions reports an unavailable shared fixture and returns.
+        should_skip  = (runtime_skipped || runtime_skip_kind == gentest::detail::TestContextInfo::RuntimeSkipKind::SharedFixtureInfra) &&
+                       ctxinfo->runtime_skip_requested.load(std::memory_order_relaxed);
+        is_xfail     = ctxinfo->xfail_requested;
+        xfail_reason = ctxinfo->xfail_reason;
     }
 
     // Finish directories after teardown has recorded any failures or exceptions.
@@ -382,6 +384,8 @@ CaseResult finish_invoke_result_impl(TestRunContext &state, const gentest::Case 
 } // namespace
 
 CaseResult make_static_skip_result(TestRunContext &state, const gentest::Case &test, TestCounters &c) {
+    const ResultFlushScope flush;
+
     auto presentation                 = state;
     presentation.suppress_case_output = state.suppress_case_output || state.output_mode != OutputMode::Full;
     auto result                       = make_static_skip_result_impl(presentation, test, c);
@@ -390,6 +394,8 @@ CaseResult make_static_skip_result(TestRunContext &state, const gentest::Case &t
 }
 
 CaseResult finish_invoke_result(TestRunContext &state, const gentest::Case &test, const InvokeResult &inv, TestCounters &c) {
+    const ResultFlushScope flush;
+
     auto presentation                 = state;
     presentation.suppress_case_output = state.suppress_case_output || state.output_mode != OutputMode::Full;
     auto result                       = finish_invoke_result_impl(presentation, test, inv, c);
@@ -421,6 +427,7 @@ void execute_and_record(TestRunContext &state, const gentest::Case &test, void *
 }
 
 void record_synthetic_skip(TestRunContext &state, const gentest::Case &test, std::string reason, TestCounters &c, bool infra_failure) {
+    const ResultFlushScope                 flush;
     gentest::detail::FrameworkSubjectScope subject(test.name);
     ++c.total;
     const std::string issue  = reason.empty() ? std::string("fixture allocation returned null") : reason;

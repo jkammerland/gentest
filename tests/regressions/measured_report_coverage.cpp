@@ -1,5 +1,6 @@
 #include "../../src/runner_measured_report.h"
 #include "gentest/detail/bench_stats.h"
+#include "gentest/detail/utf8.h"
 
 #include <algorithm>
 #include <cmath>
@@ -745,6 +746,70 @@ void check_baseline_sampling_compatibility() {
            "baseline selection must retain each compatible sampling population within one suite");
 }
 
+// Markdown renders raw tags, so template arguments must be escaped wherever a name appears.
+void check_markdown_template_names() {
+    const auto bench_int    = make_case("demo/templ<int>", "demo", true, false, false);
+    const auto bench_ref    = make_case("demo/templ<const T&>", "demo", true, false, false);
+    const auto jitter_case  = make_case("demo/jitter<int>", "demo", false, true, false);
+    auto       jitter       = make_jitter_result({10, 30}, 2);
+    jitter.batch_mode       = true;
+    jitter.calls_per_sample = 8;
+
+    const std::vector<BenchReportRow>  bench_rows{{.c = &bench_int, .result = make_bench_result(12.0, 12.0, 0.001, 3)},
+                                                  {.c = &bench_ref, .result = make_bench_result(12.0, 12.0, 0.001, 3)}};
+    const std::vector<JitterReportRow> jitter_rows{{.c = &jitter_case, .result = jitter}};
+    CliOptions                         opt{};
+    opt.measured_report_format = gentest::runner::MeasuredReportFormat::Markdown;
+    const auto markdown        = capture_stdout([&] { gentest::runner::print_measured_report(bench_rows, jitter_rows, opt); });
+    expect(contains(markdown, "| demo/templ&lt;int&gt; |") && contains(markdown, "| demo/templ&lt;const T&amp;&gt; |"),
+           "Markdown cells must show template arguments");
+    expect(contains(markdown, "name=demo/jitter&lt;int&gt;"), "Markdown headings must show template arguments");
+    expect(contains(markdown, "> **Warning:** demo/jitter&lt;int&gt;:"), "Markdown warnings must show template arguments");
+    expect(!contains(markdown, "<int>") && !contains(markdown, "T&>"), "Markdown must not contain raw template arguments");
+}
+
+// Caller-owned text can hold any bytes, but a report with one bad byte must stay readable.
+void check_report_text_repair() {
+    const auto valid_utf8 = [](std::string_view text) {
+        for (std::size_t pos = 0; pos < text.size();) {
+            const auto decoded = gentest::detail::decodeUtf8(text, pos);
+            if (!decoded.valid)
+                return false;
+            pos += decoded.width;
+        }
+        return true;
+    };
+
+    const auto bench_case  = make_case("repair/bench-\xC3\xA9-\xFF-\x01-end", "repair", true, false, false);
+    const auto jitter_case = make_case("repair/jitter-\xC3\xA9-\xE2\x82.\x1B-end", "repair", false, true, false);
+    auto       bench       = make_bench_result(12.0, 12.0, 0.001, 3);
+    bench.measurement.timings.push_back({.name = "series-\xC3", .statistics = {}});
+    const auto jitter = make_jitter_result({10, 30}, 2);
+
+    const std::vector<BenchReportRow>                       rows{{.c = &bench_case, .result = bench}};
+    const std::vector<gentest::runner::MeasuredReportIssue> issues{
+        {.name = "repair/issue", .file = "bad-\xFE.hpp", .line = 7, .message = "message-\xC3\xA9-\x80", .infrastructure = false}};
+    CliOptions opt{};
+    opt.measured_report_format = gentest::runner::MeasuredReportFormat::Csv;
+    const auto csv             = capture_stdout([&] { gentest::runner::print_measured_report(rows, {}, opt, issues); });
+    expect(valid_utf8(csv), "one malformed byte must not make the CSV report unreadable");
+    expect(contains(csv, "repair/bench-\xC3\xA9-\xEF\xBF\xBD-\x01-end"), "CSV must replace only the malformed byte of a case name");
+    expect(contains(csv, "bad-\xEF\xBF\xBD.hpp") && contains(csv, "message-\xC3\xA9-\xEF\xBF\xBD"), "CSV must repair issue text");
+
+    const auto bench_attachments = gentest::runner::make_bench_allure_attachments(bench_case, bench);
+    for (const auto *name : {"metrics", "measurements"})
+        expect(valid_utf8(*find_attachment(bench_attachments, name).contents), "TSV attachments must be valid UTF-8");
+    expect(contains(*find_attachment(bench_attachments, "metrics").contents, "repair/bench-\xC3\xA9-\xEF\xBF\xBD-"),
+           "TSV attachments must replace only the malformed byte");
+
+    // XML also forbids most control characters, even in valid UTF-8.
+    const auto &summary = *find_attachment(bench_attachments, "summary-plot").contents;
+    expect(valid_utf8(summary) && contains(summary, "repair/bench-\xC3\xA9-?-?-end"), "SVG text must contain only XML characters");
+    const auto  jitter_attachments = gentest::runner::make_jitter_allure_attachments(jitter_case, jitter, 2);
+    const auto &histogram          = *find_attachment(jitter_attachments, "histogram-plot").contents;
+    expect(valid_utf8(histogram) && contains(histogram, "repair/jitter-\xC3\xA9-??.?-end"), "SVG text must contain only XML characters");
+}
+
 } // namespace
 
 int main() {
@@ -758,6 +823,8 @@ int main() {
         check_jitter_executor_sample_accounting();
         check_named_measurements_and_runtime_items();
         check_baseline_sampling_compatibility();
+        check_markdown_template_names();
+        check_report_text_repair();
     } catch (const std::exception &e) {
         std::cerr << e.what() << '\n';
         return 1;

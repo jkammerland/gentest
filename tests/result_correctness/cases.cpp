@@ -7,7 +7,9 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
+#include <exception>
 #include <limits>
+#include <stdexcept>
 #include <string_view>
 
 namespace result_correctness {
@@ -25,6 +27,123 @@ void failure_then_skip() {
 }
 
 void skip_with_teardown_failure(FailingTeardown &) { gentest::skip("skip before teardown failure"); }
+
+void ExpectingFixture::setUp() { gentest::expect(calculator, &mocking::Calculator::reset).times(1); }
+
+void VerifyingTeardown::setUp() {
+    calculator.emplace();
+    gentest::expect(*calculator, &mocking::Calculator::reset).times(1);
+}
+
+void VerifyingTeardown::tearDown() { calculator.reset(); }
+
+void skip_with_unmet_expectation() {
+    gentest::mock<mocking::Calculator> calculator;
+    gentest::expect(calculator, &mocking::Calculator::reset).times(1);
+    gentest::skip("unmet expectation");
+}
+
+void skip_with_unmet_fixture(ExpectingFixture &) { gentest::skip("unmet expectation"); }
+void skip_with_unmet_teardown(VerifyingTeardown &) { gentest::skip("unmet expectation"); }
+
+gentest::awaitable<void> async_skip_with_unmet_expectation() {
+    gentest::mock<mocking::Calculator> calculator;
+    gentest::expect(calculator, &mocking::Calculator::reset).times(1);
+    co_await gentest::async::yield();
+    gentest::skip("unmet expectation");
+}
+
+gentest::awaitable<void> async_skip_with_unmet_fixture(ExpectingFixture &) {
+    co_await gentest::async::yield();
+    gentest::skip("unmet expectation");
+}
+
+gentest::awaitable<void> async_joined_skips_with_unmet_expectations() {
+    (void)co_await gentest::async::when_all(async_skip_with_unmet_expectation(), async_skip_with_unmet_expectation());
+}
+
+void skip_with_wrong_argument() {
+    gentest::mock<mocking::Calculator> calculator;
+    gentest::expect(calculator, &mocking::Calculator::compute).times(1).with(1, 1).returns(7);
+    (void)calculator.compute(2, 1);
+    gentest::skip("wrong argument");
+}
+
+void swallowed_skip_with_unmet_expectation() {
+    gentest::mock<mocking::Calculator> calculator;
+    gentest::expect(calculator, &mocking::Calculator::reset).times(1);
+    try {
+        gentest::skip("swallowed");
+    } catch (...) { gentest::log("the case continues"); }
+}
+
+void swallowed_skip_during_mock_destruction() {
+    try {
+        [[maybe_unused]] auto              context = gentest::diagnostic_context("before the catch");
+        gentest::mock<mocking::Calculator> calculator;
+        gentest::expect(calculator, &mocking::Calculator::reset).times(1);
+        gentest::skip("swallowed");
+    } catch (...) { gentest::log("the case continues"); }
+}
+
+gentest::awaitable<void> async_swallowed_skip_during_mock_destruction() {
+    co_await gentest::async::yield();
+    swallowed_skip_during_mock_destruction();
+}
+
+void swallowed_skip_before_another_skip_request() {
+    swallowed_skip_during_mock_destruction();
+    gentest::skip("second skip");
+}
+
+void saved_skip_before_another_skip_request() {
+    std::exception_ptr saved;
+    try {
+        skip_with_unmet_expectation();
+    } catch (...) { saved = std::current_exception(); }
+
+    gentest::skip("second skip");
+}
+
+gentest::awaitable<void> swallowed_joined_skips() {
+    try {
+        co_await async_joined_skips_with_unmet_expectations();
+    } catch (...) { gentest::log("the case continues after joining"); }
+}
+
+gentest::awaitable<void> async_joined_swallowed_skip(bool swallow_first) {
+    auto skipped   = async_skip_with_unmet_expectation();
+    auto swallowed = async_swallowed_skip_during_mock_destruction();
+    if (swallow_first)
+        (void)co_await gentest::async::when_all(swallowed, skipped);
+    else
+        (void)co_await gentest::async::when_all(skipped, swallowed);
+}
+
+void swallowed_skip_death() {
+    swallowed_skip_during_mock_destruction();
+    std::_Exit(23);
+}
+
+void skip_with_unmet_expectation_death() { skip_with_unmet_expectation(); }
+
+void failure_before_skip_death() {
+    gentest::expect(false, "earlier hard failure");
+    skip_with_unmet_expectation();
+}
+
+gentest::awaitable<> ThrowAfterSwallowedSkip::setUp() {
+    co_await async_swallowed_skip_during_mock_destruction();
+    throw std::runtime_error("later setup error");
+}
+
+void swallowed_skip_then_setup_error(ThrowAfterSwallowedSkip &) { gentest::log("body ran after setup failure"); }
+
+void                 SwallowInSetup::setUp() { swallowed_skip_during_mock_destruction(); }
+gentest::awaitable<> SwallowInAsyncSetup::setUp() { co_await async_swallowed_skip_during_mock_destruction(); }
+
+void swallowed_skip_in_setup(SwallowInSetup &) { gentest::log("body ran after setup failure"); }
+void swallowed_skip_in_async_setup(SwallowInAsyncSetup &) { gentest::log("body ran after setup failure"); }
 
 int exiting_factory() {
     (void)std::fputs("input factory exited\n", stderr);
@@ -192,6 +311,7 @@ template <class Policy> void put(int value) {
 void bench_noexcept_mismatch() { put<noexcept_policy::NoThrow>(11); }
 void jitter_noexcept_mismatch() { put<noexcept_policy::NoThrow>(11); }
 void ordinary_mismatch() { put<noexcept_policy::Throw>(11); }
+void swallowed_skip() { result_correctness::swallowed_skip_during_mock_destruction(); }
 void noexcept_match() { put<noexcept_policy::NoThrow>(10); }
 
 void DeferredMismatch::mismatchOnFourthCall(bool skip_after) {
@@ -211,5 +331,54 @@ void DeferredMismatch::tearDown() {
 
 void bench_deferred(DeferredMismatch &fixture, bool skip_after) { fixture.mismatchOnFourthCall(skip_after); }
 void jitter_deferred(DeferredMismatch &fixture, bool skip_after) { fixture.mismatchOnFourthCall(skip_after); }
+
+namespace {
+void run_several(SeveralFailures &fixture, unsigned phases) {
+    fixture.phases = phases;
+    gentest::log("call message");
+    if ((phases & 1U) != 0) {
+        // The failed check ends the timed call, and the mock then reports its unmet expectation.
+        gentest::mock<mocking::Calculator> calculator;
+        gentest::expect(calculator, &mocking::Calculator::reset).times(1);
+        gentest::expect(false, "first call failure");
+    }
+}
+} // namespace
+
+void SeveralFailures::tearDown() {
+    gentest::log("teardown message");
+    if ((phases & 2U) != 0) {
+        gentest::expect(false, "first teardown failure");
+        gentest::expect(false, "second teardown failure");
+    }
+}
+
+void bench_several(SeveralFailures &fixture, unsigned phases) { run_several(fixture, phases); }
+void jitter_several(SeveralFailures &fixture, unsigned phases) { run_several(fixture, phases); }
+
+namespace {
+void run_expected_failure(ExpectedFailure &fixture, int phase) {
+    fixture.phase = phase;
+    gentest::expect(phase != 1, "known call failure");
+}
+} // namespace
+
+void ExpectedFailure::setUp() { gentest::xfail("BUG-123"); }
+void ExpectedFailure::tearDown() { gentest::expect(phase != 2, "known teardown failure"); }
+
+void ExpectedFailureThenSkip::setUp() {
+    gentest::xfail("BUG-123");
+    gentest::skip("not on this machine");
+}
+
+void bench_xfail(ExpectedFailure &fixture, int phase) { run_expected_failure(fixture, phase); }
+void jitter_xfail(ExpectedFailure &fixture, int phase) { run_expected_failure(fixture, phase); }
+
+void bench_xfail_in_call(bool fails) {
+    gentest::xfail("BUG-456");
+    gentest::expect(!fails, "known call failure");
+}
+
+void bench_xfail_then_skip(ExpectedFailureThenSkip &) {}
 
 } // namespace measured_outcomes

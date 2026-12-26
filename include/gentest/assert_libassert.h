@@ -22,22 +22,6 @@
 
 namespace gentest::libassert_integration {
 
-// Non-fatal expectation hint for the current thread, to emulate EXPECT semantics
-// while still leveraging libassert's ASSERT decomposition.
-inline thread_local int g_expect_nonfatal_depth = 0;
-
-struct NonFatalGuard {
-    NonFatalGuard() { ++g_expect_nonfatal_depth; }
-    ~NonFatalGuard() { --g_expect_nonfatal_depth; }
-};
-
-inline bool is_nonfatal_scope() { return g_expect_nonfatal_depth > 0; }
-
-template <class F> inline decltype(auto) with_nonfatal(F &&fn) {
-    NonFatalGuard g;
-    return fn();
-}
-
 // Defer to gentest's global exceptions detection
 #ifndef GENTEST_EXCEPTIONS_ENABLED
 #if defined(__cpp_exceptions) || defined(__EXCEPTIONS) || defined(_CPPUNWIND)
@@ -48,17 +32,11 @@ template <class F> inline decltype(auto) with_nonfatal(F &&fn) {
 #endif
 
 inline void failure_handler(const ::libassert::assertion_info &info) {
-    // Prefer libassert's own pretty string; let it decide width/colors.
-    std::string message = info.to_string();
+    // Reports keep the message, so take libassert's text without terminal colors.
+    std::string message = info.to_string(0, ::libassert::color_scheme::blank);
 
-    // Heuristic: treat macros containing "EXPECT" as non-fatal (if present in the
-    // toolchain); everything else fatal. This mirrors gtest/catch behavior for
-    // EXPECT vs ASSERT without coupling to libassert internals.
-    const std::string_view macro           = info.macro_name;
-    const bool             is_expect_macro = macro.find("EXPECT") != std::string_view::npos;
-    const bool             is_expect_scope = is_nonfatal_scope();
-
-    if (is_expect_macro || is_expect_scope) {
+    const std::string_view macro = info.macro_name;
+    if (macro == "EXPECT" || macro == "EXPECT_EQ" || macro == "EXPECT_NE") {
         ::gentest::detail::record_failure(std::move(message));
         return;
     }
@@ -85,17 +63,16 @@ inline static AutoInstall _auto_install{};
 
 } // namespace gentest::libassert_integration
 
-// Convenience macros providing EXPECT/ASSERT_EQ-style helpers on top of
-// libassert's expression-decomposing ASSERT. These mirror typical gtest/catch
-// ergonomics without losing libassert's diagnostics.
-
+// Give libassert the name of the failing check. A nested ASSERT can share
+// the same source location as an EXPECT and must still stop the case.
+// Leave the fourth argument empty so only the failure handler runs.
 #ifndef GENTEST_NO_EXPECT_MACROS
 
-#define EXPECT(expr, ...) ::gentest::libassert_integration::with_nonfatal([&] { ASSERT((expr), ##__VA_ARGS__); })
+#define EXPECT(expr, ...) LIBASSERT_INVOKE((expr), "EXPECT", assertion, , __VA_ARGS__)
 
-#define EXPECT_EQ(lhs, rhs, ...) ::gentest::libassert_integration::with_nonfatal([&] { ASSERT(((lhs) == (rhs)), ##__VA_ARGS__); })
+#define EXPECT_EQ(lhs, rhs, ...) LIBASSERT_INVOKE(((lhs) == (rhs)), "EXPECT_EQ", assertion, , __VA_ARGS__)
 
-#define EXPECT_NE(lhs, rhs, ...) ::gentest::libassert_integration::with_nonfatal([&] { ASSERT(((lhs) != (rhs)), ##__VA_ARGS__); })
+#define EXPECT_NE(lhs, rhs, ...) LIBASSERT_INVOKE(((lhs) != (rhs)), "EXPECT_NE", assertion, , __VA_ARGS__)
 
 #endif // GENTEST_NO_EXPECT_MACROS
 

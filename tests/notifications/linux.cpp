@@ -388,6 +388,78 @@ void overloadCase() {
     require(!sink->close(), "faulted producer reported successful drain");
 }
 
+// Runner records wait for a monitor that is behind. They must not wait for one
+// that is stuck or gone.
+void capacityCase() {
+    auto                    channel = gentest::LinuxNotificationChannel::create();
+    auto                    sink    = gentest::LinuxNotificationSink::attach(channel.releaseProducer(), identity, 4);
+    const gentest::Notifier notifier(sink, identity, 1);
+    const std::string       payload(3000, 'x');
+    require(sink->awaitCapacity(0ms), "empty queue has no capacity");
+
+    // Nothing reads yet. The socket fills up, then half of the queue.
+    int accepted = 0;
+    while (sink->awaitCapacity(100ms)) {
+        require(notifier.notify("bulk", payload) == gentest::NotifyResult::accepted, "queue with capacity rejected a record");
+        require(++accepted < 10000, "unread socket never filled");
+    }
+    require(sink->status() == gentest::NotifyResult::accepted, "waiting for capacity faulted the sink");
+    require(notifier.notify("bulk", payload) == gentest::NotifyResult::accepted, "runner records left no room for a report");
+
+    // Losing the monitor ends the wait at once and leaves the error to submit().
+    std::thread monitor([&] {
+        std::this_thread::sleep_for(50ms);
+        closeDescriptors(channel.releaseMonitor());
+    });
+    const bool  ended = sink->awaitCapacity(10s);
+    monitor.join();
+    require(ended && notifier.progress() == gentest::NotifyResult::transport_error, "lost monitor kept a runner record waiting");
+}
+
+// A monitor that has failed reads nothing more. The producer has to learn that
+// from the transport, not by waiting for room until its limit.
+void failedMonitorCase() {
+    auto                     channel = gentest::LinuxNotificationChannel::create();
+    gentest::WatchdogMonitor monitor(channel.releaseMonitor(), identity, {.inactivityTimeout = 1min});
+    monitor.start();
+    monitor.fail({.code = gentest::WatchdogFailureCode::invalid_record, .producer = identity, .detail = "original failure"});
+    require(monitor.waitFor(3s), "failed monitor did not finish");
+
+    auto                    sink = gentest::LinuxNotificationSink::attach(channel.releaseProducer(), identity, 4);
+    const gentest::Notifier notifier(sink, identity, 1);
+    const std::string       payload(3000, 'x');
+    for (int i = 0; i != 10000 && sink->status() == gentest::NotifyResult::accepted; ++i) {
+        require(sink->awaitCapacity(10s), "failed monitor kept a runner record waiting");
+        static_cast<void>(notifier.notify("bulk", payload));
+    }
+    require(sink->status() == gentest::NotifyResult::transport_error, "failed monitor went unnoticed");
+    require(!sink->close(), "close hid a failed monitor");
+
+    monitor.close();
+    const auto failure = monitor.outcome().failure;
+    require(failure && failure->code == gentest::WatchdogFailureCode::invalid_record && failure->detail == "original failure",
+            "the producer's reaction replaced the original failure");
+}
+
+// A clean monitor shutdown leaves the producer healthy. Losing a record
+// still buffered in the socket must fail close(), even without a later write.
+void retiredMonitorCase(bool readRecord) {
+    auto                    channel = gentest::LinuxNotificationChannel::create();
+    auto                    sink    = gentest::LinuxNotificationSink::attach(channel.releaseProducer(), identity);
+    const gentest::Notifier notifier(sink, identity, 1);
+    require(notifier.start("request") == gentest::NotifyResult::accepted, "start rejected");
+
+    pollfd arrival{.fd = channel.monitor().socket, .events = POLLIN, .revents = 0};
+    require(::poll(&arrival, 1, 3000) == 1, "record did not reach the socket");
+    if (readRecord) {
+        gentest::EncodedNotification record;
+        require(::recv(arrival.fd, record.bytes.data(), record.bytes.size(), 0) > 0, "could not read pending record");
+    }
+
+    closeDescriptors(channel.releaseMonitor());
+    require(sink->close() == readRecord, "close did not distinguish a lost record from a clean shutdown");
+}
+
 // Identical progress for one subject occupies a single queue slot while it is
 // pending, so repetition alone cannot overflow. Nothing reads during the flood:
 // the socket fills, the writer stalls, and the result is independent of timing.
@@ -851,6 +923,10 @@ int main() {
         malformedCase(true, false);
         malformedCase(false, true);
         overloadCase();
+        capacityCase();
+        failedMonitorCase();
+        retiredMonitorCase(false);
+        retiredMonitorCase(true);
         progressCoalescingCase(64);
         progressCoalescingCase(512);
         forkReuseCase(false);

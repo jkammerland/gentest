@@ -112,12 +112,29 @@ with socket.create_connection(("127.0.0.1", int(sys.argv[1])), timeout=30) as pe
     checkRetirement(exited);
 #endif
 }
+
+// The controller kills this process. Only the guardian is left to retire the worker.
+void runUntilKilled(const char *port) {
+    Process worker({.command = {PROCESS_PYTHON, "-c", R"py(
+import socket, sys
+with socket.create_connection(("127.0.0.1", int(sys.argv[1])), timeout=30) as peer:
+    peer.settimeout(None)
+    peer.sendall(b"R")
+    while peer.recv(1):
+        pass
+)py",
+                                port}});
+    (void)worker.wait();
+    throw std::runtime_error("the owner outlived its worker");
+}
 } // namespace
 
 int main(int argc, char **argv) {
-    if (argc != 4)
+    if (argc != 4 && argc != 5)
         return 2;
     try {
+        if (argc == 5)
+            runUntilKilled(argv[2]);
         check(argv[1], argv[2]);
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';

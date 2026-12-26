@@ -47,10 +47,12 @@ class NativeNotificationSink final : public NotificationSink {
     ~NativeNotificationSink() override;
     NotifyResult               submit(const Notification &notification) noexcept override;
     void                       onError(NotifyResult result) noexcept override;
+    [[nodiscard]] bool         awaitCapacity(std::chrono::milliseconds limit) noexcept override;
     [[nodiscard]] NotifyResult status() const noexcept;
 
-    // A cooperative producer can check for stop during work. Call close once,
-    // after finishing all subjects and cleaning up, to acknowledge shutdown.
+    // A cooperative producer can check for stop during work. It is also true
+    // after a failure, when no request can arrive. Call close once, after
+    // finishing all subjects and cleaning up, to acknowledge shutdown.
     [[nodiscard]] bool stopRequested() const noexcept;
     [[nodiscard]] bool close(std::chrono::milliseconds timeout = std::chrono::seconds(1)) noexcept;
 

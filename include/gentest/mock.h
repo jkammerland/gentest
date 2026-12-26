@@ -13,14 +13,17 @@
 
 #include <array>
 #include <atomic>
+#include <cmath>
 #include <concepts>
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
 #include <deque>
 #include <exception>
+#include <filesystem>
 #include <fmt/core.h>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -105,17 +108,70 @@ struct MethodIdentity {
     }
 };
 
+template <typename T> struct MethodTraits;
+
+// A cast may drop noexcept. Both spellings must use the same dispatch key,
+// even for a member template whose arguments the pointer type cannot recover.
+template <class Method> constexpr auto method_key(Method method) noexcept {
+    if constexpr (requires { typename MethodTraits<Method>::ThrowingPointer; }) {
+        return static_cast<typename MethodTraits<Method>::ThrowingPointer>(method);
+    } else {
+        return method;
+    }
+}
+
 // Use a compile-time method token when the exact selected method is known.
 // MSVC-family Windows toolchains need this to avoid identical-code-folding
 // collisions; other toolchains keep the raw member-pointer bytes so distinct
 // template instantiations remain distinct identities.
 template <auto Method> inline MethodIdentity method_constant_identity() noexcept {
+    if constexpr (!std::is_same_v<decltype(method_key(Method)), decltype(Method)>) {
+        return method_constant_identity<method_key(Method)>();
+    }
 #if defined(_MSC_VER)
     static constexpr MethodIdentity id = MethodIdentity::named<decltype(Method)>(__FUNCSIG__);
     return id;
 #else
     return MethodIdentity::from(Method);
 #endif
+}
+
+template <class Method, class Owner> inline constexpr bool   is_member_of                           = false;
+template <class Function, class Owner> inline constexpr bool is_member_of<Function Owner::*, Owner> = true;
+
+// Keep the owner dependent so a deleted operator= makes the requirement false.
+template <class Method, class Owner>
+inline constexpr bool is_non_assignment_member = is_member_of<Method, Owner> && !requires { static_cast<Method>(&Owner::operator=); };
+
+template <class Method, class Owner> inline constexpr bool is_template_pointer = is_member_of<Method, Owner> || std::is_pointer_v<Method>;
+
+// A constant identifies one ordinary overload. A runtime pointer can only
+// exclude overloads with a different type before their definitions are needed.
+template <auto Constant, class Pointer, auto... Declarations> consteval bool may_name_ordinary_method() {
+    if constexpr (std::is_same_v<decltype(Constant), std::nullptr_t>) {
+        using Selected = decltype(method_key(std::declval<Pointer>()));
+        return (std::is_convertible_v<decltype(method_key(Declarations)), Selected> || ...);
+    } else {
+        using Selected = std::integral_constant<decltype(method_key(Constant)), method_key(Constant)>;
+        return (std::is_same_v<Selected, std::integral_constant<decltype(method_key(Declarations)), method_key(Declarations)>> || ...);
+    }
+}
+
+// A base declaration can also be named by a pointer cast to the derived class.
+template <auto Constant, auto Declaration, class MethodPtr> bool matches_method(MethodPtr method) {
+    using Pointer  = decltype(method_key(method));
+    using Declared = decltype(method_key(Declaration));
+    if constexpr (std::is_convertible_v<Declared, Pointer>) {
+#if defined(_MSC_VER)
+        // Runtime pointer equality can conflate folded functions on Windows.
+        if constexpr (!std::is_same_v<decltype(Constant), std::nullptr_t> && std::is_same_v<Declared, Pointer>) {
+            return method_constant_identity<Constant>() == method_constant_identity<Declaration>();
+        }
+#endif
+        return method_key(method) == static_cast<Pointer>(method_key(Declaration));
+    } else {
+        return false;
+    }
 }
 
 // Selects the member of an overload set by its function type and yields the
@@ -132,10 +188,19 @@ struct MethodIdentityHash {
 
 template <typename Lhs, typename Rhs> inline constexpr bool same_v = std::is_same_v<Lhs, Rhs>;
 
-inline void record_mock_failure(std::string message, const std::source_location &location = {}) {
+inline auto mock_failure_message(std::string message, const std::source_location &location) -> std::string {
     if (location.line() != 0)
         message += fmt::format(" (expectation at {})", ::gentest::detail::loc_to_string(location));
-    ::gentest::detail::record_failure(std::move(message), location);
+    return message;
+}
+
+inline void record_mock_failure(std::string message, const std::source_location &location = {}) {
+    ::gentest::detail::record_failure(mock_failure_message(std::move(message), location), location);
+}
+
+inline void reject_method_pointer(std::string_view target) {
+    record_mock_failure(fmt::format("gentest::mock<{}> does not intercept this method or cannot identify the selected overload", target),
+                        ::gentest::detail::mock_configuration_location_storage());
 }
 
 struct ExpectationBase {
@@ -175,6 +240,18 @@ template <typename T> std::optional<std::string_view> text_of(const T &value) {
     }
     return std::string_view(value);
 }
+
+template <typename T>
+concept CharacterType =
+#if defined(__cpp_char8_t)
+    std::is_same_v<T, char8_t> ||
+#endif
+    std::is_same_v<T, char> || std::is_same_v<T, wchar_t> || std::is_same_v<T, char16_t> || std::is_same_v<T, char32_t>;
+
+// Values that refer to text in somebody else's storage: character pointers and string views.
+template <typename T>
+inline constexpr bool borrowed_text = std::is_pointer_v<T> && CharacterType<std::remove_cv_t<std::remove_pointer_t<T>>>;
+template <typename Char, typename Traits> inline constexpr bool borrowed_text<std::basic_string_view<Char, Traits>> = true;
 
 inline std::string describe_text(const std::optional<std::string_view> &text) {
     return text ? to_string_fallback(*text) : std::string("nullptr");
@@ -221,12 +298,60 @@ concept ConvertsToParameter = std::is_constructible_v<Param, X> && EqualityCompa
 template <typename Param, typename X>
 concept StoresCallerValue = EqualityComparableWithValue<Param, std::decay_t<X>> && std::is_constructible_v<std::decay_t<X>, X>;
 
+// Copy borrowed text only for types known to own their contents.
+template <class T> inline constexpr bool                                owns_text = std::is_same_v<T, std::filesystem::path>;
+template <class C, class Traits, class Allocator> inline constexpr bool owns_text<std::basic_string<C, Traits, Allocator>> = true;
+template <class T> inline constexpr bool                                owns_text<std::optional<T>>                        = owns_text<T>;
+
+template <class T> inline constexpr bool          smart_pointer                        = false;
+template <class T, class D> inline constexpr bool smart_pointer<std::unique_ptr<T, D>> = true;
+template <class T> inline constexpr bool          smart_pointer<std::shared_ptr<T>>    = true;
+
+// For floating-point inputs, check bounds before casting. The limit is a
+// power of two and therefore exact, which the largest 64-bit integer is not.
+template <typename To, typename From> bool can_convert_number([[maybe_unused]] From value) {
+    if constexpr (std::is_integral_v<From> && std::is_signed_v<From> && std::is_unsigned_v<To>) {
+        // A round trip alone preserves the bits of -1 even when it changes the value.
+        return value >= 0;
+    } else if constexpr (std::is_floating_point_v<From> && std::is_integral_v<To>) {
+        const From limit = std::ldexp(From{1}, std::numeric_limits<To>::digits);
+        return value < limit && value >= (std::is_signed_v<To> ? -limit : From{0});
+    } else {
+        return true;
+    }
+}
+
+// Converting an expected number must preserve its value, except for rounding
+// between floating-point types: `.with(0.1)` matches a float argument of 0.1F.
+template <typename Param, typename Value> bool holds_value([[maybe_unused]] const Value &value) {
+    if constexpr (std::is_enum_v<Value>) {
+        return holds_value<Param>(static_cast<std::underlying_type_t<Value>>(value));
+    } else if constexpr (std::is_floating_point_v<Param> && std::is_floating_point_v<Value>) {
+        // A finite expectation must not become an infinity during conversion.
+        return !std::isfinite(value) || (value >= std::numeric_limits<Param>::lowest() && value <= (std::numeric_limits<Param>::max)());
+    } else if constexpr (std::is_arithmetic_v<Param> && std::is_arithmetic_v<Value>) {
+        if (!can_convert_number<Param>(value))
+            return false;
+        const auto converted = static_cast<Param>(value);
+        return can_convert_number<Value>(converted) && static_cast<Value>(converted) == value;
+    } else {
+        return true;
+    }
+}
+
 // Builds the matcher for one `.with(value)` argument. Equality is only
 // required here, so methods whose parameters cannot be compared can still be
 // mocked. The caller's value is stored (decayed) unless converting it to the
-// parameter type is the only way to compare or cannot dangle.
+// parameter type is the only way to compare or is safer: a scalar cannot dangle
+// and an owning parameter type copies text that the caller only lends.
 template <typename Param, typename X> ArgPredicate<Param> expected_argument(X &&value) {
     using Value = std::decay_t<X>;
+
+    // A user-defined converting constructor may take ownership of the pointer.
+    static_assert(!(std::is_pointer_v<Value> && std::is_class_v<Param> && std::is_constructible_v<Param, X> &&
+                    !std::is_trivially_destructible_v<Param> && !smart_pointer<Param> && !owns_text<Param>),
+                  "with(): pass an explicit parameter object or use where() to compare a borrowed pointer");
+
     if constexpr (TextParameter<Param> && TextValue<Value>) {
         const std::decay_t<X>     &source = value;
         const auto                 view   = text_of(source);
@@ -243,8 +368,29 @@ template <typename Param, typename X> ArgPredicate<Param> expected_argument(X &&
                                describe_text(text_of(actual)));
         };
         return out;
-    } else if constexpr (ConvertsToParameter<Param, X> &&
-                         (std::is_same_v<Value, Param> || std::is_scalar_v<Param> || !StoresCallerValue<Param, X>)) {
+    } else if constexpr (smart_pointer<Param> && std::is_pointer_v<Value>) {
+        // Converting to a smart pointer would adopt an object that the caller still owns.
+        const Value         expected = value;
+        ArgPredicate<Param> out;
+        out.test     = [expected](const Param &actual) -> bool { return actual.get() == expected; };
+        out.describe = [expected](const Param &actual) {
+            return fmt::format("expected {}, got {}", ::gentest::detail::format_address(expected),
+                               ::gentest::detail::format_address(actual.get()));
+        };
+        return out;
+    } else if constexpr (ConvertsToParameter<Param, X> && (std::is_same_v<Value, Param> || std::is_scalar_v<Param> ||
+                                                           (borrowed_text<Value> && owns_text<Param>) || !StoresCallerValue<Param, X>)) {
+        if constexpr (std::is_arithmetic_v<Param>) {
+            if (!holds_value<Param>(value)) {
+                // set_expected() reports the value. No argument can equal it.
+                ArgPredicate<Param> out;
+                out.test     = [](const Param &) { return false; };
+                out.describe = [expected = to_string_fallback(value)](const Param &actual) {
+                    return fmt::format("expected {}, got {}", expected, to_string_fallback(actual));
+                };
+                return out;
+            }
+        }
         return expected_value_predicate<Param, Param>(make_expected_value<Param>(std::forward<X>(value)));
     } else if constexpr (StoresCallerValue<Param, X>) {
         return expected_value_predicate<Param, Value>(make_expected_value<Value>(std::forward<X>(value)));
@@ -313,7 +459,8 @@ inline void verify_calls_or_fail(std::size_t expected, std::size_t observed, std
         return;
     already_verified = true;
     if (observed < expected) {
-        record_mock_failure(fmt::format("expected {} call(s) to {} but observed {}", expected, method_name, observed), location);
+        auto message = fmt::format("expected {} call(s) to {} but observed {}", expected, method_name, observed);
+        ::gentest::detail::record_missing_mock_call(mock_failure_message(std::move(message), location), location);
     }
 }
 
@@ -396,7 +543,20 @@ template <typename... Args> struct ExpectationCommon : ExpectationBase {
         std::lock_guard<std::recursive_mutex> lk(state_mtx_);
         if (!allow_mutation(method_name))
             return;
+        [[maybe_unused]] std::size_t index = 0;
+        (report_unrepresentable<std::decay_t<Args>>(method_name, index++, values), ...);
         expected_args = ArgPredicates(expected_argument<std::decay_t<Args>>(std::forward<X>(values))...);
+    }
+
+    template <typename Param, typename Value>
+    void report_unrepresentable([[maybe_unused]] std::string_view method_name, [[maybe_unused]] std::size_t index,
+                                [[maybe_unused]] const Value &value) const {
+        if constexpr (std::is_arithmetic_v<Param>) {
+            if (!holds_value<Param>(value))
+                record_mock_failure(
+                    fmt::format("argument[{}] of {} cannot hold the expected value {}", index, method_name, to_string_fallback(value)),
+                    this->location);
+        }
     }
 
     template <typename... P> void set_predicates(std::string_view method_name, P &&...preds) {
@@ -468,11 +628,33 @@ template <typename R, typename... Args> struct ActionCall {
     static constexpr bool direct_reference =
         std::is_reference_v<T> && std::is_convertible_v<std::remove_reference_t<T> *, std::remove_reference_t<R> *>;
 
+    template <typename Arg, typename Member, typename Class> static consteval bool borrows_object(Member Class::*) {
+        // A by-value parameter can own the object even in the const-reference fallback.
+        using Param = std::tuple_element_t<0, std::tuple<Args...>>;
+        if constexpr (!std::is_reference_v<std::unwrap_reference_t<Param>> && !std::is_pointer_v<Param>)
+            return false;
+
+        // std::invoke dereferences other receivers, which can produce a temporary.
+        using Object = std::remove_cvref_t<Arg>;
+        if constexpr (std::is_same_v<Class, Object> || std::is_base_of_v<Class, Object> ||
+                      std::is_reference_v<std::unwrap_reference_t<Object>>)
+            return true;
+        else
+            return std::is_reference_v<decltype(*std::declval<Arg>())>;
+    }
+
     // References can bind to the action's result or the object held by a reference_wrapper.
     template <typename Callable, typename... A> static consteval bool compatible_result() {
         if constexpr (!std::is_invocable_r_v<R, Callable &, A...>) {
             return false;
         } else if constexpr (std::is_reference_v<R>) {
+            using Action = std::remove_cvref_t<std::unwrap_reference_t<Callable>>;
+            if constexpr (std::is_member_pointer_v<Action>) {
+                using First = std::tuple_element_t<0, std::tuple<A...>>;
+                if constexpr (!borrows_object<First>(Action{}))
+                    return false;
+            }
+
             using Result = std::invoke_result_t<Callable &, A...>;
             return direct_reference<Result> || direct_reference<std::unwrap_reference_t<std::remove_cvref_t<Result>>>;
         } else {
@@ -491,15 +673,15 @@ template <typename R, typename... Args> struct ActionCall {
     template <typename Callable> static R call(Callable &callable, Args &&...args) {
         if constexpr (std::is_invocable_v<Callable &, Args...>) {
             if constexpr (std::is_void_v<R>) {
-                (void)callable(std::forward<Args>(args)...);
+                (void)std::invoke(callable, std::forward<Args>(args)...);
             } else {
-                return callable(std::forward<Args>(args)...);
+                return std::invoke(callable, std::forward<Args>(args)...);
             }
         } else {
             if constexpr (std::is_void_v<R>) {
-                (void)callable(static_cast<const std::decay_t<Args> &>(args)...);
+                (void)std::invoke(callable, static_cast<const std::decay_t<Args> &>(args)...);
             } else {
-                return callable(static_cast<const std::decay_t<Args> &>(args)...);
+                return std::invoke(callable, static_cast<const std::decay_t<Args> &>(args)...);
             }
         }
     }
@@ -542,7 +724,7 @@ class InstanceState {
         }
     }
 
-    template <typename MethodPtr> MethodIdentity identify(MethodPtr ptr) { return MethodIdentity::from(ptr); }
+    template <typename MethodPtr> MethodIdentity identify(MethodPtr ptr) { return MethodIdentity::from(method_key(ptr)); }
 
     template <typename R, typename... Args>
     std::shared_ptr<Expectation<R(Args...)>> push_expectation(const MethodIdentity &id, std::string method_name) {
@@ -679,6 +861,12 @@ template <typename T> consteval bool repeatable_result() {
     return std::is_copy_constructible_v<T>;
 }
 
+// Text that `returns(...)` must copy into the result type up front, because its
+// storage can change or go away before the call. A result that is itself a view
+// or a pointer keeps referring to the caller's text.
+template <typename Value, typename Result>
+inline constexpr bool copies_borrowed_text = borrowed_text<Value> && owns_text<Result> && std::is_convertible_v<const Value &, Result>;
+
 template <typename Signature> class ExpectationHandle;
 
 template <typename R, typename... Args> class ExpectationHandle<R(Args...)> {
@@ -758,7 +946,8 @@ template <typename R, typename... Args> class ExpectationHandle<R(Args...)> {
         } else if constexpr (std::is_reference_v<R>) {
             static_assert(!std::is_reference_v<R>, "returns() is not available for reference-returning methods; use returns_ref()");
         } else {
-            using Stored = std::decay_t<Value>;
+            using Result = std::remove_cv_t<R>;
+            using Stored = std::conditional_t<copies_borrowed_text<std::decay_t<Value>, Result>, Result, std::decay_t<Value>>;
             if constexpr (repeatable_result<Stored>() && std::is_convertible_v<const Stored &, R>) {
                 if (expectation_) {
                     expectation_->set_action(method_name_, [captured = Stored(std::forward<Value>(value))](Args &&...a) -> R {
@@ -808,24 +997,28 @@ template <typename R, typename... Args> class ExpectationHandle<R(Args...)> {
     std::string                              method_name_;
 };
 
-template <typename T> struct MethodTraits;
-
 template <typename R, typename... Args> struct MethodTraits<R(Args...)> {
     using Return    = R;
     using Signature = R(Args...);
 };
 
 template <typename R, typename... Args> struct MethodTraits<R (*)(Args...)> : MethodTraits<R(Args...)> {};
-template <typename R, typename... Args> struct MethodTraits<R (*)(Args...) noexcept> : MethodTraits<R(Args...)> {};
+template <typename R, typename... Args> struct MethodTraits<R (*)(Args...) noexcept> : MethodTraits<R(Args...)> {
+    using ThrowingPointer = R (*)(Args...);
+};
 
 template <typename Class, typename R, typename... Args> struct MethodTraits<R (Class::*)(Args...)> : MethodTraits<R(Args...)> {};
 
-template <typename Class, typename R, typename... Args> struct MethodTraits<R (Class::*)(Args...) noexcept> : MethodTraits<R(Args...)> {};
+template <typename Class, typename R, typename... Args> struct MethodTraits<R (Class::*)(Args...) noexcept> : MethodTraits<R(Args...)> {
+    using ThrowingPointer = R (Class::*)(Args...);
+};
 
 template <typename Class, typename R, typename... Args> struct MethodTraits<R (Class::*)(Args...) const> : MethodTraits<R(Args...)> {};
 
 template <typename Class, typename R, typename... Args>
-struct MethodTraits<R (Class::*)(Args...) const noexcept> : MethodTraits<R(Args...)> {};
+struct MethodTraits<R (Class::*)(Args...) const noexcept> : MethodTraits<R(Args...)> {
+    using ThrowingPointer = R (Class::*)(Args...) const;
+};
 
 template <typename Class, typename R, typename... Args> struct MethodTraits<R (Class::*)(Args...) volatile> : MethodTraits<R(Args...)> {};
 
@@ -839,10 +1032,14 @@ template <typename Class, typename R, typename... Args>
 struct MethodTraits<R (Class::*)(Args...) const volatile noexcept> : MethodTraits<R(Args...)> {};
 
 template <typename Class, typename R, typename... Args> struct MethodTraits<R (Class::*)(Args...) &> : MethodTraits<R(Args...)> {};
-template <typename Class, typename R, typename... Args> struct MethodTraits<R (Class::*)(Args...) & noexcept> : MethodTraits<R(Args...)> {};
+template <typename Class, typename R, typename... Args> struct MethodTraits<R (Class::*)(Args...) & noexcept> : MethodTraits<R(Args...)> {
+    using ThrowingPointer = R (Class::*)(Args...) &;
+};
 template <typename Class, typename R, typename... Args> struct MethodTraits<R (Class::*)(Args...) const &> : MethodTraits<R(Args...)> {};
 template <typename Class, typename R, typename... Args>
-struct MethodTraits<R (Class::*)(Args...) const & noexcept> : MethodTraits<R(Args...)> {};
+struct MethodTraits<R (Class::*)(Args...) const & noexcept> : MethodTraits<R(Args...)> {
+    using ThrowingPointer = R (Class::*)(Args...) const &;
+};
 template <typename Class, typename R, typename... Args> struct MethodTraits<R (Class::*)(Args...) volatile &> : MethodTraits<R(Args...)> {};
 template <typename Class, typename R, typename... Args>
 struct MethodTraits<R (Class::*)(Args...) volatile & noexcept> : MethodTraits<R(Args...)> {};
@@ -852,11 +1049,14 @@ template <typename Class, typename R, typename... Args>
 struct MethodTraits<R (Class::*)(Args...) const volatile & noexcept> : MethodTraits<R(Args...)> {};
 
 template <typename Class, typename R, typename... Args> struct MethodTraits<R (Class::*)(Args...) &&> : MethodTraits<R(Args...)> {};
-template <typename Class, typename R, typename... Args>
-struct MethodTraits<R (Class::*)(Args...) && noexcept> : MethodTraits<R(Args...)> {};
+template <typename Class, typename R, typename... Args> struct MethodTraits<R (Class::*)(Args...) && noexcept> : MethodTraits<R(Args...)> {
+    using ThrowingPointer = R (Class::*)(Args...) &&;
+};
 template <typename Class, typename R, typename... Args> struct MethodTraits<R (Class::*)(Args...) const &&> : MethodTraits<R(Args...)> {};
 template <typename Class, typename R, typename... Args>
-struct MethodTraits<R (Class::*)(Args...) const && noexcept> : MethodTraits<R(Args...)> {};
+struct MethodTraits<R (Class::*)(Args...) const && noexcept> : MethodTraits<R(Args...)> {
+    using ThrowingPointer = R (Class::*)(Args...) const &&;
+};
 template <typename Class, typename R, typename... Args>
 struct MethodTraits<R (Class::*)(Args...) volatile &&> : MethodTraits<R(Args...)> {};
 template <typename Class, typename R, typename... Args>
@@ -933,7 +1133,14 @@ template <auto Method> struct ProtectedOperator {
     static constexpr auto method         = Method;
 };
 
-template <class Method> constexpr auto method_pointer_value(Method method) { return method; }
+template <class Method> constexpr auto method_pointer_value(Method method) {
+    // Unwrap const and reference-qualified operators.
+    if constexpr (requires { typename MethodTraits<Method>::Return::gentest_protected_operator_tag; }) {
+        return MethodTraits<Method>::Return::method;
+    } else {
+        return method;
+    }
+}
 template <class Method> constexpr auto method_pointer_value(const Method *method) { return *method; }
 
 template <class Owner, class Return, class... Args> constexpr auto method_pointer_value(Return (Owner::*method)(Args...)) {

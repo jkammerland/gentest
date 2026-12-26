@@ -4,6 +4,7 @@
 #include "public/gentest_header_suite_mocks.hpp"
 
 #include <cstdlib>
+#include <optional>
 #include <type_traits>
 
 namespace binding_values {
@@ -120,6 +121,55 @@ struct AbortingTeardown : gentest::FixtureTearDown {
 [[using gentest: test]] void                   failure_then_skip();
 [[using gentest: test]] void                   skip_with_teardown_failure(FailingTeardown &);
 
+// Expects a call that a skipped body never makes.
+struct ExpectingFixture : gentest::FixtureSetup {
+    gentest::mock<mocking::Calculator> calculator;
+    void                               setUp() override;
+};
+
+struct VerifyingTeardown : gentest::FixtureSetup, gentest::FixtureTearDown {
+    std::optional<gentest::mock<mocking::Calculator>> calculator;
+    void                                              setUp() override;
+    void                                              tearDown() override;
+};
+
+[[using gentest: test]] void                     skip_with_unmet_expectation();
+[[using gentest: test]] void                     skip_with_unmet_fixture(ExpectingFixture &);
+[[using gentest: test]] void                     skip_with_unmet_teardown(VerifyingTeardown &);
+[[using gentest: test]] gentest::awaitable<void> async_skip_with_unmet_expectation();
+[[using gentest: test]] gentest::awaitable<void> async_skip_with_unmet_fixture(ExpectingFixture &);
+[[using gentest: test]] gentest::awaitable<void> async_joined_skips_with_unmet_expectations();
+[[using gentest: test]] void                     skip_with_wrong_argument();
+[[using gentest: test]] void                     swallowed_skip_with_unmet_expectation();
+[[using gentest: test]] void                     swallowed_skip_during_mock_destruction();
+[[using gentest: test]] gentest::awaitable<void> async_swallowed_skip_during_mock_destruction();
+[[using gentest: test]] void                     swallowed_skip_before_another_skip_request();
+[[using gentest: test]] void                     saved_skip_before_another_skip_request();
+
+[[using gentest: test]] gentest::awaitable<void> swallowed_joined_skips();
+[[using gentest: test, parameters(swallow_first, true, false)]]
+gentest::awaitable<void> async_joined_swallowed_skip(bool swallow_first);
+
+[[using gentest: test, death]] void swallowed_skip_death();
+[[using gentest: test, death]] void skip_with_unmet_expectation_death();
+[[using gentest: test, death]] void failure_before_skip_death();
+
+struct [[gentest::fixture(suite)]] SwallowInSetup : gentest::FixtureSetup {
+    void setUp() override;
+};
+
+struct [[gentest::fixture(suite)]] SwallowInAsyncSetup : gentest::AsyncFixtureSetup {
+    gentest::awaitable<> setUp() override;
+};
+
+struct [[gentest::fixture(suite)]] ThrowAfterSwallowedSkip : gentest::AsyncFixtureSetup {
+    gentest::awaitable<> setUp() override;
+};
+
+[[using gentest: test]] void swallowed_skip_then_setup_error(ThrowAfterSwallowedSkip &);
+[[using gentest: test]] void swallowed_skip_in_setup(SwallowInSetup &);
+[[using gentest: test]] void swallowed_skip_in_async_setup(SwallowInAsyncSetup &);
+
 [[using gentest: test, death]] void                     body_death();
 [[using gentest: test, death]] void                     setup_death(AbortingSetup &);
 [[using gentest: test, death]] gentest::awaitable<void> async_death();
@@ -153,6 +203,7 @@ struct LateFailure {
 [[using gentest: bench("bench_noexcept_mismatch"), bench_once]] void bench_noexcept_mismatch();
 [[gentest::jitter("jitter_noexcept_mismatch")]] void                 jitter_noexcept_mismatch();
 [[using gentest: bench("ordinary_mismatch"), bench_once]] void       ordinary_mismatch();
+[[using gentest: bench("swallowed_skip"), bench_once]] void          swallowed_skip();
 [[using gentest: bench("noexcept_match"), bench_once]] void          noexcept_match();
 
 struct DeferredMismatch : gentest::FixtureTearDown {
@@ -165,6 +216,37 @@ struct DeferredMismatch : gentest::FixtureTearDown {
 void bench_deferred(DeferredMismatch &fixture, bool skip_after);
 [[using gentest: jitter("jitter_deferred"), parameters(skip_after, false, true)]]
 void jitter_deferred(DeferredMismatch &fixture, bool skip_after);
+
+// Records two failures in each phase that `phases` names, and one message per phase.
+struct SeveralFailures : gentest::FixtureTearDown {
+    unsigned phases = 0;
+    void     tearDown() override;
+};
+
+[[using gentest: bench("bench_several"), bench_once, parameters(phases, 0, 1, 2, 3)]]
+void bench_several(SeveralFailures &fixture, unsigned phases);
+[[using gentest: jitter("jitter_several"), parameters(phases, 0, 1, 2, 3)]]
+void jitter_several(SeveralFailures &fixture, unsigned phases);
+
+// Setup expects a failure, and `phase` decides where the case fails: nowhere (0), in the call (1) or in teardown (2).
+struct ExpectedFailure : gentest::FixtureSetup, gentest::FixtureTearDown {
+    int  phase = 0;
+    void setUp() override;
+    void tearDown() override;
+};
+
+struct ExpectedFailureThenSkip : gentest::FixtureSetup {
+    void setUp() override;
+};
+
+[[using gentest: bench("bench_xfail"), parameters(phase, 0, 1, 2)]]
+void bench_xfail(ExpectedFailure &fixture, int phase);
+[[using gentest: jitter("jitter_xfail"), parameters(phase, 0, 1, 2)]]
+void jitter_xfail(ExpectedFailure &fixture, int phase);
+[[using gentest: bench("bench_xfail_in_call"), parameters(fails, false, true)]]
+void bench_xfail_in_call(bool fails);
+[[using gentest: bench("bench_xfail_then_skip")]]
+void bench_xfail_then_skip(ExpectedFailureThenSkip &fixture);
 
 } // namespace measured_outcomes
 

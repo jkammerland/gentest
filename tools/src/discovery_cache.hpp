@@ -1,6 +1,7 @@
 #pragma once
 
 #include "model.hpp"
+#include "tooling_support.hpp"
 
 #include <llvm/Support/SHA256.h>
 #include <string>
@@ -30,7 +31,8 @@ struct DiscoveryContext {
 
 class DiscoveryCache {
   public:
-    DiscoveryCache(const CollectorOptions &options, std::string_view generator, std::size_t slot, DiscoveryContext context);
+    DiscoveryCache(const CollectorOptions &options, const ListedInputs &listed_inputs, std::string_view generator, std::size_t slot,
+                   DiscoveryContext context);
 
     // Check an existing entry with the preprocessor before running Sema.
     bool load(clang::tooling::ClangTool &tool, Discovery &out) const;
@@ -42,6 +44,7 @@ class DiscoveryCache {
   private:
     std::filesystem::path path_;
     std::filesystem::path registration_;
+    const ListedInputs   *listed_inputs_;
     std::string           module_arg_;
     bool                  fallback_;
     llvm::SHA256          key_;

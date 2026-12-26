@@ -147,6 +147,17 @@ if(_gentest_host_supervisor AND (NOT CMAKE_CROSSCOMPILING OR CMAKE_CROSSCOMPILIN
     set_tests_properties(death_supervisor PROPERTIES LABELS "runner;death")
 endif()
 
+add_executable(gentest_death_watchdog_tests death_supervisor/watchdog.cpp "${PROJECT_SOURCE_DIR}/src/death_watchdog.cpp")
+target_compile_features(gentest_death_watchdog_tests PRIVATE cxx_std_20)
+target_include_directories(gentest_death_watchdog_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
+target_link_libraries(gentest_death_watchdog_tests PRIVATE gentest::notifications Threads::Threads)
+if(WIN32)
+    target_link_libraries(gentest_death_watchdog_tests PRIVATE shell32)
+endif()
+add_dependencies(gentest_test_suites gentest_death_watchdog_tests)
+add_test(NAME death_watchdog_channel COMMAND gentest_death_watchdog_tests "${CMAKE_CURRENT_BINARY_DIR}/death_watchdog_channel")
+set_tests_properties(death_watchdog_channel PROPERTIES LABELS "death;notifications" TIMEOUT 60)
+
 if(TARGET gentest_supervise)
     add_executable(gentest_process_checks process_owner/main.cpp)
     target_link_libraries(gentest_process_checks PRIVATE gentest::process)
@@ -170,6 +181,9 @@ if(TARGET gentest_supervise)
     add_test(NAME process_cleanup_failures COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/process_owner/run.py"
         "$<TARGET_FILE:gentest_process_cleanup_checks>")
     set_tests_properties(process_cleanup_failures PROPERTIES LABELS "runner" TIMEOUT 60)
+    add_test(NAME process_owner_killed COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/process_owner/run.py"
+        "$<TARGET_FILE:gentest_process_cleanup_checks>" --kill-owner)
+    set_tests_properties(process_owner_killed PROPERTIES LABELS "runner" TIMEOUT 60)
 
     gentest_add_python_program_test(NAME process_supervisor NO_EMULATOR
         PROG gentest_supervise
@@ -430,7 +444,7 @@ if(_gentest_linked_codegen_whole_archive)
     add_library(gentest_linked_codegen_lib STATIC linked_codegen/lib_cases.cpp linked_codegen/lib_cases.hpp)
     target_link_libraries(gentest_linked_codegen_lib PUBLIC gentest::gentest)
     target_compile_features(gentest_linked_codegen_lib PUBLIC cxx_std_20)
-    gentest_attach_codegen(gentest_linked_codegen_lib)
+    gentest_attach_codegen(gentest_linked_codegen_lib LINKED_WHOLE_ARCHIVE)
 
     add_executable(gentest_linked_codegen_tests linked_codegen/exe_cases.cpp linked_codegen/exe_cases.hpp)
     target_link_libraries(gentest_linked_codegen_tests
@@ -868,6 +882,13 @@ _gentest_add_cmake_helper_test(
     ${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckCodegenNestedIncrementalDependencies.cmake
     cmake)
 set_property(TEST gentest_codegen_nested_incremental_dependencies APPEND PROPERTY LABELS "codegen")
+
+_gentest_add_cmake_helper_test(
+    gentest_codegen_target_inputs
+    ${PROJECT_SOURCE_DIR}/tests/cmake/codegen_target_inputs
+    ${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckCodegenTargetInputs.cmake
+    cmake)
+set_property(TEST gentest_codegen_target_inputs APPEND PROPERTY LABELS "codegen")
 
 set(_gentest_fixture_build_config "")
 if(CMAKE_CONFIGURATION_TYPES)

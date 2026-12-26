@@ -105,6 +105,7 @@
         "is_variadic": { "type": "boolean" },
         "is_overloaded_operator": { "type": "boolean" },
         "is_conversion_operator": { "type": "boolean" },
+        "declaring_classes": { "type": "array", "items": { "type": "string" } },
         "qualifiers": { "$ref": "#/$defs/qualifiers" }
       }
     },
@@ -151,6 +152,8 @@
         "derive_for_virtual": { "type": "boolean" },
         "has_accessible_default_ctor": { "type": "boolean" },
         "has_virtual_destructor": { "type": "boolean" },
+        "inherits_constructors": { "type": "boolean" },
+        "all_members_mocked": { "type": "boolean" },
         "unhidden_method_names": {
           "type": "array",
           "items": { "type": "string" }

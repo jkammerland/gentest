@@ -15,6 +15,9 @@ these protocols; to use one of those, see
   (`--compdb <dir>`, the directory that holds `compile_commands.json`) or
   compiler arguments after `--`. With a database, the arguments after `--` are
   added to each command.
+- Windows limits the length of a command. To pass more arguments, write the
+  options and input files to a response file and pass `@<file>`. Keep `--` and
+  the compiler arguments on the command line.
 - Don't parse C++ sources to classify modules, find mocks, or decide what to
   register. Codegen does that.
 - Treat the manifests codegen writes as outputs to check, not as input for
@@ -31,6 +34,11 @@ these protocols; to use one of those, see
 
 The `schema` value is part of the protocol. Codegen rejects a manifest that
 carries any other value.
+
+With `--prune-registrations`, codegen also deletes registration files that it
+wrote earlier and no longer needs. It finds them through `registration_hashes`
+in the previous artifact manifest, which maps each registration file beside the
+manifest to a hash. The CMake integration passes this option.
 
 ## Header registration
 
@@ -81,9 +89,12 @@ target, compiled with the same flags.
   source contains just a comment, so the tests are registered once.
 - Codegen spells each header include as follows. When the source part of
   `--compile-context-id` is a relative path and the header's path contains
-  that source's directory, the include starts at that directory. Otherwise,
+  that source's directory, the include starts at that directory. If that would
+  name another file, as for `sub/tests/a.hpp` beside `tests/cases.cpp`, the
+  include starts further up, at `sub/`. Otherwise,
   when `--source-root` is relative, the include is relative to it. Otherwise it
-  is relative to the generated source. CMake passes absolute ids and an
+  is relative to the generated source, or absolute when a symlink between the
+  two makes a relative path ambiguous. CMake passes absolute ids and an
   absolute source root, so its includes are relative to the generated source.
   In the example the generated source includes `"tests/cases.hpp"`, so the
   arguments contain `-I.`.
@@ -209,8 +220,9 @@ gentest_codegen emit-mocks \
   --depfile gen/service_mocks.d
 ```
 
-`emit-mocks` rejects a manifest with another `schema` value, and a named-module
-mock from a module missing from the manifest.
+`emit-mocks` rejects a manifest with another `schema` value, a field of the
+wrong type or an unknown field, and a named-module mock from a module missing
+from the manifest.
 
 ### Mock headers
 
@@ -384,8 +396,8 @@ building the generator.
 
 For multi-file header registration, CMake enables incremental discovery by
 default. The generator preprocesses each input, skips parsing unchanged
-files and checks the combined test list. A scan that uses a precompiled
-header bypasses reuse. Named-module registration is separate.
+files and checks the combined test list. A scan that receives `-include-pch`
+after `--` bypasses reuse. Named-module registration is separate.
 
 ```bash
 cmake -S . -B build -G Ninja

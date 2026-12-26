@@ -1,5 +1,6 @@
 #pragma once
 
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <vector>
@@ -22,6 +23,13 @@ struct Buf {
     int  size              = 0;
 };
 
+struct Shape {
+    int  width  = 0;
+    int  height = 0;
+    int  area() const { return width * height; }
+    void widen() { ++width; }
+};
+
 struct Factory {
     virtual ~Factory()                                                                              = default;
     virtual Token                                          make_token()                             = 0; // not default-constructible
@@ -35,6 +43,11 @@ struct Factory {
     virtual void                                           consume(Buf &&buffer)                    = 0;
     virtual void                                           submit(std::unique_ptr<Job> job)         = 0;
     virtual int                                           &slot()                                   = 0;
+    virtual std::string                                    title()                                  = 0;
+    virtual std::filesystem::path                          location()                               = 0;
+    virtual int                                            measure(const Shape &shape)              = 0;
+    virtual const int                                     &height_of(const Shape &shape)            = 0;
+    virtual void                                           resize(Shape &shape)                     = 0;
 };
 
 } // namespace fixture

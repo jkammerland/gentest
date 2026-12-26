@@ -46,6 +46,12 @@ def main():
         assert 'lhs="same", rhs="same"' in failures[0], failures
         assert "distinct pointers to equal strings" in failures[0], failures
 
+        for mode in range(6):  # Arrays decay to pointers, in checks and in matchers.
+            failures, _ = run(f"equal_text_failure({mode})")
+            assert len(failures) == 1 and "distinct pointers to equal strings" in failures[0], failures
+        failures, _ = run("text_mismatch_without_hint")
+        assert len(failures) == 5 and not any("distinct pointers" in failure for failure in failures), failures
+
         failures, _ = run("scoped_failure")
         assert len(failures) == 2, failures
         assert "element[1]" in failures[0] and "expected == 2, got 9" in failures[0], failures

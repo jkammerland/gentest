@@ -3,24 +3,64 @@
 
 #include "model.hpp"
 #include "parse_core.hpp"
+#include "tooling_support.hpp"
 
 #include <clang/AST/Decl.h>
 #include <clang/AST/DeclCXX.h>
 #include <clang/Basic/SourceManager.h>
+#include <clang/Lex/Token.h>
+#include <cstddef>
+#include <optional>
+#include <utility>
+#include <vector>
+
+namespace clang {
+class Preprocessor;
+} // namespace clang
 
 namespace gentest::codegen {
 
-// collect_gentest_attributes_for (FunctionDecl): scans textual attributes
-// preceding the function declaration in the source buffer. Returns
-// AttributeCollection with parsed `gentest::` attributes and a list of other
-// namespaces encountered for informational diagnostics.
-auto collect_gentest_attributes_for(const clang::FunctionDecl &func, const clang::SourceManager &sm) -> AttributeCollection;
+// The tokens one translation unit hands to the parser. Clang drops attributes
+// it does not know, so gentest reads them from here. Macros are expanded and
+// directives and comments are gone: whatever text produced an attribute list,
+// it directly precedes the declaration it belongs to.
+class AttributeTokens {
+  public:
+    explicit AttributeTokens(const ListedInputs &listed_inputs) : listed_inputs_(listed_inputs) {}
 
-// collect_gentest_attributes_for (CXXRecordDecl): scans for gentest
-// attributes associated with a class/struct (near the name and opening brace).
+    // Record the next translation unit, replacing the previous one. Attach
+    // before the preprocessor enters its main file.
+    void attach(clang::Preprocessor &preprocessor);
+
+    [[nodiscard]] const clang::Preprocessor       &preprocessor() const { return *preprocessor_; }
+    [[nodiscard]] const ListedInputs              &listed_inputs() const { return listed_inputs_; }
+    [[nodiscard]] const std::vector<clang::Token> &tokens() const { return tokens_; }
+
+    // Position of the token at exactly this location.
+    [[nodiscard]] std::optional<std::size_t> find(clang::SourceLocation location) const;
+
+  private:
+    class FileFilter;
+
+    const ListedInputs        &listed_inputs_;
+    const clang::Preprocessor *preprocessor_ = nullptr;
+    std::vector<clang::Token>  tokens_;
+    bool                       recording_ = true;
+    // Token positions sorted by location, built by the first lookup.
+    mutable std::vector<std::pair<clang::SourceLocation::UIntTy, std::size_t>> by_location_;
+};
+
+// collect_gentest_attributes_for (FunctionDecl): reads the attribute lists
+// before the function declaration. Returns AttributeCollection with parsed
+// `gentest::` attributes and a list of other namespaces encountered for
+// informational diagnostics.
+auto collect_gentest_attributes_for(const clang::FunctionDecl &func, const AttributeTokens &tokens) -> AttributeCollection;
+
+// collect_gentest_attributes_for (CXXRecordDecl): reads the attribute lists
+// between the class-key and the name of any declaration of a class/struct.
 // Used to detect fixture-level flags such as `fixture(...)`.
-auto collect_gentest_attributes_for(const clang::CXXRecordDecl &rec, const clang::SourceManager &sm) -> AttributeCollection;
+auto collect_gentest_attributes_for(const clang::CXXRecordDecl &rec, const AttributeTokens &tokens) -> AttributeCollection;
 
-auto collect_gentest_attributes_for(const clang::NamespaceDecl &ns, const clang::SourceManager &sm) -> AttributeCollection;
+auto collect_gentest_attributes_for(const clang::NamespaceDecl &ns, const AttributeTokens &tokens) -> AttributeCollection;
 
 } // namespace gentest::codegen

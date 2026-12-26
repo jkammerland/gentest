@@ -4,17 +4,19 @@
 
 #include <algorithm>
 #include <cctype>
+#include <clang/AST/ASTContext.h>
 #include <clang/Basic/LangOptions.h>
-#include <clang/Basic/LangStandard.h>
 #include <clang/Basic/TokenKinds.h>
 #include <clang/Lex/Lexer.h>
+#include <clang/Lex/PPCallbacks.h>
+#include <clang/Lex/Preprocessor.h>
 #include <clang/Lex/Token.h>
+#include <clang/Lex/TokenConcatenation.h>
 #include <cstddef>
-#include <functional>
-#include <llvm/TargetParser/Triple.h>
+#include <memory>
+#include <span>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 #include <vector>
 
 using namespace clang;
@@ -382,189 +384,247 @@ bool try_start_raw_string(std::string_view text, std::size_t index, std::string 
     return true;
 }
 
-struct RawToken {
-    std::size_t        begin = 0;
-    std::size_t        end   = 0;
-    tok::TokenKind     kind  = tok::unknown;
-    [[nodiscard]] bool is(tok::TokenKind expected) const { return kind == expected; }
-};
-
-struct RawTokenCacheEntry {
-    std::size_t           size = 0;
-    std::size_t           hash = 0;
-    std::vector<RawToken> tokens;
-};
-
-std::vector<RawToken> lex_raw_tokens(llvm::StringRef buffer) {
-    LangOptions              lang_options;
-    std::vector<std::string> includes;
-    LangOptions::setLangDefaults(lang_options, Language::CXX, llvm::Triple{}, includes, LangStandard::lang_cxx20);
-
-    // A raw lexer needs no preprocessor: it never diagnoses, and it ends an
-    // unterminated string or character literal at the end of its line, so
-    // prose inside comments or preprocessor-skipped text cannot swallow the
-    // rest of the file. Offsets are recovered from the raw location encoding.
-    std::vector<RawToken> tokens;
-    Lexer                 lexer(SourceLocation{}, lang_options, buffer.begin(), buffer.begin(), buffer.end());
-    Token                 token;
+// Join the tokens of source text with one space for each gap, so comments and
+// line breaks between them do not become part of the spelling.
+std::string normalized_spelling(const std::string &source, const LangOptions &lang_options) {
+    std::string out;
+    Lexer       lexer(SourceLocation{}, lang_options, source.data(), source.data(), source.data() + source.size());
+    Token       token;
+    std::size_t previous_end = 0;
     for (;;) {
         lexer.LexFromRawLexer(token);
         if (token.is(tok::eof)) {
             break;
         }
-        const std::size_t begin = token.getLocation().getRawEncoding();
-        tokens.push_back(RawToken{.begin = begin, .end = begin + token.getLength(), .kind = token.getKind()});
-    }
-    return tokens;
-}
-
-// Every declaration in a header asks for the tokens of the same buffer, so
-// keep them per thread. Entries are verified by content hash because a buffer
-// address can be reused by a later translation unit.
-const std::vector<RawToken> &raw_tokens_for(llvm::StringRef buffer) {
-    static constexpr std::size_t                                      kMaxCachedBuffers = 64;
-    thread_local std::unordered_map<const char *, RawTokenCacheEntry> cache;
-
-    const std::size_t hash = std::hash<std::string_view>{}(std::string_view(buffer.data(), buffer.size()));
-    if (const auto it = cache.find(buffer.data()); it != cache.end()) {
-        if (it->second.size == buffer.size() && it->second.hash == hash) {
-            return it->second.tokens;
+        const auto end   = static_cast<std::size_t>(lexer.getBufferLocation() - source.data());
+        const auto begin = end - token.getLength();
+        if (!out.empty() && begin != previous_end) {
+            out.push_back(' ');
         }
-        cache.erase(it);
+        out.append(source, begin, token.getLength());
+        previous_end = end;
     }
-    if (cache.size() >= kMaxCachedBuffers) {
-        cache.clear();
-    }
-    auto &entry  = cache[buffer.data()];
-    entry.size   = buffer.size();
-    entry.hash   = hash;
-    entry.tokens = lex_raw_tokens(buffer);
-    return entry.tokens;
+    return out;
 }
 
-// Step backward over declaration specifiers written between an attribute list
-// and the location Clang reports for the declaration: keywords and macros
-// (inline, static, virtual, constexpr, const, API_EXPORT, ...) and
-// parenthesized specifier arguments such as explicit(...) or alignas(...).
-std::size_t skip_decl_specifiers_backward(const std::vector<RawToken> &tokens, std::size_t cursor) {
+// Undo the given number of macro invocations that passed a token on as part of
+// an argument, for example IF_ENABLED([[gentest::test]] void run();).
+SourceLocation without_wrappers(SourceLocation location, unsigned wrappers, const SourceManager &sm) {
+    for (; wrappers > 0 && sm.isMacroArgExpansion(location); --wrappers) {
+        location = sm.getImmediateSpellingLoc(location);
+    }
+    return location;
+}
+
+unsigned count_wrappers(SourceLocation location, const SourceManager &sm) {
+    unsigned wrappers = 0;
+    for (; sm.isMacroArgExpansion(location); location = sm.getImmediateSpellingLoc(location)) {
+        ++wrappers;
+    }
+    return wrappers;
+}
+
+bool is_written_in_file(SourceLocation location, const SourceManager &sm) {
+    return without_wrappers(location, count_wrappers(location, sm), sm).isFileID();
+}
+
+// Rebuild the text of an attribute list, keeping the spelling inside literals.
+// Arguments written in a file keep the names of macros they use, because the
+// values of parameters appear in case names. A list that comes from a macro
+// has only its expansion: the names in it mean nothing outside the macro body.
+std::string spell_attribute_list(std::span<const Token> list, const Preprocessor &pp) {
+    const auto              &sm           = pp.getSourceManager();
+    const auto              &lang_options = pp.getLangOpts();
+    const TokenConcatenation spacing(pp);
+
+    std::string    text;
+    const bool     written_in_file = is_written_in_file(list.front().getLocation(), sm);
+    const unsigned wrappers        = count_wrappers(list.front().getLocation(), sm);
+    std::size_t    argument_depth  = 0;
+    // The last macro that stands for whole attributes, not for an argument.
+    SourceLocation expanded;
+    for (std::size_t index = 0; index < list.size();) {
+        const Token &token = list[index];
+        // The brackets of "[[" and "]]" may be separate in the source.
+        // Expansion can put two distinct tokens together, as in -value with value = -1.
+        if (index > 1 && index + 1 < list.size() &&
+            (token.hasLeadingSpace() || token.isAtStartOfLine() || spacing.AvoidConcat(list[index - 2], list[index - 1], token))) {
+            text.push_back(' ');
+        }
+
+        const SourceLocation location = without_wrappers(token.getLocation(), wrappers, sm);
+        if (written_in_file && location.isMacroID()) {
+            const SourceLocation invocation = sm.getExpansionLoc(location);
+            if (argument_depth == 0) {
+                expanded = invocation;
+            }
+            if (invocation != expanded) {
+                text += normalized_spelling(Lexer::getSourceText(sm.getExpansionRange(location), sm, lang_options).str(), lang_options);
+                const auto from_invocation = [&](const Token &other) {
+                    const SourceLocation origin = without_wrappers(other.getLocation(), wrappers, sm);
+                    return origin.isMacroID() && sm.getExpansionLoc(origin) == invocation;
+                };
+                while (index < list.size() && from_invocation(list[index])) {
+                    ++index;
+                }
+                continue;
+            }
+        }
+
+        if (token.is(tok::l_paren)) {
+            ++argument_depth;
+        } else if (token.is(tok::r_paren) && argument_depth > 0) {
+            --argument_depth;
+        }
+
+        // The brackets around the list can be digraphs.
+        if (index < 2 || index + 2 >= list.size()) {
+            text += token.is(tok::l_square) ? "[" : "]";
+        } else {
+            text += Lexer::getSpelling(token, sm, lang_options);
+        }
+        ++index;
+    }
+    return text;
+}
+
+// Position of the bracket that opens the group closed at tokens[close].
+std::optional<std::size_t> find_group_open(std::span<const Token> tokens, std::size_t close, tok::TokenKind open_kind) {
+    const tok::TokenKind close_kind = tokens[close].getKind();
+    std::size_t          depth      = 0;
+    for (std::size_t index = close + 1; index > 0; --index) {
+        const Token &token = tokens[index - 1];
+        if (token.is(close_kind)) {
+            ++depth;
+        } else if (token.is(open_kind) && --depth == 0) {
+            return index - 1;
+        }
+    }
+    return std::nullopt;
+}
+
+enum class DeclarationKind { Function, Scope };
+
+// Step backward over the specifiers written between an attribute list and the
+// token Clang reports for the declaration: names and keywords (inline, static,
+// virtual, const, ...) and parenthesized specifier arguments such as
+// explicit(...), alignas(...) or __attribute__((...)). Attributes in front of
+// the keyword of a class or namespace belong to a different declaration.
+std::size_t skip_specifiers_backward(std::span<const Token> tokens, std::size_t cursor, DeclarationKind kind) {
     while (cursor > 0) {
-        const RawToken &previous = tokens[cursor - 1];
-        if (previous.is(tok::raw_identifier)) {
+        const Token &previous = tokens[cursor - 1];
+        if (kind == DeclarationKind::Scope &&
+            previous.isOneOf(tok::kw_struct, tok::kw_class, tok::kw_union, tok::kw_enum, tok::kw_namespace)) {
+            break;
+        }
+        if (previous.getIdentifierInfo() != nullptr) {
             --cursor;
             continue;
         }
-        if (!previous.is(tok::r_paren)) {
+        if (previous.isNot(tok::r_paren)) {
             break;
         }
-        std::size_t depth = 0;
-        std::size_t open  = cursor;
-        bool        found = false;
-        while (open > 0) {
-            --open;
-            if (tokens[open].is(tok::r_paren)) {
-                ++depth;
-            } else if (tokens[open].is(tok::l_paren)) {
-                --depth;
-                if (depth == 0) {
-                    found = true;
-                    break;
-                }
-            }
-        }
-        if (!found || open == 0 || !tokens[open - 1].is(tok::raw_identifier)) {
+        const auto open = find_group_open(tokens, cursor - 1, tok::l_paren);
+        if (!open || *open == 0 || tokens[*open - 1].getIdentifierInfo() == nullptr) {
             break;
         }
-        cursor = open - 1;
+        cursor = *open - 1;
     }
     return cursor;
 }
 
-void scan_attributes_before(AttributeCollection &collected, llvm::StringRef buffer, std::size_t start_offset,
-                            bool skip_decl_specifiers = false) {
-    const auto &tokens = raw_tokens_for(buffer);
-
-    // tokens[0, cursor) are the tokens that end before the scan position.
-    // Comments are not tokens, so block and line comments between attribute
-    // lists and the declaration need no special handling.
-    std::size_t cursor = static_cast<std::size_t>(
-        std::ranges::lower_bound(tokens, start_offset, std::ranges::less{}, [](const RawToken &token) { return token.begin; }) -
-        tokens.begin());
-    if (skip_decl_specifiers) {
-        cursor = skip_decl_specifiers_backward(tokens, cursor);
-    }
-
-    while (cursor >= 2) {
-        if (!tokens[cursor - 1].is(tok::r_square) || !tokens[cursor - 2].is(tok::r_square)) {
+// Collect the attribute lists that precede tokens[cursor].
+void scan_attributes_before(AttributeCollection &collected, std::span<const Token> tokens, std::size_t cursor, DeclarationKind kind,
+                            const Preprocessor &pp) {
+    for (;;) {
+        cursor = skip_specifiers_backward(tokens, cursor, kind);
+        if (cursor < 4 || tokens[cursor - 1].isNot(tok::r_square) || tokens[cursor - 2].isNot(tok::r_square)) {
             break;
         }
 
         // Match the closing "]]" against its opening "[[", allowing nested
         // subscripts inside attribute arguments.
-        std::size_t depth = 0;
-        std::size_t open  = cursor;
-        bool        found = false;
-        while (open > 0) {
-            --open;
-            if (tokens[open].is(tok::r_square)) {
-                ++depth;
-            } else if (tokens[open].is(tok::l_square)) {
-                --depth;
-                if (depth == 0) {
-                    found = true;
-                    break;
-                }
-            }
-        }
-        if (!found || !tokens[open + 1].is(tok::l_square)) {
+        const auto open = find_group_open(tokens, cursor - 1, tok::l_square);
+        if (!open || tokens[*open + 1].isNot(tok::l_square)) {
             break;
         }
-
-        // Rebuild from Clang tokens. Preserve the spelling inside literals and
-        // separate tokens across whitespace or comments without copying comment text.
-        std::string attribute_text = "[[";
-        for (std::size_t index = open + 2; index < cursor - 2; ++index) {
-            if (tokens[index - 1].end != tokens[index].begin) {
-                attribute_text.push_back(' ');
-            }
-            attribute_text += buffer.slice(tokens[index].begin, tokens[index].end);
-        }
-        attribute_text += "]]";
+        const auto        list           = tokens.subspan(*open, cursor - *open);
+        const std::string attribute_text = spell_attribute_list(list, pp);
+        cursor                           = *open;
 
         std::string_view         namespace_name;
         std::string_view         args_text;
         std::string              owned_args_text;
         std::vector<std::string> mis_scoped_gentest;
-        if (!parse_attribute_namespace_and_payload(attribute_text, namespace_name, args_text, owned_args_text, mis_scoped_gentest)) {
-            if (!mis_scoped_gentest.empty()) {
-                collected.mis_scoped_gentest.insert(collected.mis_scoped_gentest.end(), mis_scoped_gentest.begin(),
-                                                    mis_scoped_gentest.end());
-            }
-            cursor = open;
+        const bool               parsed_list =
+            parse_attribute_namespace_and_payload(attribute_text, namespace_name, args_text, owned_args_text, mis_scoped_gentest);
+        collected.mis_scoped_gentest.insert(collected.mis_scoped_gentest.end(), mis_scoped_gentest.begin(), mis_scoped_gentest.end());
+        if (!parsed_list) {
             continue;
         }
 
-        if (!mis_scoped_gentest.empty()) {
-            collected.mis_scoped_gentest.insert(collected.mis_scoped_gentest.end(), mis_scoped_gentest.begin(), mis_scoped_gentest.end());
-        }
-
         if (namespace_name != "gentest") {
-            collected.other_namespaces.push_back(attribute_text);
-            cursor = open;
+            // Attributes that a macro adds are not written on this declaration.
+            if (is_written_in_file(list.front().getLocation(), pp.getSourceManager())) {
+                collected.other_namespaces.push_back(attribute_text);
+            }
             continue;
         }
 
         auto parsed = parse_attribute_list(args_text);
-        if (!parsed.empty()) {
-            collected.gentest.insert(collected.gentest.begin(), parsed.begin(), parsed.end());
-        }
-
-        cursor = open;
+        collected.gentest.insert(collected.gentest.begin(), parsed.begin(), parsed.end());
     }
 }
 
 } // namespace
 
-auto collect_gentest_attributes_for(const FunctionDecl &func, const SourceManager &sm) -> AttributeCollection {
+// Records tokens only while the preprocessor reads files this target owns.
+class AttributeTokens::FileFilter final : public PPCallbacks {
+  public:
+    FileFilter(AttributeTokens &tokens, const SourceManager &sm) : tokens_(tokens), sm_(sm) {}
+
+    void FileChanged(SourceLocation location, FileChangeReason, SrcMgr::CharacteristicKind kind, FileID) override {
+        tokens_.recording_ = !SrcMgr::isSystem(kind) || tokens_.listed_inputs_.contains(sm_, location);
+    }
+
+  private:
+    AttributeTokens     &tokens_;
+    const SourceManager &sm_;
+};
+
+void AttributeTokens::attach(Preprocessor &preprocessor) {
+    preprocessor_ = &preprocessor;
+    tokens_.clear();
+    by_location_.clear();
+    recording_ = true;
+    preprocessor.addPPCallbacks(std::make_unique<FileFilter>(*this, preprocessor.getSourceManager()));
+    preprocessor.setTokenWatcher([this](const Token &token) {
+        if (recording_ && !token.isAnnotation()) {
+            tokens_.push_back(token);
+        }
+    });
+}
+
+std::optional<std::size_t> AttributeTokens::find(SourceLocation location) const {
+    if (location.isInvalid()) {
+        return std::nullopt;
+    }
+    if (by_location_.size() != tokens_.size()) {
+        by_location_.clear();
+        by_location_.reserve(tokens_.size());
+        for (std::size_t index = 0; index < tokens_.size(); ++index) {
+            by_location_.emplace_back(tokens_[index].getLocation().getRawEncoding(), index);
+        }
+        std::ranges::sort(by_location_);
+    }
+    const auto it = std::ranges::lower_bound(by_location_, std::pair{location.getRawEncoding(), std::size_t{0}});
+    if (it == by_location_.end() || it->first != location.getRawEncoding()) {
+        return std::nullopt;
+    }
+    return it->second;
+}
+
+auto collect_gentest_attributes_for(const FunctionDecl &func, const AttributeTokens &tokens) -> AttributeCollection {
     AttributeCollection collected;
 
     // Clang reports the start of a member declaration at its leading
@@ -585,78 +645,50 @@ auto collect_gentest_attributes_for(const FunctionDecl &func, const SourceManage
         begin = func.getBeginLoc();
     }
 
-    if (!begin.isValid()) {
-        return collected;
+    if (const auto position = tokens.find(begin)) {
+        scan_attributes_before(collected, tokens.tokens(), *position, DeclarationKind::Function, tokens.preprocessor());
     }
+    return collected;
+}
 
-    // Attributes may precede a declaration inside a macro body or precede
-    // its invocation (for example, a visibility macro before the return type).
-    auto scan_at = [&](SourceLocation location) {
-        if (location.isValid()) {
-            scan_attributes_before(collected, sm.getBufferData(sm.getFileID(location)), sm.getFileOffset(location),
-                                   /*skip_decl_specifiers=*/true);
+auto collect_gentest_attributes_for(const CXXRecordDecl &rec, const AttributeTokens &tokens) -> AttributeCollection {
+    const auto collect = [&](const CXXRecordDecl &decl) {
+        AttributeCollection collected;
+        const auto          qualifier = decl.getQualifierLoc();
+        if (const auto position = tokens.find(qualifier ? qualifier.getBeginLoc() : decl.getLocation())) {
+            scan_attributes_before(collected, tokens.tokens(), *position, DeclarationKind::Scope, tokens.preprocessor());
         }
+        return collected;
     };
-    scan_at(sm.getSpellingLoc(begin));
-    SourceLocation caller;
-    while (begin.isMacroID() && sm.isAtStartOfImmediateMacroExpansion(begin, &caller)) {
-        begin = caller;
-        scan_at(sm.getSpellingLoc(begin));
-    }
 
-    return collected;
-}
-
-auto collect_gentest_attributes_for(const CXXRecordDecl &rec, const SourceManager &sm) -> AttributeCollection {
-    AttributeCollection collected;
-
-    SourceLocation rec_loc = rec.getLocation();
-    if (!rec_loc.isValid()) {
-        return collected;
-    }
-    if (rec_loc.isMacroID()) {
-        rec_loc = sm.getSpellingLoc(rec_loc);
-    }
-
-    const FileID file_id = sm.getFileID(rec_loc);
-    if (file_id.isInvalid()) {
-        return collected;
-    }
-
-    const llvm::StringRef buffer = sm.getBufferData(file_id);
-
-    const unsigned name_offset = sm.getFileOffset(sm.getSpellingLoc(rec.getLocation()));
-    scan_attributes_before(collected, buffer, name_offset);
-    if (auto brace = rec.getBraceRange(); brace.isValid()) {
-        const auto brace_loc = sm.getSpellingLoc(brace.getBegin());
-        if (brace_loc.isValid() && sm.getFileID(brace_loc) == file_id) {
-            scan_attributes_before(collected, buffer, sm.getFileOffset(brace_loc));
+    // Attributes on a forward declaration apply to the class as well. Repeating
+    // them is fine; validation reports two different lifetimes as a duplicate.
+    AttributeCollection collected = collect(rec);
+    for (const auto *redeclaration : rec.redecls()) {
+        const auto *other = llvm::dyn_cast<CXXRecordDecl>(redeclaration);
+        if (other == nullptr || other == &rec) {
+            continue;
         }
+        auto more = collect(*other);
+        for (auto &attribute : more.gentest) {
+            const auto same = [&](const ParsedAttribute &known) {
+                return known.name == attribute.name && known.arguments == attribute.arguments;
+            };
+            if (std::ranges::none_of(collected.gentest, same)) {
+                collected.gentest.push_back(std::move(attribute));
+            }
+        }
+        collected.mis_scoped_gentest.insert(collected.mis_scoped_gentest.end(), more.mis_scoped_gentest.begin(),
+                                            more.mis_scoped_gentest.end());
     }
-
     return collected;
 }
 
-auto collect_gentest_attributes_for(const NamespaceDecl &ns, const SourceManager &sm) -> AttributeCollection {
+auto collect_gentest_attributes_for(const NamespaceDecl &ns, const AttributeTokens &tokens) -> AttributeCollection {
     AttributeCollection collected;
-
-    SourceLocation ns_loc = ns.getLocation();
-    if (!ns_loc.isValid()) {
-        return collected;
+    if (const auto position = tokens.find(ns.getLocation())) {
+        scan_attributes_before(collected, tokens.tokens(), *position, DeclarationKind::Scope, tokens.preprocessor());
     }
-    if (ns_loc.isMacroID()) {
-        ns_loc = sm.getExpansionLoc(ns_loc);
-    }
-
-    const FileID file_id = sm.getFileID(ns_loc);
-    if (file_id.isInvalid()) {
-        return collected;
-    }
-
-    const llvm::StringRef buffer     = sm.getBufferData(file_id);
-    const unsigned        loc_offset = sm.getFileOffset(sm.getSpellingLoc(ns.getLocation()));
-    scan_attributes_before(collected, buffer, loc_offset);
-
     return collected;
 }
 

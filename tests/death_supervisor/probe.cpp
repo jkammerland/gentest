@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <exception>
 #include <memory>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -19,6 +20,13 @@ void death(void *) {
         return;
     std::_Exit(77);
 }
+
+void exitsSuccessfully(void *) {
+    if (std::fputs("orderly exit\n", stderr) != EOF)
+        std::exit(0);
+}
+
+void exitsWithStatus(void *) { std::exit(23); }
 
 void failedExpectation(void *) {
     gentest::expect(false, "unexpected value before exit");
@@ -44,9 +52,23 @@ void diagnostic(void *) {
 }
 
 void stall(void *) {
+    // Log more than the supervisor repeats, ending with the useful line.
+    const std::string noise(1000, '.');
+    for (int i = 0; i < 200; ++i)
+        (void)std::fprintf(stderr, "entry %d%s\n", i, noise.c_str());
+    (void)std::fputs("lock held by thread 7\n", stderr);
     (void)gentest::currentNotifier().progress("waiting for input");
     for (;;)
         std::this_thread::sleep_for(1s);
+}
+
+void burst(void *) {
+    // Far more reports than the supervisor can read between two polls.
+    for (int i = 0; i < 10000; ++i) {
+        if (gentest::currentNotifier().progress("record " + std::to_string(i)) != gentest::NotifyResult::accepted)
+            return;
+    }
+    std::_Exit(42);
 }
 
 void silent(void *) {
@@ -104,12 +126,15 @@ int main(int argc, char **argv) {
         {.name = "probe/death", .fn = death, .is_death = true},
         {.name = "probe/ordinary", .fn = death},
         {.name = "probe/caf\xc3\xa9", .fn = death, .is_death = true},
+        {.name = "probe/exit_zero", .fn = exitsSuccessfully, .is_death = true},
+        {.name = "probe/exit_status", .fn = exitsWithStatus, .is_death = true},
         {.name = "probe/failed_expectation", .fn = failedExpectation, .is_death = true},
         {.name = "probe/noexcept_fail", .fn = noexceptFail, .is_death = true},
         {.name = "probe/unwind_fail", .fn = unwindFail, .is_death = true},
         {.name = "probe/async_noexcept_fail", .async_fn = asyncCase<AsyncExit::NoexceptFail>, .is_async = true, .is_death = true},
         {.name = "probe/diagnostic", .fn = diagnostic, .is_death = true},
         {.name = "probe/stall", .fn = stall, .is_death = true},
+        {.name = "probe/burst", .fn = burst, .is_death = true},
         {.name = "probe/silence", .fn = silent, .is_death = true},
         {.name = "probe/malformed", .fn = malformed, .is_death = true},
         {.name = "probe/invalid", .fn = invalid, .is_death = true},

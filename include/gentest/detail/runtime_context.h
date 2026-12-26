@@ -44,6 +44,7 @@ struct TestContextInfo {
     std::vector<std::shared_ptr<TemporaryDirectoryState>> temporary_directories;
     std::string                                           display_name;
     std::vector<std::string>                              failures;
+    std::vector<std::string>                              hook_failures; // Every failure of blocking async hooks, for shared fixtures.
     struct FailureLoc {
         std::string file;
         unsigned    line = 0;
@@ -104,17 +105,16 @@ struct TestContextInfo {
     std::size_t                         log_count           = 0;
     std::size_t                         recent_log_limit    = 0;
     std::atomic<bool>                   suppress_stdout_log = false;
+    std::atomic<bool>                   buffer_stdout_log   = false; // Set in timed calls, which must not pay for a write per message.
     void                               *log_observer_state  = nullptr;
     TestLogObserverFn                   log_observer        = nullptr;
     std::size_t                         log_observer_id     = 0;
 
-    std::atomic<bool> runtime_skip_requested{false};
-    bool              preserve_skip_reason = false;
-    std::string       runtime_skip_reason;
-    enum class RuntimeSkipKind {
-        User,
-        SharedFixtureInfra,
-    };
+    std::vector<PendingMockFailure> pending_mock_failures;
+    std::atomic<bool>               runtime_skip_requested{false};
+    bool                            preserve_skip_reason = false;
+    std::string                     runtime_skip_reason;
+    using RuntimeSkipKind = gentest::detail::RuntimeSkipKind;
     RuntimeSkipKind runtime_skip_kind{RuntimeSkipKind::User};
 
     bool        xfail_requested{false};
@@ -205,10 +205,14 @@ inline void set_current_test(std::shared_ptr<TestContextInfo> ctx, CurrentContex
     buffer.owner                   = current_test ? current_test.get() : nullptr;
 }
 
+// Xlib defines None as a macro.
+#pragma push_macro("None")
+#undef None
 inline void set_current_test(std::shared_ptr<TestContextInfo> ctx) {
     const auto role = ctx ? CurrentContextRole::Owner : CurrentContextRole::None;
     set_current_test(std::move(ctx), role);
 }
+#pragma pop_macro("None")
 
 inline std::shared_ptr<TestContextInfo> current_test() { return current_test_storage(); }
 inline CurrentContextRole               current_context_role() { return current_context_role_storage(); }
@@ -354,12 +358,19 @@ inline std::string first_recorded_failure(const std::shared_ptr<TestContextInfo>
     return ctx->failures.front();
 }
 
+GENTEST_RUNTIME_API void report_pending_mock_failures(TestContextInfo &ctx);
+void                     record_supervised_pending_failure(std::string_view message);
+
 inline void request_runtime_skip(std::string_view reason, TestContextInfo::RuntimeSkipKind kind) {
     require_owner_context("skip called");
-    auto                        ctx = current_test_storage();
-    std::lock_guard<std::mutex> lk(ctx->mtx);
+    auto ctx = current_test_storage();
     if (ctx->preserve_skip_reason)
         return;
+
+    // A new skip cannot excuse calls missed before it was requested.
+    report_pending_mock_failures(*ctx);
+
+    std::lock_guard<std::mutex> lk(ctx->mtx);
     ctx->runtime_skip_requested.store(true, std::memory_order_relaxed);
     ctx->runtime_skip_reason = std::string(reason);
     ctx->runtime_skip_kind   = kind;

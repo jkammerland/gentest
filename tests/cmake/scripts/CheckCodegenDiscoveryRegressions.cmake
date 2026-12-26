@@ -1,6 +1,10 @@
 # Direct gentest_codegen invocations for discovery/render regressions. Each
 # SCENARIO scans one fallback-header slot and checks the tool's exit status,
 # its diagnostics and the generated registration source.
+
+# Script mode needs its own policy baseline for operators such as IN_LIST.
+cmake_minimum_required(VERSION 3.31)
+
 foreach(_required IN ITEMS BUILD_ROOT GENTEST_SOURCE_DIR PROG SCENARIO)
   if(NOT DEFINED ${_required} OR "${${_required}}" STREQUAL "")
     message(FATAL_ERROR "CheckCodegenDiscoveryRegressions.cmake: ${_required} not set")
@@ -20,12 +24,13 @@ set(_root "${BUILD_ROOT}/${SCENARIO}")
 file(REMOVE_RECURSE "${_root}")
 
 # _gentest_cdr_scan(<case> CONTENT <header text> [HEADER <relative path>]
+#   [COMPILER [<launcher>] <compiler of the registration source>]
 #   [FLAGS <compile-command flags>...] [CODEGEN_ARGS <tool options>...]
 #   [CLANG_ARGS <arguments after -->...])
 # Sets _rc, _log (stdout + stderr) and _registration in the caller's scope.
 function(_gentest_cdr_scan case_name)
   set(one_value_args CONTENT HEADER)
-  set(multi_value_args FLAGS CODEGEN_ARGS CLANG_ARGS)
+  set(multi_value_args COMPILER FLAGS CODEGEN_ARGS CLANG_ARGS)
   cmake_parse_arguments(PARSE_ARGV 1 CDR "" "${one_value_args}" "${multi_value_args}")
   if(NOT CDR_HEADER)
     set(CDR_HEADER "cases.hpp")
@@ -37,9 +42,19 @@ function(_gentest_cdr_scan case_name)
   get_filename_component(_header_dir "${_header}" DIRECTORY)
   file(MAKE_DIRECTORY "${_work}/generated" "${_header_dir}")
   gentest_fixture_write_file("${_header}" "${CDR_CONTENT}")
+  set(_compiled "${_registration_path}")
+  if(NOT CDR_COMPILER)
+    set(CDR_COMPILER "${_clangxx}")
+    set(_compiled "${_header}")
+  endif()
+  set(_separator)
+  if("--driver-mode=cl" IN_LIST CDR_FLAGS)
+    # This driver reads a path such as /Users/me/cases.cpp as its option /U.
+    set(_separator --)
+  endif()
   gentest_fixture_make_compdb_entry(_entry
-    DIRECTORY "${_work}" FILE "${_header}"
-    ARGUMENTS "${_clangxx}" -std=c++20 ${CDR_FLAGS} -c "${_header}")
+    DIRECTORY "${_work}" FILE "${_compiled}"
+    ARGUMENTS ${CDR_COMPILER} -std=c++20 ${CDR_FLAGS} -c ${_separator} "${_compiled}")
   gentest_fixture_write_compdb("${_work}/compile_commands.json" "${_entry}")
 
   set(_clang_args)
@@ -261,6 +276,8 @@ namespace scan {
 [ /* open */ [gentest
     // Scope and name belong to one active attribute.
     :: test("split_brackets")] /* close */ ] inline void split_brackets() {}
+<:<:gentest::test("digraphs"), gentest::parameters(value, kTable<:0:>):>:> inline void digraphs(int value) { (void)value; }
+struct <:<:gentest::fixture(suite):>:> Shared {};
 #define FIRST_AND_SECOND inline void multi_first() {} inline void unannotated_second() {}
 [[gentest::test("multi_first")]] FIRST_AND_SECOND
 [[using gentest: test("after_skipped_text")]] inline void after_skipped_text() {}
@@ -282,11 +299,146 @@ inline void unannotated_free() {}
 ]=])
   _gentest_cdr_expect_success("attribute text scan")
   _gentest_cdr_expect_registered("attribute text scan"
-    "\"scan/split_brackets\"" "\"scan/multi_first\""
+    "\"scan/split_brackets\"" "\"scan/digraphs(kTable<:0:>)\"" "register_shared_fixture<::scan::Shared>" "\"scan/multi_first\""
     "\"scan/after_skipped_text\"" "\"scan/after_block_comment\"" "\"scan/comment_before_decl\""
     "\"scan/subscript(kTable[kIndex[0]])\"" "\"scan/inline_member\"" "\"scan/plain_member\"" "\"scan/static_member\""
     "\"scan/const_ref_member\"" "\"scan/constexpr_member\"")
   _gentest_cdr_expect_not_registered("attribute text scan" "unannotated")
+elseif(SCENARIO STREQUAL "attribute_macros")
+  # Attributes are read as the compiler reads them: after macro expansion and
+  # without directives. The macro definitions must not annotate anything.
+  _gentest_cdr_scan(macros CODEGEN_ARGS --quiet-clang CONTENT [=[
+#pragma once
+#define UNIT_TEST [[gentest::test]]
+inline void after_test_macro() {}
+#define FAST_TEST [[using gentest: test, tag("fast")]]
+#define NAMED_TEST(name) [[using gentest: test(name)]]
+#define STRINGIZED_TEST(name) [[using gentest: test("case/" #name)]] inline void name()
+#define EXPORTED __attribute__((visibility("default")))
+#define SUITE_FIXTURE [[gentest::fixture(suite)]]
+#define SHARED_STRUCT(name) struct [[gentest::fixture(global)]] name
+#define DEFINE_FUNCTION(name) inline void name() {}
+#define SKIPPED [[using gentest: skip("why")]]
+inline void after_skip_macro() {}
+#define TAGGED test, tag("expanded")
+#define LIMIT 7
+#define TWICE(value) (2 * (value))
+#define IF_ENABLED(...) __VA_ARGS__
+namespace demo {
+UNIT_TEST inline void same_line() {}
+FAST_TEST
+inline void previous_line() {}
+NAMED_TEST("custom name") inline void named() {}
+STRINGIZED_TEST(stringized) {}
+UNIT_TEST EXPORTED inline void before_attribute_macro() {}
+[[gentest::test]] DEFINE_FUNCTION(generated)
+inline void after_generated() {}
+UNIT_TEST SKIPPED inline void combined() {}
+[[using gentest: TAGGED, owner("team")]] inline void inside_list() {}
+[[using gentest: test, parameters(n, LIMIT, TWICE( /* half */ LIMIT ))]] inline void constant(int n) { (void)n; }
+IF_ENABLED([[using gentest: test, parameters(n, LIMIT)]] inline void wrapped(int n) { (void)n; })
+struct SUITE_FIXTURE ObjectLike {};
+SHARED_STRUCT(FunctionLike) {};
+struct Members {
+    UNIT_TEST void member() {}
+    [[gentest::test]]
+#ifdef NEVER_DEFINED
+    void inactive() {}
+#else
+    void behind_directives() {}
+#endif
+};
+} // namespace demo
+]=])
+  _gentest_cdr_expect_success("attribute macros")
+  _gentest_cdr_expect_registered("attribute macros"
+    "\"demo/same_line\"" "\"demo/previous_line\"" "\"demo/custom name\"" "\"demo/case/stringized\"" "\"demo/before_attribute_macro\""
+    "\"demo/generated\"" "\"demo/combined\"" "\"demo/inside_list\"" "\"expanded\""
+    "\"demo/constant(LIMIT)\"" "\"demo/constant(TWICE( LIMIT ))\"" "\"demo/wrapped(LIMIT)\"" "\"demo/Members/member\"" "\"demo/Members/behind_directives\""
+    "register_shared_fixture<::demo::ObjectLike>(::gentest::detail::SharedFixtureScope::Suite"
+    "register_shared_fixture<::demo::FunctionLike>(::gentest::detail::SharedFixtureScope::Global")
+  _gentest_cdr_expect_not_registered("attribute macros" "after_" "inactive")
+
+  # Specifiers and every declaration of the class can carry the attribute.
+  _gentest_cdr_scan(fixture_forms CODEGEN_ARGS --quiet-clang CONTENT [=[
+#pragma once
+#define EXPORTED __attribute__((visibility("default")))
+namespace forms {
+struct [[gentest::fixture(suite)]] EXPORTED WithMacro {};
+struct [[gentest::fixture(suite)]] alignas(64) Aligned {};
+struct [[gentest::fixture(suite)]] Forward;
+struct Forward {};
+struct [[gentest::fixture(suite)]] Repeated;
+struct [[gentest::fixture(suite)]] Repeated {};
+struct Outer { struct Inner; };
+struct [[gentest::fixture(global)]] Outer::Inner {};
+struct [[gentest::fixture(suite)]] First {} first; struct Second {};
+} // namespace forms
+]=])
+  _gentest_cdr_expect_success("fixture declaration forms")
+  _gentest_cdr_expect_registered("fixture declaration forms"
+    "register_shared_fixture<::forms::WithMacro>" "register_shared_fixture<::forms::Aligned>" "register_shared_fixture<::forms::Forward>"
+    "register_shared_fixture<::forms::Outer::Inner>" "register_shared_fixture<::forms::First>")
+  _gentest_cdr_expect_count("repeated fixture attribute" "register_shared_fixture<::forms::Repeated>" 1)
+  _gentest_cdr_expect_not_registered("fixture declaration forms" "forms::Second")
+
+  _gentest_cdr_scan(conflicting_scopes CODEGEN_ARGS --quiet-clang CONTENT [=[
+#pragma once
+struct [[gentest::fixture(suite)]] Conflicting;
+struct [[gentest::fixture(global)]] Conflicting {};
+]=])
+  _gentest_cdr_expect_failure("conflicting fixture lifetimes" "duplicate gentest attribute 'fixture'")
+
+  _gentest_cdr_scan(namespace_macro CODEGEN_ARGS --quiet-clang CONTENT [=[
+#pragma once
+#define SUITE [[gentest::suite("renamed")]]
+namespace SUITE outer {
+[[gentest::test]] inline void in_suite() {}
+}
+]=])
+  _gentest_cdr_expect_failure("removed namespace attribute in a macro" "namespace attribute 'suite' was removed")
+elseif(SCENARIO STREQUAL "listed_system_header")
+  # A listed header keeps its cases when an include directory or the file that
+  # includes it, such as a precompiled header, makes it a system header. Other
+  # system headers stay ignored.
+  foreach(_reason IN ITEMS pragma directory)
+    set(_work "${_root}/${_reason}")
+    gentest_fixture_write_file("${_work}/vendor/vendor.hpp" "#pragma once\n[[gentest::test]] inline void vendored() {}\n")
+    gentest_fixture_write_file("${_work}/system/cases.hpp" [=[
+#pragma once
+#include <vendor.hpp>
+namespace sys {
+struct [[gentest::fixture(suite)]] Shared {};
+[[gentest::test]] inline void listed(Shared &) {}
+} // namespace sys
+]=])
+    gentest_fixture_write_file("${_work}/wrapper.hpp" "#pragma GCC system_header\n#include \"system/cases.hpp\"\n")
+    gentest_fixture_write_file("${_work}/main.cpp" "#include <vendor.hpp>\nvoid unrelated() {}\n")
+
+    set(_flags -std=c++20 -isystem "${_work}/vendor")
+    if(_reason STREQUAL "pragma")
+      list(APPEND _flags -include "${_work}/wrapper.hpp")
+    else()
+      list(APPEND _flags -isystem "${_work}/system" -include cases.hpp)
+    endif()
+    gentest_fixture_make_compdb_entry(_entry
+      DIRECTORY "${_work}" FILE "${_work}/main.cpp" ARGUMENTS "${_clangxx}" ${_flags} -c "${_work}/main.cpp")
+    gentest_fixture_write_compdb("${_work}/compile_commands.json" "${_entry}")
+
+    file(MAKE_DIRECTORY "${_work}/generated")
+    execute_process(
+      COMMAND "${PROG}" --quiet-clang --compdb "${_work}" --host-clang "${_clangxx}"
+        --tu-out-dir "${_work}/generated" --artifact-manifest "${_work}/generated/manifest.json"
+        --header-registration-output "${_work}/generated/main.cpp" --scan-slot-kind authored-tu
+        --header-registration-output "${_work}/generated/header.cpp" --scan-slot-kind fallback-header
+        "${_work}/main.cpp" "${_work}/system/cases.hpp"
+      RESULT_VARIABLE _rc OUTPUT_VARIABLE _out ERROR_VARIABLE _err)
+    set(_log "${_out}\n${_err}")
+    _gentest_cdr_expect_success("system header by ${_reason}")
+    file(READ "${_work}/generated/main.cpp" _registration)
+    _gentest_cdr_expect_registered("system header by ${_reason}" "\"sys/listed\"" "register_shared_fixture<::sys::Shared>")
+    _gentest_cdr_expect_not_registered("system header by ${_reason}" "vendored")
+  endforeach()
 elseif(SCENARIO STREQUAL "global_fixture_type")
   # A fixture type in the global namespace keeps its canonical spelling and is
   # never bound to a same-named type declared elsewhere.
@@ -350,6 +502,99 @@ using Wide = long double;
   _gentest_cdr_expect_count("numeric axes" "\"axis/lin(" 1000)
   _gentest_cdr_expect_count("numeric axes" "\"axis/big(" 3)
 
+  # Floating-point sequences end at the bound that was written.
+  _gentest_cdr_scan(floating_ends CODEGEN_ARGS --quiet-clang CONTENT [=[
+#pragma once
+namespace axis {
+[[using gentest: test("lin"), linspace(x, 0.0, 0.7, 36)]] inline void lin(double x) { (void)x; }
+[[using gentest: test("lin_wide"), linspace(x, -1.7e308, 1.7e308, 3)]] inline void lin_wide(double x) { (void)x; }
+[[using gentest: test("far"), range(x, 100, 0.01, 128.17)]] inline void far(double x) { (void)x; }
+[[using gentest: test("near"), range(x, 0, 0.1, 0.3)]] inline void near(double x) { (void)x; }
+[[using gentest: test("down"), range(x, 0.3, -0.1, -0.3)]] inline void down(double x) { (void)x; }
+[[using gentest: test("short"), range(x, 0, 0.1, 0.35)]] inline void between(double x) { (void)x; }
+[[using gentest: test("tiny"), range(x, 1e-9, 1e-10, 1.3e-9)]] inline void tiny(double x) { (void)x; }
+[[using gentest: test("log"), logspace(x, 0, 3, 48)]] inline void log(double x) { (void)x; }
+} // namespace axis
+]=])
+  _gentest_cdr_expect_success("floating-point ends")
+  _gentest_cdr_expect_registered("floating-point ends"
+    "\"axis/lin(0.69999999999999996)\"" "\"axis/lin(0.02)\""
+    "\"axis/lin_wide(-1.6999999999999999e+308)\"" "\"axis/lin_wide(0)\"" "\"axis/lin_wide(1.6999999999999999e+308)\""
+    "\"axis/far(128.16999999999999)\"" "\"axis/near(0.20000000000000001)\"" "\"axis/near(0.29999999999999999)\""
+    "\"axis/down(-0.29999999999999999)\"" "\"axis/short(0.30000000000000004)\""
+    "\"axis/tiny(1.3000000000000001e-09)\"" "\"axis/log(1000)\"")
+  _gentest_cdr_expect_count("floating-point ends" "\"axis/lin(" 36)
+  _gentest_cdr_expect_count("floating-point ends" "\"axis/far(" 2818)
+  _gentest_cdr_expect_count("floating-point ends" "\"axis/near(" 4)
+  _gentest_cdr_expect_count("floating-point ends" "\"axis/down(" 7)
+  _gentest_cdr_expect_count("floating-point ends" "\"axis/short(" 4)
+  _gentest_cdr_expect_count("floating-point ends" "\"axis/tiny(" 4)
+
+  # Large offsets must not move an exactly representable step onto an off-grid bound.
+  _gentest_cdr_scan(range_offset CODEGEN_ARGS --quiet-clang CONTENT [=[
+#pragma once
+namespace axis {
+[[using gentest: test("decimal_up"), range(x, 10000.1, 0.1, 10000.3)]] inline void decimal_up(double x) { (void)x; }
+[[using gentest: test("decimal_down"), range(x, 10000.3, -0.1, 10000.1)]] inline void decimal_down(double x) { (void)x; }
+[[using gentest: test("timestamp_up"), range(x, 1000000000.1, 0.1, 1000000000.3)]] inline void timestamp_up(double x) { (void)x; }
+[[using gentest: test("timestamp_down"), range(x, 1000000000.3, -0.1, 1000000000.1)]] inline void timestamp_down(double x) { (void)x; }
+[[using gentest: test("offset"), range(x, 1000000000000000.0, 1, 1000000000000001.5)]] inline void offset(double x) { (void)x; }
+[[using gentest: test("reverse"), range(x, 1000000000000000.0, -1, 999999999999998.5)]] inline void reverse(double x) { (void)x; }
+[[using gentest: test("narrow"), range(x, 1000000000000000.0, 1, 1000000000000000.75)]] inline void narrow(double x) { (void)x; }
+} // namespace axis
+]=])
+  _gentest_cdr_expect_success("ranges at a large offset")
+  _gentest_cdr_expect_count("ranges at a large offset" "\"axis/decimal_up(" 3)
+  _gentest_cdr_expect_count("ranges at a large offset" "\"axis/decimal_down(" 3)
+  _gentest_cdr_expect_count("ranges at a large offset" "\"axis/timestamp_up(" 3)
+  _gentest_cdr_expect_count("ranges at a large offset" "\"axis/timestamp_down(" 3)
+  _gentest_cdr_expect_registered("ranges at a large offset"
+    "\"axis/timestamp_up(1000000000.3)\"" "\"axis/timestamp_down(1000000000.1)\""
+    "\"axis/decimal_up(10000.299999999999)\"" "\"axis/decimal_down(10000.1)\""
+    "\"axis/offset(1000000000000001)\"" "\"axis/reverse(999999999999999)\"" "\"axis/narrow(1000000000000000)\"")
+  _gentest_cdr_expect_count("ranges at a large offset" "\"axis/offset(" 2)
+  _gentest_cdr_expect_count("ranges at a large offset" "\"axis/reverse(" 2)
+  _gentest_cdr_expect_count("ranges at a large offset" "\"axis/narrow(" 1)
+
+  # Integer sequences are exact over the whole range of long long.
+  _gentest_cdr_scan(integer_precision CODEGEN_ARGS --quiet-clang CONTENT [=[
+#pragma once
+namespace axis {
+[[using gentest: test("start"), geom(n, 9007199254740993, 1, 1)]] inline void start(long long n) { (void)n; }
+[[using gentest: test("rounded"), geom(n, 9007199254740993, 0.5, 2)]] inline void rounded(long long n) { (void)n; }
+[[using gentest: test("geom"), geom(n, 1, 3, 40)]] inline void geom(long long n) { (void)n; }
+[[using gentest: test("negative"), geom(n, 1, -2, 64)]] inline void negative(long long n) { (void)n; }
+[[using gentest: test("min"), geom(n, -4611686018427387904, 2, 2)]] inline void min(long long n) { (void)n; }
+[[using gentest: test("log"), logspace(n, 0, 39, 40, 3)]] inline void log(long long n) { (void)n; }
+[[using gentest: test("half"), logspace(n, 0, 3, 7, 4)]] inline void half(long long n) { (void)n; }
+} // namespace axis
+]=])
+  _gentest_cdr_expect_success("integer precision")
+  _gentest_cdr_expect_registered("integer precision"
+    "\"axis/start(9007199254740993)\"" "\"axis/rounded(9007199254740993)\""
+    "\"axis/geom(16677181699666569)\"" "\"axis/geom(50031545098999707)\"" "\"axis/geom(4052555153018976267)\""
+    "\"axis/negative(4611686018427387904)\"" "\"axis/negative(-9223372036854775808)\"" "\"axis/min(-9223372036854775808)\""
+    "\"axis/log(1)\"" "\"axis/log(50031545098999707)\"" "\"axis/log(4052555153018976267)\""
+    "\"axis/half(1)\"" "\"axis/half(2)\"" "\"axis/half(32)\"" "\"axis/half(64)\"")
+
+  foreach(_axis IN ITEMS "geom(n, 1, 3, 41)" "geom(n, 3037000500, 3037000500, 2)" "logspace(n, 0, 40, 41, 3)")
+    _gentest_cdr_scan(integer_overflow CODEGEN_ARGS --quiet-clang
+      CONTENT "#pragma once\n[[using gentest: test, ${_axis}]] inline void overflow(long long n) { (void)n; }\n")
+    _gentest_cdr_expect_failure("${_axis}" "produced a value outside the representable range")
+  endforeach()
+
+  # Only the call converts to a narrower type; the case name shows the value.
+  _gentest_cdr_scan(narrow CODEGEN_ARGS --quiet-clang CONTENT [=[
+#pragma once
+namespace axis {
+using Real = float;
+[[using gentest: test("narrow"), linspace(x, 0.0, 1.0, 11)]] inline void narrow(const Real &x) { (void)x; }
+} // namespace axis
+]=])
+  _gentest_cdr_expect_success("narrow axis")
+  _gentest_cdr_expect_registered("narrow axis"
+    "\"axis/narrow(0.10000000000000001)\"" "::axis::narrow(static_cast<float>(0.10000000000000001))")
+
   _gentest_cdr_scan(named_constant CODEGEN_ARGS --quiet-clang CONTENT [=[
 #pragma once
 namespace axis {
@@ -395,6 +640,41 @@ namespace esc {
     [=[esc::wide(L"w\x41")]=] [=[esc::chr('\n')]=] [=[esc::chr('a')]=]
     [=[esc::expr(std::pair<int, int>{1, 2})]=] [=["esc/nameA\ttab"]=])
   _gentest_cdr_expect_not_registered("string literal parameters" [=["ax41"]=] [=["nul0x"]=])
+
+  # Names, labels and values accept the literal forms C++ does.
+  _gentest_cdr_scan(joined CODEGEN_ARGS --quiet-clang CONTENT [=[
+#pragma once
+#include <cstddef>
+#include <string_view>
+namespace lit {
+[[using gentest: test("a long "
+                      "name"), skip(R"(needs "hardware")"), owner("team " "a"), req("REQ-" "1")]] inline void joined() {}
+[[using gentest: test("wide"), parameters(s, R"(raw\n)", "one " "two")]] inline void wide(std::wstring_view s) { (void)s; }
+template <std::size_t N> struct Fixed {
+    char text[N]{};
+    consteval Fixed(const char (&source)[N]) { for (std::size_t i = 0; i < N; ++i) text[i] = source[i]; }
+};
+template <Fixed Text, int Number>
+[[using gentest: test("fixed"), template(Text, "abc", Fixed("def")), template(Number, "3")]] void fixed() {}
+struct Short : Fixed<4> { using Fixed<4>::Fixed; };
+template <Fixed... Texts> [[using gentest: test("texts"), template(Texts, ("abc", "de"))]] void texts() {}
+template <Short... Texts> [[using gentest: test("inherited"), template(Texts, ("abc", "def"))]] void inherited() {}
+template <class... Types> [[using gentest: test("types"), template(Types, (int, "Fixed<4>"))]] void types() {}
+template <int... Numbers> [[using gentest: test("numbers"), template(Numbers, ("1 + 1", 3))]] void numbers() {}
+} // namespace lit
+]=])
+  _gentest_cdr_expect_success("joined literals")
+  _gentest_cdr_expect_registered("joined literals"
+    [=["lit/a long name"]=] [=["needs \"hardware\""]=] [=["team a"]=] [=["REQ-1"]=]
+    [=[lit::wide(LR"(raw\n)")]=] [=[lit::wide(L"one " "two")]=] [=[lit::fixed<"abc", 3>()]=] [=[lit::fixed<Fixed("def"), 3>()]=]
+    [=[lit::texts<"abc", "de">()]=] [=[lit::inherited<"abc", "def">()]=] [=[lit::types<int, Fixed<4>>()]=] [=[lit::numbers<1 + 1, 3>()]=])
+
+  _gentest_cdr_scan(not_a_literal CODEGEN_ARGS --quiet-clang CONTENT [=[
+#pragma once
+#define PREFIX "a/"
+[[using gentest: test(PREFIX "name")]] inline void named() {}
+]=])
+  _gentest_cdr_expect_failure("macro in a test name" "'test' cannot evaluate PREFIX \"name\"")
 elseif(SCENARIO STREQUAL "template_fixture_bindings")
   # A fixture parameter typed by a bound template parameter is instantiated
   # with the bound type; unbound template parameters are diagnosed.
@@ -445,6 +725,87 @@ template <typename T> [[using gentest: test("unresolved"), template(T, Box<int>)
 } // namespace tpl
 ]=])
   _gentest_cdr_expect_failure("unresolvable fixture binding" "cannot use template binding 'Box<int>' as the fixture type")
+elseif(SCENARIO STREQUAL "unnameable_fixture_types")
+  # The generated source repeats the fixture type, so the type needs a name.
+  set(_types [=[
+namespace fix {
+namespace { struct Hidden {}; }
+template <typename T> struct Box { T value; };
+inline struct {} unnamed;
+inline auto lambda = [] {};
+using HiddenAlias = Hidden;
+struct Named {};
+using NamedStruct = struct {};
+} // namespace fix
+]=])
+  _gentest_cdr_scan(named CODEGEN_ARGS --quiet-clang CONTENT "#pragma once
+${_types}
+namespace fix {
+[[gentest::test]] inline void named(Named &, Box<Named> &, NamedStruct &) {}
+} // namespace fix
+")
+  _gentest_cdr_expect_success("named fixtures")
+  _gentest_cdr_expect_registered("named fixtures" "\"fix/named\"" "FixtureHandle<fix::Box<fix::Named>>" "FixtureHandle<fix::NamedStruct>")
+
+  set(_index 0)
+  foreach(_parameter IN ITEMS
+      "Hidden &fixture" "HiddenAlias *fixture" "Box<Hidden> &fixture" "decltype(unnamed) &fixture" "decltype(lambda) &fixture")
+    _gentest_cdr_scan(unnameable_${_index} CODEGEN_ARGS --quiet-clang CONTENT "#pragma once
+${_types}
+namespace fix {
+[[gentest::test]] inline void unnameable(${_parameter}) {}
+} // namespace fix
+")
+    _gentest_cdr_expect_failure("${_parameter}" "cases.hpp:13: fixture parameter 'fixture' has type")
+    _gentest_cdr_expect_failure("${_parameter}" "generated code cannot name; use a named type outside anonymous namespaces")
+    math(EXPR _index "${_index} + 1")
+  endforeach()
+
+  _gentest_cdr_scan(unnameable_binding CODEGEN_ARGS --quiet-clang CONTENT "#pragma once
+${_types}
+namespace fix {
+template <typename T> [[using gentest: test, template(T, HiddenAlias)]] inline void unnameable(T &) {}
+} // namespace fix
+")
+  _gentest_cdr_expect_failure("template binding" "fixture parameter '<unnamed>' has type 'fix::(anonymous namespace)::Hidden'")
+
+  # The registration of a shared fixture needs one concrete type.
+  set(_index 0)
+  foreach(_fixture IN ITEMS
+      "template <typename T> struct [[gentest::fixture(suite)]] Table {};"
+      "template <typename T> struct Table; template <> struct [[gentest::fixture(suite)]] Table<int> {};"
+      "template <typename T> struct Table; template <typename T> struct [[gentest::fixture(suite)]] Table<T *> {};"
+      "template <typename T> struct Outer { struct [[gentest::fixture(suite)]] Table {}; };"
+      "template <typename T> struct Outer; template <> struct Outer<int> { struct [[gentest::fixture(suite)]] Table {}; };")
+    _gentest_cdr_scan(shared_template_${_index} CODEGEN_ARGS --quiet-clang
+      CONTENT "#pragma once\nnamespace fix {\n${_fixture}\n} // namespace fix\n")
+    _gentest_cdr_expect_failure("${_fixture}"
+      "cases.hpp:3: 'fixture(suite)' cannot be used in a class template; derive a named struct from the specialization you need")
+    math(EXPR _index "${_index} + 1")
+  endforeach()
+
+  _gentest_cdr_scan(shared_anonymous CODEGEN_ARGS --quiet-clang CONTENT [=[
+#pragma once
+namespace fix {
+namespace {
+struct [[gentest::fixture(global)]] Hidden {};
+} // namespace
+} // namespace fix
+]=])
+  _gentest_cdr_expect_failure("anonymous shared fixture"
+    "cases.hpp:4: 'fixture(global)' cannot be used in an anonymous namespace; move the fixture to a named namespace")
+
+  _gentest_cdr_scan(derived CODEGEN_ARGS --quiet-clang CONTENT [=[
+#pragma once
+namespace fix {
+template <typename T> struct Table { T rows{}; };
+struct [[gentest::fixture(suite)]] IntTable : Table<int> {};
+[[gentest::test]] inline void derived(IntTable &table, Table<char> &local) { (void)table; (void)local; }
+} // namespace fix
+]=])
+  _gentest_cdr_expect_success("derived shared fixture")
+  _gentest_cdr_expect_registered("derived shared fixture"
+    "register_shared_fixture<::fix::IntTable>" "FixtureHandle<fix::Table<char>>")
 elseif(SCENARIO STREQUAL "display_name_uniqueness")
   # Source coordinates for the diagnostic can coincide for distinct declarations.
   _gentest_cdr_scan(same_line CODEGEN_ARGS --quiet-clang CONTENT [=[
@@ -506,6 +867,34 @@ struct Fixture {
   _gentest_cdr_expect_registered("member template arguments"
     ".template typed<std::string>()" ".template typed<std::pair<std::string, int>>()" ".operator<(7)")
   _gentest_cdr_expect_not_registered("member template arguments" ".template string>" ".template pair<")
+elseif(SCENARIO STREQUAL "argument_splitting")
+  # Commas inside template argument lists do not separate attribute arguments.
+  _gentest_cdr_scan(templates CODEGEN_ARGS --quiet-clang CONTENT [=[
+#pragma once
+#include <array>
+#include <functional>
+#include <map>
+#include <utility>
+#include <vector>
+namespace split {
+template <class T> using Vec3 = std::array<T, 3>;
+template <class T>
+[[using gentest: test("types"), template(T, std::map<int, std::vector<std::vector<int>>, std::less<>>, std::pair<Vec3<float>, int>)]]
+void types() { (void)T{}; }
+template <class... Ts>
+[[using gentest: test("pack"), template(Ts, (std::less<>, std::map<int, std::vector<std::vector<int>>>, char))]]
+void pack() { static_assert(sizeof...(Ts) == 3); }
+[[using gentest: test("rows"), parameters_pack((v, n), (std::pair<Vec3<int>, std::vector<std::vector<int>>>{}, 2))]]
+inline void rows(std::pair<Vec3<int>, std::vector<std::vector<int>>> v, int n) { (void)v; (void)n; }
+[[using gentest: test("compare"), parameters_pack((less, greater), (1 < 2, 4 > (3)))]]
+inline void compare(bool less, bool greater) { (void)less; (void)greater; }
+} // namespace split
+]=])
+  _gentest_cdr_expect_success("argument splitting")
+  _gentest_cdr_expect_registered("argument splitting"
+    "split::types<std::map<int, std::vector<std::vector<int>>, std::less<>>>()" "split::types<std::pair<Vec3<float>, int>>()"
+    "split::pack<std::less<>, std::map<int, std::vector<std::vector<int>>>, char>()"
+    "split::rows(std::pair<Vec3<int>, std::vector<std::vector<int>>>{}, 2)" "split::compare(1 < 2, 4 > (3))")
 elseif(SCENARIO STREQUAL "death_parameter_transfer")
   _gentest_cdr_scan(access CONTENT [=[
 #pragma once
@@ -604,6 +993,39 @@ namespace inc {
     CODEGEN_ARGS --quiet-clang --compile-context-id "demo_target:src/cases.hpp")
   _gentest_cdr_expect_success("whole path component")
   _gentest_cdr_expect_registered("whole path component" "#include \"src/cases.hpp\"")
+
+  # Another directory with the name of the source's directory holds a different
+  # header, whether or not the two files share a name.
+  set(_annotated [=[
+#pragma once
+namespace @_space@ {
+[[using gentest: test("included")]] inline void included() {}
+} // namespace @_space@
+]=])
+  foreach(_file IN ITEMS "tests/a.hpp|near" "sub/tests/a.hpp|same_name" "sub/tests/b.hpp|other_name" "gen/tests/c.hpp|include_root")
+    string(REPLACE "|" ";" _file "${_file}")
+    list(GET _file 1 _space)
+    list(GET _file 0 _file)
+    string(CONFIGURE "${_annotated}" _header_text @ONLY)
+    gentest_fixture_write_file("${_root}/repeated_directory/${_file}" "${_header_text}")
+  endforeach()
+  foreach(_source_root IN ITEMS "" "--source-root;.")
+    _gentest_cdr_scan(repeated_directory HEADER "tests/cases.hpp" CONTENT [=[
+#pragma once
+#include "a.hpp"
+#include "../sub/tests/a.hpp"
+#include "../sub/tests/b.hpp"
+#include "../gen/tests/c.hpp"
+]=]
+      FLAGS "-I${_root}/repeated_directory/gen"
+      CLANG_ARGS -std=c++20 "-I${_root}/repeated_directory/gen"
+      CODEGEN_ARGS --quiet-clang ${_source_root} --compile-context-id "demo_target:tests/cases.hpp")
+    _gentest_cdr_expect_success("repeated directory name")
+    _gentest_cdr_expect_registered("repeated directory name"
+      "#include \"tests/a.hpp\"" "#include \"sub/tests/a.hpp\"" "#include \"sub/tests/b.hpp\"" "#include \"tests/c.hpp\"")
+    _gentest_cdr_expect_count("repeated directory name" "#include \"tests/" 2)
+  endforeach()
+
   # Both locations should be relative, while the include retains its original spelling.
   set(_locations [=[
 #pragma once
@@ -624,15 +1046,15 @@ elseif(SCENARIO STREQUAL "placeholder_like_text")
 #pragma once
 #include <string_view>
 namespace subst {
-[[using gentest: test("name {{REGISTER_FN}} {{CASE_INITS}}")]] inline void named() {}
-[[using gentest: test("param"), parameters(text, "{{CASE_INITS}}", "{{FIXTURE_REGISTRATIONS}}{{CASE_COUNT}}")]]
+[[using gentest: test("name {{REGISTER_FN}} {{CASE_TABLES}}")]] inline void named() {}
+[[using gentest: test("param"), parameters(text, "{{CASE_TABLES}}", "{{FIXTURE_REGISTRATIONS}}{{CASE_REGISTRATIONS}}")]]
 inline void param(std::string_view text) { (void)text; }
 } // namespace subst
 ]=])
   _gentest_cdr_expect_success("placeholder-like user text")
   _gentest_cdr_expect_registered("placeholder-like user text"
-    "\"subst/name {{REGISTER_FN}} {{CASE_INITS}}\"" "subst::param(\"{{CASE_INITS}}\")"
-    "subst::param(\"{{FIXTURE_REGISTRATIONS}}{{CASE_COUNT}}\")"
+    "\"subst/name {{REGISTER_FN}} {{CASE_TABLES}}\"" "subst::param(\"{{CASE_TABLES}}\")"
+    "subst::param(\"{{FIXTURE_REGISTRATIONS}}{{CASE_REGISTRATIONS}}\")"
     "namespace gentest::generated::register_tu_0000 {" "std::array<gentest::Case, 3> kCases")
   _gentest_cdr_expect_count("placeholder-like user text" "{{" 8)
   _gentest_cdr_expect_not_registered("placeholder-like user text" "{{FORWARD_DECLS}}" "{{TRAIT_DECLS}}" "{{WRAPPER_IMPLS}}")
@@ -648,6 +1070,68 @@ namespace ext {
 ]=])
     _gentest_cdr_expect_success("listed .${_extension} header")
     _gentest_cdr_expect_registered("listed .${_extension} header" "\"ext/listed\"" "cases.${_extension}\"")
+  endforeach()
+elseif(SCENARIO STREQUAL "gcc_only_options")
+  # Clang has no such options. They come from a GCC build unless the recorded
+  # compiler is Clang, where they are a mistake. The options after them stay.
+  set(_flags -fprofile-abs-path -fanalyzer -aux-info declarations.txt -fcondition-coverage -DGCC_ONLY_OPTIONS=1)
+  set(_content [=[
+#pragma once
+#if !defined(GCC_ONLY_OPTIONS)
+#error "an ordinary option is missing"
+#endif
+namespace gcc_only {
+[[using gentest: test("listed")]] inline void listed() {}
+} // namespace gcc_only
+]=])
+  set(_compilers g++ gcc-16 arm-none-eabi-g++)
+  if(NOT CMAKE_HOST_APPLE)
+    # The system compiler of a Mac is Clang.
+    list(APPEND _compilers /missing/bin/c++)
+  endif()
+  foreach(_compiler IN LISTS _compilers)
+    string(MAKE_C_IDENTIFIER "${_compiler}" _case)
+    _gentest_cdr_scan(${_case} COMPILER "${_compiler}" FLAGS ${_flags} CODEGEN_ARGS --quiet-clang CONTENT "${_content}")
+    _gentest_cdr_expect_success("options of ${_compiler}")
+    _gentest_cdr_expect_registered("options of ${_compiler}" "\"gcc_only/listed\"")
+  endforeach()
+  _gentest_cdr_scan(launcher COMPILER buildcache g++-16 FLAGS ${_flags} CODEGEN_ARGS --quiet-clang CONTENT "${_content}")
+  _gentest_cdr_expect_success("options of g++-16 behind a launcher")
+  _gentest_cdr_expect_registered("options of g++-16 behind a launcher" "\"gcc_only/listed\"")
+  _gentest_cdr_scan(clang FLAGS -fprofile-abs-path -DGCC_ONLY_OPTIONS=1 CONTENT "${_content}")
+  _gentest_cdr_expect_failure("unknown option of a Clang build" "unknown argument: '-fprofile-abs-path'")
+elseif(SCENARIO STREQUAL "precompiled_header_options")
+  # Codegen runs before the precompiled header exists. The build system also
+  # force-includes its text, which must stay in effect.
+  gentest_fixture_write_file("${_root}/pch.hpp" "#pragma once\n#define FROM_PRECOMPILED_HEADER 1\n")
+  gentest_fixture_write_file("${_root}/listed.hpp" [=[
+#pragma once
+#if !defined(FROM_PRECOMPILED_HEADER) || !defined(AFTER)
+#error "the text of the precompiled header or an ordinary option is missing"
+#endif
+namespace precompiled {
+[[using gentest: test("listed")]] void listed();
+} // namespace precompiled
+]=])
+  set(_text "${_root}/pch.hpp")
+  set(_flags_cmake -Xclang -include-pch -Xclang "${_text}.pch" -Xclang -include -Xclang "${_text}")
+  set(_flags_separate -include-pch "${_text}.pch" -include "${_text}")
+  set(_flags_cl --driver-mode=cl "/Yu${_text}" "/Fp${_root}/pch.pch" "/FI${_text}" /TP)
+  foreach(_case IN ITEMS cmake separate cl)
+    _gentest_cdr_scan(${_case} HEADER cases.cpp FLAGS ${_flags_${_case}} -DAFTER=1 CODEGEN_ARGS --quiet-clang
+      CONTENT "#include \"../listed.hpp\"\n")
+    _gentest_cdr_expect_success("precompiled header of ${_case}")
+    _gentest_cdr_expect_registered("precompiled header of ${_case}" "\"precompiled/listed\"")
+  endforeach()
+
+  # A file that the project built itself has no text beside it. Codegen has to
+  # read the file, and here to report that it is missing.
+  set(_own "${_root}/own.pch")
+  set(_flags_own -include-pch "${_own}")
+  set(_flags_own_forwarded -Xclang -include-pch -Xclang "${_own}" -Xclang -include -Xclang "${_text}")
+  foreach(_case IN ITEMS own own_forwarded)
+    _gentest_cdr_scan(${_case} HEADER cases.cpp FLAGS ${_flags_${_case}} -DAFTER=1 CONTENT "#include \"../listed.hpp\"\n")
+    _gentest_cdr_expect_failure("precompiled header of ${_case}" "own.pch")
   endforeach()
 else()
   message(FATAL_ERROR "Unknown SCENARIO '${SCENARIO}'")

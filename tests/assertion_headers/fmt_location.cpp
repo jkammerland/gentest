@@ -5,6 +5,7 @@
 
 #include <source_location>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -41,6 +42,14 @@ void message_overloads(void *) {
     EXPECT_EQ(value, 1, "plain", here);
     ASSERT_NE(value, 2, "plain", here);
 }
+
+// Unequal only at the first comparison, so comparing again would lose the failure.
+struct FirstMismatch {
+    mutable bool compared = false;
+
+    bool operator==(int) const { return std::exchange(compared, true); }
+    bool operator!=(int) const { return std::exchange(compared, true); }
+};
 
 // clang-format off
 void lower_expect(void *) {
@@ -100,6 +109,22 @@ void runtime_format(void *) {
 #line 1014
     EXPECT_TRUE(false, fmt::runtime(format), 14);
 }
+void single_expect_eq(void *) {
+#line 1015
+    EXPECT_EQ(FirstMismatch{}, 1, "single EXPECT_EQ {}", 15);
+}
+void single_expect_ne(void *) {
+#line 1016
+    EXPECT_NE(FirstMismatch{}, 1, "single EXPECT_NE {}", 16);
+}
+void single_assert_eq(void *) {
+#line 1017
+    ASSERT_EQ(FirstMismatch{}, 1, "single ASSERT_EQ {}", 17);
+}
+void single_assert_ne(void *) {
+#line 1018
+    ASSERT_NE(FirstMismatch{}, 1, "single ASSERT_NE {}", 18);
+}
 // clang-format on
 
 } // namespace
@@ -121,6 +146,10 @@ int main(int argc, char **argv) {
         {.name = "fmt_location/failing/upper_assert_eq", .fn = upper_assert_eq, .suite = "fmt_location"},
         {.name = "fmt_location/failing/upper_assert_ne", .fn = upper_assert_ne, .suite = "fmt_location"},
         {.name = "fmt_location/failing/runtime_format", .fn = runtime_format, .suite = "fmt_location"},
+        {.name = "fmt_location/failing/single_expect_eq", .fn = single_expect_eq, .suite = "fmt_location"},
+        {.name = "fmt_location/failing/single_expect_ne", .fn = single_expect_ne, .suite = "fmt_location"},
+        {.name = "fmt_location/failing/single_assert_eq", .fn = single_assert_eq, .suite = "fmt_location"},
+        {.name = "fmt_location/failing/single_assert_ne", .fn = single_assert_ne, .suite = "fmt_location"},
     };
     std::vector<const char *> args(argv, argv + argc);
     return gentest::run_cases(cases, args);

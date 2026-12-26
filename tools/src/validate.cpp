@@ -61,18 +61,21 @@ bool parse_positive_u64(std::string_view text, std::uint64_t &out) {
     return true;
 }
 
-// Require a single quoted literal, not an expression that merely
-// begins and ends in quotes (for example "a" + "b").
-bool isStringLiteral(std::string_view token) {
-    if (token.size() < 2 || token.front() != '"' || token.back() != '"')
-        return false;
-    for (std::size_t j = 1; j + 1 < token.size(); ++j) {
-        if (token[j] == '\\') {
-            ++j;
-            if (j + 1 >= token.size())
-                return false;
-        } else if (token[j] == '"')
+// The spelling of an argument before its literals were decoded.
+const std::string &argument_token(const ParsedAttribute &attr, std::size_t index) {
+    return index < attr.argument_tokens.size() ? attr.argument_tokens[index] : attr.arguments[index];
+}
+
+// Names and labels are string literals or bare words. A quote in anything else
+// belongs to an expression whose value is not known here.
+bool check_labels(const ParsedAttribute &attr, std::string_view attribute, const std::function<void(const std::string &)> &report) {
+    for (std::size_t i = 0; i < attr.arguments.size(); ++i) {
+        const auto &token = argument_token(attr, i);
+        if (token.find('"') != std::string::npos && !parse_string_literal(token)) {
+            report(fmt::format("'{}' cannot evaluate {}; use \"...\" or R\"(...)\" literals without prefixes, macros or operators",
+                               attribute, token));
             return false;
+        }
     }
     return true;
 }
@@ -123,6 +126,10 @@ auto validate_attributes(const std::vector<ParsedAttribute> &parsed, const std::
             if (attr.arguments.empty()) {
                 continue;
             }
+            if (!check_labels(attr, lowered, report)) {
+                summary.had_error = true;
+                continue;
+            }
             if (attr.arguments.size() != 1 || trim_copy(attr.arguments.front()).empty()) {
                 summary.had_error = true;
                 report("'test' takes zero arguments (default name) or exactly one non-empty string argument");
@@ -137,6 +144,10 @@ auto validate_attributes(const std::vector<ParsedAttribute> &parsed, const std::
             }
             saw_bench = true;
             saw_case  = true;
+            if (!check_labels(attr, lowered, report)) {
+                summary.had_error = true;
+                continue;
+            }
             if (attr.arguments.size() != 1 || attr.arguments.front().empty()) {
                 summary.had_error = true;
                 report("'bench' requires exactly one non-empty string argument");
@@ -159,6 +170,10 @@ auto validate_attributes(const std::vector<ParsedAttribute> &parsed, const std::
             }
             saw_jitter = true;
             saw_case   = true;
+            if (!check_labels(attr, lowered, report)) {
+                summary.had_error = true;
+                continue;
+            }
             if (attr.arguments.size() != 1 || attr.arguments.front().empty()) {
                 summary.had_error = true;
                 report("'jitter' requires exactly one non-empty string argument");
@@ -233,11 +248,19 @@ auto validate_attributes(const std::vector<ParsedAttribute> &parsed, const std::
                 report("'req' requires at least one string argument");
                 continue;
             }
+            if (!check_labels(attr, lowered, report)) {
+                summary.had_error = true;
+                continue;
+            }
             saw_case = true;
             for (const auto &req : attr.arguments) {
                 add_unique(summary.requirements, req);
             }
         } else if (lowered == "skip") {
+            if (!check_labels(attr, lowered, report)) {
+                summary.had_error = true;
+                continue;
+            }
             saw_case            = true;
             summary.should_skip = true;
             if (!attr.arguments.empty()) {
@@ -271,16 +294,16 @@ auto validate_attributes(const std::vector<ParsedAttribute> &parsed, const std::
                 report("duplicate 'template' attribute for the same parameter");
                 continue;
             }
-            std::vector<std::string> bindings(attr.arguments.begin() + 1, attr.arguments.end());
-            if (bindings.empty()) {
-                summary.had_error = true;
-                report("'template' requires at least one binding");
-                continue;
+            // Quotes normally only protect an expression. The parameter decides
+            // later whether it takes the string itself. A raw string always does.
+            TemplateBindingSet set{.param_name = param, .candidates = {}, .literals = {}};
+            for (std::size_t i = 1; i < attr.arguments.size(); ++i) {
+                const auto &token   = argument_token(attr, i);
+                const bool  literal = parse_string_literal(token).has_value();
+                set.candidates.push_back(literal && token.starts_with('R') ? token : attr.arguments[i]);
+                set.literals.push_back(literal ? token : std::string{});
             }
-            summary.template_sets.push_back(TemplateBindingSet{
-                .param_name = param,
-                .candidates = std::move(bindings),
-            });
+            summary.template_sets.push_back(std::move(set));
         } else if (lowered == "parameters") {
             if (attr.arguments.size() < 2) {
                 summary.had_error = true;
@@ -293,9 +316,7 @@ auto validate_attributes(const std::vector<ParsedAttribute> &parsed, const std::
             // Keep the spelling of string literals: the generated call passes
             // them through verbatim, so every escape sequence survives.
             for (std::size_t i = 1; i < attr.arguments.size(); ++i) {
-                const bool literal_token = i < attr.argument_tokens.size() && attr.argument_tokens[i].size() >= 2 &&
-                                           attr.argument_tokens[i].front() == '"' && attr.argument_tokens[i].back() == '"';
-                set.values.push_back(literal_token ? attr.argument_tokens[i] : attr.arguments[i]);
+                set.values.push_back(argument_token(attr, i));
             }
             summary.parameter_sets.push_back(std::move(set));
         } else if (lowered == "range") {
@@ -405,11 +426,11 @@ auto validate_attributes(const std::vector<ParsedAttribute> &parsed, const std::
             for (std::size_t i = 1; i < attr.arguments.size(); ++i) {
                 auto        row = parse_tuple(attr.arguments[i]);
                 std::string id;
-                if (row.size() == pack.names.size() + 1 && row.front().starts_with('"')) {
-                    auto valid_literal = isStringLiteral(row.front());
-                    if (valid_literal)
-                        id = decode_string_literal(row.front(), &valid_literal);
-                    if (!valid_literal || !isValidRowId(id)) {
+                if (row.size() == pack.names.size() + 1 && (row.front().starts_with('"') || row.front().starts_with("R\""))) {
+                    auto literal = parse_string_literal(row.front());
+                    if (literal)
+                        id = std::move(literal->value);
+                    if (!literal || !literal->supported_escapes || !isValidRowId(id)) {
                         summary.had_error = true;
                         report("'" + lowered +
                                "' row ID must be a nonblank UTF-8 string literal with valid escapes and no control "
@@ -448,25 +469,10 @@ auto validate_attributes(const std::vector<ParsedAttribute> &parsed, const std::
                 report("'tag' requires at least one nonempty string literal");
             }
             for (std::size_t i = 0; i < attr.arguments.size(); ++i) {
-                auto value         = attr.arguments[i];
-                bool valid_literal = i < attr.argument_tokens.size() && isStringLiteral(attr.argument_tokens[i]);
                 // Unknown escapes must not silently become different user labels.
-                if (valid_literal)
-                    value = decode_string_literal(attr.argument_tokens[i], &valid_literal);
-                if (i < attr.argument_tokens.size() && attr.argument_tokens[i].starts_with("R\"")) {
-                    const std::string_view token = attr.argument_tokens[i];
-                    const auto             open  = token.find('(', 2);
-                    if (open != std::string_view::npos && open - 2 <= 16) {
-                        const auto        delimiter = token.substr(2, open - 2);
-                        const std::string closing   = ")" + std::string(delimiter) + "\"";
-                        const auto        end       = token.find(closing, open + 1);
-                        if (delimiter.find_first_of(" \\)\t\n\r") == std::string_view::npos && end != std::string_view::npos &&
-                            end + closing.size() == token.size()) {
-                            value         = token.substr(open + 1, end - open - 1);
-                            valid_literal = true;
-                        }
-                    }
-                }
+                const auto        literal       = parse_string_literal(argument_token(attr, i));
+                const bool        valid_literal = literal && literal->supported_escapes;
+                const std::string value         = valid_literal ? literal->value : std::string{};
                 if (!valid_literal || value.empty() || value.find('\0') != std::string::npos) {
                     summary.had_error = true;
                     report("'tag' requires nonempty ordinary or raw string literals; use C++20 escapes and no NUL characters");
@@ -527,6 +533,10 @@ auto validate_attributes(const std::vector<ParsedAttribute> &parsed, const std::
                 if (seen_owner.has_value()) {
                     summary.had_error = true;
                     report(fmt::format("duplicate '{}' attribute", lowered));
+                    continue;
+                }
+                if (!check_labels(attr, lowered, report)) {
+                    summary.had_error = true;
                     continue;
                 }
                 saw_case      = true;

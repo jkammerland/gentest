@@ -31,6 +31,48 @@ def main():
         run(f"--run=result_correctness/{name}", "--skip-return-code=77", expected=77)
     run("--run=result_correctness/failure_then_skip", "--skip-return-code=77", expected=1)
     run("--run=result_correctness/skip_with_teardown_failure", "--skip-return-code=77", expected=1)
+
+    # A skipped case had no chance to make the calls its mocks expect. Other failures still count.
+    for name in ("skip_with_unmet_expectation", "skip_with_unmet_fixture", "skip_with_unmet_teardown",
+                 "async_skip_with_unmet_expectation", "async_skip_with_unmet_fixture", "async_joined_skips_with_unmet_expectations"):
+        text = run(f"--run=result_correctness/{name}", "--skip-return-code=77", expected=77)
+        assert f"[ SKIP ] result_correctness/{name} :: unmet expectation" in text, text
+    text = run("--run=result_correctness/skip_with_wrong_argument", "--skip-return-code=77", expected=1)
+    assert "argument[0] mismatch for ::mocking::Calculator::compute: expected 1, got 2" in text, text
+    missing_call = "expected 1 call(s) to ::mocking::Calculator::reset but observed 0"
+    text = run("--run=result_correctness/swallowed_skip_with_unmet_expectation", "--skip-return-code=77", expected=1)
+    assert missing_call in text, text
+
+    # These mocks die before the catch, while the skip is still unwinding the body.
+    for name in ("swallowed_skip_during_mock_destruction", "async_swallowed_skip_during_mock_destruction",
+                 "swallowed_skip_before_another_skip_request"):
+        text = run(f"--run=result_correctness/{name}", "--skip-return-code=77", expected=1)
+        assert missing_call + " (expectation at tests/result_correctness/cases.cpp:" in text, text
+        assert "context: before the catch" in text, text
+
+    text = run("--run=result_correctness/saved_skip_before_another_skip_request", "--skip-return-code=77", expected=1)
+    assert missing_call in text, text
+
+    text = run("--run=result_correctness/swallowed_joined_skips", "--skip-return-code=77", expected=1)
+    assert missing_call in text and "2 issue(s)" in text, text
+
+    for order in ("true", "false"):
+        text = run(f"--run=result_correctness/async_joined_swallowed_skip({order})", "--skip-return-code=77", expected=1)
+        assert missing_call in text and "context: before the catch" in text, text
+        assert "Skip requested: unmet expectation" in text, text
+        assert "Skip requested: swallowed" not in text, text
+        assert "1 issue(s)" in text, text
+
+    text = run("--run=result_correctness/swallowed_skip_then_setup_error", "--skip-return-code=77", expected=1)
+    assert "later setup error" in text and missing_call in text, text
+    assert "body ran after setup failure" not in text, text
+
+    for name in ("swallowed_skip_in_setup", "swallowed_skip_in_async_setup"):
+        text = run(f"--run=result_correctness/{name}", "--skip-return-code=77", expected=1)
+        assert f"[ BLOCKED ] result_correctness/{name}" in text, text
+        assert "fixture setup failed: " + missing_call in text, text
+        assert "body ran after setup failure" not in text, text
+
     for code in ("0", "1", "3", "256", "-1", "oops"):
         run("--skip-return-code=" + code, expected=1)
 
@@ -112,6 +154,9 @@ file(WRITE [==[{root / 'script.txt'}]==] "${{script}}")
             ("body_death", "", 0, "Death test passed"),
             ("body_death_77", "", 0, "Death test passed"),
             ("runtime_skip_death", "", 0, "[ SKIP ]"),
+            ("swallowed_skip_death", "", 8, missing_call),
+            ("skip_with_unmet_expectation_death", "", 0, "[ SKIP ]"),
+            ("failure_before_skip_death", "", 8, "earlier hard failure"),
             ("async_death", "", 0, "Death test passed"),
             ("body_death", "--definitely-invalid", 8, "did not reach the selected test body"),
             ("setup_death", "", 8, "did not reach the selected test body"),
@@ -138,8 +183,8 @@ file(WRITE [==[{root / 'script.txt'}]==] "${{script}}")
             assert result.returncode == expected, result
             for message in messages:
                 assert message in result.stdout + result.stderr, result
-            if name == "runtime_skip_death":
-                case = ET.parse(root / "ctest.xml").find(".//testcase[@name='death/result_correctness/runtime_skip_death']")
+            if name in ("runtime_skip_death", "skip_with_unmet_expectation_death"):
+                case = ET.parse(root / "ctest.xml").find(f".//testcase[@name='death/result_correctness/{name}']")
                 assert case is not None and case.find("skipped") is not None, result
         readonly = root / "readonly-cwd"
         readonly.mkdir()

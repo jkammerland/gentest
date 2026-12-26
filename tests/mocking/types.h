@@ -48,6 +48,28 @@ struct Processor {
 
 struct DerivedProcessor : Processor {};
 
+// GCC enables this warning in -Wall and reports it at the operators below when
+// a generated name hides them. GCC 13 and 14 report every such name.
+#if defined(__GNUC__) && !defined(__clang__) && __GNUC__ >= 15
+#pragma GCC diagnostic push
+#pragma GCC diagnostic error "-Woverloaded-virtual=1"
+#endif
+struct QualifiedOperators {
+    virtual ~QualifiedOperators() = default;
+
+    int call(int input) const { return (*this)(input); }
+    int index(int input) & { return (*this)[input]; }
+    int add(int input) const & { return *this + input; }
+
+  protected:
+    virtual int operator()(int input) const           = 0;
+    virtual int operator[](int input) &               = 0;
+    virtual int operator+(int input) const & noexcept = 0;
+};
+#if defined(__GNUC__) && !defined(__clang__) && __GNUC__ >= 15
+#pragma GCC diagnostic pop
+#endif
+
 struct RefProvider {
     virtual ~RefProvider()                  = default;
     virtual int               &value()      = 0;

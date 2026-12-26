@@ -15,12 +15,24 @@ endif()
 
 # Prefer exact configurations and keep fallback mappings local to the imports.
 block()
-    if(NOT DEFINED CMAKE_MAP_IMPORTED_CONFIG_RELWITHDEBINFO)
-        set(CMAKE_MAP_IMPORTED_CONFIG_RELWITHDEBINFO "RelWithDebInfo;Release")
-    endif()
-    if(NOT DEFINED CMAKE_MAP_IMPORTED_CONFIG_MINSIZEREL)
-        set(CMAKE_MAP_IMPORTED_CONFIG_MINSIZEREL "MinSizeRel;Release")
-    endif()
+    foreach(_config IN ITEMS RelWithDebInfo MinSizeRel)
+        string(TOUPPER "CMAKE_MAP_IMPORTED_CONFIG_${_config}" _mapping)
+        if(DEFINED ${_mapping})
+            continue()
+        endif()
+
+        # A mapping replaces CMake's own fallback, so set it only when one of
+        # its configurations is installed.
+        set(_candidates ${_config} Release RelWithDebInfo MinSizeRel)
+        list(REMOVE_DUPLICATES _candidates)
+        foreach(_candidate IN LISTS _candidates)
+            string(TOLOWER "${_candidate}" _candidate)
+            if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/@ARG_EXPORT_NAME@Targets-${_candidate}.cmake")
+                set(${_mapping} "${_candidates}")
+                break()
+            endif()
+        endforeach()
+    endforeach()
 
     get_property(_before DIRECTORY PROPERTY IMPORTED_TARGETS)
     include("${CMAKE_CURRENT_LIST_DIR}/@ARG_EXPORT_NAME@Targets.cmake")

@@ -9,6 +9,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace gentest::detail {
 
@@ -19,15 +20,38 @@ inline constexpr bool exceptions_enabled = GENTEST_EXCEPTIONS_ENABLED != 0;
 // Skip is a framework control signal and must bypass user std::exception handlers.
 struct skip_exception {};
 
+struct PendingMockFailure {
+    std::string          message;
+    std::source_location location;
+};
+
+enum class RuntimeSkipKind { User, SharedFixtureInfra };
+
+// A join propagates the first skip and holds all skipped inputs' missing calls.
+struct JoinedSkip {
+    std::optional<RuntimeSkipKind>  first_kind;
+    std::string                     first_reason;
+    std::vector<PendingMockFailure> missing_calls;
+
+    GENTEST_RUNTIME_API void capture();
+    GENTEST_RUNTIME_API void restore();
+};
+
 // Generated local cleanup propagates the first skip after all armed hooks return.
 GENTEST_RUNTIME_API void preserve_local_fixture_skip();
 
+GENTEST_RUNTIME_API void record_missing_mock_call(std::string message, const std::source_location &location);
+
+// Xlib defines None as a macro.
+#pragma push_macro("None")
+#undef None
 enum class BenchPhase {
     None,
     Setup,
     Call,
     Teardown,
 };
+#pragma pop_macro("None")
 
 GENTEST_RUNTIME_API auto bench_phase_storage() -> BenchPhase &;
 GENTEST_RUNTIME_API auto pending_bench_error_storage() -> std::optional<std::string> &;

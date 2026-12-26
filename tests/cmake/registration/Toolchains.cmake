@@ -6,17 +6,23 @@ foreach(_gentest_cdr_scenario IN ITEMS
         active_header_imports
         shell_operator_arguments
         attribute_text_scan
+        attribute_macros
+        listed_system_header
         global_fixture_type
         numeric_axes
         string_literal_parameters
         template_fixture_bindings
+        unnameable_fixture_types
         display_name_uniqueness
         member_template_arguments
+        argument_splitting
         discarded_results
         death_parameter_transfer
         additive_include_boundary
         placeholder_like_text
-        fallback_header_extensions)
+        fallback_header_extensions
+        gcc_only_options
+        precompiled_header_options)
     _gentest_add_cmake_helper_test(
         gentest_codegen_discovery_regression_${_gentest_cdr_scenario}
         ${PROJECT_SOURCE_DIR}
@@ -206,6 +212,8 @@ gentest_add_fixture_prefix_test(
 set_property(TEST gentest_module_registration_without_import APPEND PROPERTY LABELS "modules")
 
 _gentest_project_check(cross_compile_emulator_serialization CheckCrossCompileEmulatorSerialization cmake)
+# This check always runs. Its failure output can include the nested CTest skip expression.
+set_property(TEST gentest_cross_compile_emulator_serialization PROPERTY SKIP_REGULAR_EXPRESSION "")
 
 _gentest_project_check(cross_compile_exit_code_no_emulator CheckCrossCompileExitCodeNoEmulator cmake)
 

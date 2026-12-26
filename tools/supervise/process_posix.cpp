@@ -2,10 +2,13 @@
 
 #include <array>
 #include <cerrno>
+#include <charconv>
 #include <chrono>
+#include <climits>
 #include <csignal>
 #include <fcntl.h>
 #include <optional>
+#include <poll.h>
 #include <spawn.h>
 #if defined(__linux__)
 #include <sys/syscall.h>
@@ -21,12 +24,78 @@
 extern char **environ;
 
 namespace gentest::supervisor {
-namespace {
 
+namespace {
 void check(int error, const char *operation) {
     if (error != 0)
         throw std::system_error(error, std::generic_category(), operation);
 }
+
+int lastGuardianDescriptor(long openMax) {
+    if (openMax > 0 && openMax < INT_MAX)
+        return static_cast<int>(openMax - 1);
+
+    // An unlimited soft limit can give -1 or LONG_MAX. Count only as far
+    // as the highest descriptor in use, before entering the forked child.
+    int last = STDERR_FILENO;
+    for (const auto &entry : std::filesystem::directory_iterator("/dev/fd")) {
+        const auto name = entry.path().filename().string();
+        int        fd{};
+        if (std::from_chars(name.data(), name.data() + name.size(), fd).ec == std::errc{})
+            last = std::max(last, fd);
+    }
+    return last;
+}
+
+} // namespace
+
+auto makeGuardianPipe(long openMax) -> GuardianPipe {
+    std::array<int, 2> pipe{};
+#if defined(__linux__)
+    if (::pipe2(pipe.data(), O_CLOEXEC) == -1)
+#else
+    if (::pipe(pipe.data()) == -1)
+#endif
+        check(errno, "create supervisor liveness pipe");
+    // Keep the liveness writer out of inherited standard stream slots.
+    if (pipe[1] <= STDERR_FILENO) {
+        const int writer = ::fcntl(pipe[1], F_DUPFD_CLOEXEC, STDERR_FILENO + 1);
+        const int error  = errno;
+        ::close(pipe[1]);
+        if (writer == -1) {
+            ::close(pipe[0]);
+            check(error, "relocate liveness writer");
+        }
+        pipe[1] = writer;
+    }
+    if (::fcntl(pipe[1], F_SETFD, FD_CLOEXEC) == -1) {
+        const int error = errno;
+        ::close(pipe[0]);
+        ::close(pipe[1]);
+        check(error, "protect supervisor liveness pipe");
+    }
+
+    // Measure after creating our writer. Of two concurrent launches, the
+    // later one must close the earlier writer or both guardians can wait forever.
+    try {
+        return {.reader = pipe[0], .writer = pipe[1], .last = lastGuardianDescriptor(openMax)};
+    } catch (...) {
+        ::close(pipe[0]);
+        ::close(pipe[1]);
+        throw;
+    }
+}
+
+void closeGuardianDescriptors(int writer, int last) noexcept {
+    // The writer can be above the measured range. Leaving it open prevents EOF.
+    ::close(writer);
+    for (int fd = last; fd > 0; --fd) {
+        if (fd != writer)
+            ::close(fd);
+    }
+}
+
+namespace {
 
 // A signal handler only records interruption. The wait loop cleans up the group
 // before the supervisor reports cancellation.
@@ -141,17 +210,37 @@ class OutputPipe {
                 capture_.output->error = std::error_code(errno, std::generic_category());
             if (count < 0 && errno == EINTR)
                 continue;
+            // Nothing can write again. An open reader would stay ready forever.
+            if (count == 0)
+                ::close(std::exchange(reader_, -1));
             return;
         }
         if (final)
             capture_.output->truncated = true;
     }
 
+    // Negative when there is nothing left to wait for.
+    int pending() const { return reader_ >= 0 && !capture_.output->error ? reader_ : -1; }
+
   private:
     Capture capture_;
     int     reader_{-1};
     int     writer_{-1};
 };
+
+// Sleep, but wake up for captured output. A child that fills its pipe between
+// two polls would otherwise spend most of its time blocked.
+void awaitOutput(Clock::duration delay, const OutputPipe &out, const OutputPipe &err) {
+    std::array<pollfd, 2> streams{
+        {{.fd = out.pending(), .events = POLLIN, .revents = 0}, {.fd = err.pending(), .events = POLLIN, .revents = 0}}};
+    // poll() takes whole milliseconds. Sleep through a fraction, so that the wait
+    // neither spins nor passes the deadline.
+    const auto wait = std::chrono::duration_cast<std::chrono::milliseconds>(delay);
+    if (wait.count() == 0 || (streams[0].fd < 0 && streams[1].fd < 0))
+        std::this_thread::sleep_for(delay);
+    else
+        (void)::poll(streams.data(), streams.size(), static_cast<int>(wait.count()));
+}
 
 struct SpawnAttributes {
     posix_spawnattr_t value{};
@@ -163,18 +252,16 @@ struct SpawnAttributes {
 
 // This group leader holds the read end of the supervisor's liveness pipe. If
 // an outer test runner kills the supervisor, EOF still reaches the guardian.
-[[noreturn]] void watchSupervisor(const std::array<int, 2> &pipe, long limit) noexcept {
+[[noreturn]] void watchSupervisor(GuardianPipe pipe) noexcept {
     // A guardian must not keep another owner's liveness pipe open. Only
     // async-signal-safe operations are permitted between fork and _exit.
-    if (pipe[0] != 0 && ::dup2(pipe[0], 0) == -1)
+    if (pipe.reader != 0 && ::dup2(pipe.reader, 0) == -1)
         ::_exit(1);
 #if defined(__linux__) && defined(SYS_close_range)
     if (::syscall(SYS_close_range, 1U, ~0U, 0) != 0)
 #endif
-    {
-        for (long fd = 1; fd < limit; ++fd)
-            ::close(static_cast<int>(fd));
-    }
+        closeGuardianDescriptors(pipe.writer, pipe.last);
+
     char byte{};
     while (::read(0, &byte, 1) == -1 && errno == EINTR) {}
 
@@ -217,40 +304,13 @@ auto killAndReap(pid_t child) noexcept -> int {
 class ChildGroup {
   public:
     explicit ChildGroup(Owner *owner) : owner_(owner) {
-        const auto limit = ::sysconf(_SC_OPEN_MAX);
-        if (limit < 0)
-            throw std::runtime_error("cannot determine descriptor limit");
-        std::array<int, 2> pipe{};
-#if defined(__linux__)
-        if (::pipe2(pipe.data(), O_CLOEXEC) == -1)
-#else
-        if (::pipe(pipe.data()) == -1)
-#endif
-            check(errno, "create supervisor liveness pipe");
-        // Keep the liveness writer out of inherited standard stream slots.
-        if (pipe[1] <= STDERR_FILENO) {
-            const int writer = ::fcntl(pipe[1], F_DUPFD_CLOEXEC, STDERR_FILENO + 1);
-            const int error  = errno;
-            ::close(pipe[1]);
-            if (writer == -1) {
-                ::close(pipe[0]);
-                check(error, "relocate liveness writer");
-            }
-            pipe[1] = writer;
-        }
-        if (::fcntl(pipe[1], F_SETFD, FD_CLOEXEC) == -1) {
-            const int error = errno;
-            ::close(pipe[0]);
-            ::close(pipe[1]);
-            check(error, "protect supervisor liveness pipe");
-        }
-
-        guardian_ = ::fork();
+        const auto pipe = makeGuardianPipe(::sysconf(_SC_OPEN_MAX));
+        guardian_       = ::fork();
         if (guardian_ == 0)
-            watchSupervisor(pipe, limit);
+            watchSupervisor(pipe);
         const int forkError = errno;
-        ::close(pipe[0]);
-        liveness_ = pipe[1];
+        ::close(pipe.reader);
+        liveness_ = pipe.writer;
         if (guardian_ == -1) {
             ::close(liveness_);
             check(forkError, "fork supervised process group guardian");
@@ -397,7 +457,7 @@ auto runChild(const std::vector<std::string> &command, const std::filesystem::pa
     siginfo_t  info{};
     const auto poll = [&](Clock::duration delay) {
         if (delay > Clock::duration::zero())
-            std::this_thread::sleep_for(delay);
+            awaitOutput(delay, out, err);
         out.drain(false);
         err.drain(false);
 

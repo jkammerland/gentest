@@ -50,6 +50,9 @@ InvokeResult invoke_case_once(const gentest::Case &c, void *ctx, gentest::detail
             }
             out.message = "unknown exception";
         }
+
+        if (out.exception != InvokeException::Skip)
+            gentest::detail::report_pending_mock_failures(*out.ctxinfo);
     }
 
     if (out.exception == InvokeException::Assertion) {

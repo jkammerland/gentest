@@ -45,5 +45,6 @@ using ::gentest::detail::run_async_task_blocking, ::gentest::detail::run_cancele
     ::gentest::detail::safe_death_parameters, ::gentest::detail::safe_sync_result;
 using ::gentest::detail::SharedFixtureScope, ::gentest::detail::exceptions_enabled, ::gentest::detail::get_shared_fixture_typed;
 using ::gentest::detail::skip_shared_fixture_unavailable, ::gentest::detail::unregister_context_cancel_hook;
+using ::gentest::detail::block_shared_fixture_unavailable;
 } // namespace detail
 } // namespace gentest

@@ -94,6 +94,28 @@ and mark it `[[gentest::fixture(global)]]`. A global fixture declared inside
 a namespace is still limited to that namespace and its descendants.
 In a [named module](modules.md#export-what-codegen-registers), export the fixture type.
 
+If you build shared libraries with hidden visibility, keep the tests that
+register a shared fixture together in one library or executable. Separate
+copies of the fixture hooks have different addresses and cause a registration
+conflict.
+
+To share an instance of a class template, derive a struct from it. The fixture
+attribute needs a single type and cannot mark the template itself.
+
+```cpp
+template <typename T>
+struct Table {
+    std::vector<T> rows;
+};
+
+struct [[gentest::fixture(suite)]] PriceTable : Table<int> {};
+
+[[gentest::test]]
+inline void starts_empty(PriceTable &table) {
+    gentest::expect_eq(table.rows.size(), 0u);
+}
+```
+
 ## Repeat the checkout tests
 
 After configuring the project, build it and run just the two checkout tests
@@ -142,7 +164,11 @@ other parameters. It treats the remaining parameters as fixtures.
 | `T*` | A pointer to the instance. |
 | `std::shared_ptr<T>` | Shared ownership of the instance. |
 
-Type aliases work too.
+Each form also accepts a const fixture, for example `const Catalog&` or
+`std::shared_ptr<const Catalog>`. Type aliases work too. The fixture type itself
+needs a name that other files can use, so declare it outside anonymous
+namespaces.
+
 An [async case](async.md#share-a-service-between-tests) can take one
 shared fixture at most. Synchronous cases can take several.
 
@@ -212,9 +238,12 @@ Shared fixtures run these hooks for any case. Synchronous cases skip the
 async hooks of local fixtures, so use synchronous hooks for local fixtures
 that both kinds of cases need.
 
-If fail-fast cancels an async case during setup or the case body, the local
-fixtures that entered setup run their normal teardown hooks, including timer
-waits. If cancellation interrupts a teardown hook, gentest abandons the
+When an async case cannot resume or `--fail-fast` cancels it, gentest destroys
+the suspended body's locals before tearing down the local fixtures that entered
+setup. Their teardown hooks can wait for timers. A worker that uses the body's
+locals must [stop and join before teardown](logging_and_threads.md#when-the-case-ends).
+
+If cancellation interrupts a teardown hook, gentest abandons the
 suspended hook and attempts each remaining hook once in reverse order. Those
 hooks can complete immediately ready work. A hook that waits for a timer or
 external completion, or keeps yielding indefinitely, gives way to the next
@@ -230,6 +259,9 @@ fixture.
 | Shared `setUp()` | Dependent cases are blocked and the run fails. | The fixture is torn down at the end of the run. |
 
 A failed shared `tearDown()` fails the run.
+
+A blocked case names one reason. The error for the run lists every failure that
+the shared fixture recorded, followed by the exception, if it threw one.
 
 Conflicting registrations of one shared fixture, for example with two
 different lifetimes, are an error for the whole run.

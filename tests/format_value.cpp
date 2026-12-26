@@ -74,6 +74,17 @@ std::ostream &operator<<(std::ostream &stream, const StreamOnlyValue &value) { r
 
 struct UnprintableValue {};
 
+struct Registers {
+    int first;
+    int second;
+    int read() const { return first; }
+};
+
+struct CustomRegister {};
+
+std::ostream &operator<<(std::ostream &stream, const volatile CustomRegister *) { return stream << "custom-register"; }
+std::ostream &operator<<(std::ostream &stream, int CustomRegister::*) { return stream << "custom-member"; }
+
 int           ordinary_callback() { return 1; }
 int           noexcept_callback() noexcept { return 2; }
 void          global_callback(long) {}
@@ -156,6 +167,30 @@ int main() try {
     failures += expect_equal(gentest::format_value(static_cast<volatile signed char *>(nullptr)), "nullptr", "null volatile byte pointer");
     failures += expect_equal(gentest::detail::matching::format_match_value(unsigned_ptr), address_text, "matcher byte pointer");
     failures += expect_equal(gentest::format_value(std::tuple{unsigned_ptr, 1}), "(" + address_text + ", 1)", "nested byte pointer");
+
+    // C++20 streams have no inserter for pointers to volatile or to members.
+    const auto address_of = [](const void *address) {
+        std::ostringstream stream;
+        stream << address;
+        return stream.str();
+    };
+    unsigned           hardware[2]{};
+    volatile unsigned *first_register  = &hardware[0];
+    volatile unsigned *second_register = &hardware[1];
+    failures += expect_equal(gentest::format_value(first_register), address_of(&hardware[0]), "volatile pointer");
+    failures += expect_equal(gentest::format_value(second_register), address_of(&hardware[1]), "distinct volatile pointer");
+    failures += expect_equal(gentest::format_value(static_cast<volatile unsigned *>(nullptr)), "nullptr", "null volatile pointer");
+    failures +=
+        expect_equal(gentest::format_value(static_cast<const volatile void *>(hardware)), address_of(hardware), "volatile void pointer");
+    char text[] = "text";
+    failures += expect_equal(gentest::format_value(static_cast<volatile char *>(text)), address_of(text), "volatile char pointer");
+    failures += expect_equal(gentest::format_value(&Registers::first), "non-null member pointer", "data member pointer");
+    failures += expect_equal(gentest::format_value(&Registers::read), "non-null member pointer", "member function pointer");
+    failures += expect_equal(gentest::format_value(static_cast<int Registers::*>(nullptr)), "nullptr", "null member pointer");
+    failures += expect_equal(gentest::format_value(static_cast<volatile CustomRegister *>(nullptr)), "custom-register",
+                             "custom volatile pointer insertion");
+    failures += expect_equal(gentest::format_value(static_cast<int CustomRegister::*>(nullptr)), "custom-member",
+                             "custom member pointer insertion");
     failures += expect_equal(gentest::format_value(gentest::approx::Approx(1).abs(0.25).rel(2)), "Approx(target=1, abs=0.25, rel=2%)",
                              "Approx configuration");
 

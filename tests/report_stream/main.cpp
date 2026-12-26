@@ -1,11 +1,24 @@
 #include "cases.hpp"
 
 #include <cstdio>
+#include <iostream>
 #include <sstream>
 #include <string_view>
 #include <vector>
 
 int main(int argc, char **argv) {
+    // Applications can keep their own output out of the test run.
+    if (argc > 1 && std::string_view(argv[1]) == "--redirect-cout") {
+        static std::ostringstream application;
+        std::cout.rdbuf(application.rdbuf());
+        argv[1] = argv[0];
+        ++argv, --argc;
+    } else if (argc > 1 && std::string_view(argv[1]) == "--disable-cout") {
+        std::cout.rdbuf(nullptr);
+        argv[1] = argv[0];
+        ++argv, --argc;
+    }
+
     // Preserve the runner's normal discovery interface for this authored suite.
     for (int i = 1; i < argc; ++i) {
         if (std::string_view(argv[i]).starts_with("--list") || std::string_view(argv[i]) == "--help") {
