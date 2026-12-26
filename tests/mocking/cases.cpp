@@ -123,10 +123,15 @@ void interface_protected_virtual() {
         static constexpr auto call() { return static_cast<int (Processor::*)(int) const>(&Access::operator()); }
         static constexpr auto index() { return &Access::operator[]; }
     };
+#if defined(_MSC_VER)
+    // These signatures differ only in noexcept. The MSVC ABI requires
+    // constant selectors to distinguish their normalized pointer types.
+    gentest::expect<Access::hook()>(processor, "transform").with(11).returns(12);
+    gentest::expect<Access::call()>(processor, "operator()").with(4).returns(8);
+#else
     gentest::expect(processor, Access::hook()).with(11).returns(12);
-
-    // The private overload requires an explicit pointer for operator().
     gentest::expect(processor, Access::call()).with(4).returns(8);
+#endif
 
     // Check the pointer type before the expectation code tries to extract its signature.
     using Index     = int (Processor::*)(int);
