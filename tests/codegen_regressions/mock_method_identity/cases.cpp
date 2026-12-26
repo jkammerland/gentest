@@ -44,6 +44,24 @@ void inherited_methods() {
 }
 
 void hidden_overloads() {
+    gentest::mock<Overloads> overloaded;
+    using Read = int (Overloads::*)(int);
+    gentest::expect<static_cast<Read>(&Overloads::read)>(overloaded, "read").returns(10);
+    gentest::expect<static_cast<Read>(&Overloads::read<int>)>(overloaded, "read<int>").returns(11);
+    gentest::expect_eq(overloaded.read(3), 10, "ordinary overload without linking unused(int)");
+    gentest::expect_eq(overloaded.read<int>(3), 11, "template overload with the same signature");
+
+    gentest::mock<Buffer> buffer;
+    EXPECT_CALL(buffer, read).returns(14);
+#if defined(_MSC_VER)
+    // The MSVC ABI cannot distinguish the runtime pointer from size<int>.
+    gentest::expect<&Buffer::read>(buffer, "read").returns(15);
+#else
+    gentest::expect(buffer, static_cast<int (Buffer::*)(int)>(&Buffer::read)).returns(15);
+#endif
+    gentest::expect_eq(buffer.read(1), 14, "constant ordinary pointer");
+    gentest::expect_eq(buffer.read(2), 15, "explicit ordinary pointer");
+
     gentest::mock<Holder::Api> api;
     EXPECT_CALL(api, get).returns(13);
     gentest::expect_eq(api.get(), 13, "private declaring class");
@@ -94,8 +112,9 @@ void cast_base_death() {
 void noexcept_template_death() {
     gentest::mock<Service> mock;
     gentest::make_nice(mock);
-    gentest::expect(mock, static_cast<int (Service::*)(int)>(&Service::open<int>)).times(0);
-    (void)mock.open(1);
+    // A distinct argument type isolates the noexcept conversion from Left::read(int).
+    gentest::expect(mock, static_cast<int (Service::*)(short)>(&Service::open<short>)).times(0);
+    (void)mock.open<short>(1);
 }
 
 void final_method_death() {

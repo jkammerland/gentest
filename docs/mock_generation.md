@@ -288,7 +288,10 @@ gentest::expect<&T::name<A, B>>(mock, "name");
 An expectation on an inherited non-virtual or a `final` method fails when you
 configure it, including with `.times(0)`. For static templates and types with
 bases or unmocked members, use a specialization whose template arguments can
-be deduced from its pointer type. Gentest rejects pointers it cannot identify.
+be deduced from its pointer type. When its signature matches an ordinary
+method, use a constant pointer. Matching a template pointer can instantiate
+other templates with the same signature, so their definitions must also be
+valid for those argument types. Gentest rejects pointers it cannot identify.
 
 On MSVC, prefer `EXPECT_CALL` or `gentest::expect<&T::method>(mock, "method")`
 when two methods have identical signatures. `ASSERT_CALL` is an alias of

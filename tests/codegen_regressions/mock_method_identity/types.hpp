@@ -62,6 +62,14 @@ struct Service : Left, Right {
     template <class T> static T scale(T value) { return value; }
 };
 
+struct Overloads {
+    virtual ~Overloads()             = default;
+    virtual int            read(int) = 0;
+    int                    unused(int);
+    template <class T> int read(T *p) { return *p; }
+    template <class T> int read(T value) { return value; }
+};
+
 struct PartiallyOverridden : InheritedBase {
     int inherited(int value) override { return value; }
 };
@@ -74,6 +82,18 @@ class Holder {
 
   public:
     struct Api : Base {};
+};
+
+struct Source {
+    virtual ~Source()     = default;
+    virtual int read(int) = 0;
+};
+
+struct Buffer : Source {
+    int unused();
+
+    // Taking the address of size<int> would instantiate an invalid body.
+    template <class T> int size(T buffer) { return static_cast<int>(buffer.size()); }
 };
 
 } // namespace fixture

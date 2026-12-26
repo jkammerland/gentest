@@ -139,6 +139,20 @@ template <auto Method> inline MethodIdentity method_constant_identity() noexcept
 template <class Method, class Owner> inline constexpr bool   is_member_of                           = false;
 template <class Function, class Owner> inline constexpr bool is_member_of<Function Owner::*, Owner> = true;
 
+template <class Method, class Owner> inline constexpr bool is_template_pointer = is_member_of<Method, Owner> || std::is_pointer_v<Method>;
+
+// A constant identifies one ordinary overload. A runtime pointer can only
+// exclude overloads with a different type before their definitions are needed.
+template <auto Constant, class Pointer, auto... Declarations> consteval bool may_name_ordinary_method() {
+    if constexpr (std::is_same_v<decltype(Constant), std::nullptr_t>) {
+        using Selected = decltype(method_key(std::declval<Pointer>()));
+        return (std::is_convertible_v<decltype(method_key(Declarations)), Selected> || ...);
+    } else {
+        using Selected = std::integral_constant<decltype(method_key(Constant)), method_key(Constant)>;
+        return (std::is_same_v<Selected, std::integral_constant<decltype(method_key(Declarations)), method_key(Declarations)>> || ...);
+    }
+}
+
 // A base declaration can also be named by a pointer cast to the derived class.
 template <auto Constant, auto Declaration, class MethodPtr> bool matches_method(MethodPtr method) {
     using Pointer  = decltype(method_key(method));
