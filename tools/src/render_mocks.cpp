@@ -783,8 +783,7 @@ std::string build_mock_access(const MockClassInfo &cls, bool module_mode = false
     const char       *size_type_name   = module_mode ? "::gentest::detail::mocking::SizeType" : "std::size_t";
     body.append("template <>\nstruct MockAccess<mock<{}>> {{\n", fq_type);
 
-    // Match the key used by dispatch. A pointer can lose its outer noexcept,
-    // including when it names a specialization of a member template.
+    // Narrow runtime pointers by their exact type before comparing values.
     std::vector<std::string> compatibility_checks;
     for (std::size_t i = 0; i < cls.methods.size(); ++i) {
         const auto &method       = cls.methods[i];
@@ -795,9 +794,9 @@ std::string build_mock_access(const MockClassInfo &cls, bool module_mode = false
             body.append("    template <class MethodPtr> struct {} : {} {{}};\n", matcher_name, false_type_name);
             body.append("    {}\n", template_prefix_without_defaults(method.template_prefix));
             body.append("    struct {}<{}> : {} {{}};\n\n", matcher_name, pointer_type, true_type_name);
-            compatibility_checks.push_back(fmt::format("({}<MethodKey>::value ? 1u : 0u)", matcher_name));
+            compatibility_checks.push_back(fmt::format("({}<MethodPtr>::value ? 1u : 0u)", matcher_name));
         } else if (!pointer_type_depends_on_template_params(method, pointer_type)) {
-            compatibility_checks.push_back(fmt::format("(::gentest::detail::mocking::same_v<MethodKey, {}> ? 1u : 0u)", pointer_type));
+            compatibility_checks.push_back(fmt::format("(::gentest::detail::mocking::same_v<MethodPtr, {}> ? 1u : 0u)", pointer_type));
         }
     }
 
@@ -829,7 +828,6 @@ std::string build_mock_access(const MockClassInfo &cls, bool module_mode = false
         if (!cls.all_members_mocked) {
             body.append_raw("#if defined(_MSC_VER)\n");
         }
-        body.append_raw("        using MethodKey = decltype(::gentest::detail::mocking::method_key(method));\n");
         body.append("        constexpr {} compatible_method_count = {};\n", size_type_name, compatibility_expr);
         if (cls.all_members_mocked) {
             body.append_raw("#if defined(_MSC_VER)\n");
@@ -906,7 +904,7 @@ std::string build_mock_access(const MockClassInfo &cls, bool module_mode = false
         // for the ordinary overload's argument types.
         if (has_static_template || !cls.all_members_mocked) {
             body.append("        if constexpr (::gentest::detail::mocking::is_template_pointer<MethodPtr, {}> &&\n"
-                        "                      !::gentest::detail::mocking::may_name_ordinary_method<Constant, MethodPtr{}>()) {{\n",
+                        "                      (!runtime || !::gentest::detail::mocking::may_name_ordinary_method<Constant, MethodPtr{}>())) {{\n",
                         fq_type, ordinary_methods);
             for (std::size_t i = 0; i < cls.methods.size(); ++i) {
                 const auto &method = cls.methods[i];
@@ -915,12 +913,14 @@ std::string build_mock_access(const MockClassInfo &cls, bool module_mode = false
                 }
                 if (method.is_protected) {
                     body.append(
-                        "            if (method && method == mock<{}>::GentestProtected::gentest_select_{}<MethodPtr>()) matched = true;\n",
+                        "            if (method && ::gentest::detail::mocking::matches_method<Constant, "
+                        "mock<{}>::GentestProtected::gentest_select_{}<MethodPtr>()>(method)) matched = true;\n",
                         fq_type, i);
                 } else {
                     const auto ref = raw_method_reference(method, fq_type, "<>");
                     body.append("            if constexpr (requires {{ static_cast<MethodPtr>({0}); }}) {{\n"
-                                "                if (method == static_cast<MethodPtr>({0})) matched = true;\n            }}\n",
+                                "                if (::gentest::detail::mocking::matches_method<Constant, "
+                                "static_cast<MethodPtr>({0})>(method)) matched = true;\n            }}\n",
                                 ref);
                 }
             }
