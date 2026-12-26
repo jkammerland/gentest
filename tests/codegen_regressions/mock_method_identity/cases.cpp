@@ -53,6 +53,12 @@ void hidden_overloads() {
     gentest::expect(overloaded, static_cast<Read>(&Overloads::read)).returns(12);
     gentest::expect(overloaded, static_cast<Read>(&Overloads::read<int>)).returns(13);
 #endif
+
+    // Both constants name the same virtual method, even after dropping
+    // noexcept. The same-signature unused() has no definition.
+    EXPECT_CALL(overloaded, value).returns(18);
+    gentest::expect<static_cast<int (Overloads::*)()>(&Overloads::value)>(overloaded, "value").returns(19);
+
     gentest::expect_eq(overloaded.read(3), 10, "ordinary overload without linking unused(int)");
     gentest::expect_eq(overloaded.read<int>(3), 11, "template overload with the same signature");
 
@@ -60,6 +66,9 @@ void hidden_overloads() {
     gentest::expect_eq(overloaded.read<int>(3), 13, "runtime template pointer");
     gentest::expect_eq(overloaded.read(3), 12, "runtime ordinary pointer");
 #endif
+
+    gentest::expect_eq(overloaded.value(), 18, "macro-selected virtual method");
+    gentest::expect_eq(overloaded.value(), 19, "explicit virtual method without noexcept");
 
     gentest::mock<NonAssignable> non_assignable;
     EXPECT_CALL(non_assignable, read).returns(16);
