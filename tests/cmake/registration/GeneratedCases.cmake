@@ -162,7 +162,7 @@ gentest_add_check_death(
     NAME gentest_codegen_mock_argument_shapes_unrepresentable_values
     PROG gentest_cgr_mock_argument_shapes
     REQUIRED_SUBSTRINGS
-        "18 issue(s)"
+        "22 issue(s)"
         "argument[0] of byte cannot hold the expected value 300 (expectation at "
         "argument[0] of byte cannot hold the expected value -1"
         "argument[0] of word cannot hold the expected value -1"
@@ -171,6 +171,10 @@ gentest_add_check_death(
         "argument[0] of word cannot hold the expected value 1e+30"
         "argument[0] of flag cannot hold the expected value 2"
         "argument[0] of single cannot hold the expected value 16777217"
+        "argument[0] of single cannot hold the expected value 1.7976931348623157e+308"
+        "argument[0] of single cannot hold the expected value -1.7976931348623157e+308"
+        "argument[0] mismatch for ::fixture::Scalars::single: expected 1.7976931348623157e+308, got inf"
+        "argument[0] mismatch for ::fixture::Scalars::single: expected -1.7976931348623157e+308, got -inf"
         "argument[0] mismatch for ::fixture::Scalars::byte: expected 300, got 44"
     ARGS --include-death --run=fixture/mock_argument_shapes/unrepresentable_values_death)
 

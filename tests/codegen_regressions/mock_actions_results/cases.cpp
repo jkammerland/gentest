@@ -44,6 +44,30 @@ concept AcceptsAction = requires(gentest::detail::mocking::ExpectationHandle<Sig
 static_assert(!AcceptsAction<const int &(), int (*)()>);
 static_assert(!AcceptsAction<const int &(), const short &(*)()>);
 
+// A by-value owner also expires when the action uses the const-reference fallback.
+struct ShapeOwner {
+    Shape        shape;
+    const Shape &operator*() const & { return shape; }
+    const Shape &operator*() && = delete;
+};
+
+struct ShapeCopy {
+    Shape operator*() const { return {}; }
+};
+
+using Height = decltype(&Shape::height);
+static_assert(!AcceptsAction<const int &(Shape), Height>);
+static_assert(!AcceptsAction<const int &(Shape), std::reference_wrapper<Height>>);
+static_assert(!AcceptsAction<const int &(std::unique_ptr<Shape>), Height>);
+static_assert(!AcceptsAction<const int &(ShapeOwner), Height>);
+static_assert(!AcceptsAction<const int &(const ShapeCopy &), Height>);
+static_assert(!AcceptsAction<const int &(Shape), const int &(Shape::*)() const>);
+static_assert(AcceptsAction<int(Shape), Height>);
+static_assert(AcceptsAction<int &(Shape *), Height>);
+static_assert(AcceptsAction<int &(std::reference_wrapper<Shape>), Height>);
+static_assert(AcceptsAction<int &(const std::unique_ptr<Shape> &), Height>);
+static_assert(AcceptsAction<const int &(const ShapeOwner &), Height>);
+
 // The deleted overload forces the fallback that passes arguments by const reference.
 template <typename Result> struct ConstOnly {
     Result operator()(int &&) = delete;
@@ -154,12 +178,14 @@ void member_pointer_actions() {
     gentest::mock<Factory> mock_factory;
     EXPECT_CALL(mock_factory, measure).times(1).invokes(&Shape::area);
     EXPECT_CALL(mock_factory, measure).times(1).invokes(&Shape::height);
+    EXPECT_CALL(mock_factory, height_of).times(1).invokes(&Shape::height);
     EXPECT_CALL(mock_factory, resize).times(1).invokes(&Shape::widen);
 
     Factory &factory = mock_factory;
     Shape    shape{.width = 3, .height = 5};
     gentest::expect_eq(factory.measure(shape), 15, "member function");
     gentest::expect_eq(factory.measure(shape), 5, "data member");
+    gentest::expect(&factory.height_of(shape) == &shape.height, "reference to the caller's data member");
     factory.resize(shape);
     gentest::expect_eq(shape.width, 4, "member function on a non-const reference");
 }

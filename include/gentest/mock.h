@@ -313,14 +313,15 @@ template <typename To, typename From> bool can_convert_number([[maybe_unused]] F
     }
 }
 
-// Converting an expected number to its parameter type must not change it, or a
-// truncated argument would match. Rounding between floating-point types is
-// exempt: `.with(0.1)` matches a float argument of 0.1F.
+// Converting an expected number must preserve its value, except for rounding
+// between floating-point types: `.with(0.1)` matches a float argument of 0.1F.
 template <typename Param, typename Value> bool holds_value([[maybe_unused]] const Value &value) {
     if constexpr (std::is_enum_v<Value>) {
         return holds_value<Param>(static_cast<std::underlying_type_t<Value>>(value));
-    } else if constexpr (std::is_arithmetic_v<Param> && std::is_arithmetic_v<Value> &&
-                         !(std::is_floating_point_v<Param> && std::is_floating_point_v<Value>)) {
+    } else if constexpr (std::is_floating_point_v<Param> && std::is_floating_point_v<Value>) {
+        // A finite expectation must not become an infinity during conversion.
+        return !std::isfinite(value) || (value >= std::numeric_limits<Param>::lowest() && value <= std::numeric_limits<Param>::max());
+    } else if constexpr (std::is_arithmetic_v<Param> && std::is_arithmetic_v<Value>) {
         if (!can_convert_number<Param>(value))
             return false;
         const auto converted = static_cast<Param>(value);
@@ -621,11 +622,33 @@ template <typename R, typename... Args> struct ActionCall {
     static constexpr bool direct_reference =
         std::is_reference_v<T> && std::is_convertible_v<std::remove_reference_t<T> *, std::remove_reference_t<R> *>;
 
+    template <typename Arg, typename Member, typename Class> static consteval bool borrows_object(Member Class::*) {
+        // A by-value parameter can own the object even in the const-reference fallback.
+        using Param = std::tuple_element_t<0, std::tuple<Args...>>;
+        if constexpr (!std::is_reference_v<std::unwrap_reference_t<Param>> && !std::is_pointer_v<Param>)
+            return false;
+
+        // std::invoke dereferences other receivers, which can produce a temporary.
+        using Object = std::remove_cvref_t<Arg>;
+        if constexpr (std::is_same_v<Class, Object> || std::is_base_of_v<Class, Object> ||
+                      std::is_reference_v<std::unwrap_reference_t<Object>>)
+            return true;
+        else
+            return std::is_reference_v<decltype(*std::declval<Arg>())>;
+    }
+
     // References can bind to the action's result or the object held by a reference_wrapper.
     template <typename Callable, typename... A> static consteval bool compatible_result() {
         if constexpr (!std::is_invocable_r_v<R, Callable &, A...>) {
             return false;
         } else if constexpr (std::is_reference_v<R>) {
+            using Action = std::remove_cvref_t<std::unwrap_reference_t<Callable>>;
+            if constexpr (std::is_member_pointer_v<Action>) {
+                using First = std::tuple_element_t<0, std::tuple<A...>>;
+                if constexpr (!borrows_object<First>(Action{}))
+                    return false;
+            }
+
             using Result = std::invoke_result_t<Callable &, A...>;
             return direct_reference<Result> || direct_reference<std::unwrap_reference_t<std::remove_cvref_t<Result>>>;
         } else {

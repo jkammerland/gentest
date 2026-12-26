@@ -182,8 +182,10 @@ EXPECT_CALL(store, put)
     owning type, pass the object or use `.where(...)` to compare its address.
   - A number that the parameter type can't hold, such as `.with(300)` for a
     `std::uint8_t` or `.with(-1)` for an unsigned integer, fails the test at
-    the expectation. Floating-point expectations round to the parameter's
-    floating-point precision.
+    the expectation. For a `float` parameter, `.with(0.1)` matches `0.1F`.
+    Finite values outside the `float` range fail even if conversion would
+    produce infinity. Use `.with(std::numeric_limits<float>::infinity())`
+    to match infinity.
   - The conversion can use an explicit constructor: `.with(3)` for a
     `std::vector<int>` parameter expects three zeros. Pass the vector itself.
   - The copy is only as deep as the type. For a `std::optional<std::string_view>`
@@ -237,8 +239,13 @@ EXPECT_CALL(store, load).invokes([](std::string &out) {
   ownership of a by-value or rvalue-reference argument such as a
   `std::unique_ptr<Job>`. It can also take only const references. The callable
   is stored once, so a `mutable` lambda keeps its state between calls, and it
-  may be move-only. A member pointer works when the first argument is the
-  object, as in `.invokes(&Shape::area)`. Argument checks run before the action.
+  may be move-only. Argument checks run before the action.
+- For a member pointer such as `.invokes(&Shape::area)`, the first argument
+  supplies the object. To return a reference, as in `.invokes(&Shape::height)`
+  for a method returning `const int &`, the first parameter must be a
+  reference, a raw pointer or a `std::reference_wrapper`. A pointer-like
+  parameter such as `const std::unique_ptr<Shape> &` must dereference to a
+  reference. Keep the object alive while using the result.
 
 Without an action, a call returns a value-initialized result such as `0`
 or an empty string. **A call that needs a reference or another result that

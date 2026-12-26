@@ -105,6 +105,10 @@ void with_keeps_representable_values() {
     EXPECT_CALL(mock_scalars, flag).times(1).with(1);
     EXPECT_CALL(mock_scalars, single).times(1).with(0.1); // rounded like the argument
     EXPECT_CALL(mock_scalars, single).times(1).with(2);
+    EXPECT_CALL(mock_scalars, single).with(static_cast<double>(std::numeric_limits<float>::max()));
+    EXPECT_CALL(mock_scalars, single).with(static_cast<double>(std::numeric_limits<float>::lowest()));
+    EXPECT_CALL(mock_scalars, single).with(std::numeric_limits<double>::infinity());
+    EXPECT_CALL(mock_scalars, single).with(-std::numeric_limits<double>::infinity());
 
     Scalars &scalars = mock_scalars;
     scalars.byte(200);
@@ -113,6 +117,10 @@ void with_keeps_representable_values() {
     scalars.flag(true);
     scalars.single(0.1F);
     scalars.single(2.0F);
+    scalars.single(std::numeric_limits<float>::max());
+    scalars.single(std::numeric_limits<float>::lowest());
+    scalars.single(std::numeric_limits<float>::infinity());
+    scalars.single(-std::numeric_limits<float>::infinity());
 }
 
 void owned_pointer_mismatch_death() {
@@ -136,6 +144,8 @@ void unrepresentable_values_death() {
     EXPECT_CALL(mock_scalars, word).times(1).with(1e30); // the conversion itself would be undefined
     EXPECT_CALL(mock_scalars, flag).times(1).with(2);
     EXPECT_CALL(mock_scalars, single).times(1).with(16'777'217);
+    EXPECT_CALL(mock_scalars, single).with(std::numeric_limits<double>::max());
+    EXPECT_CALL(mock_scalars, single).with(std::numeric_limits<double>::lowest());
 
     Scalars &scalars = mock_scalars;
     scalars.byte(static_cast<std::uint8_t>(300U));
@@ -147,6 +157,8 @@ void unrepresentable_values_death() {
     scalars.word(0);
     scalars.flag(true);
     scalars.single(16'777'216.0F);
+    scalars.single(std::numeric_limits<float>::infinity());
+    scalars.single(-std::numeric_limits<float>::infinity());
 }
 
 void text_mismatch_death() {

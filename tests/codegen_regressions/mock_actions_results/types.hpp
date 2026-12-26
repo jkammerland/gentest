@@ -46,6 +46,7 @@ struct Factory {
     virtual std::string                                    title()                                  = 0;
     virtual std::filesystem::path                          location()                               = 0;
     virtual int                                            measure(const Shape &shape)              = 0;
+    virtual const int                                     &height_of(const Shape &shape)            = 0;
     virtual void                                           resize(Shape &shape)                     = 0;
 };
 
