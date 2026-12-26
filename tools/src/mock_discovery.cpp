@@ -380,6 +380,9 @@ class DefaultArgumentDeclRefQualifier : public RecursiveASTVisitor<DefaultArgume
         return !stmt->getBeginLoc().isMacroID() && !stmt->getEndLoc().isMacroID();
     }
 
+    // A cast such as (Byte)256 can resolve Byte in a different class.
+    bool VisitCStyleCastExpr(CStyleCastExpr *) { return false; }
+
     bool VisitDeclRefExpr(DeclRefExpr *expr) {
         if (expr == nullptr) {
             return true;
@@ -554,6 +557,18 @@ void apply_default_argument_replacements(std::string &text, std::vector<DefaultA
     if (text.empty()) {
         return {};
     }
+
+    // A macro can be buried in a type or operator without appearing at
+    // either end of any statement. Check the original tokens, even after #undef.
+    Lexer lexer(begin, lang_opts, text.data(), text.data(), text.data() + text.size());
+    Token token;
+    do {
+        lexer.LexFromRawLexer(token);
+        if (token.is(tok::raw_identifier) &&
+            (token.needsCleaning() || token.hasUCN() || ctx.Idents.get(token.getRawIdentifier()).hadMacroDefinition())) {
+            return {};
+        }
+    } while (token.isNot(tok::eof));
 
     {
         const FileID                    file_id = sm.getFileID(begin);

@@ -145,7 +145,11 @@ struct Shadow {
 enum class Color { Red, Blue };
 
 #define GENTEST_DEFAULT(value) (value)
+#define GENTEST_DEFAULT_WIDTH  unsigned char
+// NOLINTNEXTLINE(bugprone-macro-parentheses): the operator alone expands between two operands.
+#define GENTEST_DEFAULT_OP +
 struct Defaults {
+    using Byte = unsigned char;
     enum class Mode : unsigned char {};
     static constexpr int slots                                                           = 2;
     static constexpr int seed                                                            = 5;
@@ -154,12 +158,21 @@ struct Defaults {
     virtual ~Defaults()                                                     = default;
     virtual int read(Color color = Color::Red)                              = 0;
     virtual int sample(int a = 1, int b = GENTEST_DEFAULT(seed), int c = 3) = 0;
+    // NOLINTNEXTLINE(modernize-avoid-c-style-cast): exercise C-style casts in inherited defaults.
+    virtual int narrow(int value = (Byte)256)                      = 0;
+    virtual int measure(int value = sizeof(GENTEST_DEFAULT_WIDTH)) = 0;
+    virtual int combine(int value = 2 GENTEST_DEFAULT_OP 3)        = 0;
     int         id;
     Color       color;
 };
 #undef GENTEST_DEFAULT
+#undef GENTEST_DEFAULT_WIDTH
+#define GENTEST_DEFAULT_WIDTH unsigned
+#undef GENTEST_DEFAULT_OP
+#define GENTEST_DEFAULT_OP *
 
 struct DerivedDefaults : Defaults {
+    using Byte = unsigned;
     enum class Mode : unsigned long long {};
     using Defaults::Defaults;
     static constexpr int seed = 10;

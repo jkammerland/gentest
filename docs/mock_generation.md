@@ -383,10 +383,10 @@ If the original type has no default constructor, supply the same constructor
 arguments to the mock, for example `app::mocks::SeededMock seeded{42};`.
 A polymorphic mock can use public constructors inherited by the target.
 
-If the generator warns that it omitted a default argument, supply that
-argument and any earlier arguments explicitly. For a virtual method, a call
-through the original interface also uses that interface's defaults. This
-keeps macro defaults in their original scope.
+The generator warns when it omits a default argument, for example when it
+contains a C-style cast or a name defined as a macro in the translation unit.
+Supply that argument and any earlier arguments explicitly. For virtual
+methods, call through the declaring interface to use its original defaults.
 
 ## gMock and Trompeloeil
 

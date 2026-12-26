@@ -154,10 +154,25 @@ void names_of_generated_members() {
 template <class M>
 concept HasUnsafeDefault = requires(M &mock) { mock.sample(1); };
 
+template <class M>
+concept HasCastDefault = requires(M &mock) { mock.narrow(); };
+
+template <class M>
+concept HasMacroTypeDefault = requires(M &mock) { mock.measure(); };
+
+template <class M>
+concept HasMacroOperatorDefault = requires(M &mock) { mock.combine(); };
+
 void default_arguments() {
     gentest::mock<DerivedDefaults> mock(42);
     static_assert(!HasUnsafeDefault<decltype(mock)>);
+    static_assert(!HasCastDefault<decltype(mock)>);
+    static_assert(!HasMacroTypeDefault<decltype(mock)>);
+    static_assert(!HasMacroOperatorDefault<decltype(mock)>);
 
+    EXPECT_CALL(mock, narrow).with(0).returns(4);
+    EXPECT_CALL(mock, measure).with(1).returns(5);
+    EXPECT_CALL(mock, combine).with(5).returns(6);
     EXPECT_CALL(mock, width).with(1, 2).returns(12);
     EXPECT_CALL(mock, read).with(Color::Red).returns(1);
     EXPECT_CALL(mock, sample).with(1, 5, 3).times(2).returns(2);
@@ -166,7 +181,12 @@ void default_arguments() {
     gentest::expect_eq(mock.width(), 12, "sizeof uses the declaring class enum");
     gentest::expect_eq(mock.read(), 1, "qualified enum default");
     gentest::expect_eq(mock.sample(1, 5), 2, "safe trailing default");
-    gentest::expect_eq(static_cast<Defaults &>(mock).sample(), 2, "base default uses its own seed");
+
+    Defaults &base = mock;
+    gentest::expect_eq(base.narrow(), 4, "cast uses the original Byte alias");
+    gentest::expect_eq(base.measure(), 5, "sizeof uses the original macro expansion");
+    gentest::expect_eq(base.combine(), 6, "operator uses the original macro expansion");
+    gentest::expect_eq(base.sample(), 2, "base default uses its own seed");
 }
 
 void constructor_access() {
