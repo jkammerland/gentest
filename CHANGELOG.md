@@ -1,12 +1,18 @@
 # Changelog
 
-## 2.6.0 - 2026-12-20
+## 2.6.0 - 2026-12-26
 
 ### Added
 
 - [CMake’s built-in discovery](docs/discover_tests.md#use-cmakes-built-in-discovery)
   can register ordinary tests with CMake 4.4 or newer. Use
   `gentest_discover_tests()` for automatic labels and supervised death tests.
+- If you [link a static test library](docs/writing_tests.md#tests-in-a-library)
+  with whole-archive semantics, pass `LINKED_WHOLE_ARCHIVE` to
+  `gentest_attach_codegen()` to suppress the warning about dropped tests.
+- [Custom notification transports](docs/notifications.md#transport-limits-and-wire-format)
+  can override `NotificationSink::awaitCapacity()` so the runner can wait for
+  queue space. Reports from test bodies remain nonblocking.
 
 ### Changed
 
@@ -20,33 +26,52 @@
 - In [async tests](docs/async.md), create a fresh timed wait, `when_all()`
   or `when_any()` for each await. A runtime skip from a coroutine requires
   exceptions.
+- An `awaitable<T>` accepts braced results in `co_return`. Values must be
+  implicitly convertible to `T`. Read a result only once if `T` is not
+  trivially copyable.
+- On MSVC, [select mock methods](docs/mock_generation.md#select-the-method)
+  with `EXPECT_CALL` or `gentest::expect<&Api::read>(mock, "read")` when
+  several methods match the same pointer type. Gentest rejects ambiguous
+  runtime pointers even when the methods differ in `noexcept`.
 
 ### Fixed
 
 - A failed CTest discovery can no longer leave a partial test list for the
   next run. Installed tools are found when the data directory is absolute.
+- Code generation preserves the C++23 dialect during discovery with `clang-cl`.
+- Template tests returning `gentest::awaitable<T>` run their coroutine bodies
+  and report failures after suspension.
 - Async tests keep temporary arguments alive through suspension. Canceled
   tests honor `keepOnFailure()` for temporary directories.
 - Failed shared fixture construction can log during destruction without
   aborting the test binary.
 - Integer parameter ranges accept zero with a suffix and preserve numeric
   character values. Integer linspace keeps adjacent large values distinct.
+- Floating-point ranges preserve decimal endpoints and the requested step
+  at large offsets.
 - Relative comparisons with `Approx` include decimal tolerance boundaries.
-- Mocks reject temporary values in `returns_ref()`, support protected virtual
-  methods and leave ordinary boolean assertions available.
+- [Mocks](docs/mock_generation.md) support protected virtual methods and
+  reject expectations on inherited non-virtual and `final` methods, including
+  `.times(0)`. Ordinary boolean assertions remain available.
+- `.returns_ref()` rejects temporary values. `.invokes()` rejects member
+  pointers that return references into arguments passed by value.
+- `.with()` rejects numbers outside the parameter type's range. Raw pointers
+  match smart pointer arguments by address without taking ownership.
+- Missing mock calls still fail a test that catches a skip and continues.
+  When a skip ends the test, Gentest ignores missing calls during unwinding
+  and local fixture cleanup.
 - The Linux watchdog preserves progress labels when a subject returns to a
   previous label. Process supervision bounds waits by the earliest deadline.
 - Codegen finds macro-generated declarations and handles large parameter
   lists without exceeding Clang's default constant evaluation limit.
-- [Mocks](docs/mock_generation.md) reject expectations on methods they cannot
-  intercept, including forbidden calls. Raw pointers match smart pointer
-  arguments by address without taking ownership.
 - Cancellation destroys suspended case locals before local fixture teardown.
   [Workers with context guards](docs/logging_and_threads.md#when-the-case-ends)
   must be able to finish before teardown starts.
 - An early `std::exit(0)`, an incomplete report write or a notification
   rejected during the run makes the run fail. Supervised death tests keep
   their chosen exit status.
+- Windows PowerShell rerun commands preserve the child process's exit code
+  in `$LASTEXITCODE`, including a custom `--skip-return-code`.
 - [Benchmark and jitter reports](docs/benchmarks.md) preserve failure details
   and expected failures. Calibration checks the iteration count after a slow
   first call.
