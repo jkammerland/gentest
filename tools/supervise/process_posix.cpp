@@ -78,7 +78,7 @@ auto makeGuardianPipe(long openMax) -> GuardianPipe {
     // Measure after creating our writer. Of two concurrent launches, the
     // later one must close the earlier writer or both guardians can wait forever.
     try {
-        return {pipe[0], pipe[1], lastGuardianDescriptor(openMax)};
+        return {.reader = pipe[0], .writer = pipe[1], .last = lastGuardianDescriptor(openMax)};
     } catch (...) {
         ::close(pipe[0]);
         ::close(pipe[1]);
