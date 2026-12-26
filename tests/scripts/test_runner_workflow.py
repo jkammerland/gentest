@@ -27,7 +27,9 @@ def run(binary, *args, expected=0, timeout=30):
 
 def printed_command(command, expected):
     if os.name == "nt":
-        invocation = ["powershell", "-NoProfile", "-Command", command + "; exit $LASTEXITCODE"]
+        # A pasted replay must leave the caller running and set a non-null status even on success.
+        script = command + '; [Console]::WriteLine("replay exit $LASTEXITCODE"); exit $LASTEXITCODE'
+        invocation = ["powershell", "-NoProfile", "-Command", script]
     else:
         # Shell execution checks quoting too, while preserving cross-test emulators.
         prefix = target_command("__target__")[:-1]
@@ -35,6 +37,8 @@ def printed_command(command, expected):
         invocation = (invocation + " " + command).lstrip()
     result = subprocess.run(invocation, shell=os.name != "nt", capture_output=True, text=True, encoding="utf-8", env=ENV, timeout=30)
     assert result.returncode == expected, (command, result.returncode, result.stdout, result.stderr)
+    if os.name == "nt":
+        assert result.stdout.endswith(f"replay exit {expected}\n"), result
     return result
 
 
@@ -305,6 +309,13 @@ def check_shuffle(binary):
             replay = printed_command(command, expected=0)
             assert case_order(replay.stdout) == iteration, (command, iteration, replay.stdout)
             assert "iteration 1/1" in replay.stdout, replay
+
+    # Propagate the precise child status, including a non-default code for an all-skipped run.
+    skipped = run(binary, "--run=workflow/sync/skip", "--shuffle", "--seed=7", "--skip-return-code=77", "--no-color", expected=77)
+    commands = re.findall(r"^Replay iteration: (.+)$", skipped.stdout, re.MULTILINE)
+    assert len(commands) == 1, skipped
+    replay = printed_command(commands[0], expected=77)
+    assert "[ SKIP ] workflow/sync/skip" in replay.stdout, replay
 
     # An option-shaped case name passed as a separate value must survive replay.
     option_name = run(binary, "--run", "--seed", "--shuffle", "--seed=7", "--repeat", "2", "--no-color")
