@@ -120,7 +120,9 @@ void unnamed_parameters() {
     gentest::expect_eq(mock_unnamed.shift(1, 2, 3), 4, "unnamed parameter before a parameter named arg0");
 
     gentest::mock<Signal<int, char>> mock_signal;
+    EXPECT_CALL(mock_signal, literal).with(5).returns(11);
     EXPECT_CALL(mock_signal, emit).times(1).with(1, 2, 'x').returns(5);
+    gentest::expect_eq(mock_signal.literal(), 11, "literal default on class template specialization");
     gentest::expect_eq(mock_signal.emit(1, 2, 'x'), 5, "parameters from a pack of the class template");
 }
 
@@ -147,6 +149,39 @@ void names_of_generated_members() {
     EXPECT_CALL(mock_shadow, tag<int>).times(1).returns(2);
     gentest::expect_eq(mock_shadow.level(Shadow::detail::High, {}), 1, "virtual method");
     gentest::expect_eq(mock_shadow.tag(1, {}), 2, "member template");
+}
+
+template <class M>
+concept HasUnsafeDefault = requires(M &mock) { mock.sample(1); };
+
+void default_arguments() {
+    gentest::mock<DerivedDefaults> mock(42);
+    static_assert(!HasUnsafeDefault<decltype(mock)>);
+
+    EXPECT_CALL(mock, width).with(1).returns(12);
+    EXPECT_CALL(mock, read).with(Color::Red).returns(1);
+    EXPECT_CALL(mock, sample).with(1, 5, 3).times(2).returns(2);
+
+    gentest::expect(mock.id == 42 && mock.color == Color::Blue, "inherited constructor default");
+    gentest::expect_eq(mock.width(), 12, "sizeof uses the declaring class enum");
+    gentest::expect_eq(mock.read(), 1, "qualified enum default");
+    gentest::expect_eq(mock.sample(1, 5), 2, "safe trailing default");
+    gentest::expect_eq(static_cast<Defaults &>(mock).sample(), 2, "base default uses its own seed");
+}
+
+void constructor_access() {
+    gentest::mock<Locked> locked(42);
+    EXPECT_CALL(locked, put<int>).returns(7);
+    gentest::expect_eq(locked.put(1, 2), 7, "private alias");
+
+    gentest::mock<Idle> idle;
+    EXPECT_CALL(idle, value).returns(3);
+    gentest::expect_eq(idle.value(), 3, "unused protected constructor body stays uninstantiated");
+
+    gentest::mock<Diamond> diamond("x");
+    EXPECT_CALL(diamond, value).returns(4);
+    gentest::expect_eq(diamond.value(), 4, "unambiguous construction");
+    gentest::expect(diamond.First::id == 1 && diamond.Second::id == 2, "initialized both bases");
 }
 
 } // namespace fixture

@@ -645,9 +645,12 @@ std::string constructors_block(const MockClassInfo &cls) {
     return block.str();
 }
 
-std::string base_method_using_declarations(const std::string &fq_type, const std::vector<std::string> &method_names) {
+std::string base_method_using_declarations(const std::string &fq_type, const MockClassInfo &cls) {
     RenderBuffer block;
-    for (const auto &name : method_names) {
+    if (cls.inherits_constructors) {
+        block.append("    using GentestConstructors = {};\n    using GentestConstructors::GentestConstructors;\n", fq_type);
+    }
+    for (const auto &name : cls.unhidden_method_names) {
         block.append("    using {}::{};\n", fq_type, name);
     }
     return block.str();
@@ -760,7 +763,7 @@ std::string build_class_declaration(const MockClassInfo &cls) {
     header.append_raw(method_access_declarations(cls, fq_type));
 
     if (cls.derive_for_virtual) {
-        header.append_raw(base_method_using_declarations(fq_type, cls.unhidden_method_names));
+        header.append_raw(base_method_using_declarations(fq_type, cls));
     }
     header.append_raw(constructors_block(cls));
     if (!cls.methods.empty()) {
@@ -1639,7 +1642,7 @@ std::string build_third_party_class_declaration(const ThirdPartyBackendSpec &bac
     header.append_raw(" {\n");
     header.append("    using GentestTarget = {};\n", fq_type);
     if (cls.derive_for_virtual) {
-        header.append_raw(base_method_using_declarations(fq_type, cls.unhidden_method_names));
+        header.append_raw(base_method_using_declarations(fq_type, cls));
     }
     header.append_raw(third_party_constructors_block(cls, fq_type, mock_name));
     if (!cls.methods.empty()) {

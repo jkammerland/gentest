@@ -62,3 +62,7 @@ _gentest_expect_schema_value(
   "mock.all_members_mocked.type"
   "boolean"
   "$defs" mock properties all_members_mocked type)
+_gentest_expect_schema_value(
+  "mock.inherits_constructors.type"
+  "boolean"
+  "$defs" mock properties inherits_constructors type)

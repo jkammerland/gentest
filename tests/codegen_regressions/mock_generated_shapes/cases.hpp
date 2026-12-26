@@ -28,4 +28,10 @@ void class_template_members();
 [[using gentest: test("mock_generated_shapes/names_of_generated_members")]]
 void names_of_generated_members();
 
+[[using gentest: test("mock_generated_shapes/default_arguments")]]
+void default_arguments();
+
+[[using gentest: test("mock_generated_shapes/constructor_access")]]
+void constructor_access();
+
 } // namespace fixture

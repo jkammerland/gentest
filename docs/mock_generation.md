@@ -365,6 +365,12 @@ inline void emit_scales_then_writes() {
 
 If the original type has no default constructor, supply the same constructor
 arguments to the mock, for example `app::mocks::SeededMock seeded{42};`.
+A polymorphic mock can use public constructors inherited by the target.
+
+If the generator warns that it omitted a default argument, supply that
+argument and any earlier arguments explicitly. For a virtual method, a call
+through the original interface also uses that interface's defaults. This
+keeps macro defaults in their original scope.
 
 ## gMock and Trompeloeil
 

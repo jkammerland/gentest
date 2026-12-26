@@ -96,6 +96,7 @@ struct Unnamed {
     virtual int shift(int, int arg0, int) = 0;
 };
 template <class... Args> struct Signal {
+    virtual int literal(int n = 5)                   = 0;
     virtual ~Signal()                                = default;
     virtual int emit(int args0, const Args &...args) = 0;
 };
@@ -139,6 +140,71 @@ struct Shadow {
     virtual ~Shadow()                            = default;
     virtual int            level(detail, Target) = 0;
     template <class T> int tag(T, gentest) { return 1; }
+};
+
+enum class Color { Red, Blue };
+
+#define GENTEST_DEFAULT(value) (value)
+struct Defaults {
+    enum class Mode : unsigned char {};
+    virtual int          width(int count = sizeof(Mode)) = 0;
+    static constexpr int seed                            = 5;
+    explicit Defaults(int id, Color color = Color::Blue) : id(id), color(color) {}
+    virtual ~Defaults()                                                     = default;
+    virtual int read(Color color = Color::Red)                              = 0;
+    virtual int sample(int a = 1, int b = GENTEST_DEFAULT(seed), int c = 3) = 0;
+    int         id;
+    Color       color;
+};
+#undef GENTEST_DEFAULT
+
+struct DerivedDefaults : Defaults {
+    enum class Mode : unsigned long long {};
+    using Defaults::Defaults;
+    static constexpr int seed = 10;
+};
+
+class Locked {
+    struct Key {};
+    using Id = int;
+
+  public:
+    explicit Locked(Key, int) {}
+    explicit Locked(int) {}
+    virtual ~Locked()              = default;
+    virtual int            value() = 0;
+    template <class T> int put(Id id, T) { return id; }
+};
+
+template <class Derived> struct Lazy {
+  protected:
+    Lazy() = default;
+    explicit Lazy(int value) { static_cast<Derived *>(this)->init(value); }
+};
+
+struct Idle : Lazy<Idle> {
+    using Lazy::Lazy;
+    Idle()              = default;
+    virtual ~Idle()     = default;
+    virtual int value() = 0;
+};
+
+struct Root {
+    explicit Root(int id) : id(id) {}
+    int id;
+};
+struct First : Root {
+    using Root::Root;
+};
+struct Second : Root {
+    using Root::Root;
+};
+struct Diamond : First, Second {
+    using First::First;
+    using Second::Second;
+    explicit Diamond(const char *) : First(1), Second(2) {}
+    virtual ~Diamond()  = default;
+    virtual int value() = 0;
 };
 
 } // namespace fixture

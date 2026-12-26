@@ -14,4 +14,8 @@ using SignalMock     = gentest::mock<fixture::Signal<int, char>>;
 using PoolMock       = gentest::mock<fixture::Pool<int>>;
 using EntryMock      = gentest::mock<fixture::Pool<long>::Entry>;
 using ShadowMock     = gentest::mock<fixture::Shadow>;
+using DerivedDefaultsMock = gentest::mock<fixture::DerivedDefaults>;
+using LockedMock          = gentest::mock<fixture::Locked>;
+using IdleMock            = gentest::mock<fixture::Idle>;
+using DiamondMock         = gentest::mock<fixture::Diamond>;
 } // namespace fixture::mocks

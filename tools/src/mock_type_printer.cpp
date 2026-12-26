@@ -128,7 +128,8 @@ class GlobalTypePrinter {
     [[nodiscard]] bool keeps_sugar(const clang::Type &node) const {
         if (const auto *typedef_type = llvm::dyn_cast<clang::TypedefType>(&node)) {
             const auto *decl = typedef_type->getDecl();
-            return !decl->getDeclContext()->isDependentContext() && print_named_decl(*decl).has_value();
+            return decl->getAccess() != clang::AS_private && !decl->getDeclContext()->isDependentContext() &&
+                   print_named_decl(*decl).has_value();
         }
         return llvm::isa<clang::TemplateSpecializationType>(node);
     }

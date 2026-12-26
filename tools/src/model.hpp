@@ -412,6 +412,7 @@ struct MockClassInfo {
     std::vector<MockNamespaceScopeInfo> attachment_namespace_chain;
     bool                                derive_for_virtual          = false;
     bool                                has_accessible_default_ctor = false;
+    bool                                inherits_constructors       = false;
     bool                                has_virtual_destructor      = false;
     // A member template's arguments may not be deducible from its pointer type.
     // The owner alone is sufficient only if no inherited or skipped member can match.

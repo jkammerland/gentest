@@ -276,6 +276,7 @@ json::Object mock_object(const MockClassInfo &mock) {
         {.K = "derive_for_virtual", .V = mock.derive_for_virtual},
         {.K = "has_accessible_default_ctor", .V = mock.has_accessible_default_ctor},
         {.K = "has_virtual_destructor", .V = mock.has_virtual_destructor},
+        {.K = "inherits_constructors", .V = mock.inherits_constructors},
         {.K = "all_members_mocked", .V = mock.all_members_mocked},
         {.K = "unhidden_method_names", .V = string_array(mock.unhidden_method_names)},
         {.K = "constructors", .V = ctor_array(mock.constructors)},
@@ -546,6 +547,7 @@ bool parse_mock(const json::Object &obj, MockClassInfo &out, std::string &error)
         !parse_namespace_scopes(obj, out.attachment_namespace_chain, error) ||
         !optional_bool(obj, "derive_for_virtual", out.derive_for_virtual, error) ||
         !optional_bool(obj, "has_accessible_default_ctor", out.has_accessible_default_ctor, error) ||
+        !optional_bool(obj, "inherits_constructors", out.inherits_constructors, error) ||
         !optional_bool(obj, "all_members_mocked", out.all_members_mocked, error) ||
         !optional_bool(obj, "has_virtual_destructor", out.has_virtual_destructor, error) ||
         !string_vector(obj, "unhidden_method_names", out.unhidden_method_names, error) || !parse_ctors(obj, out.constructors, error) ||
