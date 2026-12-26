@@ -416,10 +416,10 @@ struct MockClassInfo {
     bool                                has_virtual_destructor      = false;
     // A member template's arguments may not be deducible from its pointer type.
     // The owner alone is sufficient only if no inherited or skipped member can match.
-    bool                                all_members_mocked = false;
-    std::vector<std::string>            unhidden_method_names;
-    std::vector<MockCtorInfo>           constructors;
-    std::vector<MockMethodInfo>         methods;
+    bool                        all_members_mocked = false;
+    std::vector<std::string>    unhidden_method_names;
+    std::vector<MockCtorInfo>   constructors;
+    std::vector<MockMethodInfo> methods;
 };
 
 } // namespace gentest::codegen
