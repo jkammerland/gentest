@@ -256,12 +256,12 @@ jobs:
           $before = @{}
           Get-ChildItem Env: | ForEach-Object { $before[$_.Name] = $_.Value }
 
-          $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\\Installer\\vswhere.exe"
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
           $installation = & $vswhere -latest -products * `
             -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
           if (-not $installation) { throw "Visual Studio with the x64 C++ toolchain was not found" }
 
-          $devCmd = Join-Path $installation "Common7\\Tools\\VsDevCmd.bat"
+          $devCmd = Join-Path $installation "Common7\Tools\VsDevCmd.bat"
           $setup = Join-Path $env:RUNNER_TEMP "gentest-msvc-env.cmd"
           @"
           @call "$devCmd" -arch=amd64 -host_arch=amd64
@@ -272,7 +272,13 @@ jobs:
           $configured = & $env:ComSpec /d /c $setup
           if ($LASTEXITCODE -ne 0) { throw "VsDevCmd.bat failed with exit code $LASTEXITCODE" }
           foreach ($line in $configured) {
-            if ($line -notmatch '^([^=]+)=(.*)
+            if ($line -notmatch '^([^=]+)=(.*)$') { continue }
+            $name = $Matches[1]
+            $value = $Matches[2]
+            if (-not $before.ContainsKey($name) -or $before[$name] -ne $value) {
+              "$name=$value" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+            }
+          }
 
       - name: Validate selected host LLVM role
         shell: pwsh
