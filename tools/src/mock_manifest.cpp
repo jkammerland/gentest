@@ -231,6 +231,7 @@ json::Object method_object(const MockMethodInfo &method) {
         {.K = "is_variadic", .V = method.is_variadic},
         {.K = "is_overloaded_operator", .V = method.is_overloaded_operator},
         {.K = "is_conversion_operator", .V = method.is_conversion_operator},
+        {.K = "declaring_classes", .V = string_array(method.declaring_classes)},
         {.K = "qualifiers", .V = qualifiers_object(method.qualifiers)},
     };
 }
@@ -275,6 +276,7 @@ json::Object mock_object(const MockClassInfo &mock) {
         {.K = "derive_for_virtual", .V = mock.derive_for_virtual},
         {.K = "has_accessible_default_ctor", .V = mock.has_accessible_default_ctor},
         {.K = "has_virtual_destructor", .V = mock.has_virtual_destructor},
+        {.K = "all_members_mocked", .V = mock.all_members_mocked},
         {.K = "unhidden_method_names", .V = string_array(mock.unhidden_method_names)},
         {.K = "constructors", .V = ctor_array(mock.constructors)},
         {.K = "methods", .V = method_array(mock.methods)},
@@ -462,6 +464,7 @@ bool parse_method(const json::Object &obj, MockMethodInfo &out, std::string &err
         !optional_bool(obj, "is_virtual", out.is_virtual, error) || !optional_bool(obj, "is_pure_virtual", out.is_pure_virtual, error) ||
         !optional_bool(obj, "is_final", out.is_final, error) || !optional_bool(obj, "is_variadic", out.is_variadic, error) ||
         !optional_bool(obj, "is_overloaded_operator", out.is_overloaded_operator, error) ||
+        !string_vector(obj, "declaring_classes", out.declaring_classes, error) ||
         !optional_bool(obj, "is_conversion_operator", out.is_conversion_operator, error)) {
         return false;
     }
@@ -543,6 +546,7 @@ bool parse_mock(const json::Object &obj, MockClassInfo &out, std::string &error)
         !parse_namespace_scopes(obj, out.attachment_namespace_chain, error) ||
         !optional_bool(obj, "derive_for_virtual", out.derive_for_virtual, error) ||
         !optional_bool(obj, "has_accessible_default_ctor", out.has_accessible_default_ctor, error) ||
+        !optional_bool(obj, "all_members_mocked", out.all_members_mocked, error) ||
         !optional_bool(obj, "has_virtual_destructor", out.has_virtual_destructor, error) ||
         !string_vector(obj, "unhidden_method_names", out.unhidden_method_names, error) || !parse_ctors(obj, out.constructors, error) ||
         !parse_methods(obj, out.methods, error)) {

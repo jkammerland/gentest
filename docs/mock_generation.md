@@ -272,6 +272,11 @@ using WriteInt = void (app::Logger::*)(int);
 gentest::expect(logger, static_cast<WriteInt>(&app::Logger::write));
 ```
 
+Select a hidden or ambiguous virtual overload through its declaring class.
+For example, if both `Reader` and `Writer` declare `close()`, a single override
+handles calls through either base. Use `gentest::expect(stream, &Reader::close)`
+to set its expectation.
+
 For a method template, select the instantiation your code calls. Use the
 function form when a comma would split a macro argument.
 
@@ -279,6 +284,11 @@ function form when a comma would split a macro argument.
 EXPECT_CALL(codec, encode<int>);
 gentest::expect<&T::name<A, B>>(mock, "name");
 ```
+
+An expectation on an inherited non-virtual or a `final` method fails when you
+configure it, including with `.times(0)`. For static templates and types with
+bases or unmocked members, use a specialization whose template arguments can
+be deduced from its pointer type. Gentest rejects pointers it cannot identify.
 
 On MSVC, prefer `EXPECT_CALL` or `gentest::expect<&T::method>(mock, "method")`
 when two methods have identical signatures. `ASSERT_CALL` is an alias of
@@ -640,7 +650,15 @@ A polymorphic type needs an accessible constructor beyond copy or move.
 
 ### Choosing methods
 
-Mock public and protected methods. Private and deleted methods are omitted.
+Mock public and protected methods declared on the target and inherited virtual
+methods. Inherited non-virtual methods run the original code on polymorphic
+targets and are absent from non-polymorphic mocks. Private and deleted methods
+and allocation and deallocation operators are omitted.
+
+Use explicit return types for member templates. The generator rejects
+abbreviated and constrained member templates and templates with deduced or
+parameter-dependent `decltype` returns.
+
 Avoid private or `final` pure virtuals, conversion operators, C-style variadics,
 `volatile` methods and pure virtual assignment operators.
 

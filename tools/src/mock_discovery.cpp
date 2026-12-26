@@ -652,7 +652,6 @@ struct CallableTemplateInfo {
     }
     key += static_cast<char>('0' + static_cast<int>(method.qualifiers.cv));
     key += static_cast<char>('0' + static_cast<int>(method.qualifiers.ref));
-    key += method.qualifiers.is_noexcept ? 'N' : 'n';
     key += method.template_prefix;
     key += '\0';
     key += method.return_type;
@@ -869,12 +868,59 @@ struct ExceptionSpecResult {
     };
 }
 
+[[nodiscard]] bool is_publicly_nameable(const TagDecl &tag);
+
+[[nodiscard]] bool is_publicly_nameable(QualType type) {
+    while (!type->getPointeeType().isNull()) {
+        type = type->getPointeeType();
+    }
+    const auto *tag = type->getAsTagDecl();
+    return tag == nullptr || is_publicly_nameable(*tag);
+}
+
+[[nodiscard]] bool is_publicly_nameable(const TemplateArgument &argument) {
+    if (argument.getKind() == TemplateArgument::Pack) {
+        return std::ranges::all_of(argument.pack_elements(), [](const TemplateArgument &element) { return is_publicly_nameable(element); });
+    }
+    return argument.getKind() != TemplateArgument::Type || is_publicly_nameable(argument.getAsType());
+}
+
+// True when generated code outside every class can write the name of `tag`.
+[[nodiscard]] bool is_publicly_nameable(const TagDecl &tag) {
+    const NamedDecl *decl = &tag;
+    while (decl != nullptr) {
+        if (const auto *specialization = llvm::dyn_cast<ClassTemplateSpecializationDecl>(decl)) {
+            if (!std::ranges::all_of(specialization->getTemplateArgs().asArray(),
+                                     [](const TemplateArgument &argument) { return is_publicly_nameable(argument); })) {
+                return false;
+            }
+            decl = specialization->getSpecializedTemplate();
+        }
+        if (decl->getAccess() == AS_private || decl->getAccess() == AS_protected) {
+            return false;
+        }
+        decl = llvm::dyn_cast<CXXRecordDecl>(decl->getDeclContext());
+    }
+    return true;
+}
+
 [[nodiscard]] std::string unsupported_native_mock_method_reason(const CXXMethodDecl &method) {
     if (method.isPureVirtual() && (method.isCopyAssignmentOperator() || method.isMoveAssignmentOperator())) {
         return fmt::format("gentest::mock does not support pure virtual assignment operators: {}", method.getQualifiedNameAsString());
     }
     if (llvm::isa<CXXConversionDecl>(method)) {
         return fmt::format("gentest::mock does not support conversion operators: {}", method.getQualifiedNameAsString());
+    }
+    if (const auto *templ = method.getDescribedFunctionTemplate()) {
+        if (templ->isAbbreviated() || templ->hasAssociatedConstraints()) {
+            return fmt::format("gentest::mock does not support constrained or abbreviated member templates: {}",
+                               method.getQualifiedNameAsString());
+        }
+        const auto result = method.getReturnType();
+        if (result->getContainedAutoType() || (result->isDependentType() && result->getAs<DecltypeType>())) {
+            return fmt::format("gentest::mock does not support deduced or decltype member template returns: {}",
+                               method.getQualifiedNameAsString());
+        }
     }
     if (method.isVariadic()) {
         return fmt::format("gentest::mock does not support C-style variadic methods: {}", method.getQualifiedNameAsString());
@@ -1243,6 +1289,7 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
     info.qualified_name             = trim_leading_global_qualifier(print_type(target_type, ctx));
     info.display_name               = info.qualified_name;
     info.derive_for_virtual         = definition_record->isPolymorphic();
+    info.all_members_mocked         = definition_record->getNumBases() == 0;
     info.is_template_specialization = llvm::isa<ClassTemplateSpecializationDecl>(definition_record->getCanonicalDecl());
     if (const auto enclosing_scope = find_non_namespace_attachment_scope(*definition_record)) {
         info.enclosing_record_scope = *enclosing_scope;
@@ -1382,6 +1429,9 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
             return;
         }
         if (!is_supported_access(method->getAccess())) {
+            if (!method->isStatic() && !method->isDeleted()) {
+                info.all_members_mocked = false;
+            }
             inaccessible_method_names.push_back(method->getNameAsString());
             return;
         }
@@ -1400,6 +1450,7 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
             return;
         }
         if (method->isVirtual() && method->hasAttr<FinalAttr>()) {
+            info.all_members_mocked = false;
             if (method->isPureVirtual()) {
                 had_error_ = true;
                 const std::string message =
@@ -1444,8 +1495,33 @@ void MockUsageCollector::handle_mock_target_type(const QualType &target_type, So
         method_info.template_params        = std::move(template_info.params);
         method_info.parameters             = capture_callable_parameters(*method, ctx);
 
+        // Name a virtual overload through its declaring class, even if a derived
+        // overload hides it. Module consumers may see only the target's name.
+        if (method->isVirtual() && !method_info.is_protected && !from_named_module && is_publicly_nameable(*method->getParent())) {
+            auto add_owner = [&](const CXXMethodDecl &decl) {
+                method_info.declaring_classes.push_back(print_type(decl.getThisType()->getPointeeType().getUnqualifiedType(), ctx));
+            };
+            add_owner(*method);
+            for (const auto *base : method->overridden_methods()) {
+                if (base->getAccess() == AS_public && is_publicly_nameable(*base->getParent()) &&
+                    ctx.hasSameType(method->getReturnType(), base->getReturnType())) {
+                    add_owner(*base);
+                }
+            }
+        }
+
         const std::string signature = method_signature_key(method_info);
-        if (std::ranges::find(captured_method_signatures, signature) != captured_method_signatures.end()) {
+        const auto        existing  = std::ranges::find(captured_method_signatures, signature);
+        if (existing != captured_method_signatures.end()) {
+            // One override covers both bases and must honor the stricter exception specification.
+            auto &merged = info.methods[static_cast<std::size_t>(existing - captured_method_signatures.begin())];
+            if (method_info.qualifiers.is_noexcept && !merged.qualifiers.is_noexcept) {
+                std::swap(merged, method_info);
+            }
+            if (!merged.declaring_classes.empty()) {
+                merged.declaring_classes.insert(merged.declaring_classes.end(), method_info.declaring_classes.begin(),
+                                                method_info.declaring_classes.end());
+            }
             return;
         }
         captured_method_signatures.push_back(signature);

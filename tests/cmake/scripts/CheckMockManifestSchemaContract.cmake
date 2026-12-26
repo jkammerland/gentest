@@ -54,3 +54,11 @@ _gentest_expect_schema_value(
   "mock.unhidden_method_names.items.type"
   "string"
   "$defs" mock properties unhidden_method_names items type)
+_gentest_expect_schema_value(
+  "method.declaring_classes.type"
+  "array"
+  "$defs" method properties declaring_classes type)
+_gentest_expect_schema_value(
+  "mock.all_members_mocked.type"
+  "boolean"
+  "$defs" mock properties all_members_mocked type)

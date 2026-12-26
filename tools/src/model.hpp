@@ -371,6 +371,8 @@ struct MockMethodInfo {
     bool                           is_overloaded_operator = false;
     bool                           is_conversion_operator = false;
     MockMethodQualifiers           qualifiers;
+    // Public virtual declarations of this signature, starting with the method we dispatch.
+    std::vector<std::string> declaring_classes;
 };
 
 struct MockNamespaceScopeInfo {
@@ -411,6 +413,9 @@ struct MockClassInfo {
     bool                                derive_for_virtual          = false;
     bool                                has_accessible_default_ctor = false;
     bool                                has_virtual_destructor      = false;
+    // A member template's arguments may not be deducible from its pointer type.
+    // The owner alone is sufficient only if no inherited or skipped member can match.
+    bool                                all_members_mocked = false;
     std::vector<std::string>            unhidden_method_names;
     std::vector<MockCtorInfo>           constructors;
     std::vector<MockMethodInfo>         methods;

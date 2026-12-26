@@ -818,6 +818,32 @@ gentest_add_check_death(
         --
         ${_gentest_codegen_direct_cxx_language_clang_args})
 set_property(TEST gentest_codegen_mock_method_named_mock_msg APPEND PROPERTY LABELS "codegen")
+
+# Dropping one member template can let a forbidden call reach its real implementation.
+foreach(_shape IN ITEMS constrained deduced)
+    if(_shape STREQUAL "constrained")
+        set(_define -DTEST_CONSTRAINED)
+        set(_reason "constrained or abbreviated member templates")
+    else()
+        set(_define "")
+        set(_reason "deduced or decltype member template returns")
+    endif()
+    gentest_add_check_death(
+        NAME gentest_codegen_mock_${_shape}_template
+        NO_EMULATOR
+        PROG ${_gentest_codegen_prog}
+        REQUIRED_SUBSTRING "gentest::mock does not support ${_reason}: Api::omitted"
+        ARGS
+            ${_gentest_codegen_discover_mocks_arg}
+            --check
+            --compdb
+            ${CMAKE_BINARY_DIR}
+            ${CMAKE_CURRENT_SOURCE_DIR}/mock_errors/unsupported_template.hpp
+            --
+            ${_gentest_codegen_direct_cxx_language_clang_args}
+            ${_define})
+    set_property(TEST gentest_codegen_mock_${_shape}_template APPEND PROPERTY LABELS "codegen")
+endforeach()
 unset(_gentest_codegen_discover_mocks_arg)
 
 # Generator negative tests for fixtures: disallow member tests on suite/global under strict mode

@@ -460,6 +460,8 @@ int main() {
         MockClassInfo cls                        = service_mock();
         cls.enclosing_record_scope               = "fixture::Outer";
         cls.is_template_specialization           = true;
+        cls.all_members_mocked                   = true;
+        cls.methods[0].declaring_classes         = {"::fixture::Service", "::fixture::Base"};
         cls.unhidden_method_names                = {"stable"};
         cls.methods[0].is_final                  = true;
         cls.methods[0].is_variadic               = true;
@@ -485,12 +487,15 @@ int main() {
             const auto &round_tripped = read.mocks.front();
             t.expect(round_tripped.enclosing_record_scope == "fixture::Outer", "mock manifest preserves nested scope");
             t.expect(round_tripped.is_template_specialization, "mock manifest preserves template-specialization flag");
+            t.expect(round_tripped.all_members_mocked, "mock manifest preserves member template coverage");
             t.expect(round_tripped.unhidden_method_names == std::vector<std::string>{"stable"},
                      "mock manifest preserves unhidden base method names");
             t.expect(round_tripped.methods.size() == 1, "mock manifest preserves method count");
             if (round_tripped.methods.size() == 1) {
                 const auto &method = round_tripped.methods.front();
                 t.expect(method.is_final, "mock manifest preserves final methods");
+                t.expect(method.declaring_classes == cls.methods.front().declaring_classes,
+                         "mock manifest preserves virtual method owners");
                 t.expect(method.is_variadic, "mock manifest preserves variadic methods");
                 t.expect(method.is_overloaded_operator, "mock manifest preserves overloaded operators");
                 t.expect(method.is_conversion_operator, "mock manifest preserves conversion operators");

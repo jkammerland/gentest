@@ -108,12 +108,27 @@ _gentest_add_codegen_regression(gentest_cgr_mock_method_identity mock_method_ide
 gentest_add_check_counts(
     NAME gentest_codegen_mock_method_identity_runs
     PROG gentest_cgr_mock_method_identity
-    PASS 3 FAIL 0 SKIP 0)
+    PASS 5 FAIL 0 SKIP 0)
 gentest_add_check_death(
     NAME gentest_codegen_mock_method_identity_foreign_signature
     PROG gentest_cgr_mock_method_identity
     REQUIRED_SUBSTRING "was configured for a different method signature"
     ARGS --include-death --run=fixture/mock_method_identity/foreign_signature_death)
+
+gentest_add_check_death(
+    NAME gentest_codegen_mock_method_identity_noexcept_template
+    PROG gentest_cgr_mock_method_identity
+    REQUIRED_SUBSTRING "unexpected call to ::fixture::Service::open"
+    ARGS --include-death --run=fixture/mock_method_identity/noexcept_template_death)
+
+foreach(_selector IN ITEMS inherited_non_virtual cast_base final_method foreign_static)
+    gentest_add_check_death(
+        NAME gentest_codegen_mock_method_identity_${_selector}
+        PROG gentest_cgr_mock_method_identity
+        REQUIRED_SUBSTRING "gentest::mock<::fixture::Service> does not intercept this method"
+        ARGS --include-death --run=fixture/mock_method_identity/${_selector}_death)
+    set_property(TEST gentest_codegen_mock_method_identity_${_selector} APPEND PROPERTY LABELS "codegen")
+endforeach()
 
 _gentest_add_codegen_regression(gentest_cgr_mock_generated_shapes mock_generated_shapes
     TESTS
@@ -185,6 +200,7 @@ gentest_add_check_death(
 set_property(TEST
     gentest_codegen_mock_method_identity_runs
     gentest_codegen_mock_method_identity_foreign_signature
+    gentest_codegen_mock_method_identity_noexcept_template
     gentest_codegen_mock_generated_shapes_runs
     gentest_codegen_mock_argument_shapes_runs
     gentest_codegen_mock_argument_shapes_text_mismatch

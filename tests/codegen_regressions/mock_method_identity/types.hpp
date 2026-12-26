@@ -41,4 +41,39 @@ struct InheritedService : InheritedBase {
     virtual int visible(int value) = 0;
 };
 
+struct Right {
+    virtual ~Right()             = default;
+    virtual int read(long)       = 0;
+    virtual int close() noexcept = 0;
+};
+
+struct Left {
+    virtual ~Left()       = default;
+    virtual int read(int) = 0;
+    virtual int close()   = 0;
+    virtual int open()    = 0;
+    int         knock(int value) { return value; }
+};
+
+struct Service : Left, Right {
+    int                         open() override { return 7; }
+    virtual int                 fixed(int value) final { return value; }
+    template <class T> int      open(T value) noexcept { return value; }
+    template <class T> static T scale(T value) { return value; }
+};
+
+struct PartiallyOverridden : InheritedBase {
+    int inherited(int value) override { return value; }
+};
+
+class Holder {
+    struct Base {
+        virtual ~Base()   = default;
+        virtual int get() = 0;
+    };
+
+  public:
+    struct Api : Base {};
+};
+
 } // namespace fixture

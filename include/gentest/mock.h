@@ -108,17 +108,52 @@ struct MethodIdentity {
     }
 };
 
+template <typename T> struct MethodTraits;
+
+// A cast may drop noexcept. Both spellings must use the same dispatch key,
+// even for a member template whose arguments the pointer type cannot recover.
+template <class Method> constexpr auto method_key(Method method) noexcept {
+    if constexpr (requires { typename MethodTraits<Method>::ThrowingPointer; }) {
+        return static_cast<typename MethodTraits<Method>::ThrowingPointer>(method);
+    } else {
+        return method;
+    }
+}
+
 // Use a compile-time method token when the exact selected method is known.
 // MSVC-family Windows toolchains need this to avoid identical-code-folding
 // collisions; other toolchains keep the raw member-pointer bytes so distinct
 // template instantiations remain distinct identities.
 template <auto Method> inline MethodIdentity method_constant_identity() noexcept {
+    if constexpr (!std::is_same_v<decltype(method_key(Method)), decltype(Method)>) {
+        return method_constant_identity<method_key(Method)>();
+    }
 #if defined(_MSC_VER)
     static constexpr MethodIdentity id = MethodIdentity::named<decltype(Method)>(__FUNCSIG__);
     return id;
 #else
     return MethodIdentity::from(Method);
 #endif
+}
+
+template <class Method, class Owner> inline constexpr bool   is_member_of                           = false;
+template <class Function, class Owner> inline constexpr bool is_member_of<Function Owner::*, Owner> = true;
+
+// A base declaration can also be named by a pointer cast to the derived class.
+template <auto Constant, auto Declaration, class MethodPtr> bool matches_method(MethodPtr method) {
+    using Pointer  = decltype(method_key(method));
+    using Declared = decltype(method_key(Declaration));
+    if constexpr (std::is_convertible_v<Declared, Pointer>) {
+#if defined(_MSC_VER)
+        // Runtime pointer equality can conflate folded functions on Windows.
+        if constexpr (!std::is_same_v<decltype(Constant), std::nullptr_t> && std::is_same_v<Declared, Pointer>) {
+            return method_constant_identity<Constant>() == method_constant_identity<Declaration>();
+        }
+#endif
+        return method_key(method) == static_cast<Pointer>(method_key(Declaration));
+    } else {
+        return false;
+    }
 }
 
 // Selects the member of an overload set by its function type and yields the
@@ -139,6 +174,11 @@ inline void record_mock_failure(std::string message, const std::source_location 
     if (location.line() != 0)
         message += fmt::format(" (expectation at {})", ::gentest::detail::loc_to_string(location));
     ::gentest::detail::record_failure(std::move(message), location);
+}
+
+inline void reject_method_pointer(std::string_view target) {
+    record_mock_failure(fmt::format("gentest::mock<{}> does not intercept this method or cannot identify the selected overload", target),
+                        ::gentest::detail::mock_configuration_location_storage());
 }
 
 struct ExpectationBase {
@@ -638,7 +678,7 @@ class InstanceState {
         }
     }
 
-    template <typename MethodPtr> MethodIdentity identify(MethodPtr ptr) { return MethodIdentity::from(ptr); }
+    template <typename MethodPtr> MethodIdentity identify(MethodPtr ptr) { return MethodIdentity::from(method_key(ptr)); }
 
     template <typename R, typename... Args>
     std::shared_ptr<Expectation<R(Args...)>> push_expectation(const MethodIdentity &id, std::string method_name) {
@@ -911,24 +951,28 @@ template <typename R, typename... Args> class ExpectationHandle<R(Args...)> {
     std::string                              method_name_;
 };
 
-template <typename T> struct MethodTraits;
-
 template <typename R, typename... Args> struct MethodTraits<R(Args...)> {
     using Return    = R;
     using Signature = R(Args...);
 };
 
 template <typename R, typename... Args> struct MethodTraits<R (*)(Args...)> : MethodTraits<R(Args...)> {};
-template <typename R, typename... Args> struct MethodTraits<R (*)(Args...) noexcept> : MethodTraits<R(Args...)> {};
+template <typename R, typename... Args> struct MethodTraits<R (*)(Args...) noexcept> : MethodTraits<R(Args...)> {
+    using ThrowingPointer = R (*)(Args...);
+};
 
 template <typename Class, typename R, typename... Args> struct MethodTraits<R (Class::*)(Args...)> : MethodTraits<R(Args...)> {};
 
-template <typename Class, typename R, typename... Args> struct MethodTraits<R (Class::*)(Args...) noexcept> : MethodTraits<R(Args...)> {};
+template <typename Class, typename R, typename... Args> struct MethodTraits<R (Class::*)(Args...) noexcept> : MethodTraits<R(Args...)> {
+    using ThrowingPointer = R (Class::*)(Args...);
+};
 
 template <typename Class, typename R, typename... Args> struct MethodTraits<R (Class::*)(Args...) const> : MethodTraits<R(Args...)> {};
 
 template <typename Class, typename R, typename... Args>
-struct MethodTraits<R (Class::*)(Args...) const noexcept> : MethodTraits<R(Args...)> {};
+struct MethodTraits<R (Class::*)(Args...) const noexcept> : MethodTraits<R(Args...)> {
+    using ThrowingPointer = R (Class::*)(Args...) const;
+};
 
 template <typename Class, typename R, typename... Args> struct MethodTraits<R (Class::*)(Args...) volatile> : MethodTraits<R(Args...)> {};
 
@@ -942,10 +986,14 @@ template <typename Class, typename R, typename... Args>
 struct MethodTraits<R (Class::*)(Args...) const volatile noexcept> : MethodTraits<R(Args...)> {};
 
 template <typename Class, typename R, typename... Args> struct MethodTraits<R (Class::*)(Args...) &> : MethodTraits<R(Args...)> {};
-template <typename Class, typename R, typename... Args> struct MethodTraits<R (Class::*)(Args...) & noexcept> : MethodTraits<R(Args...)> {};
+template <typename Class, typename R, typename... Args> struct MethodTraits<R (Class::*)(Args...) & noexcept> : MethodTraits<R(Args...)> {
+    using ThrowingPointer = R (Class::*)(Args...) &;
+};
 template <typename Class, typename R, typename... Args> struct MethodTraits<R (Class::*)(Args...) const &> : MethodTraits<R(Args...)> {};
 template <typename Class, typename R, typename... Args>
-struct MethodTraits<R (Class::*)(Args...) const & noexcept> : MethodTraits<R(Args...)> {};
+struct MethodTraits<R (Class::*)(Args...) const & noexcept> : MethodTraits<R(Args...)> {
+    using ThrowingPointer = R (Class::*)(Args...) const &;
+};
 template <typename Class, typename R, typename... Args> struct MethodTraits<R (Class::*)(Args...) volatile &> : MethodTraits<R(Args...)> {};
 template <typename Class, typename R, typename... Args>
 struct MethodTraits<R (Class::*)(Args...) volatile & noexcept> : MethodTraits<R(Args...)> {};
@@ -955,11 +1003,14 @@ template <typename Class, typename R, typename... Args>
 struct MethodTraits<R (Class::*)(Args...) const volatile & noexcept> : MethodTraits<R(Args...)> {};
 
 template <typename Class, typename R, typename... Args> struct MethodTraits<R (Class::*)(Args...) &&> : MethodTraits<R(Args...)> {};
-template <typename Class, typename R, typename... Args>
-struct MethodTraits<R (Class::*)(Args...) && noexcept> : MethodTraits<R(Args...)> {};
+template <typename Class, typename R, typename... Args> struct MethodTraits<R (Class::*)(Args...) && noexcept> : MethodTraits<R(Args...)> {
+    using ThrowingPointer = R (Class::*)(Args...) &&;
+};
 template <typename Class, typename R, typename... Args> struct MethodTraits<R (Class::*)(Args...) const &&> : MethodTraits<R(Args...)> {};
 template <typename Class, typename R, typename... Args>
-struct MethodTraits<R (Class::*)(Args...) const && noexcept> : MethodTraits<R(Args...)> {};
+struct MethodTraits<R (Class::*)(Args...) const && noexcept> : MethodTraits<R(Args...)> {
+    using ThrowingPointer = R (Class::*)(Args...) const &&;
+};
 template <typename Class, typename R, typename... Args>
 struct MethodTraits<R (Class::*)(Args...) volatile &&> : MethodTraits<R(Args...)> {};
 template <typename Class, typename R, typename... Args>
