@@ -307,12 +307,13 @@ struct AxisGenerator {
                 return false;
             }
 
-            // Scale the rounding allowance with the distance travelled. A large
-            // starting offset must not pull an off-grid bound onto the last step.
+            // The input bounds also round. Cap that allowance relative to the
+            // step, keeping at least half the precision of a double in step units.
+            constexpr double epsilon   = std::numeric_limits<double>::epsilon();
+            const double     rounding  = 4.0 * epsilon * std::max(std::abs(a), std::abs(b));
+            const double     tolerance = std::clamp(rounding, std::abs(st) * 1e-12, std::abs(st) * std::sqrt(epsilon));
             for (std::size_t i = 0;; ++i) {
-                const double distance  = st * static_cast<double>(i);
-                const double tolerance = std::max(std::abs(st) * 1e-12, 8.0 * std::numeric_limits<double>::epsilon() * std::abs(distance));
-                const double v         = a + distance;
+                const double v = a + st * static_cast<double>(i);
                 if (!std::isfinite(v)) {
                     report(fmt::format("parameters_range for '{}' produced a non-finite value", rs.name));
                     return false;

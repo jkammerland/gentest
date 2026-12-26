@@ -534,13 +534,18 @@ namespace axis {
   _gentest_cdr_scan(range_offset CODEGEN_ARGS --quiet-clang CONTENT [=[
 #pragma once
 namespace axis {
+[[using gentest: test("decimal_up"), range(x, 10000.1, 0.1, 10000.3)]] inline void decimal_up(double x) { (void)x; }
+[[using gentest: test("decimal_down"), range(x, 10000.3, -0.1, 10000.1)]] inline void decimal_down(double x) { (void)x; }
 [[using gentest: test("offset"), range(x, 1000000000000000.0, 1, 1000000000000001.5)]] inline void offset(double x) { (void)x; }
 [[using gentest: test("reverse"), range(x, 1000000000000000.0, -1, 999999999999998.5)]] inline void reverse(double x) { (void)x; }
 [[using gentest: test("narrow"), range(x, 1000000000000000.0, 1, 1000000000000000.75)]] inline void narrow(double x) { (void)x; }
 } // namespace axis
 ]=])
   _gentest_cdr_expect_success("ranges at a large offset")
+  _gentest_cdr_expect_count("ranges at a large offset" "\"axis/decimal_up(" 3)
+  _gentest_cdr_expect_count("ranges at a large offset" "\"axis/decimal_down(" 3)
   _gentest_cdr_expect_registered("ranges at a large offset"
+    "\"axis/decimal_up(10000.299999999999)\"" "\"axis/decimal_down(10000.1)\""
     "\"axis/offset(1000000000000001)\"" "\"axis/reverse(999999999999999)\"" "\"axis/narrow(1000000000000000)\"")
   _gentest_cdr_expect_count("ranges at a large offset" "\"axis/offset(" 2)
   _gentest_cdr_expect_count("ranges at a large offset" "\"axis/reverse(" 2)
