@@ -607,6 +607,10 @@ void runnerRecordsAwaitCapacity() {
     check(healthy->records[2] == NotificationKind::silence_allowance && healthy->records[3] == NotificationKind::progress,
           "default suspension did not restore the progress deadline");
 
+    // Invalid calls are rejected before submit(), even for retired handles.
+    check(retained.notify("", "stale") == NotifyResult::invalid_record, "invalid topic accepted");
+    check(healthy->failure == NotifyResult::accepted, "stale validation error reached the transport");
+
     // A visitor can let the allowance survive a suspension.
     const auto filtered = std::make_shared<CaptureSink>();
     const auto hooks    = std::make_shared<Visitor>();
@@ -622,6 +626,8 @@ void runnerRecordsAwaitCapacity() {
     check(runWith(atFinish) != 0 && atFinish->failure == NotifyResult::queue_overflow, "finish timeout did not fail the run");
     check(atFinish->waits == 3 && atFinish->records.size() == 5, "unexpected records at finish timeout");
     check(retained.progress("stale") == NotifyResult::closed, "finish timeout left the notifier open");
+    check(retained.notify("", "stale") == NotifyResult::invalid_record, "invalid topic accepted after timeout");
+    check(atFinish->failure == NotifyResult::queue_overflow, "stale validation error replaced the timeout");
     check(atFinish->records.size() == 5, "stale notifier reached the sink after finish timeout");
 
     // Only the first record waits. Later ones are still offered to the transport.

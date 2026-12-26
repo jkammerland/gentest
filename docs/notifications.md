@@ -50,8 +50,9 @@ The runner calls `start()` and `finish()` for each
 [case occurrence](command_line.md) and for each shared fixture setup and
 teardown. Use the handle you receive without changing its subject. Local
 fixtures, nested async work and [worker threads](logging_and_threads.md)
-report for their owning case or fixture. After the case finishes, calls on a retained
-handle return `closed` without failing the run.
+report for their owning case or fixture. After the case finishes, a retained
+handle returns `closed` for valid records. Invalid records still return a
+validation error. Neither reaches the transport or fails the run.
 
 By default, fixture and measured phase boundaries report progress, as do
 [async suspensions](#framework-events). A measurement loop counts as a

@@ -221,8 +221,9 @@ void shortCasesSatisfyWatchdog() {
     auto             sink = gentest::LinuxNotificationSink::attach(channel.releaseProducer(), identity);
     const ShortSuite suite(false);
     const int        rc = suite.run({.notifier = gentest::Notifier(sink, identity, 0)});
-    monitor.finish();
+    // Drain the local queue before the monitor can finish on an empty socket.
     const bool closed = sink->close();
+    monitor.finish();
     monitor.close();
     if (const auto failure = monitor.outcome().failure) {
         throw std::runtime_error("short cases failed the watchdog: " + failure->detail);
