@@ -87,6 +87,21 @@ class MatrixTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Duplicate effective Windows"):
                 select_matrix(source)
 
+    def test_workflow_actions_do_not_require_node20(self):
+        workflows = {path.name: path.read_text(encoding="utf-8")
+                     for path in (ROOT / ".github/workflows").glob("*.yml")}
+        combined = "\n".join(workflows.values())
+        self.assertNotIn("ilammy/msvc-dev-cmd@", combined)
+        self.assertNotIn("actions/upload-artifact@v4", combined)
+        self.assertIn("actions/upload-artifact@v6", workflows["clang_leaks.yml"])
+        self.assertIn("actions/upload-artifact@v6", workflows["recording.yml"])
+
+        windows = workflows["cmake.yml"].split("\n  windows:\n", 1)[1].split("\n  linux:\n", 1)[0]
+        self.assertIn("Microsoft.VisualStudio.Component.VC.Tools.x86.x64", windows)
+        self.assertIn('VsDevCmd.bat"', windows)
+        self.assertIn("-arch=amd64 -host_arch=amd64", windows)
+        self.assertIn("$env:GITHUB_ENV", windows)
+
     def test_old_host_tooling_must_be_an_explicit_compatibility_lane(self):
         with tempfile.TemporaryDirectory() as temp:
             catalog = json.loads(MATRIX_FILE.read_text(encoding="utf-8"))
