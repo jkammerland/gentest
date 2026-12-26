@@ -162,9 +162,10 @@ gentest_add_check_death(
     NAME gentest_codegen_mock_argument_shapes_unrepresentable_values
     PROG gentest_cgr_mock_argument_shapes
     REQUIRED_SUBSTRINGS
-        "16 issue(s)"
+        "18 issue(s)"
         "argument[0] of byte cannot hold the expected value 300 (expectation at "
         "argument[0] of byte cannot hold the expected value -1"
+        "argument[0] of word cannot hold the expected value -1"
         "argument[0] of word cannot hold the expected value 5000000000"
         "argument[0] of word cannot hold the expected value 1.5"
         "argument[0] of word cannot hold the expected value 1e+30"

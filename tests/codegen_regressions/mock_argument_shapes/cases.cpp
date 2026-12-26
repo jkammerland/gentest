@@ -100,7 +100,7 @@ void with_keeps_representable_values() {
 
     gentest::mock<Scalars> mock_scalars;
     EXPECT_CALL(mock_scalars, byte).times(1).with(Limit);
-    EXPECT_CALL(mock_scalars, word).times(1).with(-1); // the same bits as the largest value
+    EXPECT_CALL(mock_scalars, word).times(1).with(std::numeric_limits<std::uint32_t>::max());
     EXPECT_CALL(mock_scalars, word).times(1).with(3.0);
     EXPECT_CALL(mock_scalars, flag).times(1).with(1);
     EXPECT_CALL(mock_scalars, single).times(1).with(0.1); // rounded like the argument
@@ -130,6 +130,7 @@ void unrepresentable_values_death() {
     EXPECT_CALL(mock_scalars, byte).times(1).with(300);
     EXPECT_CALL(mock_scalars, byte).times(1).with(Limit);
     EXPECT_CALL(mock_scalars, byte).times(1).with(-1);
+    EXPECT_CALL(mock_scalars, word).times(1).with(-1);
     EXPECT_CALL(mock_scalars, word).times(1).with(std::uint64_t{5'000'000'000});
     EXPECT_CALL(mock_scalars, word).times(1).with(1.5);
     EXPECT_CALL(mock_scalars, word).times(1).with(1e30); // the conversion itself would be undefined
@@ -140,6 +141,7 @@ void unrepresentable_values_death() {
     scalars.byte(static_cast<std::uint8_t>(300U));
     scalars.byte(static_cast<std::uint8_t>(300U));
     scalars.byte(255);
+    scalars.word(std::numeric_limits<std::uint32_t>::max());
     scalars.word(static_cast<std::uint32_t>(std::uint64_t{5'000'000'000}));
     scalars.word(1);
     scalars.word(0);

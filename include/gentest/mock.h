@@ -285,10 +285,13 @@ template <class T> inline constexpr bool          smart_pointer                 
 template <class T, class D> inline constexpr bool smart_pointer<std::unique_ptr<T, D>> = true;
 template <class T> inline constexpr bool          smart_pointer<std::shared_ptr<T>>    = true;
 
-// Whether an integer or floating-point conversion is defined. The limit is a
+// For floating-point inputs, check bounds before casting. The limit is a
 // power of two and therefore exact, which the largest 64-bit integer is not.
-template <typename To, typename From> bool conversion_is_defined([[maybe_unused]] From value) {
-    if constexpr (std::is_floating_point_v<From> && std::is_integral_v<To>) {
+template <typename To, typename From> bool can_convert_number([[maybe_unused]] From value) {
+    if constexpr (std::is_integral_v<From> && std::is_signed_v<From> && std::is_unsigned_v<To>) {
+        // A round trip alone preserves the bits of -1 even when it changes the value.
+        return value >= 0;
+    } else if constexpr (std::is_floating_point_v<From> && std::is_integral_v<To>) {
         const From limit = std::ldexp(From{1}, std::numeric_limits<To>::digits);
         return value < limit && value >= (std::is_signed_v<To> ? -limit : From{0});
     } else {
@@ -304,10 +307,10 @@ template <typename Param, typename Value> bool holds_value([[maybe_unused]] cons
         return holds_value<Param>(static_cast<std::underlying_type_t<Value>>(value));
     } else if constexpr (std::is_arithmetic_v<Param> && std::is_arithmetic_v<Value> &&
                          !(std::is_floating_point_v<Param> && std::is_floating_point_v<Value>)) {
-        if (!conversion_is_defined<Param>(value))
+        if (!can_convert_number<Param>(value))
             return false;
         const auto converted = static_cast<Param>(value);
-        return conversion_is_defined<Value>(converted) && static_cast<Value>(converted) == value;
+        return can_convert_number<Value>(converted) && static_cast<Value>(converted) == value;
     } else {
         return true;
     }
