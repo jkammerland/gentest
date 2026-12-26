@@ -598,6 +598,10 @@ std::string build_method_declaration(const MockClassInfo &cls, std::size_t index
         decl.append_raw("    }");
     } else {
         decl.append_raw(";");
+        // Non-virtual calls on the mock deliberately hide the target's implementation.
+        if (cls.derive_for_virtual && !method.is_virtual && !method.is_static) {
+            decl.append_raw(" // NOLINT(bugprone-derived-method-shadowing-base-method)");
+        }
     }
     return decl.str();
 }

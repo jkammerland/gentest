@@ -179,8 +179,11 @@ class Locked {
 
 template <class Derived> struct Lazy {
   protected:
+    // The test needs two protected constructors, only one of which is usable.
+    // NOLINTBEGIN(bugprone-crtp-constructor-accessibility)
     Lazy() = default;
     explicit Lazy(int value) { static_cast<Derived *>(this)->init(value); }
+    // NOLINTEND(bugprone-crtp-constructor-accessibility)
 };
 
 struct Idle : Lazy<Idle> {
