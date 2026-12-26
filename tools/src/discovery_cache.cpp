@@ -184,8 +184,9 @@ class Inputs final : public clang::PPCallbacks {
         }
         append(key_, "file");
         append(key_, std::to_string(kind));
-        // A listed system header contributes cases; an unlisted one does not.
-        if (clang::SrcMgr::isSystem(kind) && listed_inputs_.contains(sources_, loc))
+        // A pragma can turn an ordinary include into a system header after entry.
+        // Its listed status then determines whether its cases are visible.
+        if (listed_inputs_.contains(sources_, loc))
             append(key_, "listed");
         if (auto entry = sources_.getFileEntryRefForID(id)) {
             append(key_, entry->getName());
