@@ -316,6 +316,17 @@ void preserve_local_fixture_skip() {
     ctx->preserve_skip_reason = ctx->runtime_skip_requested.load(std::memory_order_relaxed);
 }
 
+auto skip_is_ending_case() -> bool {
+    auto ctx = current_test();
+    if (!ctx || !ctx->runtime_skip_requested.load(std::memory_order_relaxed))
+        return false;
+
+    // The skip unwinds the body, or fixture teardown holds it until every hook has run.
+    // A body that swallowed the skip continues, so the request alone is not enough.
+    std::lock_guard<std::mutex> lock(ctx->mtx);
+    return ctx->preserve_skip_reason || std::uncaught_exceptions() > 0;
+}
+
 [[noreturn]] void skip_shared_fixture_unavailable(std::string_view reason, const std::source_location &loc) {
     (void)loc;
     request_runtime_skip(reason, TestContextInfo::RuntimeSkipKind::SharedFixtureInfra);

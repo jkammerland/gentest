@@ -26,6 +26,51 @@ void failure_then_skip() {
 
 void skip_with_teardown_failure(FailingTeardown &) { gentest::skip("skip before teardown failure"); }
 
+void ExpectingFixture::setUp() { gentest::expect(calculator, &mocking::Calculator::reset).times(1); }
+
+void VerifyingTeardown::setUp() {
+    calculator.emplace();
+    gentest::expect(*calculator, &mocking::Calculator::reset).times(1);
+}
+
+void VerifyingTeardown::tearDown() { calculator.reset(); }
+
+void skip_with_unmet_expectation() {
+    gentest::mock<mocking::Calculator> calculator;
+    gentest::expect(calculator, &mocking::Calculator::reset).times(1);
+    gentest::skip("unmet expectation");
+}
+
+void skip_with_unmet_fixture(ExpectingFixture &) { gentest::skip("unmet expectation"); }
+void skip_with_unmet_teardown(VerifyingTeardown &) { gentest::skip("unmet expectation"); }
+
+gentest::awaitable<void> async_skip_with_unmet_expectation() {
+    gentest::mock<mocking::Calculator> calculator;
+    gentest::expect(calculator, &mocking::Calculator::reset).times(1);
+    co_await gentest::async::yield();
+    gentest::skip("unmet expectation");
+}
+
+gentest::awaitable<void> async_skip_with_unmet_fixture(ExpectingFixture &) {
+    co_await gentest::async::yield();
+    gentest::skip("unmet expectation");
+}
+
+void skip_with_wrong_argument() {
+    gentest::mock<mocking::Calculator> calculator;
+    gentest::expect(calculator, &mocking::Calculator::compute).times(1).with(1, 1).returns(7);
+    (void)calculator.compute(2, 1);
+    gentest::skip("wrong argument");
+}
+
+void swallowed_skip_with_unmet_expectation() {
+    gentest::mock<mocking::Calculator> calculator;
+    gentest::expect(calculator, &mocking::Calculator::reset).times(1);
+    try {
+        gentest::skip("swallowed");
+    } catch (...) { gentest::log("the case continues"); }
+}
+
 int exiting_factory() {
     (void)std::fputs("input factory exited\n", stderr);
     std::_Exit(23);

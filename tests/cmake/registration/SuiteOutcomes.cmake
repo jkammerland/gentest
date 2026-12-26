@@ -153,11 +153,46 @@ if(GENTEST_WITH_LIBASSERT)
         NAME libassert_counts
         PROG $<TARGET_FILE:${PROJECT_NAME}_libassert_tests>
         PASS 7
-        FAIL 6
+        FAIL 9
         SKIP 0)
 
     # The raw suite run is expected to fail due to failing tests
     set_tests_properties(libassert PROPERTIES WILL_FAIL TRUE)
+
+    # Only the failure of an EXPECT itself lets the case continue.
+    gentest_add_cmake_script_test(
+        NAME libassert_assert_inside_expect_stops_case
+        PROG $<TARGET_FILE:${PROJECT_NAME}_libassert_tests>
+        SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckNoSubstring.cmake"
+        ARGS --run=libassert/assert_inside_expect_operand --no-color
+        DEFINES
+            "EXPECT_RC=1"
+            "REQUIRED_SUBSTRINGS=1 issue(s)|value != nullptr"
+            "FORBID_SUBSTRING=nested-assert-continued")
+    foreach(_gentest_libassert_expect IN ITEMS expect_inside_expect_operand multiline_expect_fail)
+        gentest_add_cmake_script_test(
+            NAME libassert_${_gentest_libassert_expect}_continues
+            PROG $<TARGET_FILE:${PROJECT_NAME}_libassert_tests>
+            SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckNoSubstring.cmake"
+            ARGS --run=libassert/${_gentest_libassert_expect} --no-color
+            DEFINES
+                "EXPECT_RC=1"
+                "REQUIRED_SUBSTRINGS=2 issue(s)|expect-continued")
+    endforeach()
+    unset(_gentest_libassert_expect)
+
+    # Reports store the message, so it must not contain terminal colors.
+    string(ASCII 27 _gentest_escape)
+    gentest_add_cmake_script_test(
+        NAME libassert_message_is_plain_text
+        PROG $<TARGET_FILE:${PROJECT_NAME}_libassert_tests>
+        SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckNoSubstring.cmake"
+        ARGS --run=libassert/expect_eq_fail --no-color
+        DEFINES
+            "EXPECT_RC=1"
+            "REQUIRED_SUBSTRING=Assertion failed"
+            "FORBID_SUBSTRING=${_gentest_escape}")
+    unset(_gentest_escape)
 endif()
 
 # Optional: no-exceptions death test for libassert integration

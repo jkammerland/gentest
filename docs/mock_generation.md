@@ -177,6 +177,15 @@ EXPECT_CALL(store, put)
   `const char *`, `char *`) compare by content; a null `const char *` equals
   only `nullptr`. Other values are converted to the parameter type if needed. If
   the parameter type has no usable `==`, `.with(...)` doesn't compile.
+  - For `std::unique_ptr` and `std::shared_ptr` parameters, a raw pointer
+    compares with `get()` without transferring ownership. For a custom
+    owning type, pass the object or use `.where(...)` to compare its address.
+  - A number that the parameter type can't hold, such as `.with(300)` for a
+    `std::uint8_t`, fails the test at the expectation.
+  - The conversion can use an explicit constructor: `.with(3)` for a
+    `std::vector<int>` parameter expects three zeros. Pass the vector itself.
+  - The copy is only as deep as the type. For a `std::optional<std::string_view>`
+    parameter, pass a `std::string` or text that outlives the mock.
 - `.where(...)` takes one matcher per parameter: a `gentest::match` matcher such
   as `Any()`, `Eq(x)`, `InRange(lo, hi)` or `StartsWith(s)`, or a callable that
   takes the argument and returns `bool`. Assertions use the same matchers;
@@ -196,7 +205,7 @@ Parameter types need nothing unless you check them: they may lack
 
 | Option | Effect |
 |---|---|
-| `.returns(value)` | returns a copy of `value` on each call |
+| `.returns(value)` | returns a copy of `value` on each call; text is copied into a `std::string` or `std::filesystem::path` result right away |
 | `.returns_ref(object)` | returns a reference to `object`, for methods that return an lvalue reference |
 | `.invokes(callable)` | calls `callable` with the arguments and returns its result |
 
@@ -222,7 +231,8 @@ EXPECT_CALL(store, load).invokes([](std::string &out) {
   ownership of a by-value or rvalue-reference argument such as a
   `std::unique_ptr<Job>`. It can also take only const references. The callable
   is stored once, so a `mutable` lambda keeps its state between calls, and it
-  may be move-only. Argument checks run before the action.
+  may be move-only. A member pointer works when the first argument is the
+  object, as in `.invokes(&Shape::area)`. Argument checks run before the action.
 
 Without an action, a call returns a value-initialized result such as `0`
 or an empty string. **A call that needs a reference or another result that

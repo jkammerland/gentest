@@ -131,12 +131,32 @@ _gentest_add_codegen_regression(gentest_cgr_mock_argument_shapes mock_argument_s
 gentest_add_check_counts(
     NAME gentest_codegen_mock_argument_shapes_runs
     PROG gentest_cgr_mock_argument_shapes
-    PASS 3 FAIL 0 SKIP 0)
+    PASS 5 FAIL 0 SKIP 0)
 gentest_add_check_death(
     NAME gentest_codegen_mock_argument_shapes_text_mismatch
     PROG gentest_cgr_mock_argument_shapes
     REQUIRED_SUBSTRING "argument[0] mismatch for ::fixture::Text::label: expected \"expected\", got \"actual\""
     ARGS --include-death --run=fixture/mock_argument_shapes/text_mismatch_death)
+gentest_add_check_death(
+    NAME gentest_codegen_mock_argument_shapes_owned_pointer_mismatch
+    PROG gentest_cgr_mock_argument_shapes
+    REQUIRED_SUBSTRINGS "argument[0] mismatch for ::fixture::Pointers::share: expected " ", got nullptr"
+    ARGS --include-death --run=fixture/mock_argument_shapes/owned_pointer_mismatch_death)
+# An expected value that its parameter cannot hold must not match an equally truncated argument.
+gentest_add_check_death(
+    NAME gentest_codegen_mock_argument_shapes_unrepresentable_values
+    PROG gentest_cgr_mock_argument_shapes
+    REQUIRED_SUBSTRINGS
+        "16 issue(s)"
+        "argument[0] of byte cannot hold the expected value 300 (expectation at "
+        "argument[0] of byte cannot hold the expected value -1"
+        "argument[0] of word cannot hold the expected value 5000000000"
+        "argument[0] of word cannot hold the expected value 1.5"
+        "argument[0] of word cannot hold the expected value 1e+30"
+        "argument[0] of flag cannot hold the expected value 2"
+        "argument[0] of single cannot hold the expected value 16777217"
+        "argument[0] mismatch for ::fixture::Scalars::byte: expected 300, got 44"
+    ARGS --include-death --run=fixture/mock_argument_shapes/unrepresentable_values_death)
 
 _gentest_add_codegen_regression(gentest_cgr_mock_actions_results mock_actions_results
     TESTS
@@ -145,7 +165,7 @@ _gentest_add_codegen_regression(gentest_cgr_mock_actions_results mock_actions_re
 gentest_add_check_counts(
     NAME gentest_codegen_mock_actions_results_runs
     PROG gentest_cgr_mock_actions_results
-    PASS 7 FAIL 0 SKIP 0)
+    PASS 9 FAIL 0 SKIP 0)
 # A call that cannot produce a result terminates; the reason must be printed first.
 gentest_add_check_death(
     NAME gentest_codegen_mock_actions_results_reference_without_action
@@ -168,6 +188,8 @@ set_property(TEST
     gentest_codegen_mock_generated_shapes_runs
     gentest_codegen_mock_argument_shapes_runs
     gentest_codegen_mock_argument_shapes_text_mismatch
+    gentest_codegen_mock_argument_shapes_owned_pointer_mismatch
+    gentest_codegen_mock_argument_shapes_unrepresentable_values
     gentest_codegen_mock_actions_results_runs
     gentest_codegen_mock_actions_results_reference_without_action
     gentest_codegen_mock_actions_results_unexpected_reference_call

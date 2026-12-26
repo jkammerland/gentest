@@ -63,6 +63,11 @@ The checks are functions in `gentest::asserts`, not macros, so each argument
 (including the message) is evaluated exactly once, even when the check passes.
 They work the same with `#include` and with `import gentest;`.
 
+The checks use the operands' own operators. `==` on two character pointers or
+arrays compares addresses, so `EXPECT_NE(name, "red")` passes for a
+`const char *name` that holds the same text. Compare `std::string_view` values
+to compare the text.
+
 Each check also has a lowercase name in `gentest`. `EXPECT_EQ` is
 `gentest::expect_eq` and `ASSERT_EQ` is `gentest::require_eq`, and likewise for
 `NE`, `LT`, `LE`, `GT`, `GE` and `THAT`. The others are:
@@ -358,10 +363,11 @@ inline void rounds_half_up() {
 | `gentest::xfail_if(condition, "reason")` | Calls `xfail` when `condition` is true. |
 
 The reason is optional in all four. A skip doesn't hide a failure recorded
-before it: the case is reported as failed. A skip after `xfail` wins, and the
-case is reported as skipped. The end-of-run summary counts XFAIL cases as
-skipped too. [Reports](reports.md) shows how each outcome appears in JUnit and
-Allure reports.
+before it: the case is reported as failed. That includes a [mock](mock_generation.md)
+call with wrong arguments, but not an expected call that the case skipped before
+making. A skip after `xfail` wins, and the case is reported as skipped. The
+end-of-run summary counts XFAIL cases as skipped too. [Reports](reports.md)
+shows how each outcome appears in JUnit and Allure reports.
 
 ### Static skip
 
