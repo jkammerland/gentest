@@ -307,12 +307,12 @@ struct AxisGenerator {
                 return false;
             }
 
-            // The bounds and the product each round by up to half a unit in the
-            // last place. A value that close to the end is the end.
-            const double rounding  = 4.0 * std::numeric_limits<double>::epsilon() * std::max(std::abs(a), std::abs(b));
-            const double tolerance = std::min(std::max(std::abs(st) * 1e-12, rounding), std::abs(st) / 2.0);
+            // Scale the rounding allowance with the distance travelled. A large
+            // starting offset must not pull an off-grid bound onto the last step.
             for (std::size_t i = 0;; ++i) {
-                const double v = a + st * static_cast<double>(i);
+                const double distance  = st * static_cast<double>(i);
+                const double tolerance = std::max(std::abs(st) * 1e-12, 8.0 * std::numeric_limits<double>::epsilon() * std::abs(distance));
+                const double v         = a + distance;
                 if (!std::isfinite(v)) {
                     report(fmt::format("parameters_range for '{}' produced a non-finite value", rs.name));
                     return false;
