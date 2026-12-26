@@ -65,13 +65,14 @@ inline static AutoInstall _auto_install{};
 
 // Give libassert the name of the failing check. A nested ASSERT can share
 // the same source location as an EXPECT and must still stop the case.
+// Leave the fourth argument empty so only the failure handler runs.
 #ifndef GENTEST_NO_EXPECT_MACROS
 
-#define EXPECT(expr, ...) LIBASSERT_INVOKE((expr), "EXPECT", assertion, LIBASSERT_NOP_ACTION, __VA_ARGS__)
+#define EXPECT(expr, ...) LIBASSERT_INVOKE((expr), "EXPECT", assertion, , __VA_ARGS__)
 
-#define EXPECT_EQ(lhs, rhs, ...) LIBASSERT_INVOKE(((lhs) == (rhs)), "EXPECT_EQ", assertion, LIBASSERT_NOP_ACTION, __VA_ARGS__)
+#define EXPECT_EQ(lhs, rhs, ...) LIBASSERT_INVOKE(((lhs) == (rhs)), "EXPECT_EQ", assertion, , __VA_ARGS__)
 
-#define EXPECT_NE(lhs, rhs, ...) LIBASSERT_INVOKE(((lhs) != (rhs)), "EXPECT_NE", assertion, LIBASSERT_NOP_ACTION, __VA_ARGS__)
+#define EXPECT_NE(lhs, rhs, ...) LIBASSERT_INVOKE(((lhs) != (rhs)), "EXPECT_NE", assertion, , __VA_ARGS__)
 
 #endif // GENTEST_NO_EXPECT_MACROS
 
