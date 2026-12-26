@@ -294,6 +294,11 @@ Use pointers to methods declared on the target or its bases. Casting a
 subclass member pointer back to the target is unsupported. Such a pointer
 can pass the signature check even though the mock cannot intercept the call.
 
+For a class with bases or unmocked members, matching a runtime pointer can
+require definitions of other methods with the same signature. If a method
+is declared but undefined, select the one you need at compile time with
+`EXPECT_CALL(mock, read)` or `gentest::expect<&Api::read>(mock, "read")`.
+
 For a method template, select the instantiation your code calls. Use the
 function form when a comma would split a macro argument.
 
