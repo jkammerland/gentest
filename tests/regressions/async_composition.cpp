@@ -3,10 +3,12 @@
 #include "gentest/runner.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <coroutine>
 #include <cstdio>
 #include <functional>
+#include <latch>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -53,6 +55,9 @@ class Scheduler final : public gentest::detail::AsyncScheduler {
     void begin_wait(std::coroutine_handle<> handle) noexcept override { core_.begin_wait(handle); }
     void post_frame(const gentest::detail::AsyncFramePtr &frame) override { core_.post(frame); }
     auto post_completion(gentest::detail::AsyncCompletion &&completion) -> bool override {
+        if (before_completion) {
+            before_completion();
+        }
         return core_.post_completion(std::move(completion));
     }
     void block(std::coroutine_handle<> handle, std::string reason) override { core_.block(handle, std::move(reason)); }
@@ -94,6 +99,7 @@ class Scheduler final : public gentest::detail::AsyncScheduler {
     }
     void cancel_all() { core_.cancel_all(); }
 
+    std::function<void()>             before_completion;
     std::vector<std::source_location> blocked_at;
     void                              advance(std::chrono::milliseconds milliseconds) {
         ManualClock::milliseconds = milliseconds.count();
@@ -907,33 +913,51 @@ void pendingFutureTimeoutPreservesValue() {
     require(second.await_resume() == 71, "canceled future waiter consumed a later producer value");
 }
 
-// A wait object that a deadline cancelled is not spent: awaiting it again waits again.
 void eventPublicationDuringTimeout() {
     gentest::async::event<int> events;
-    auto                       operation = [&]() -> gentest::awaitable<> {
-        auto wait     = events.wait("reply");
+    auto first     = [&]() -> gentest::awaitable<> { require(co_await events.wait("reply") == 17, "first waiter lost the event"); };
+    auto wait      = events.wait("reply");
+    auto operation = [&]() -> gentest::awaitable<> {
         using Bounded = gentest::async::timeout_detail::timeout_awaitable<decltype(wait) &, ManualClock>;
         auto result   = co_await Bounded{wait, TimePoint{100ms}, std::source_location::current()};
         require(result.timed_out(), "a late event beat the elapsed deadline");
         require(co_await wait == 17, "reusing the timed-out wait lost the event");
     };
 
-    auto      task = operation();
+    auto      listener = first();
+    auto      task     = operation();
+    Scheduler first_scheduler;
     Scheduler scheduler;
+    first_scheduler.start(listener);
+    first_scheduler.pump();
     scheduler.start(task);
     scheduler.pump();
-    require(!task.handle().done(), "event wait did not suspend");
-    scheduler.advance(100ms);
+    require(!listener.handle().done() && !task.handle().done(), "event waits did not suspend");
 
-    // Reuse the same wait as soon as the deadline wins, while the producer
-    // can still be posting the first registration.
+    // Pause publication after set() detaches both waiters. The second scheduler
+    // can then time out and reuse its wait before the stale post reaches it.
+    std::latch        detached{1};
+    std::atomic<bool> release{false};
+    first_scheduler.before_completion = [&] {
+        detached.count_down();
+        // Keep the stale write unordered with the retry for ThreadSanitizer.
+        while (!release.load(std::memory_order_relaxed)) {
+            std::this_thread::yield();
+        }
+    };
+    scheduler.advance(100ms);
     std::jthread producer([&] { events.set("reply", 17); });
+    detached.wait();
     scheduler.pump();
+    release.store(true, std::memory_order_relaxed);
     producer.join();
-    scheduler.pump();
+
+    first_scheduler.pump();
+    requireDone(listener);
     requireDone(task);
 }
 
+// A wait object that a deadline cancelled is not spent: awaiting it again waits again.
 void cancelledWaitsCanBeAwaitedAgain() {
     using Timeout = gentest::async::wait_status;
     gentest::async::event<int>                 events;
