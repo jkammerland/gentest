@@ -64,6 +64,12 @@ void assert_inside_expect_operand() {
     std::puts("nested-assert-continued");
 }
 
+void assert_inside_expect_lambda() {
+    // Both checks share a source location. Only EXPECT can return after a failure.
+    EXPECT(([] { ASSERT(false, "inner failure"); }(), true));
+    std::puts("nested-assert-continued");
+}
+
 void expect_inside_expect_operand() {
     // The inner failure is recorded, and the outer check still counts as non-fatal.
     EXPECT_EQ(optional_value(nullptr), 4);

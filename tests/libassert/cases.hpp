@@ -57,6 +57,9 @@ void expect_fail();
 [[using gentest: test("libassert/assert_inside_expect_operand")]]
 void assert_inside_expect_operand();
 
+[[using gentest: test("libassert/assert_inside_expect_lambda")]]
+void assert_inside_expect_lambda();
+
 [[using gentest: test("libassert/expect_inside_expect_operand")]]
 void expect_inside_expect_operand();
 

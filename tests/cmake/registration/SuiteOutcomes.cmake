@@ -153,7 +153,7 @@ if(GENTEST_WITH_LIBASSERT)
         NAME libassert_counts
         PROG $<TARGET_FILE:${PROJECT_NAME}_libassert_tests>
         PASS 7
-        FAIL 9
+        FAIL 10
         SKIP 0)
 
     # The raw suite run is expected to fail due to failing tests
@@ -168,6 +168,15 @@ if(GENTEST_WITH_LIBASSERT)
         DEFINES
             "EXPECT_RC=1"
             "REQUIRED_SUBSTRINGS=1 issue(s)|value != nullptr"
+            "FORBID_SUBSTRING=nested-assert-continued")
+    gentest_add_cmake_script_test(
+        NAME libassert_assert_inside_expect_lambda_stops_case
+        PROG $<TARGET_FILE:${PROJECT_NAME}_libassert_tests>
+        SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckNoSubstring.cmake"
+        ARGS --run=libassert/assert_inside_expect_lambda --no-color
+        DEFINES
+            "EXPECT_RC=1"
+            "REQUIRED_SUBSTRINGS=1 issue(s)|inner failure"
             "FORBID_SUBSTRING=nested-assert-continued")
     foreach(_gentest_libassert_expect IN ITEMS expect_inside_expect_operand multiline_expect_fail)
         gentest_add_cmake_script_test(
