@@ -145,7 +145,7 @@ inline constexpr bool is_non_assignment_member = is_member_of<Method, Owner> && 
 
 template <class Method, class Owner> inline constexpr bool is_template_pointer = is_member_of<Method, Owner> || std::is_pointer_v<Method>;
 
-template <auto Selected, auto Declaration> consteval bool may_name_constant_method() {
+template <auto Selected, auto Declaration> consteval bool may_name_constant_method(bool allow_owner_conversion) {
     using SelectedType    = decltype(method_key(Selected));
     using DeclarationType = decltype(method_key(Declaration));
     if constexpr (std::is_same_v<SelectedType, DeclarationType>) {
@@ -153,18 +153,18 @@ template <auto Selected, auto Declaration> consteval bool may_name_constant_meth
         using DeclarationValue = std::integral_constant<DeclarationType, method_key(Declaration)>;
         return std::is_same_v<SelectedValue, DeclarationValue>;
     } else {
-        return std::is_convertible_v<DeclarationType, SelectedType>;
+        return allow_owner_conversion && std::is_convertible_v<DeclarationType, SelectedType>;
     }
 }
 
-// A constant identifies one ordinary overload. A runtime pointer can only
-// exclude overloads with a different type before their definitions are needed.
-template <auto Constant, class Pointer, auto... Declarations> consteval bool may_name_ordinary_method() {
+// A base declaration can match a converted pointer, but only an exact
+// constant match rules out a template with the same signature in the derived class.
+template <auto Constant, class Pointer, auto... Declarations> consteval bool may_name_ordinary_method(bool allow_owner_conversion = true) {
     if constexpr (std::is_same_v<decltype(Constant), std::nullptr_t>) {
         using Selected = decltype(method_key(std::declval<Pointer>()));
         return (std::is_convertible_v<decltype(method_key(Declarations)), Selected> || ...);
     } else {
-        return (may_name_constant_method<Constant, Declarations>() || ...);
+        return (may_name_constant_method<Constant, Declarations>(allow_owner_conversion) || ...);
     }
 }
 
