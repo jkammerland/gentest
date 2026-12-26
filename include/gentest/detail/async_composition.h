@@ -259,8 +259,7 @@ class AsyncCompositionState : public std::enable_shared_from_this<AsyncCompositi
             }
         } release{*this};
 
-        if (joined_skip_.first_kind)
-            joined_skip_.restore();
+        joined_skip_.restore();
 
         if constexpr (timed) {
             if (selection_ == Selection::Timeout) {

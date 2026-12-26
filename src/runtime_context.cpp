@@ -361,6 +361,9 @@ void JoinedSkip::capture() {
 }
 
 void JoinedSkip::restore() {
+    if (!first_kind)
+        return;
+
     if (auto ctx = current_test()) {
         // Calls still in the context belong to siblings that caught their skip.
         report_pending_mock_failures(*ctx);
