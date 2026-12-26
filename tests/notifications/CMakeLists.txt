@@ -56,7 +56,8 @@ endif()
 
 if(TARGET gentest_notifications_native)
     add_executable(gentest_notification_native_tests native.cpp)
-    target_link_libraries(gentest_notification_native_tests PRIVATE gentest::notifications_native)
+    target_link_libraries(gentest_notification_native_tests PRIVATE
+        gentest::gentest_runtime gentest::gentest gentest::notifications_native)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         # Inject EINTR on the first receive after the producer exits.
         target_compile_definitions(gentest_notification_native_tests PRIVATE GENTEST_WRAP_RECV=__wrap_recv GENTEST_REAL_RECV=__real_recv)

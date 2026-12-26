@@ -20,6 +20,7 @@
 #include <cerrno>
 #include <csignal>
 #include <fcntl.h>
+#include <poll.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -59,12 +60,17 @@ int transfer(Handle value, std::span<std::byte> bytes, bool send) noexcept {
     if (send ? WriteFile(value, bytes.data(), length, &count, nullptr) : ReadFile(value, bytes.data(), length, &count, nullptr))
         return static_cast<int>(count);
     switch (GetLastError()) {
-    case ERROR_NO_DATA: return 0;
+    // The same code means an empty pipe when reading and a closed peer when
+    // writing. A full pipe accepts a short write instead of failing.
+    case ERROR_NO_DATA: return send ? disconnected : 0;
     case ERROR_BROKEN_PIPE:
     case ERROR_PIPE_NOT_CONNECTED: return disconnected;
     default: return ioError;
     }
 }
+
+// A PIPE_NOWAIT handle has no readiness to wait for.
+void awaitReady(Handle, bool) noexcept { std::this_thread::sleep_for(1ms); }
 
 class Process {
   public:
@@ -123,6 +129,13 @@ int transfer(Handle value, std::span<std::byte> bytes, bool send) noexcept {
     if (count < 0)
         return errno == EAGAIN || errno == EWOULDBLOCK ? 0 : ioError;
     return count == 0 ? disconnected : static_cast<int>(count);
+}
+
+// Resume as soon as the peer reads or writes. The bound lets the caller check
+// its deadlines, process and stop flag.
+void awaitReady(Handle value, bool send) noexcept {
+    pollfd descriptor{.fd = value, .events = static_cast<short>(send ? POLLOUT : POLLIN), .revents = 0};
+    (void)::poll(&descriptor, 1, 1);
 }
 
 class Process {
@@ -226,6 +239,7 @@ class Records {
   public:
     explicit Records(std::size_t capacity) : records_(capacity) {}
     bool empty() const noexcept { return size_ == 0; }
+    bool hasCapacity() const noexcept { return size_ <= records_.size() / 2; }
     bool push(const EncodedNotification &record) noexcept {
         if (size_ == records_.size())
             return false;
@@ -259,6 +273,7 @@ struct NativeNotificationSink::State {
     std::condition_variable    changed;
     Records                    pending;
     std::uint64_t              sequence{};
+    std::size_t                awaitingCapacity{};
     std::atomic<NotifyResult>  result{NotifyResult::accepted};
     std::atomic<bool>          abort{};
     bool                       closing{}, stop{};
@@ -267,6 +282,15 @@ struct NativeNotificationSink::State {
 
     State(NativeNotificationEndpoint input, ProducerIdentity identity, std::size_t limit)
         : endpoint(std::move(input)), producer(identity), pending(limit) {}
+
+    // fork() copies this state without its writer, and possibly with the mutex
+    // locked by it. Check this before taking the lock.
+#ifdef _WIN32
+    bool forked() const noexcept { return false; }
+#else
+    const pid_t creator = ::getpid();
+    bool        forked() const noexcept { return creator != ::getpid(); }
+#endif
 
     void fail(NotifyResult error) noexcept {
         auto expected = NotifyResult::accepted;
@@ -279,7 +303,7 @@ struct NativeNotificationSink::State {
             if (sent < 0)
                 return false;
             if (sent == 0)
-                std::this_thread::sleep_for(1ms);
+                awaitReady(endpoint.get(), true);
             bytes = bytes.subspan(static_cast<std::size_t>(sent));
         }
         return bytes.empty();
@@ -294,6 +318,8 @@ struct NativeNotificationSink::State {
                 if (pending.empty())
                     break;
                 record = pending.pop();
+                if (awaitingCapacity != 0 && pending.hasCapacity())
+                    changed.notify_all();
             }
             auto length = prefix(static_cast<unsigned>(record.size));
             if (!writeAll(length) || !writeAll(std::span(record.bytes).first(record.size)))
@@ -319,7 +345,16 @@ struct NativeNotificationSink::State {
 };
 
 NativeNotificationSink::NativeNotificationSink(std::unique_ptr<State> state) : state_(std::move(state)) {}
-NativeNotificationSink::~NativeNotificationSink() { (void)close(); }
+NativeNotificationSink::~NativeNotificationSink() {
+    if (state_->forked()) {
+        // The thread cannot be joined and its mutex and condition variable cannot
+        // be destroyed. Close this copy of the endpoint and abandon the rest.
+        state_->endpoint                = {};
+        [[maybe_unused]] auto *orphaned = state_.release();
+        return;
+    }
+    (void)close();
+}
 
 std::shared_ptr<NativeNotificationSink> NativeNotificationSink::attach(NativeNotificationEndpoint endpoint, ProducerIdentity producer,
                                                                        std::size_t queueCapacity) {
@@ -331,7 +366,9 @@ std::shared_ptr<NativeNotificationSink> NativeNotificationSink::attach(NativeNot
 }
 
 NotifyResult NativeNotificationSink::submit(const Notification &notification) noexcept {
-    auto           &state = *state_;
+    auto &state = *state_;
+    if (state.forked())
+        return NotifyResult::transport_error;
     std::lock_guard lock(state.mutex);
     if (state.closing || state.done)
         return NotifyResult::closed;
@@ -355,6 +392,8 @@ NotifyResult NativeNotificationSink::submit(const Notification &notification) no
 }
 
 void NativeNotificationSink::onError(NotifyResult result) noexcept {
+    if (state_->forked())
+        return;
     std::lock_guard lock(state_->mutex);
     if (!state_->closing && !state_->done) {
         state_->fail(result);
@@ -362,10 +401,26 @@ void NativeNotificationSink::onError(NotifyResult result) noexcept {
     }
 }
 
-NotifyResult NativeNotificationSink::status() const noexcept { return state_->result; }
+bool NativeNotificationSink::awaitCapacity(std::chrono::milliseconds limit) noexcept {
+    auto &state = *state_;
+    if (state.forked())
+        return true;
+    std::unique_lock lock(state.mutex);
+    ++state.awaitingCapacity;
+    const bool available = state.changed.wait_for(
+        lock, limit, [&] { return state.pending.hasCapacity() || state.done || state.result != NotifyResult::accepted; });
+    --state.awaitingCapacity;
+    return available;
+}
+
+NotifyResult NativeNotificationSink::status() const noexcept {
+    return state_->forked() ? NotifyResult::transport_error : state_->result.load();
+}
 
 bool NativeNotificationSink::stopRequested() const noexcept {
-    auto           &state = *state_;
+    auto &state = *state_;
+    if (state.forked())
+        return true;
     std::lock_guard lock(state.mutex);
     if (!state.done && !state.stop) {
         std::array<std::byte, 1> byte{};
@@ -376,11 +431,15 @@ bool NativeNotificationSink::stopRequested() const noexcept {
         }
         state.stop = count != 0;
     }
-    return state.stop;
+    // A failed writer has closed its endpoint, or will once the queue drains.
+    // No stop byte can arrive then, so the failure itself has to end the work.
+    return state.stop || state.result != NotifyResult::accepted;
 }
 
 bool NativeNotificationSink::close(std::chrono::milliseconds timeout) noexcept {
     auto &state = *state_;
+    if (state.forked())
+        return false;
     if (state.writer.joinable()) {
         std::unique_lock lock(state.mutex);
         state.closing = true;
@@ -507,8 +566,11 @@ class Monitor {
                     break;
                 }
             }
-            if (wouldBlock || outcome_.transportClosed)
+            // A closed or failed stream stays ready, so waiting on it would spin.
+            if (outcome_.transportClosed || (wouldBlock && outcome_.failure))
                 std::this_thread::sleep_for(1ms);
+            else if (wouldBlock)
+                awaitReady(stream_, false);
         }
         dispatcher_.close(outcome_.failure ? &*outcome_.failure : nullptr);
         if (dispatcher_.failed())

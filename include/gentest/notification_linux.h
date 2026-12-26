@@ -46,6 +46,9 @@ class LinuxNotificationChannel {
 // sink to fresh descriptors; inherited live sinks reject use.
 // Repeating a subject's latest progress label uses no extra slot while it is
 // queued. A label change, lifecycle event or silence allowance starts a new record.
+// status() becomes transport_error once the monitor has failed or has gone away
+// with records unread. A monitor that has finished can go away first; only a
+// later record then fails.
 class LinuxNotificationSink final : public NotificationSink {
   public:
     static std::shared_ptr<LinuxNotificationSink> attach(NotificationDescriptors descriptors, ProducerIdentity producer,
@@ -54,6 +57,7 @@ class LinuxNotificationSink final : public NotificationSink {
 
     NotifyResult               submit(const Notification &notification) noexcept override;
     void                       onError(NotifyResult result) noexcept override;
+    [[nodiscard]] bool         awaitCapacity(std::chrono::milliseconds limit) noexcept override;
     [[nodiscard]] NotifyResult status() const noexcept;
 
     // Bounded drain: on timeout, signal a terminal transport fault and discard

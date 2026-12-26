@@ -244,6 +244,7 @@ struct LinuxNotificationSink::State {
     std::atomic<std::uint64_t>     producerPosition{0};
     std::atomic<std::uint64_t>     consumerPosition{0};
     std::atomic<std::uint64_t>     admission{0};
+    std::atomic<std::size_t>       awaitingCapacity{0};
     bool                           complete{false};
     std::atomic<NotifyResult>      status{NotifyResult::accepted};
     std::unique_ptr<std::thread>   writer;
@@ -314,6 +315,13 @@ struct LinuxNotificationSink::State {
         return false;
     }
 
+    // Read the consumer first. It never passes the producer, so a concurrent
+    // change can only make the queue look fuller than it is.
+    bool hasCapacity() const noexcept {
+        const auto consumed = consumerPosition.load();
+        return producerPosition.load() - consumed <= capacity / 2;
+    }
+
     void fault(NotifyResult reason) noexcept {
         auto expected = NotifyResult::accepted;
         if (status.compare_exchange_strong(expected, reason)) {
@@ -322,8 +330,25 @@ struct LinuxNotificationSink::State {
         }
     }
 
+    // A monitor that fails sends one byte before it disconnects. One that has
+    // finished just goes away, which is an error only for a record that follows.
+    // A reset means that it left records unread.
+    bool monitorFailed() const noexcept {
+        char failed = 0;
+        for (;;) {
+            const auto received = ::recv(descriptors.socket, &failed, 1, MSG_DONTWAIT);
+            if (received >= 0) {
+                return received > 0;
+            }
+            if (errno != EINTR) {
+                return errno == ECONNRESET;
+            }
+        }
+    }
+
     void run() noexcept {
         std::uint64_t sequence{0};
+        bool          monitorGone = false;
         for (;;) {
             EncodedNotification record;
             bool                haveRecord = false;
@@ -335,16 +360,34 @@ struct LinuxNotificationSink::State {
             if (position != lastPosition && slot.sequence.load(std::memory_order_acquire) == position + 1) {
                 record = slot.record;
                 slot.sequence.store(0, std::memory_order_release);
-                consumerPosition.store(position + 1, std::memory_order_release);
+                consumerPosition.store(position + 1);
                 haveRecord = true;
+                // A waiter registers before it reads the position stored above, so
+                // one of the two sides always sees the other.
+                if (awaitingCapacity.load() != 0 && hasCapacity()) {
+                    std::lock_guard lock(mutex);
+                    drained.notify_all();
+                }
             } else if (admission.load(std::memory_order_acquire) == closedBit &&
                        position == producerPosition.load(std::memory_order_acquire)) {
                 break;
             }
             if (!haveRecord) {
-                pollfd waiting{.fd = wake, .events = POLLIN, .revents = 0};
-                if (::poll(&waiting, 1, -1) < 0 && errno != EINTR) {
-                    fault(NotifyResult::transport_error);
+                // Watch for a hangup here too, or a run with little left to report
+                // could miss that the monitor has failed.
+                pollfd waiting[2]{{.fd = wake, .events = POLLIN, .revents = 0},
+                                  {.fd = monitorGone ? -1 : descriptors.socket, .events = 0, .revents = 0}};
+                if (::poll(waiting, 2, -1) < 0) {
+                    if (errno != EINTR) {
+                        fault(NotifyResult::transport_error);
+                    }
+                    continue;
+                }
+                if (waiting[1].revents != 0) {
+                    monitorGone = true;
+                    if (monitorFailed()) {
+                        fault(NotifyResult::transport_error);
+                    }
                 }
                 drainEvent(wake);
                 continue;
@@ -384,6 +427,10 @@ struct LinuxNotificationSink::State {
                 fault(NotifyResult::transport_error);
                 break;
             }
+        }
+        // close() can end the loop before it sees that the monitor has failed.
+        if (!monitorGone && monitorFailed()) {
+            fault(NotifyResult::transport_error);
         }
         ::shutdown(descriptors.socket, SHUT_WR);
         {
@@ -486,6 +533,20 @@ void LinuxNotificationSink::onError(NotifyResult result) noexcept {
     if (state_->creator == ::getpid()) {
         state_->fault(result);
     }
+}
+
+bool LinuxNotificationSink::awaitCapacity(std::chrono::milliseconds limit) noexcept {
+    auto &state = *state_;
+    if (state.creator != ::getpid() || state.hasCapacity()) {
+        return true;
+    }
+
+    // The writer completes after any fault, which also ends this wait.
+    std::unique_lock lock(state.mutex);
+    state.awaitingCapacity.fetch_add(1);
+    const bool available = state.drained.wait_for(lock, limit, [&] { return state.complete || state.hasCapacity(); });
+    state.awaitingCapacity.fetch_sub(1);
+    return available;
 }
 
 NotifyResult LinuxNotificationSink::status() const noexcept {
@@ -707,11 +768,20 @@ struct WatchdogMonitor::State {
         }
     }
 
+    // A failed monitor reads no more records. Fail the producer at once, because a
+    // run that is stopping has no time to wait for room or for its last records.
+    void disconnectProducer() noexcept {
+        const char failed = 1;
+        static_cast<void>(::send(descriptors.socket, &failed, 1, MSG_DONTWAIT | MSG_NOSIGNAL));
+        ::shutdown(descriptors.socket, SHUT_RDWR);
+    }
+
     void recordFailure(WatchdogFailure failure) {
         if (!model.failure()) {
             static_cast<void>(model.fail(std::move(failure)));
         }
         if (model.failure()) {
+            disconnectProducer();
             bool newlyFailed = false;
             {
                 std::lock_guard lock(mutex);
@@ -748,6 +818,7 @@ struct WatchdogMonitor::State {
         try {
             supervise();
         } catch (...) {
+            disconnectProducer();
             // Allocation failures must not bypass process enforcement.
             {
                 std::lock_guard lock(mutex);

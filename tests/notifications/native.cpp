@@ -1,9 +1,14 @@
 #include "../../examples/notifications/native_child.h"
+#include "gentest/framework_events.h"
+#include "gentest/runner.h"
 
+#include <array>
 #include <chrono>
 #include <iostream>
+#include <string>
 #include <thread>
 #include <utility>
+#include <vector>
 
 #ifdef GENTEST_WRAP_RECV
 // Interrupt only the calling thread, leaving any concurrent transport alone.
@@ -37,7 +42,36 @@ void admitted(NotifyResult result) { require(result == NotifyResult::accepted, "
         std::this_thread::sleep_for(1h);
 }
 
+// Thousands of passing cases that finish in microseconds, as a generated
+// parameter range does. Each one also reports without waiting.
+int runShortCases(NativeNotificationEndpoint endpoint) {
+    constexpr int            count = 5000;
+    std::vector<std::string> names;
+    names.reserve(count);
+    for (int i = 0; i < count; ++i)
+        names.push_back("native/short/" + std::to_string(i));
+    std::vector<Case> cases;
+    cases.reserve(names.size());
+    for (const auto &name : names)
+        cases.push_back({.name = name,
+                         .fn =
+                             [](void *) {
+                                 for (const auto *step : {"loaded", "checked"})
+                                     (void)currentNotifier().progress(step);
+                             },
+                         .file = __FILE__,
+                         .line = __LINE__});
+
+    auto                        sink = NativeNotificationSink::attach(std::move(endpoint), identity);
+    std::array<const char *, 2> arguments{"native", "--output=failures-only"};
+    const int                   result = run_cases(cases, arguments, {.notifier = Notifier(sink, identity, 1)});
+    require(sink->status() == NotifyResult::accepted, "short cases overflowed the producer queue");
+    return sink->close() ? result : 1;
+}
+
 int runChild(std::string_view mode, NativeNotificationEndpoint endpoint) {
+    if (mode == "suite")
+        return runShortCases(std::move(endpoint));
     if (mode == "silent")
         hang();
     if (mode == "disconnect") {
@@ -47,8 +81,9 @@ int runChild(std::string_view mode, NativeNotificationEndpoint endpoint) {
     if (mode == "early")
         return 0;
 
-    auto     producer = mode == "identity" ? ProducerIdentity{.id = 11, .generation = 13} : identity;
-    auto     sink     = NativeNotificationSink::attach(std::move(endpoint), producer);
+    auto producer = mode == "identity" ? ProducerIdentity{.id = 11, .generation = 13} : identity;
+    // The short queue holds the first two records and overflows right after them.
+    auto     sink = NativeNotificationSink::attach(std::move(endpoint), producer, mode == "flood" ? 2 : 256);
     Notifier request(sink, producer, 42);
     admitted(request.start("request"));
     admitted(request.progress("validated"));
@@ -57,6 +92,13 @@ int runChild(std::string_view mode, NativeNotificationEndpoint endpoint) {
     if (mode == "cooperate") {
         while (!sink->stopRequested())
             std::this_thread::yield();
+    }
+    if (mode == "flood") {
+        const std::string payload(4000, 'x');
+        while (request.notify("pressure", payload) == NotifyResult::accepted) {}
+        while (!sink->stopRequested())
+            std::this_thread::yield();
+        return 0;
     }
     if (mode == "work") {
         admitted(request.allowSilenceFor(10s, "still working"));
@@ -77,6 +119,7 @@ int runChild(std::string_view mode, NativeNotificationEndpoint endpoint) {
     if (mode == "cleanup")
         hang();
     require(sink->close(), "cleanup acknowledgment failed");
+    require(sink->stopRequested() == (mode == "cooperate"), "ordinary close changed the stop request");
     if (mode == "after-close")
         hang();
     return 0;
@@ -139,7 +182,7 @@ NativeWatchdogOutcome watch(std::span<char *> executable, std::string_view mode)
         options.workTimeout = 500ms;
     if (mode == "cleanup" || mode == "after-close")
         options.cleanupTimeout = 500ms;
-    if (mode == "cooperate")
+    if (mode == "cooperate" || mode == "flood")
         options.shutdownGrace = 1s;
     auto result = monitorNativeProcess(std::move(channel.monitor), child.get(), identity, {.inactivityTimeout = 500ms}, options, observer);
     const bool success = child.succeeded();
@@ -150,7 +193,7 @@ NativeWatchdogOutcome watch(std::span<char *> executable, std::string_view mode)
         require(observer->received == 3 && observer->label == "validated" && !observer->failure, "wrong observer history");
     } else {
         require(result.failure && observer->failure && result.failure->code == observer->failure->code, "lost terminal failure");
-        if (mode == "early" || mode == "cooperate")
+        if (mode == "early" || mode == "cooperate" || mode == "flood")
             require(success && !result.killSent, "natural exit must not become forced termination");
         else
             require(!success && result.killSent, "did not forcibly terminate stalled process");
@@ -172,11 +215,101 @@ void checkOverflow(std::span<char *> executable) {
     for (int i = 0; i < 10000 && status == NotifyResult::accepted; ++i)
         status = producer.notify("pressure", payload);
     require(status == NotifyResult::queue_overflow && sink->status() == status, "producer queue failed to report saturation");
+    require(sink->stopRequested(), "overflowed producer was not asked to stop");
 
     auto outcome = monitorNativeProcess(std::move(channel.monitor), child.get(), identity, {.inactivityTimeout = 2s});
     require(outcome.failure && outcome.failure->code == WatchdogFailureCode::producer_overload && outcome.killSent && outcome.processExited,
             "monitor missed producer overload");
     require(!sink->close(), "close hid producer overflow");
+}
+
+// Runner records wait for a monitor that is behind. They must not wait for one
+// that is stuck or gone.
+void checkCapacity() {
+    auto              channel = NativeNotificationChannel::create();
+    auto              sink    = NativeNotificationSink::attach(std::move(channel.producer), identity, 4);
+    Notifier          producer(sink, identity, 42);
+    const std::string payload(4000, 'x');
+    require(sink->awaitCapacity(0ms), "empty queue has no capacity");
+
+    // Nothing reads yet. The transport fills up, then half of the queue.
+    int accepted = 0;
+    while (sink->awaitCapacity(100ms)) {
+        admitted(producer.notify("pressure", payload));
+        require(++accepted < 10000, "unread transport never filled");
+    }
+    require(sink->status() == NotifyResult::accepted, "waiting for capacity failed the sink");
+    admitted(producer.notify("pressure", payload));
+
+    // Losing the monitor ends the wait at once and leaves the error to submit().
+    std::thread monitor([&] {
+        std::this_thread::sleep_for(50ms);
+        channel.monitor = {};
+    });
+    const bool  ended = sink->awaitCapacity(10s);
+    monitor.join();
+    require(ended && producer.progress() != NotifyResult::accepted, "lost monitor kept a runner record waiting");
+}
+
+// Nothing can deliver a stop once the monitor is gone. The sink has to report
+// the lost peer and tell a cooperative worker to stop.
+void checkLostMonitor() {
+    auto     channel = NativeNotificationChannel::create();
+    auto     sink    = NativeNotificationSink::attach(std::move(channel.producer), identity);
+    Notifier producer(sink, identity, 42);
+    admitted(producer.start());
+    require(!sink->stopRequested(), "live monitor requested a stop");
+
+    // Submissions return closed once the writer has retired its endpoint.
+    channel.monitor  = {};
+    const auto limit = std::chrono::steady_clock::now() + 5s;
+    while (producer.progress() != NotifyResult::closed) {
+        require(std::chrono::steady_clock::now() < limit, "lost monitor did not end the writer");
+        std::this_thread::sleep_for(1ms);
+    }
+    require(sink->status() == NotifyResult::transport_error, "lost monitor reported another failure");
+    require(sink->stopRequested(), "lost monitor did not request a stop");
+    require(!sink->close(), "close hid a lost monitor");
+}
+
+#ifndef _WIN32
+// A forked child has no writer thread. Every operation on the inherited sink
+// must fail at once, including its destruction.
+void checkFork() {
+    auto       channel = NativeNotificationChannel::create();
+    auto       sink    = NativeNotificationSink::attach(std::move(channel.producer), identity);
+    const auto child   = ::fork();
+    require(child >= 0, "fork failed");
+    if (child == 0) {
+        ::alarm(10);
+        const bool rejected = Notifier(sink, identity, 42).start() == NotifyResult::transport_error &&
+                              sink->status() == NotifyResult::transport_error && sink->stopRequested() && !sink->close();
+        sink.reset();
+        ::_exit(rejected ? 0 : 1);
+    }
+
+    int   status{};
+    pid_t reaped{};
+    do {
+        reaped = ::waitpid(child, &status, 0);
+    } while (reaped < 0 && errno == EINTR);
+    require(reaped == child && WIFEXITED(status) && WEXITSTATUS(status) == 0, "forked child used or could not destroy the inherited sink");
+
+    Notifier producer(sink, identity, 42);
+    admitted(producer.start());
+    admitted(producer.finish());
+    require(sink->close(), "fork broke the parent's sink");
+}
+#endif
+
+void checkShortCases(std::span<char *> executable) {
+    auto           channel = NativeNotificationChannel::create();
+    example::Child child(executable, "suite", channel.producer.get());
+    channel.producer   = {};
+    const auto outcome = monitorNativeProcess(std::move(channel.monitor), child.get(), identity, {.inactivityTimeout = 10s});
+    if (outcome.failure)
+        throw std::runtime_error("short cases failed the watchdog: " + outcome.failure->detail);
+    require(child.succeeded(), "watched short cases failed a passing run");
 }
 
 void checkIdentity() {
@@ -204,7 +337,13 @@ void checkWatchdog(std::span<char *> executable) {
     (void)watch(executable, "interrupt");
     require(!interruptRead, "interrupted drain path was not exercised");
 #endif
+    checkCapacity();
+    checkLostMonitor();
+#ifndef _WIN32
+    checkFork();
+#endif
     checkOverflow(executable);
+    checkShortCases(executable);
     (void)watch(executable, "complete");
 
     const auto silent = watch(executable, "silent");
@@ -220,6 +359,8 @@ void checkWatchdog(std::span<char *> executable) {
             require(!idle.subjectsFinished && idle.cleanupAcknowledged && idle.transportClosed,
                     "clean stop lost the pre-failure subject state");
     }
+    const auto flood = watch(executable, "flood");
+    require(verdict(flood).code == WatchdogFailureCode::producer_overload, "lost cooperative stop after overflow");
     const auto work = watch(executable, "work");
     require(verdict(work).code == WatchdogFailureCode::inactivity && verdict(work).detail.find("work") != std::string::npos,
             "silence allowance extended work deadline");

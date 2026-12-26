@@ -19,6 +19,7 @@
 #include <string>
 #include <sys/socket.h>
 #include <thread>
+#include <vector>
 
 namespace {
 using namespace std::chrono_literals;
@@ -78,8 +79,9 @@ struct Received {
     bool        valid    = true;
 };
 
-// Reads until the producer shuts its end down.
-auto drain(int socket) -> Received {
+// Reads until the producer shuts its end down. A slow reader is away for a
+// millisecond after every batch, like a monitor on a busy machine.
+auto drain(int socket, bool slow = false) -> Received {
     Received      received;
     std::uint64_t previous = 0;
     for (;;) {
@@ -104,6 +106,9 @@ auto drain(int socket) -> Received {
         received.started += notification.kind == gentest::NotificationKind::subject_started ? 1 : 0;
         received.progress += notification.kind == gentest::NotificationKind::progress ? 1 : 0;
         received.finished += notification.kind == gentest::NotificationKind::subject_finished ? 1 : 0;
+        if (slow && previous % 64 == 0) {
+            std::this_thread::sleep_for(1ms);
+        }
     }
 }
 
@@ -145,6 +150,86 @@ void yieldLoopCannotOverflow(std::optional<std::chrono::nanoseconds> interval) {
     check(received.progress < yields, "progress was not coalesced");
 }
 
+auto reportingBody() -> void {
+    for (int i = 0; i != 3; ++i) {
+        static_cast<void>(gentest::currentNotifier().progress("step " + std::to_string(i)));
+    }
+}
+
+auto reportingYield() -> gentest::awaitable<> {
+    co_await gentest::async::yield();
+    reportingBody();
+}
+
+// Thousands of passing cases that finish in microseconds, as a generated
+// parameter range does. Names must outlive the cases that view them.
+class ShortSuite {
+  public:
+    static constexpr std::size_t count = 5000;
+
+    explicit ShortSuite(bool async) {
+        for (std::size_t i = 0; i != count; ++i) {
+            names_.push_back("notifications/short/" + std::to_string(i));
+        }
+        for (const auto &name : names_) {
+            cases_.push_back(makeCase(
+                name, +[](void *) -> gentest::detail::AsyncTaskPtr { return gentest::detail::make_async_task(reportingYield()); }));
+            if (!async) {
+                cases_.back().is_async = false;
+                cases_.back().async_fn = nullptr;
+                cases_.back().fn       = +[](void *) { reportingBody(); };
+            }
+        }
+    }
+
+    auto run(const gentest::RunConfiguration &configuration) const -> int {
+        const char *arguments[] = {"framework-linux", "--no-color", "--output=failures-only"};
+        return gentest::run_cases(cases_, arguments, configuration);
+    }
+
+  private:
+    std::vector<std::string>   names_;
+    std::vector<gentest::Case> cases_;
+};
+
+// The runner's own records must wait for a reader that is slower than the
+// suite, and leave room for the reports each case makes without waiting.
+void shortCasesCannotOutrunReader(bool async) {
+    auto        channel = gentest::LinuxNotificationChannel::create();
+    const int   socket  = channel.monitor().socket;
+    auto        sink    = gentest::LinuxNotificationSink::attach(channel.releaseProducer(), identity);
+    Received    received;
+    std::thread reader([&] { received = drain(socket, true); });
+
+    const ShortSuite suite(async);
+    const int        rc     = suite.run({.notifier = gentest::Notifier(sink, identity, 0)});
+    const auto       status = sink->status();
+    const bool       closed = sink->close(30s);
+    reader.join();
+    check(status == gentest::NotifyResult::accepted, "short cases overflowed the producer queue");
+    check(rc == 0 && closed, "short cases failed a passing run");
+    check(received.valid && received.started == ShortSuite::count && received.finished == ShortSuite::count,
+          "short cases lost lifecycle records");
+    check(received.progress >= 3 * ShortSuite::count, "short cases lost application progress");
+}
+
+// The same suite against the real monitor with default options everywhere.
+void shortCasesSatisfyWatchdog() {
+    auto                     channel = gentest::LinuxNotificationChannel::create();
+    gentest::WatchdogMonitor monitor(channel.releaseMonitor(), identity, {.inactivityTimeout = 10s});
+    monitor.start();
+    auto             sink = gentest::LinuxNotificationSink::attach(channel.releaseProducer(), identity);
+    const ShortSuite suite(false);
+    const int        rc = suite.run({.notifier = gentest::Notifier(sink, identity, 0)});
+    monitor.finish();
+    const bool closed = sink->close();
+    monitor.close();
+    if (const auto failure = monitor.outcome().failure) {
+        throw std::runtime_error("short cases failed the watchdog: " + failure->detail);
+    }
+    check(rc == 0 && closed, "watched short cases failed a passing run");
+}
+
 // The watchdog verdicts must survive coalescing: continuous suspension keeps
 // renewing well past the timeout, and stopping afterwards still expires.
 void watchdogSemantics(bool stall) {
@@ -159,9 +244,10 @@ void watchdogSemantics(bool stall) {
     stallFor        = stall ? 3 * timeout : 0ms;
     const auto test = makeCase("notifications/watchdog", &timedAdapter);
     const int  rc   = runCase(test, {.notifier = gentest::Notifier(sink, identity, 0)});
-    check(rc == 0 && sink->status() == gentest::NotifyResult::accepted, "watched case failed the notification infrastructure");
-
-    if (!stall) {
+    if (stall) {
+        check(rc != 0 && sink->status() == gentest::NotifyResult::transport_error, "the run did not notice that its watchdog had failed");
+    } else {
+        check(rc == 0 && sink->status() == gentest::NotifyResult::accepted, "watched case failed the notification infrastructure");
         monitor.finish();
     }
     static_cast<void>(sink->close(3s));
@@ -186,6 +272,9 @@ int main() {
         // Every suspension reaches the transport; the queue alone must hold.
         yieldLoopCannotOverflow(0ns);
         yieldLoopCannotOverflow(std::nullopt);
+        shortCasesCannotOutrunReader(false);
+        shortCasesCannotOutrunReader(true);
+        shortCasesSatisfyWatchdog();
         watchdogSemantics(false);
         watchdogSemantics(true);
     } catch (const std::exception &error) {
