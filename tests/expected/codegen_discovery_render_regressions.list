@@ -31,6 +31,7 @@
 [PASS] discovery_render_regressions/values/hex_range(16)
 [PASS] discovery_render_regressions/values/hex_range(17)
 [PASS] discovery_render_regressions/values/hex_range(18)
+[PASS] discovery_render_regressions/values/large_step(0)
 [PASS] discovery_render_regressions/values/long_double_range(0)
 [PASS] discovery_render_regressions/values/long_double_range(0.25)
 [PASS] discovery_render_regressions/values/long_double_range(0.5)

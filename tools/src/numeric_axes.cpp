@@ -326,7 +326,8 @@ struct AxisGenerator {
                     return false;
                 }
                 if (remaining <= tolerance) {
-                    axis.push_back(fmt_double(b));
+                    // A step wider than the whole interval yields only the start.
+                    axis.push_back(fmt_double(i == 0 ? a : b));
                     break;
                 }
                 axis.push_back(fmt_double(v));

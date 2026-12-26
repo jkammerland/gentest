@@ -141,6 +141,13 @@ void positive_half(int value);
 [[using gentest: test("values/hex_range"), range(value, 0x10, 1, 0x12)]]
 void hex_range(int value);
 
+[[using gentest: test("values/large_step"), range(value, 0.0, 1.0, 1e-14)]]
+inline void large_step(double value) {
+    if (value != 0.0) {
+        throw std::runtime_error("range lost its start");
+    }
+}
+
 [[using gentest: test("values/long_double_range"), range(value, 0.0, 0.25, 0.5)]]
 void long_double_range(long double value);
 
