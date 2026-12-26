@@ -1,6 +1,7 @@
 // Helper utilities for discovery: template param collection and validation
 #pragma once
 
+#include "parse_core.hpp"
 #include "validate.hpp"
 
 #include <cctype>
@@ -24,306 +25,6 @@ inline std::string trim_ascii_copy(std::string_view text) {
     return std::string(text);
 }
 
-inline char previous_non_space(std::string_view text) {
-    for (std::size_t idx = text.size(); idx > 0; --idx) {
-        const char ch = text[idx - 1];
-        if (std::isspace(static_cast<unsigned char>(ch)) == 0) {
-            return ch;
-        }
-    }
-    return '\0';
-}
-
-inline char next_non_space(std::string_view text, std::size_t index) {
-    while (index < text.size()) {
-        const char ch = text[index];
-        if (std::isspace(static_cast<unsigned char>(ch)) == 0) {
-            return ch;
-        }
-        ++index;
-    }
-    return '\0';
-}
-
-inline bool is_likely_template_left(char ch) {
-    return std::isalpha(static_cast<unsigned char>(ch)) != 0 || ch == '_' || ch == ':' || ch == '>' || ch == ')' || ch == ']';
-}
-
-inline bool is_likely_template_right(char ch) {
-    return std::isalnum(static_cast<unsigned char>(ch)) != 0 || ch == '_' || ch == ':' || ch == '(' || ch == '+' || ch == '-' || ch == '\'';
-}
-
-inline bool is_word_char(char ch) { return std::isalnum(static_cast<unsigned char>(ch)) != 0 || ch == '_'; }
-
-inline bool is_char_literal_prefix(std::string_view text, std::size_t index) {
-    if (index >= 1 && (text[index - 1] == 'L' || text[index - 1] == 'u' || text[index - 1] == 'U')) {
-        return index == 1 || !is_word_char(text[index - 2]);
-    }
-    if (index >= 2 && text[index - 2] == 'u' && text[index - 1] == '8') {
-        return index == 2 || !is_word_char(text[index - 3]);
-    }
-    return false;
-}
-
-inline bool should_enter_char_literal(std::string_view text, std::size_t index) {
-    if (index >= text.size() || text[index] != '\'') {
-        return false;
-    }
-    if (is_char_literal_prefix(text, index)) {
-        return true;
-    }
-
-    const char prev = index > 0 ? text[index - 1] : '\0';
-    const char next = index + 1 < text.size() ? text[index + 1] : '\0';
-    if (next == '\0') {
-        return false;
-    }
-    if (std::isalnum(static_cast<unsigned char>(prev)) != 0 && std::isalnum(static_cast<unsigned char>(next)) != 0) {
-        return false;
-    }
-    return true;
-}
-
-inline std::string next_identifier_token(std::string_view text, std::size_t index) {
-    while (index < text.size() && std::isspace(static_cast<unsigned char>(text[index])) != 0) {
-        ++index;
-    }
-    if (index >= text.size()) {
-        return {};
-    }
-    const char first = text[index];
-    if (std::isalpha(static_cast<unsigned char>(first)) == 0 && first != '_') {
-        return {};
-    }
-
-    std::size_t end = index + 1;
-    while (end < text.size()) {
-        const char ch = text[end];
-        if (std::isalnum(static_cast<unsigned char>(ch)) != 0 || ch == '_') {
-            ++end;
-            continue;
-        }
-        break;
-    }
-    return std::string(text.substr(index, end - index));
-}
-
-inline bool has_matching_angle_close(std::string_view text, std::size_t open_index) {
-    int  depth        = 0;
-    int  nested_angle = 0;
-    bool in_string    = false;
-    bool in_char      = false;
-    bool escape_next  = false;
-
-    for (std::size_t idx = open_index + 1; idx < text.size(); ++idx) {
-        const char ch = text[idx];
-        if (in_string) {
-            if (escape_next) {
-                escape_next = false;
-            } else if (ch == '\\') {
-                escape_next = true;
-            } else if (ch == '"') {
-                in_string = false;
-            }
-            continue;
-        }
-        if (in_char) {
-            if (escape_next) {
-                escape_next = false;
-            } else if (ch == '\\') {
-                escape_next = true;
-            } else if (ch == '\'') {
-                in_char = false;
-            }
-            continue;
-        }
-
-        if (ch == '"') {
-            in_string = true;
-            continue;
-        }
-        if (ch == '\'' && should_enter_char_literal(text, idx)) {
-            in_char = true;
-            continue;
-        }
-
-        if (ch == '(' || ch == '[' || ch == '{') {
-            ++depth;
-            continue;
-        }
-        if (ch == ')' || ch == ']' || ch == '}') {
-            if (depth > 0) {
-                --depth;
-            }
-            continue;
-        }
-        if (depth > 0) {
-            continue;
-        }
-
-        if (ch == '<') {
-            ++nested_angle;
-            continue;
-        }
-        if (ch == '>') {
-            if (nested_angle == 0) {
-                const char follower = next_non_space(text, idx + 1);
-                if (follower == '\0') {
-                    return true;
-                }
-                switch (follower) {
-                case '_':
-                case ',':
-                case ')':
-                case ']':
-                case '}':
-                case '{':
-                case '(':
-                case ':':
-                case ';':
-                case '*':
-                case '&': return true;
-                default: {
-                    const std::string token = next_identifier_token(text, idx + 1);
-                    if (token == "const" || token == "volatile") {
-                        return true;
-                    }
-                    if (token.empty()) {
-                        return false;
-                    }
-                    std::size_t token_start = idx + 1;
-                    while (token_start < text.size() && std::isspace(static_cast<unsigned char>(text[token_start])) != 0) {
-                        ++token_start;
-                    }
-                    const std::size_t token_end = token_start + token.size();
-                    const char        after     = next_non_space(text, token_end);
-                    return after == '{';
-                }
-                }
-            }
-            --nested_angle;
-        }
-    }
-    return false;
-}
-
-struct SplitTopLevelItemsResult {
-    std::vector<std::string> parts;
-    bool                     had_empty_item = false;
-};
-
-inline SplitTopLevelItemsResult split_top_level_items_result(std::string_view text) {
-    SplitTopLevelItemsResult result;
-    std::string              current;
-    int                      depth       = 0;
-    int                      angle_depth = 0;
-    bool                     in_string   = false;
-    bool                     in_char     = false;
-    bool                     escape_next = false;
-
-    auto should_open_angle = [&](std::size_t idx) {
-        const char prev = previous_non_space(current);
-        if (prev == '\0' || !is_likely_template_left(prev)) {
-            return false;
-        }
-        const char next = next_non_space(text, idx + 1);
-        if (next == '\0' || next == '<' || next == '=' || !is_likely_template_right(next)) {
-            return false;
-        }
-        return has_matching_angle_close(text, idx);
-    };
-
-    for (std::size_t idx = 0; idx < text.size(); ++idx) {
-        const char ch = text[idx];
-        if (in_string) {
-            current.push_back(ch);
-            if (escape_next) {
-                escape_next = false;
-            } else if (ch == '\\') {
-                escape_next = true;
-            } else if (ch == '"') {
-                in_string = false;
-            }
-            continue;
-        }
-        if (in_char) {
-            current.push_back(ch);
-            if (escape_next) {
-                escape_next = false;
-            } else if (ch == '\\') {
-                escape_next = true;
-            } else if (ch == '\'') {
-                in_char = false;
-            }
-            continue;
-        }
-
-        switch (ch) {
-        case '"':
-            in_string = true;
-            current.push_back(ch);
-            break;
-        case '\'':
-            if (should_enter_char_literal(text, idx)) {
-                in_char = true;
-            }
-            current.push_back(ch);
-            break;
-        case '(':
-        case '[':
-        case '{':
-            ++depth;
-            current.push_back(ch);
-            break;
-        case ')':
-        case ']':
-        case '}':
-            if (depth > 0) {
-                --depth;
-            }
-            current.push_back(ch);
-            break;
-        case '<':
-            if (should_open_angle(idx)) {
-                ++angle_depth;
-            }
-            current.push_back(ch);
-            break;
-        case '>':
-            if (angle_depth > 0) {
-                --angle_depth;
-            }
-            current.push_back(ch);
-            break;
-        case ',':
-            if (depth == 0 && angle_depth == 0) {
-                const std::string token = trim_ascii_copy(current);
-                if (token.empty()) {
-                    result.had_empty_item = true;
-                } else {
-                    result.parts.push_back(token);
-                }
-                current.clear();
-                break;
-            }
-            [[fallthrough]];
-        default: current.push_back(ch); break;
-        }
-    }
-
-    const std::string token = trim_ascii_copy(current);
-    if (token.empty()) {
-        if (!text.empty() && text.back() == ',') {
-            result.had_empty_item = true;
-        }
-    } else {
-        result.parts.push_back(token);
-    }
-    return result;
-}
-
-inline std::vector<std::string> split_top_level_items(std::string_view text) { return split_top_level_items_result(text).parts; }
-
 struct ParsedParenthesizedRow {
     std::vector<std::string> parts;
     bool                     had_empty_item = false;
@@ -337,9 +38,9 @@ inline ParsedParenthesizedRow parse_parenthesized_row(std::string_view text) {
         };
     }
 
-    const auto split = split_top_level_items_result(std::string_view(trimmed).substr(1, trimmed.size() - 2));
+    auto split = split_expressions(std::string_view(trimmed).substr(1, trimmed.size() - 2));
     return ParsedParenthesizedRow{
-        .parts          = split.parts,
+        .parts          = std::move(split.items),
         .had_empty_item = split.had_empty_item,
     };
 }
@@ -349,6 +50,54 @@ inline bool is_parenthesized_row(std::string_view text) {
     return trimmed.size() >= 2 && trimmed.front() == '(' && trimmed.back() == ')';
 }
 
+// Whether a class has a constructor for an unprefixed string literal.
+inline bool converts_from_string_literal(const clang::CXXRecordDecl *record) {
+    if (record == nullptr || !record->hasDefinition()) {
+        return false;
+    }
+    for (const clang::Decl *member : record->getDefinition()->decls()) {
+        if (const auto *function_template = llvm::dyn_cast<clang::FunctionTemplateDecl>(member)) {
+            member = function_template->getTemplatedDecl();
+        }
+        const auto *constructor = llvm::dyn_cast<clang::CXXConstructorDecl>(member);
+        if (constructor == nullptr || constructor->getNumParams() == 0 || constructor->getMinRequiredArguments() > 1) {
+            continue;
+        }
+        const clang::QualType type = constructor->getParamDecl(0)->getType().getNonReferenceType();
+        clang::QualType       element;
+        if (const auto *array = llvm::dyn_cast<clang::ArrayType>(type.getCanonicalType())) {
+            element = array->getElementType();
+        } else if (type->isPointerType()) {
+            element = type->getPointeeType();
+        }
+        if (!element.isNull() && (element->isCharType() || element->isTemplateTypeParmType())) {
+            return true;
+        }
+    }
+    return false;
+}
+
+inline bool takes_string_literal(const clang::NonTypeTemplateParmDecl &param) {
+    if (const auto *record = param.getType()->getAsCXXRecordDecl()) {
+        return converts_from_string_literal(record);
+    }
+    // The arguments of a class template such as FixedString<N> are deduced.
+    const auto *deduced = llvm::dyn_cast_or_null<clang::DeducedTemplateSpecializationType>(param.getType()->getContainedDeducedType());
+    if (deduced == nullptr) {
+        return false;
+    }
+    const auto *class_template = llvm::dyn_cast_or_null<clang::ClassTemplateDecl>(deduced->getTemplateName().getAsTemplateDecl());
+    return class_template != nullptr && converts_from_string_literal(class_template->getTemplatedDecl());
+}
+
+// Whether arguments of this type can be class objects, which a string literal
+// can initialize in more ways than a constructor of the class itself.
+inline bool may_be_class(clang::QualType type) {
+    const auto *deduced = type->getContainedDeducedType();
+    return deduced != nullptr ? llvm::isa<clang::DeducedTemplateSpecializationType>(deduced)
+                              : type->isRecordType() || type->isDependentType();
+}
+
 inline auto make_template_param_info(const clang::NamedDecl *param) -> TemplateParamInfo {
     TemplateParamInfo info{};
     info.name = param->getNameAsString();
@@ -356,8 +105,9 @@ inline auto make_template_param_info(const clang::NamedDecl *param) -> TemplateP
         info.kind    = TemplateParamKind::Type;
         info.is_pack = ttp->isParameterPack();
     } else if (const auto *nttp = llvm::dyn_cast<clang::NonTypeTemplateParmDecl>(param)) {
-        info.kind    = TemplateParamKind::Value;
-        info.is_pack = nttp->isParameterPack();
+        info.kind                 = TemplateParamKind::Value;
+        info.is_pack              = nttp->isParameterPack();
+        info.takes_string_literal = takes_string_literal(*nttp) || (info.is_pack && may_be_class(nttp->getType()));
     } else {
         info.kind    = TemplateParamKind::Template;
         info.is_pack = llvm::cast<clang::TemplateTemplateParmDecl>(param)->isParameterPack();
@@ -413,12 +163,21 @@ inline bool validate_template_binding_shape(const TemplateBindingSet &set, const
     return true;
 }
 
-inline std::vector<std::vector<std::string>> build_binding_rows(const TemplateBindingSet &set, bool pack) {
+inline std::vector<std::vector<std::string>> build_binding_rows(const TemplateBindingSet &set, const TemplateParamInfo &param) {
     std::vector<std::vector<std::string>> rows;
     rows.reserve(set.candidates.size());
-    for (const auto &candidate : set.candidates) {
-        if (pack) {
-            rows.push_back(parse_parenthesized_row(candidate).parts);
+    for (std::size_t i = 0; i < set.candidates.size(); ++i) {
+        const auto &candidate = set.candidates[i];
+        if (param.is_pack) {
+            auto &row = rows.emplace_back(parse_parenthesized_row(candidate).parts);
+            // As outside a row, quotes only protect the text in them. A raw string stays one.
+            for (auto &part : row) {
+                if (!param.takes_string_literal && !part.starts_with('R')) {
+                    part = decode_string_literal(part);
+                }
+            }
+        } else if (param.takes_string_literal && i < set.literals.size() && !set.literals[i].empty()) {
+            rows.push_back({set.literals[i]});
         } else {
             rows.push_back({trim_ascii_copy(candidate)});
         }
@@ -521,7 +280,7 @@ inline std::vector<std::vector<std::string>> build_template_arg_combos(const std
     std::vector<std::vector<std::vector<std::string>>> axes;
     axes.reserve(decl_order.size());
     for (const auto &tp : decl_order) {
-        axes.push_back(build_binding_rows(*set_map.at(tp.name), tp.is_pack));
+        axes.push_back(build_binding_rows(*set_map.at(tp.name), tp));
     }
     return flatten_row_cartesian(axes);
 }

@@ -24,6 +24,23 @@ function(gentest_skip_test reason)
   message(STATUS "${GENTEST_SKIP_TEST_PREFIX} ${reason}")
 endfunction()
 
+# Windows builds pass the codegen arguments in response files. Appends the
+# arguments of each file that the command text in text_var names.
+function(gentest_append_codegen_response_files text_var build_dir)
+  set(_text "${${text_var}}")
+  file(GLOB_RECURSE _response_files "${build_dir}/*.codegen.*.rsp")
+  foreach(_response_file IN LISTS _response_files)
+    cmake_path(GET _response_file FILENAME _name)
+    string(FIND "${${text_var}}" "${_name}" _position)
+    if(NOT _position EQUAL -1)
+      file(READ "${_response_file}" _arguments)
+      string(REPLACE "\"\n\"" " " _arguments "${_arguments}")
+      string(APPEND _text "\n${_arguments}")
+    endif()
+  endforeach()
+  set(${text_var} "${_text}" PARENT_SCOPE)
+endfunction()
+
 function(gentest_append_external_codegen_cache_args out_var executable)
   if("${executable}" STREQUAL "" OR NOT EXISTS "${executable}" OR IS_DIRECTORY "${executable}")
     message(FATAL_ERROR "Nested fixture requires an existing host gentest_codegen executable: '${executable}'")

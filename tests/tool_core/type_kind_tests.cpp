@@ -61,6 +61,13 @@ int main() {
              "raw string literal is preserved");
     t.expect(quote_for_type(TypeKind::String, R"y(u8R"(raw)")y", "std::u8string") == R"y(u8R"(raw)")y",
              "prefixed raw string literal is preserved");
+    t.expect(quote_for_type(TypeKind::String, R"y(R"(raw)")y", "const wchar_t *") == R"y(LR"(raw)")y", "raw literal gains the wide prefix");
+    t.expect(quote_for_type(TypeKind::String, R"y( R"(raw)" )y", "std::u8string") == R"y(u8R"(raw)")y", "raw literal gains the u8 prefix");
+    t.expect(quote_for_type(TypeKind::String, R"y(R"(raw)")y", "std::u16string") == R"y(uR"(raw)")y", "raw literal gains the u prefix");
+    t.expect(quote_for_type(TypeKind::String, R"y(R"(raw)")y", "std::u32string_view") == R"y(UR"(raw)")y",
+             "raw literal gains the U prefix");
+    t.expect(quote_for_type(TypeKind::String, R"y("a" R"(raw)")y", "std::wstring") == R"y(L"a" R"(raw)")y",
+             "joined literals gain one prefix");
     t.expect(quote_for_type(TypeKind::String, "utf8", "std::u8string") == "u8\"utf8\"", "u8string prefix selection");
     t.expect(quote_for_type(TypeKind::String, "utf16", "const char16_t*") == "u\"utf16\"", "char16_t pointer prefix selection");
     t.expect(quote_for_type(TypeKind::String, "utf16-east", "char16_t const*") == "u\"utf16-east\"",

@@ -173,3 +173,34 @@ foreach(_attempt RANGE 1 2)
     message(FATAL_ERROR "A cache hit suppressed diagnostics.\n${_result}")
   endif()
 endforeach()
+# An editor can start the interface with a byte order mark, and attributes can
+# follow the module name.
+string(ASCII 239 187 191 _bom)
+file(WRITE "${_dir}/right.cppm" "${_bom}export module right [[example::note(\"use left\")]];
+import gentest;
+export namespace right {
+[[gentest::test]] void marked() {}
+}
+")
+check_scan(0 2)
+file(READ "${_out}/right.gentest.h" _marked)
+if(NOT _marked MATCHES "right::marked")
+  message(FATAL_ERROR "A byte order mark hid the case\n${_marked}")
+endif()
+
+# A module wrapper starts with the mark as well: nothing may precede it.
+file(WRITE "${_dir}/wrapped.cppm" "${_bom}export module wrapped;\nexport namespace wrapped {\n[[gentest::test]] void marked() {}\n}\n")
+gentest_fixture_make_compdb_entry(_wrapped DIRECTORY "${_dir}" FILE "${_dir}/wrapped.cppm"
+  ARGUMENTS "${_clangxx}" -std=c++20 -c "${_dir}/wrapped.cppm")
+gentest_fixture_write_compdb("${_dir}/compile_commands.json" "${_wrapped}")
+gentest_check_run_or_fail(
+  COMMAND "${PROG}" --compdb "${_dir}" --clang-scan-deps "${_scan_deps}" --host-clang "${_clangxx}" --tu-out-dir "${_out}"
+    --module-wrapper-output "${_out}/wrapped.cppm" --tu-header-output "${_out}/wrapped.gentest.h" --artifact-manifest "${_out}/wrapped.json"
+    "${_dir}/wrapped.cppm" -- -Wno-unknown-attributes
+  WORKING_DIRECTORY "${_dir}")
+file(READ "${_out}/wrapped.cppm" _wrapper)
+string(FIND "${_wrapper}" "${_bom}module;" _first)
+string(FIND "${_wrapper}" "${_bom}" _last REVERSE)
+if(NOT _first EQUAL 0 OR NOT _last EQUAL 0)
+  message(FATAL_ERROR "The byte order mark must stay at the start of the module wrapper:\n${_wrapper}")
+endif()

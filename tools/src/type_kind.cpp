@@ -137,7 +137,8 @@ TypeKind classify_type(std::string_view type_name) {
 std::string quote_for_type(TypeKind kind, std::string_view token, std::string_view type_name) {
     switch (kind) {
     case TypeKind::String: {
-        if (is_prefixed_or_raw_string_literal(token))
+        const bool raw = trim_view(token).starts_with('R') && is_prefixed_or_raw_string_literal(token);
+        if (is_prefixed_or_raw_string_literal(token) && !raw)
             return std::string(token);
         auto        n      = normalize(type_name);
         auto        np     = normalize_keep_ptr(type_name);
@@ -154,7 +155,7 @@ std::string quote_for_type(TypeKind kind, std::string_view token, std::string_vi
         else if (n.find("u32string") != std::string::npos || n.find("u32string_view") != std::string::npos ||
                  np.find("char32_t*") != std::string::npos)
             prefix = "U";
-        if (is_string_literal(token)) {
+        if (raw || is_string_literal(token)) {
             // An unprefixed literal is passed through verbatim; it only gains
             // the encoding prefix the parameter type needs.
             if (*prefix == '\0')

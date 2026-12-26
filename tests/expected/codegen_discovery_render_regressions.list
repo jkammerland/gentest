@@ -1,10 +1,15 @@
+[PASS] discovery_render_regressions/annotated_by_macro
 [PASS] discovery_render_regressions/fixtures/bound<AliasA>
 [PASS] discovery_render_regressions/fixtures/bound<LocalA>
 [PASS] discovery_render_regressions/fixtures/bound<discovery_render_regressions::SuiteB>
+[PASS] discovery_render_regressions/fixtures/const_local
+[PASS] discovery_render_regressions/fixtures/const_shared
 [PASS] discovery_render_regressions/fixtures/global_type
+[PASS] discovery_render_regressions/macros/stringized
 [PASS] discovery_render_regressions/members/inline_specifier
 [PASS] discovery_render_regressions/members/typed<std::pair<std::string, int>>
 [PASS] discovery_render_regressions/members/typed<std::string>
+[PASS] discovery_render_regressions/origin[origin]
 [PASS] discovery_render_regressions/returns/abstract_ref
 [PASS] discovery_render_regressions/returns/noncopyable_ref
 [PASS] discovery_render_regressions/values/adjacent(9007199254740992)
@@ -17,16 +22,24 @@
 [PASS] discovery_render_regressions/values/default_tail(9)
 [PASS] discovery_render_regressions/values/escapes("a\x41")
 [PASS] discovery_render_regressions/values/escapes("nul\0x")
+[PASS] discovery_render_regressions/values/fixed_text<"abc">
+[PASS] discovery_render_regressions/values/float_axis(0)
+[PASS] discovery_render_regressions/values/float_axis(0.10000000000000001)
+[PASS] discovery_render_regressions/values/float_axis(0.20000000000000001)
 [PASS] discovery_render_regressions/values/hex_range(16)
 [PASS] discovery_render_regressions/values/hex_range(17)
 [PASS] discovery_render_regressions/values/hex_range(18)
 [PASS] discovery_render_regressions/values/long_double_range(0)
 [PASS] discovery_render_regressions/values/long_double_range(0.25)
 [PASS] discovery_render_regressions/values/long_double_range(0.5)
+[PASS] discovery_render_regressions/values/nested_template<std::map<int, std::vector<std::vector<int>>, std::less<>>>
 [PASS] discovery_render_regressions/values/owned("a/*literal*/b")
 [PASS] discovery_render_regressions/values/positive_half(-2)
 [PASS] discovery_render_regressions/values/positive_half(1)
 [PASS] discovery_render_regressions/values/positive_half(3)
+[PASS] discovery_render_regressions/values/quoted_pack<int,std::pair<int, long>>
+[PASS] discovery_render_regressions/values/raw_wide(L"a" "\\n")
+[PASS] discovery_render_regressions/values/raw_wide(LR"(a\n)")
 [PASS] discovery_render_regressions/values/wide(-1)
 [PASS] discovery_render_regressions/values/wide(-9223372036854775808)
 [PASS] discovery_render_regressions/values/wide(9223372036854775807)

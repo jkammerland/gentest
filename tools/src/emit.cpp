@@ -57,6 +57,7 @@ using gentest::codegen::scan::parse_include_header_from_scan_line;
 using gentest::codegen::scan::parse_named_module_name_from_scan_line;
 using gentest::codegen::scan::process_scan_physical_line;
 using gentest::codegen::scan::ScanStreamState;
+using gentest::codegen::scan::skip_utf8_bom;
 using gentest::codegen::scan::split_scan_statements;
 using gentest::codegen::scan::strip_comments_for_line_scan;
 using gentest::codegen::scan::trim_ascii_copy;
@@ -336,8 +337,9 @@ std::optional<ModuleGlobalFragmentInsertLocation> find_module_global_fragment_in
                         .synthesize_global_fragment = false,
                     };
                 }
+                // Nothing may precede a byte order mark.
                 return ModuleGlobalFragmentInsertLocation{
-                    .offset                     = 0,
+                    .offset                     = text.size() - skip_utf8_bom(text).size(),
                     .synthesize_global_fragment = true,
                 };
             }
@@ -555,15 +557,83 @@ std::string include_literal_for_path(fs::path path) {
     return literal;
 }
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 std::string include_literal_relative_to(const fs::path &including_file, const fs::path &included_file) {
     if (including_file.has_parent_path()) {
         std::error_code ec;
-        fs::path        relative = fs::relative(included_file, including_file.parent_path(), ec);
+        const fs::path  directory = including_file.parent_path();
+        fs::path        relative  = fs::relative(included_file, directory, ec);
         if (!ec && !relative.empty()) {
-            return include_literal_for_path(relative);
+            // The compiler resolves ".." through symlinks, but Ninja removes it
+            // from the text of a dependency. Name the file directly when the two
+            // disagree.
+            const fs::path lexical = included_file.lexically_normal().lexically_relative(fs::absolute(directory, ec).lexically_normal());
+            if (!included_file.is_absolute() || relative == lexical) {
+                return include_literal_for_path(relative);
+            }
         }
     }
     return include_literal_for_path(included_file);
+}
+
+bool names_same_file(const fs::path &lhs, const fs::path &rhs) {
+    std::error_code ec;
+    return fs::equivalent(lhs, rhs, ec) && !ec;
+}
+
+bool is_include_root(const std::vector<std::string> &clang_args, const fs::path &directory) {
+    const auto names_directory = [&](std::string_view root) { return !root.empty() && names_same_file(fs::path(root), directory); };
+    for (std::size_t i = 0; i < clang_args.size(); ++i) {
+        const std::string_view arg = clang_args[i];
+        for (const std::string_view flag : {"-iquote", "-isystem", "-I"}) {
+            if (!arg.starts_with(flag)) {
+                continue;
+            }
+            if (names_directory(arg.size() > flag.size() ? arg.substr(flag.size())
+                                                         : (i + 1 < clang_args.size() ? std::string_view{clang_args[i + 1]} : ""))) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// `suffix` is the part of `header` that starts at the directory of the relative
+// `context_source`. Another directory of the same name can hold a different
+// file, so extend the suffix until it names the header below the root that the
+// context's path starts from. Returns an empty string when no suffix does.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+std::string checked_context_include(const CollectorOptions &opts, const fs::path &scan_source, const fs::path &context_source,
+                                    const std::string &header, std::size_t suffix) {
+    std::error_code   ec;
+    std::string       shortened   = header.substr(suffix);
+    const std::string source_path = fs::absolute(scan_source, ec).lexically_normal().generic_string();
+    const std::string source_tail = "/" + context_source.lexically_normal().generic_string();
+    if (ec || !source_path.ends_with(source_tail)) {
+        return shortened;
+    }
+
+    const fs::path root      = source_path.substr(0, source_path.size() - source_tail.size() + 1);
+    const bool     ambiguous = fs::exists(root / shortened, ec);
+    if (ambiguous && names_same_file(root / shortened, header)) {
+        return shortened;
+    }
+
+    // A generated header lies below another include root, such as Bazel's output tree.
+    if (!ambiguous && is_include_root(opts.clang_args, suffix > 1 ? header.substr(0, suffix - 1) : "/")) {
+        return shortened;
+    }
+
+    for (std::size_t begin = suffix; begin > 1;) {
+        const auto slash = header.rfind('/', begin - 2);
+        begin            = slash == std::string::npos ? 0 : slash + 1;
+
+        const fs::path candidate = header.substr(begin);
+        if (candidate.is_relative() && names_same_file(root / candidate, header)) {
+            return candidate.generic_string();
+        }
+    }
+    return ambiguous ? std::string{} : shortened;
 }
 
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
@@ -585,7 +655,10 @@ std::string additive_header_include(const CollectorOptions &opts, std::size_t sc
                     return include_literal_for_path(normalized_header);
                 }
                 if (const auto marker = normalized_header.rfind("/" + context_marker); marker != std::string::npos) {
-                    return include_literal_for_path(normalized_header.substr(marker + 1));
+                    const std::string include = checked_context_include(opts, scan_source, context_source, normalized_header, marker + 1);
+                    if (!include.empty()) {
+                        return include_literal_for_path(include);
+                    }
                 }
             }
         }
@@ -903,6 +976,8 @@ bool read_file(const fs::path &path, std::string &out) {
     return !in.bad();
 }
 
+} // namespace
+
 bool write_file_atomic_if_changed(const fs::path &path, std::string_view content) {
     std::string existing;
     if (read_file(path, existing) && existing == content) {
@@ -965,6 +1040,8 @@ bool write_file_atomic_if_changed(const fs::path &path, std::string_view content
 
     return true;
 }
+
+namespace {
 
 bool ensure_parent_dir(const fs::path &path) {
     if (!path.has_parent_path()) {
@@ -1503,6 +1580,8 @@ struct RegistrationRenderTemplates {
     std::string wrapper_ephemeral;
     std::string wrapper_stateful;
     std::string case_entry;
+    std::string case_table;
+    std::string case_registration;
     std::string array_decl_empty;
     std::string array_decl_nonempty;
     std::string forward_decl_line;
@@ -1524,10 +1603,10 @@ struct RenderedRegistrationCore {
     std::string         forward_decls;
     std::string         trait_decls;
     std::string         wrapper_impls;
-    std::string         case_inits;
+    std::string         case_tables;
+    std::string         case_registrations;
     std::string         fixture_registrations;
-    std::size_t         case_count = 0;
-    RegistrationSupport support    = RegistrationSupport::Basic;
+    RegistrationSupport support = RegistrationSupport::Basic;
 };
 
 [[nodiscard]] RegistrationRenderTemplates load_registration_render_templates() {
@@ -1539,6 +1618,8 @@ struct RenderedRegistrationCore {
         .wrapper_ephemeral              = std::string(tpl::wrapper_ephemeral),
         .wrapper_stateful               = std::string(tpl::wrapper_stateful),
         .case_entry                     = std::string(tpl::case_entry),
+        .case_table                     = std::string(tpl::case_table),
+        .case_registration              = std::string(tpl::case_registration),
         .array_decl_empty               = std::string(tpl::array_decl_empty),
         .array_decl_nonempty            = std::string(tpl::array_decl_nonempty),
         .forward_decl_line              = std::string(tpl::forward_decl_line),
@@ -1591,7 +1672,6 @@ bool needs_importer_headers(const TestCaseInfo &test) {
                                                                 const RegistrationRenderTemplates &templates, bool has_mocks,
                                                                 RegistrationSource source) {
     RenderedRegistrationCore core;
-    core.case_count    = cases.size();
     core.support       = registration_support(cases, fixtures, has_mocks, source);
     core.forward_decls = render::render_forward_decls(cases, templates.forward_decl_line, templates.forward_decl_ns);
 
@@ -1601,18 +1681,30 @@ bool needs_importer_headers(const TestCaseInfo &test) {
     std::vector<std::string> requirement_array_names = std::move(traits.req_names);
 
     core.wrapper_impls = render::render_wrappers(cases, templates.wrapper_templates());
-    if (cases.empty()) {
-        core.case_inits = "    // No test cases discovered during code generation.\n";
-    } else {
-        core.case_inits = render::render_case_entries(cases, tag_array_names, requirement_array_names, templates.case_entry);
-    }
+
+    // Clang and MSVC limit the constant evaluation of one variable to about a
+    // million steps, which a few thousand cases with long names exceed.
+    constexpr std::size_t kCasesPerTable = 64;
+    std::size_t           first          = 0;
+    do {
+        const std::size_t last = std::min(first + kCasesPerTable, cases.size());
+        const std::string name = first == 0 ? std::string("kCases") : fmt::format("kCases_{}", first / kCasesPerTable);
+        const std::string entries =
+            cases.empty() ? std::string("    // No test cases discovered during code generation.\n")
+                          : render::render_case_entries(cases, tag_array_names, requirement_array_names, templates.case_entry, first, last);
+        fmt::format_to(std::back_inserter(core.case_tables), fmt::runtime(templates.case_table), fmt::arg("count", last - first),
+                       fmt::arg("name", name), fmt::arg("entries", entries));
+        fmt::format_to(std::back_inserter(core.case_registrations), fmt::runtime(templates.case_registration), fmt::arg("name", name));
+        first = last;
+    } while (first < cases.size());
+
     core.fixture_registrations = render::render_fixture_registrations(fixtures);
     return core;
 }
 
 // Replaces every known {{NAME}} placeholder of a template in one left-to-right
 // pass. Substituted text is appended verbatim and never rescanned, so user
-// text that happens to contain "{{CASE_INITS}}" (a test name, a parameter
+// text that happens to contain "{{CASE_TABLES}}" (a test name, a parameter
 // string) is emitted as written.
 [[nodiscard]] std::string substitute_placeholders(std::string_view                                               text,
                                                   std::span<const std::pair<std::string_view, std::string_view>> values) {
@@ -1672,17 +1764,16 @@ void apply_registration_core(std::string &output, const RenderedRegistrationCore
         {"WRAPPER_SUPPORT_COMMON", helpers},
         {"REGISTRATION_COMMON", tpl::registration_common},
     }};
-    output                            = substitute_placeholders(output, partials);
-    const bool        global_wrappers = output.find("{{GLOBAL_WRAPPER_IMPLS}}") != std::string::npos;
-    const std::string case_count      = std::to_string(core.case_count);
+    output                     = substitute_placeholders(output, partials);
+    const bool global_wrappers = output.find("{{GLOBAL_WRAPPER_IMPLS}}") != std::string::npos;
     const std::array<std::pair<std::string_view, std::string_view>, 8> values{{
         {"FORWARD_DECLS", core.forward_decls},
-        {"CASE_COUNT", case_count},
         {"TRAIT_DECLS", core.trait_decls},
         {"GLOBAL_WRAPPER_IMPLS", core.wrapper_impls},
         {"WRAPPER_IMPLS", global_wrappers ? std::string_view{} : std::string_view{core.wrapper_impls}},
-        {"CASE_INITS", core.case_inits},
+        {"CASE_TABLES", core.case_tables},
         {"FIXTURE_REGISTRATIONS", core.fixture_registrations},
+        {"CASE_REGISTRATIONS", core.case_registrations},
         {"REGISTER_FN", register_fn},
     }};
     output = substitute_placeholders(output, values);
@@ -1789,7 +1880,8 @@ int emit(const CollectorOptions &opts, const std::vector<TestCaseInfo> &cases, c
         const auto templates        = load_registration_render_templates();
         auto       shared_templates = templates;
         if (opts.shared_registration) {
-            for (auto *text : {&shared_templates.case_entry, &shared_templates.array_decl_empty, &shared_templates.array_decl_nonempty}) {
+            for (auto *text : {&shared_templates.case_entry, &shared_templates.case_table, &shared_templates.case_registration,
+                               &shared_templates.array_decl_empty, &shared_templates.array_decl_nonempty}) {
                 replace_all(*text, "std::", "::gentest::detail::registration_std::");
             }
         }

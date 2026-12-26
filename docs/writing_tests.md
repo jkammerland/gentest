@@ -117,6 +117,13 @@ precompiled header on an object library that builds the test bodies.
 The [declaration headers example](../examples/declaration_headers/)
 shows that layout and how to limit parallel scans.
 
+You can also call `target_precompile_headers()` on the attached target. The
+generator reads the header as text. To share one precompiled header with
+`REUSE_FROM`, build it in a target that has no attached codegen.
+
+A file that you build yourself and pass with `-include-pch` is read as it is.
+Build it with the Clang version of the generator and list it in `DEPENDS`.
+
 ## Attribute spelling
 
 gentest attributes are standard C++ attributes in the `gentest` namespace. Write
@@ -130,9 +137,18 @@ inline void add() {}
 inline void subtract() {}
 ```
 
-Keep the attribute next to the declaration. If you use `#if`, put the
-attribute and the declaration inside the same conditional block. A directive
-between them can silently leave the case out of the test list.
+A macro can stand for the attribute, for a class as well as a function:
+
+```cpp
+#define SLOW_TEST(name) [[using gentest: test(name), tag("slow")]]
+
+SLOW_TEST("divide/large")
+inline void divide_large_numbers() {}
+```
+
+Write names, tags, owners, requirement IDs and skip reasons as string literals.
+Adjacent literals are joined, and `R"(...)"` works too. Prefixes such as `u8` and
+expressions around a literal are errors.
 
 ## Names
 
@@ -189,7 +205,7 @@ inline void read() {}
 
 Use `tag("integration", "gpu")` for labels chosen by your project. Tags are
 available before execution for selection and CTest discovery. Each argument
-must be a nonempty ordinary or raw string literal without NUL characters.
+must be a nonempty string literal without NUL characters.
 Ordinary literals support C++20 escape sequences; raw literals preserve their text.
 You may repeat `tag(...)`; duplicate labels are combined ignoring ASCII case,
 retaining the first spelling. Labels such as
@@ -275,8 +291,8 @@ fixture.
 ## If a case is missing
 
 Check `./my_tests --list` after rebuilding. Make sure the target lists or
-includes the header as a project header. Headers on an `-isystem` path are
-ignored. Use concrete source paths in `gentest_attach_codegen()` targets.
+includes the header. If the header is on an `-isystem` path or in a precompiled
+header, list it in the target. Use concrete source paths in `gentest_attach_codegen()` targets.
 
 If multiple source files include the header, keep the same declaration and
 attributes in every build configuration that contributes to the executable.

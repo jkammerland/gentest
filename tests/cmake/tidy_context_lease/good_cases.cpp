@@ -83,4 +83,28 @@ auto owning_coroutine_context() -> gentest::awaitable<> {
     gentest::record_property("answer", value);
 }
 
+void directly_called_lambda() {
+    auto check = [](int value) { gentest::expect_eq(value, 1); };
+    check(1);
+}
+
+struct Increment {
+    int operator()(int value) const { return value + 1; }
+};
+
+int checked(int value) {
+    gentest::expect_eq(value, 1);
+    return value;
+}
+
+void checked_operator_argument() { gentest::expect_eq(Increment{}(checked(1)), 2); }
+
+// The worker holds a copy of the callable, but only the owning thread calls it.
+void captured_lambda_outside_worker() {
+    auto        check = [] { gentest::expect_true(true); };
+    std::thread worker([check] { static_cast<void>(check); });
+    worker.join();
+    check();
+}
+
 } // namespace

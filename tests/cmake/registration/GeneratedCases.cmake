@@ -200,11 +200,142 @@ set_property(TEST gentest_codegen_member_operator_template_keyword_builds APPEND
 _gentest_add_codegen_regression(gentest_cgr_discovery_render_regressions discovery_render_regressions
     TESTS
     SOURCES cases.cpp cases.hpp)
+# A generated value must not trip the conversion warnings of the target.
+target_compile_options(gentest_cgr_discovery_render_regressions PRIVATE
+    $<$<CXX_COMPILER_ID:Clang,AppleClang>:-Werror=implicit-float-conversion>
+    $<$<CXX_COMPILER_ID:GNU>:-Werror=float-conversion>)
 gentest_add_check_inventory(
     NAME gentest_codegen_discovery_render_regressions_builds
     PROG gentest_cgr_discovery_render_regressions
     EXPECTED_LIST_FILE ${CMAKE_CURRENT_SOURCE_DIR}/expected/codegen_discovery_render_regressions.list)
 set_property(TEST gentest_codegen_discovery_render_regressions_builds APPEND PROPERTY LABELS "codegen")
+
+# Constants with the names of helper parameters keep their own values.
+_gentest_add_codegen_regression(gentest_cgr_helper_name_constants helper_name_constants
+    TESTS
+    SOURCES cases.hpp)
+gentest_add_check_counts(
+    NAME gentest_codegen_helper_name_constants_run
+    PROG gentest_cgr_helper_name_constants
+    PASS 4 FAIL 0 SKIP 0)
+
+# Xlib macros reach the generated code, or precede the gentest headers.
+_gentest_add_codegen_regression(gentest_cgr_x11_macros x11_macros
+    TESTS
+    SOURCES cases.hpp macros_first.hpp)
+gentest_add_check_counts(
+    NAME gentest_codegen_x11_macros_run
+    PROG gentest_cgr_x11_macros
+    PASS 7 FAIL 0 SKIP 0
+    ARGS --kind=test)
+gentest_add_check_counts(
+    NAME gentest_codegen_x11_macros_list
+    PROG gentest_cgr_x11_macros
+    LIST
+    CASES 10)
+
+# One target registers more cases than a single constant-evaluated table holds.
+_gentest_add_codegen_regression(gentest_cgr_many_cases many_cases
+    TESTS
+    SOURCES cases.hpp)
+gentest_add_check_counts(
+    NAME gentest_codegen_many_cases_run
+    PROG gentest_cgr_many_cases
+    PASS 4000 FAIL 0 SKIP 0)
+
+# The build is the check: GCC rejects a cast from void to void here.
+_gentest_add_codegen_regression(gentest_cgr_useless_casts useless_casts
+    TESTS
+    SOURCES cases.hpp)
+target_compile_options(gentest_cgr_useless_casts PRIVATE
+    $<$<CXX_COMPILER_ID:GNU>:-Wuseless-cast;-Werror=useless-cast;-Werror=unused-result>)
+gentest_add_check_counts(
+    NAME gentest_codegen_useless_casts_run
+    PROG gentest_cgr_useless_casts
+    PASS 14 FAIL 0 SKIP 0
+    ARGS --kind=test)
+
+# Codegen runs before the precompiled header exists and reads it as text.
+_gentest_add_codegen_regression(gentest_cgr_precompiled_header precompiled_header
+    TESTS
+    SOURCES cases.hpp)
+target_precompile_headers(gentest_cgr_precompiled_header PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/codegen_regressions/precompiled_header/pch.hpp")
+gentest_add_check_counts(
+    NAME gentest_codegen_precompiled_header_run
+    PROG gentest_cgr_precompiled_header
+    PASS 2 FAIL 0 SKIP 0)
+
+# Attached targets differ in their mock definitions, so an unattached one owns a
+# shared header. Its source is generated: clang-tidy checks the sources of the
+# repository before any precompiled header exists.
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/precompiled_header/owner.cpp" CONTENT "#include \"pch.hpp\"\n")
+add_library(gentest_cgr_precompiled_header_owner OBJECT
+    "${CMAKE_CURRENT_BINARY_DIR}/generated/precompiled_header/owner.cpp")
+target_link_libraries(gentest_cgr_precompiled_header_owner PRIVATE gentest::gentest_main)
+target_include_directories(gentest_cgr_precompiled_header_owner PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/codegen_regressions/precompiled_header")
+target_precompile_headers(gentest_cgr_precompiled_header_owner PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/codegen_regressions/precompiled_header/pch.hpp")
+_gentest_add_codegen_regression(gentest_cgr_reused_precompiled_header precompiled_header
+    TESTS
+    SOURCES reused_cases.hpp)
+target_precompile_headers(gentest_cgr_reused_precompiled_header REUSE_FROM gentest_cgr_precompiled_header_owner)
+gentest_add_check_counts(
+    NAME gentest_codegen_reused_precompiled_header_run
+    PROG gentest_cgr_reused_precompiled_header
+    PASS 3 FAIL 0 SKIP 0)
+
+# The arguments of this many files do not fit on a Windows command line. Most
+# files have no case, so their registrations take no time to compile.
+set(_gentest_cgr_many_files "")
+foreach(_index RANGE 40)
+    set(_gentest_cgr_case "")
+    if(_index EQUAL 0 OR _index EQUAL 40)
+        set(_gentest_cgr_case "[[using gentest: test(\"many_files/${_index}\")]] inline void case_${_index}() {}\n")
+    endif()
+    set(_gentest_cgr_file "${CMAKE_CURRENT_BINARY_DIR}/generated/many_files/suite_${_index}.hpp")
+    file(CONFIGURE OUTPUT "${_gentest_cgr_file}" CONTENT "#pragma once\n${_gentest_cgr_case}" @ONLY)
+    list(APPEND _gentest_cgr_many_files "${_gentest_cgr_file}")
+endforeach()
+add_executable(gentest_cgr_many_files)
+target_compile_features(gentest_cgr_many_files PRIVATE cxx_std_20)
+target_link_libraries(gentest_cgr_many_files PRIVATE gentest::gentest_main)
+block()
+    # Every host takes the Windows path here.
+    set(CMAKE_HOST_WIN32 TRUE)
+    gentest_attach_codegen(gentest_cgr_many_files SOURCES ${_gentest_cgr_many_files})
+endblock()
+add_dependencies(gentest_test_suites gentest_cgr_many_files)
+gentest_add_check_counts(
+    NAME gentest_codegen_many_files_run
+    PROG gentest_cgr_many_files
+    PASS 2 FAIL 0 SKIP 0)
+if(CMAKE_GENERATOR STREQUAL "Ninja")
+    gentest_add_cmake_script_test(
+        NAME gentest_codegen_many_files_command_length
+        NO_EMULATOR
+        PROG ${CMAKE_COMMAND}
+        SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/cmake/scripts/CheckCodegenCommandLength.cmake"
+        DEFINES
+            "BUILD_FILE=${CMAKE_BINARY_DIR}/build.ninja"
+            "TARGET_NAME=gentest_cgr_many_files")
+    set_property(TEST gentest_codegen_many_files_command_length APPEND PROPERTY LABELS "codegen")
+endif()
+unset(_gentest_cgr_many_files)
+unset(_gentest_cgr_file)
+unset(_gentest_cgr_case)
+
+set_property(TEST
+    gentest_codegen_helper_name_constants_run
+    gentest_codegen_x11_macros_run
+    gentest_codegen_x11_macros_list
+    gentest_codegen_many_cases_run
+    gentest_codegen_many_files_run
+    gentest_codegen_useless_casts_run
+    gentest_codegen_precompiled_header_run
+    gentest_codegen_reused_precompiled_header_run
+    APPEND PROPERTY LABELS "codegen")
 
 gentest_add_cmake_script_test(
     NAME gentest_codegen_check_cmake_fixture_build_build_config

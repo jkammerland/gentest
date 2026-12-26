@@ -145,6 +145,18 @@ _generate(1 1 case_optional stable)
 gentest_check_run_or_fail(COMMAND ${_configure} -DEXTRA=1)
 _generate(0 2 case_extra stable)
 
+# An attribute can come from a macro in another file.
+file(WRITE "${_src}/attributes.hpp" "#define CASE [[gentest::test(\"macro_before\")]]\n")
+file(WRITE "${_src}/detail.hpp" "#include \"attributes.hpp\"\nCASE void changing();\n")
+_generate(1 1 macro_before stable)
+file(WRITE "${_src}/attributes.hpp" "#define CASE [[gentest::test(\"macro_after\")]]\n")
+_generate(1 1 macro_after stable)
+if(_artifacts MATCHES "macro_before")
+  message(FATAL_ERROR "Stale case after an attribute macro changed")
+endif()
+file(WRITE "${_src}/detail.hpp" "[[gentest::test(\"case_after\")]] void changing();\n")
+_generate(1 1 case_after stable)
+
 # Drop the include, activating the previously covered header.
 file(WRITE "${_src}/main.cpp" "// separate declarations\n")
 _generate(1 2 case_after stable case_extra)
@@ -163,6 +175,20 @@ endif()
 file(WRITE "${_src}/detail.hpp" "[[gentest::test(\"fixed\")]] void changing();\n")
 _generate(2 1 fixed stable case_extra)
 _generate(3 0 fixed stable case_extra)
+
+# Replace a header by an equal copy and give its old file to another header.
+# A cached result must not take the declaration in that file for its own.
+file(RENAME "${_src}/detail.hpp" "${_src}/moved.hpp")
+file(COPY_FILE "${_src}/moved.hpp" "${_src}/detail.hpp")
+file(WRITE "${_src}/moved.hpp" "[[gentest::test(\"moved\")]] void moved();\n")
+file(APPEND "${_src}/other.hpp" "#include \"moved.hpp\"\n")
+if(CMAKE_HOST_WIN32)
+  # LLVM identifies a file by its path here, so detail.hpp is unchanged.
+  _generate(2 1 fixed moved stable case_extra)
+else()
+  _generate(1 2 fixed moved stable case_extra)
+endif()
+_generate(3 0 fixed moved stable case_extra)
 
 # Time-dependent macros must always be parsed, even with identical file bytes.
 file(WRITE "${_src}/main.cpp" "const char* built = __TIME__;\n")

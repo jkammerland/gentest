@@ -71,6 +71,23 @@ _expect_codegen_module_name("${_binary_source}" "binary.module")
 _expect_codegen_module_name("${_digit_sep_source}" "digitsep.module")
 _expect_codegen_module_name("${_include_dir_source}" "include_dir.module" "${_work_dir}/inc")
 
+# Text inside a raw string can span lines and look like a declaration.
+file(WRITE "${_work_dir}/raw_string.cppm" [=[
+const char *verilog = R"v(
+module top;
+export module wrong.raw;
+#if 0
+)v"; /* module wrong.comment; */
+const char *quoted = "text; module wrong.quoted;";
+export module raw.module;
+]=])
+_expect_codegen_module_name("${_work_dir}/raw_string.cppm" "raw.module")
+
+# An editor can put a byte order mark before the declaration.
+string(ASCII 239 187 191 _bom)
+file(WRITE "${_work_dir}/marked.cppm" "${_bom}export module marked.module [[deprecated(\"a;b\")]];\n")
+_expect_codegen_module_name("${_work_dir}/marked.cppm" "marked.module")
+
 if(DEFINED PROG AND NOT "${PROG}" STREQUAL "")
   gentest_resolve_clang_fixture_compilers(_clang _clangxx)
   if(NOT "${_clangxx}" STREQUAL "")

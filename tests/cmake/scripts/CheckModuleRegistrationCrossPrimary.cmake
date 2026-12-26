@@ -108,14 +108,16 @@ endif()
 
 # Both module interfaces must be registered without header discovery reuse.
 # Long Ninja commands can be emitted in batch files on Windows.
-file(STRINGS "${_build_dir}/build.ninja" _commands REGEX "--module-registration-output")
+set(_registration_command "--module-registration-output|[.]codegen[.].*[.]rsp")
+file(STRINGS "${_build_dir}/build.ninja" _commands REGEX "${_registration_command}")
 if(CMAKE_HOST_WIN32)
   file(GLOB_RECURSE _batch_files "${_build_dir}/CMakeFiles/*.bat")
   foreach(_file IN LISTS _batch_files)
-    file(STRINGS "${_file}" _batch REGEX "--module-registration-output")
+    file(STRINGS "${_file}" _batch REGEX "${_registration_command}")
     string(APPEND _commands "\n${_batch}")
   endforeach()
 endif()
+gentest_append_codegen_response_files(_commands "${_build_dir}")
 string(REGEX MATCHALL "--module-registration-output" _outputs "${_commands}")
 list(LENGTH _outputs _count)
 if(NOT _count EQUAL 2)

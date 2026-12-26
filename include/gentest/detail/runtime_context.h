@@ -205,10 +205,14 @@ inline void set_current_test(std::shared_ptr<TestContextInfo> ctx, CurrentContex
     buffer.owner                   = current_test ? current_test.get() : nullptr;
 }
 
+// Xlib defines None as a macro.
+#pragma push_macro("None")
+#undef None
 inline void set_current_test(std::shared_ptr<TestContextInfo> ctx) {
     const auto role = ctx ? CurrentContextRole::Owner : CurrentContextRole::None;
     set_current_test(std::move(ctx), role);
 }
+#pragma pop_macro("None")
 
 inline std::shared_ptr<TestContextInfo> current_test() { return current_test_storage(); }
 inline CurrentContextRole               current_context_role() { return current_context_role_storage(); }

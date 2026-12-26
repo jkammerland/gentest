@@ -167,6 +167,9 @@ these toolchain settings before adding flags to individual targets.
 For example, the Arm toolchain above already supplies the target triple.
 Only add `--target` to `CLANG_ARGS` if you need to override it.
 
+When the compiler is GCC, codegen leaves out options that Clang does not
+have, such as `-fanalyzer`. With Clang such an option is an error.
+
 ### Use an imported target for the code generator
 
 Instead of a path, you can name an imported executable target in

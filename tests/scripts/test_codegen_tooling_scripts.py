@@ -265,6 +265,15 @@ class ScaleProjectTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 bench_case_layout_scale.incremental_mode(f"{command}\n{generator}", 2, root)
 
+    def test_incremental_mode_reads_response_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            response = Path(tmp) / "suite.codegen.Debug.rsp"
+            command = f'cd build && gentest_codegen "@{response}" -- --incremental'
+            for flag, expected in (("", "OFF"), ('"--incremental"\n', "ON")):
+                with self.subTest(expected=expected):
+                    response.write_text(f'"--tu-out-dir"\n"generated"\n{flag}"cases.hpp"\n', encoding="utf-8")
+                    self.assertEqual(bench_case_layout_scale.incremental_mode(command, 1), expected)
+
     def test_unchanged_build_warns_on_recompilation(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

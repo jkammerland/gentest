@@ -63,6 +63,8 @@ void check_mode() {}
 endforeach()
 file(WRITE "${_src}/first/extra.cpp" "void extra() {}\n")
 
+# On Windows the codegen arguments are in a response file.
+set(_codegen_command "--require-benchmark-api-version=1|[.]codegen[.][^ ]*[.]rsp")
 set(_generator "Ninja Multi-Config")
 function(_configure release_mode with_extra)
   gentest_check_run_or_fail(
@@ -81,7 +83,7 @@ function(_check config mode filters generations expected_entries)
 
   # Count actual invocations: the generator preserves timestamps on a rerun.
   string(REGEX MATCHALL "--filter-compdb=${config}" _filters "${_out}")
-  string(REGEX MATCHALL "--require-benchmark-api-version=1" _generations "${_out}")
+  string(REGEX MATCHALL "${_codegen_command}" _generations "${_out}")
   list(LENGTH _filters _filter_count)
   list(LENGTH _generations _generation_count)
   if(NOT _filter_count EQUAL filters OR NOT _generation_count EQUAL generations)
@@ -172,7 +174,7 @@ function(_check_single copies generations mode)
   gentest_check_run_or_fail(COMMAND "${_ninja}" -j2 -v generate_both WORKING_DIRECTORY "${_build}" OUTPUT_VARIABLE _out)
   string(REGEX MATCHALL "copy_if_different [^
 ]*compile_commands.json" _copies "${_out}")
-  string(REGEX MATCHALL "--require-benchmark-api-version=1" _generations "${_out}")
+  string(REGEX MATCHALL "${_codegen_command}" _generations "${_out}")
   list(LENGTH _copies _copy_count)
   list(LENGTH _generations _generation_count)
   if(NOT _copy_count EQUAL copies OR NOT _generation_count EQUAL generations OR NOT EXISTS "${_shared}")
