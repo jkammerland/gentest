@@ -216,10 +216,13 @@ gentest_add_python_program_test(NAME regression_temporary_directory_noexceptions
     PROG gentest_regression_local_fixture_teardown_noexceptions
     SCRIPT ${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_temporary_directory.py
     ARGS noexceptions)
+
+# The library exception must cross the coroutine's resume frame to reach
+# gentest's handler. Clang on arm64 macOS omits unwind tables by default here.
 target_compile_options(gentest_regression_async_local_fixture_teardown_noexceptions
     PRIVATE
         $<$<STREQUAL:${CMAKE_CXX_COMPILER_FRONTEND_VARIANT},MSVC>:/EHs-c->
-        $<$<NOT:$<STREQUAL:${CMAKE_CXX_COMPILER_FRONTEND_VARIANT},MSVC>>:-fno-exceptions>)
+        "$<$<NOT:$<STREQUAL:${CMAKE_CXX_COMPILER_FRONTEND_VARIANT},MSVC>>:-fno-exceptions;-funwind-tables>")
 target_compile_definitions(gentest_regression_async_local_fixture_teardown_noexceptions
     PRIVATE
         FMT_USE_EXCEPTIONS=0
