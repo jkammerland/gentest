@@ -1036,7 +1036,14 @@ template <auto Method> struct ProtectedOperator {
     static constexpr auto method         = Method;
 };
 
-template <class Method> constexpr auto method_pointer_value(Method method) { return method; }
+template <class Method> constexpr auto method_pointer_value(Method method) {
+    // Unwrap const and reference-qualified operators.
+    if constexpr (requires { typename MethodTraits<Method>::Return::gentest_protected_operator_tag; }) {
+        return MethodTraits<Method>::Return::method;
+    } else {
+        return method;
+    }
+}
 template <class Method> constexpr auto method_pointer_value(const Method *method) { return *method; }
 
 template <class Owner, class Return, class... Args> constexpr auto method_pointer_value(Return (Owner::*method)(Args...)) {

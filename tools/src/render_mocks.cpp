@@ -720,8 +720,8 @@ std::string method_access_declarations(const MockClassInfo &cls, const std::stri
                                  "GentestProtected::gentest_method_{}{}> {{}};\n",
                                  i, i, usage);
                 if (method.template_prefix.empty()) {
-                    operators.append("        GentestOperator_{} {}({}) {{ return {{}}; }}\n", i, method.method_name,
-                                     type_parts.parameter_types);
+                    operators.append("        GentestOperator_{} {}({}){} {{ return {{}}; }}\n", i, method.method_name,
+                                     type_parts.parameter_types, cv_ref_qualifiers_for(method.qualifiers));
                     // A direct declaration could override a virtual operator.
                     names.append("        using ::gentest::mock<{}>::GentestOperators::{};\n", fq_type, method.method_name);
                 } else {
@@ -770,8 +770,8 @@ std::string build_class_declaration(const MockClassInfo &cls) {
     }
     header.append_raw("\n");
     header.append_raw("  private:\n");
-    header.append("    friend struct detail::MockAccess<mock<{}>>;\n", fq_type);
-    header.append_raw("    mutable detail::mocking::InstanceState gentest_mock_state_;\n");
+    header.append("    friend struct ::gentest::detail::MockAccess<mock<{}>>;\n", fq_type);
+    header.append_raw("    mutable ::gentest::detail::mocking::InstanceState gentest_mock_state_;\n");
     header.append_raw("};\n\n");
     return header.str();
 }
@@ -1619,7 +1619,7 @@ std::string build_third_party_class_declaration(const ThirdPartyBackendSpec &bac
         header.append(" final : public {}", fq_type);
     }
     header.append_raw(" {\n");
-    header.append("    using Target = {};\n", fq_type);
+    header.append("    using GentestTarget = {};\n", fq_type);
     if (cls.derive_for_virtual) {
         header.append_raw(base_method_using_declarations(fq_type, cls.unhidden_method_names));
     }
