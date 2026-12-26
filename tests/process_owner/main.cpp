@@ -39,26 +39,28 @@ void checkGuardianFallback() {
 
     // Simulate each unlimited sysconf result without wrapping system calls.
     for (const auto limit : {-1L, LONG_MAX}) {
-        int pipe[2]{};
-        require(::pipe(pipe) == 0, "cannot create guardian test pipe");
-        const int last = lastGuardianDescriptor(limit);
-        require(last >= pipe[1] && last < INT_MAX, "invalid guardian descriptor range");
+        // Interleave launches so both writers are present at fork. The
+        // second guardian must let the first see EOF when the owner dies.
+        const auto first  = makeGuardianPipe(limit);
+        const auto second = makeGuardianPipe(limit);
+        require(first.last >= first.writer && second.last >= second.writer && second.last < INT_MAX, "invalid guardian descriptor range");
 
-        // A later writer can lie outside the measured range.
-        const int writer = ::fcntl(pipe[1], F_DUPFD, last + 1);
-        require(writer > last, "cannot relocate guardian test writer");
+        // Exercise the explicit close as well as the range fallback.
+        const int writer = ::fcntl(second.writer, F_DUPFD, second.last + 1);
+        require(writer > second.last, "cannot relocate guardian test writer");
         const auto child = ::fork();
         require(child >= 0, "cannot fork guardian test");
         if (child == 0) {
-            closeGuardianDescriptors(writer, last);
-            const bool inheritedClosed = ::fcntl(pipe[1], F_GETFD) == -1 && errno == EBADF;
-            const bool writerClosed    = ::fcntl(writer, F_GETFD) == -1 && errno == EBADF;
-            ::_exit(inheritedClosed && writerClosed ? 0 : 1);
+            closeGuardianDescriptors(writer, second.last);
+            const auto closed = [](int fd) { return ::fcntl(fd, F_GETFD) == -1 && errno == EBADF; };
+            ::_exit(closed(first.writer) && closed(second.writer) && closed(writer) ? 0 : 1);
         }
 
         ::close(writer);
-        ::close(pipe[1]);
-        ::close(pipe[0]);
+        ::close(second.writer);
+        ::close(second.reader);
+        ::close(first.writer);
+        ::close(first.reader);
         int status{};
         require(::waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0, "guardian left a writer open");
     }

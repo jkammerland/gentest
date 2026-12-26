@@ -12,8 +12,14 @@
 namespace gentest::supervisor {
 
 #ifndef _WIN32
-// Determine the fallback range before fork. Only the close loop runs in the guardian.
-int  lastGuardianDescriptor(long openMax);
+// Set up the liveness pipe and its fallback close range before fork.
+struct GuardianPipe {
+    int reader;
+    int writer;
+    int last;
+};
+
+auto makeGuardianPipe(long openMax) -> GuardianPipe;
 void closeGuardianDescriptors(int writer, int last) noexcept;
 #endif
 

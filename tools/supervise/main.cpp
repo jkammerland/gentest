@@ -285,8 +285,12 @@ void printLastOutput(const fs::path &path) {
         return;
     if (size > limit)
         std::cerr << "[first " << size - limit << " bytes of output omitted]\n";
-    log.seekg(std::max<std::streamoff>(size - limit, 0));
-    std::cerr << log.rdbuf();
+    // A descendant can still append to the file while we read it.
+    const auto count = std::min(size, limit);
+    log.seekg(size - count);
+    std::string tail(static_cast<std::size_t>(count), '\0');
+    log.read(tail.data(), count);
+    std::cerr.write(tail.data(), log.gcount());
 }
 
 auto runDeath(Options options) -> int {
