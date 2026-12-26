@@ -288,6 +288,14 @@ json::Object mock_object(const MockClassInfo &mock) {
     return out;
 }
 
+json::Object root_object(json::Array domain_modules, json::Array mocks) {
+    return json::Object{
+        {.K = "schema", .V = std::string(kSchema)},
+        {.K = "mock_output_domain_modules", .V = std::move(domain_modules)},
+        {.K = "mocks", .V = std::move(mocks)},
+    };
+}
+
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 bool require_string(const json::Object &obj, llvm::StringRef key, std::string &out, std::string &error) {
     const auto value = obj.getString(key);
@@ -328,10 +336,31 @@ bool optional_bool(const json::Object &obj, llvm::StringRef key, bool &out, std:
     return true;
 }
 
+// Called when `key` does not hold an array. Only a missing field is valid.
+bool accept_missing_array(const json::Object &obj, llvm::StringRef key, std::string &error) {
+    if (obj.get(key) == nullptr) {
+        return true;
+    }
+    error = "invalid array field '" + key.str() + "'";
+    return false;
+}
+
+// `known` is an object that the serializer writes, so it has every valid field.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+bool reject_unknown_fields(const json::Object &obj, const json::Object &known, std::string &error) {
+    for (const auto &field : obj) {
+        if (known.get(field.first) == nullptr) {
+            error = "unknown field '" + field.first.str() + "'";
+            return false;
+        }
+    }
+    return true;
+}
+
 bool string_vector(const json::Object &obj, llvm::StringRef key, std::vector<std::string> &out, std::string &error) {
     const auto *array = obj.getArray(key);
     if (array == nullptr) {
-        return true;
+        return accept_missing_array(obj, key, error);
     }
     out.clear();
     out.reserve(array->size());
@@ -347,8 +376,10 @@ bool string_vector(const json::Object &obj, llvm::StringRef key, std::vector<std
 }
 
 bool parse_template_param(const json::Object &obj, TemplateParamInfo &out, std::string &error) {
-    std::string kind;
-    if (!require_string(obj, "kind", kind, error) || !parse_enum(kind, out.kind, parse_template_param_kind)) {
+    static const auto known = template_param_object({});
+    std::string       kind;
+    if (!reject_unknown_fields(obj, known, error) || !require_string(obj, "kind", kind, error) ||
+        !parse_enum(kind, out.kind, parse_template_param_kind)) {
         if (error.empty()) {
             error = "invalid template parameter kind '" + kind + "'";
         }
@@ -361,7 +392,7 @@ bool parse_template_param(const json::Object &obj, TemplateParamInfo &out, std::
 bool parse_template_params(const json::Object &obj, llvm::StringRef key, std::vector<TemplateParamInfo> &out, std::string &error) {
     const auto *array = obj.getArray(key);
     if (array == nullptr) {
-        return true;
+        return accept_missing_array(obj, key, error);
     }
     out.clear();
     out.reserve(array->size());
@@ -381,10 +412,12 @@ bool parse_template_params(const json::Object &obj, llvm::StringRef key, std::ve
 }
 
 bool parse_param(const json::Object &obj, MockParamInfo &out, std::string &error) {
-    std::string pass_style;
-    if (!require_string(obj, "type", out.type, error) || !optional_string(obj, "name", out.name, error) ||
-        !optional_string(obj, "declaration", out.declaration, error) || !optional_string(obj, "default_arg", out.default_arg, error) ||
-        !require_string(obj, "pass_style", pass_style, error) || !parse_enum(pass_style, out.pass_style, parse_pass_style)) {
+    static const auto known = param_object({});
+    std::string       pass_style;
+    if (!reject_unknown_fields(obj, known, error) || !require_string(obj, "type", out.type, error) ||
+        !optional_string(obj, "name", out.name, error) || !optional_string(obj, "declaration", out.declaration, error) ||
+        !optional_string(obj, "default_arg", out.default_arg, error) || !require_string(obj, "pass_style", pass_style, error) ||
+        !parse_enum(pass_style, out.pass_style, parse_pass_style)) {
         if (error.empty()) {
             error = "invalid mock parameter pass_style '" + pass_style + "'";
         }
@@ -396,7 +429,7 @@ bool parse_param(const json::Object &obj, MockParamInfo &out, std::string &error
 bool parse_params(const json::Object &obj, llvm::StringRef key, std::vector<MockParamInfo> &out, std::string &error) {
     const auto *array = obj.getArray(key);
     if (array == nullptr) {
-        return true;
+        return accept_missing_array(obj, key, error);
     }
     out.clear();
     out.reserve(array->size());
@@ -416,7 +449,9 @@ bool parse_params(const json::Object &obj, llvm::StringRef key, std::vector<Mock
 }
 
 bool parse_ctor(const json::Object &obj, MockCtorInfo &out, std::string &error) {
-    return parse_params(obj, "parameters", out.parameters, error) && optional_string(obj, "template_prefix", out.template_prefix, error) &&
+    static const auto known = ctor_object({});
+    return reject_unknown_fields(obj, known, error) && parse_params(obj, "parameters", out.parameters, error) &&
+           optional_string(obj, "template_prefix", out.template_prefix, error) &&
            parse_template_params(obj, "template_params", out.template_params, error) &&
            optional_bool(obj, "is_explicit", out.is_explicit, error) && optional_bool(obj, "is_noexcept", out.is_noexcept, error);
 }
@@ -424,7 +459,7 @@ bool parse_ctor(const json::Object &obj, MockCtorInfo &out, std::string &error) 
 bool parse_ctors(const json::Object &obj, std::vector<MockCtorInfo> &out, std::string &error) {
     const auto *array = obj.getArray("constructors");
     if (array == nullptr) {
-        return true;
+        return accept_missing_array(obj, "constructors", error);
     }
     out.clear();
     out.reserve(array->size());
@@ -444,10 +479,12 @@ bool parse_ctors(const json::Object &obj, std::vector<MockCtorInfo> &out, std::s
 }
 
 bool parse_qualifiers(const json::Object &obj, MockMethodQualifiers &out, std::string &error) {
-    std::string cv;
-    std::string ref;
-    if (!require_string(obj, "cv", cv, error) || !parse_enum(cv, out.cv, parse_cv_qualifier) || !require_string(obj, "ref", ref, error) ||
-        !parse_enum(ref, out.ref, parse_ref_qualifier) || !optional_bool(obj, "is_noexcept", out.is_noexcept, error)) {
+    static const auto known = qualifiers_object({});
+    std::string       cv;
+    std::string       ref;
+    if (!reject_unknown_fields(obj, known, error) || !require_string(obj, "cv", cv, error) || !parse_enum(cv, out.cv, parse_cv_qualifier) ||
+        !require_string(obj, "ref", ref, error) || !parse_enum(ref, out.ref, parse_ref_qualifier) ||
+        !optional_bool(obj, "is_noexcept", out.is_noexcept, error)) {
         if (error.empty()) {
             error = "invalid mock method qualifiers";
         }
@@ -457,9 +494,10 @@ bool parse_qualifiers(const json::Object &obj, MockMethodQualifiers &out, std::s
 }
 
 bool parse_method(const json::Object &obj, MockMethodInfo &out, std::string &error) {
-    if (!require_string(obj, "qualified_name", out.qualified_name, error) || !require_string(obj, "method_name", out.method_name, error) ||
-        !require_string(obj, "return_type", out.return_type, error) || !parse_params(obj, "parameters", out.parameters, error) ||
-        !optional_string(obj, "template_prefix", out.template_prefix, error) ||
+    static const auto known = method_object({});
+    if (!reject_unknown_fields(obj, known, error) || !require_string(obj, "qualified_name", out.qualified_name, error) ||
+        !require_string(obj, "method_name", out.method_name, error) || !require_string(obj, "return_type", out.return_type, error) ||
+        !parse_params(obj, "parameters", out.parameters, error) || !optional_string(obj, "template_prefix", out.template_prefix, error) ||
         !parse_template_params(obj, "template_params", out.template_params, error) ||
         !optional_bool(obj, "is_protected", out.is_protected, error) || !optional_bool(obj, "is_static", out.is_static, error) ||
         !optional_bool(obj, "is_virtual", out.is_virtual, error) || !optional_bool(obj, "is_pure_virtual", out.is_pure_virtual, error) ||
@@ -480,7 +518,7 @@ bool parse_method(const json::Object &obj, MockMethodInfo &out, std::string &err
 bool parse_methods(const json::Object &obj, std::vector<MockMethodInfo> &out, std::string &error) {
     const auto *array = obj.getArray("methods");
     if (array == nullptr) {
-        return true;
+        return accept_missing_array(obj, "methods", error);
     }
     out.clear();
     out.reserve(array->size());
@@ -500,6 +538,10 @@ bool parse_methods(const json::Object &obj, std::vector<MockMethodInfo> &out, st
 }
 
 bool parse_namespace_scope(const json::Object &obj, MockNamespaceScopeInfo &out, std::string &error) {
+    static const auto known = namespace_scope_object({});
+    if (!reject_unknown_fields(obj, known, error)) {
+        return false;
+    }
     const auto lexical_close_group = obj.getInteger("lexical_close_group");
     if (lexical_close_group.has_value() && *lexical_close_group >= 0) {
         out.lexical_close_group = static_cast<std::size_t>(*lexical_close_group);
@@ -514,7 +556,7 @@ bool parse_namespace_scope(const json::Object &obj, MockNamespaceScopeInfo &out,
 bool parse_namespace_scopes(const json::Object &obj, std::vector<MockNamespaceScopeInfo> &out, std::string &error) {
     const auto *array = obj.getArray("attachment_namespace_chain");
     if (array == nullptr) {
-        return true;
+        return accept_missing_array(obj, "attachment_namespace_chain", error);
     }
     out.clear();
     out.reserve(array->size());
@@ -534,8 +576,14 @@ bool parse_namespace_scopes(const json::Object &obj, std::vector<MockNamespaceSc
 }
 
 bool parse_mock(const json::Object &obj, MockClassInfo &out, std::string &error) {
+    static const auto known = [] {
+        MockClassInfo every_field;
+        every_field.attachment_insertion_offset = 0;
+        return mock_object(every_field);
+    }();
+
     std::string definition_kind;
-    if (!require_string(obj, "qualified_name", out.qualified_name, error) ||
+    if (!reject_unknown_fields(obj, known, error) || !require_string(obj, "qualified_name", out.qualified_name, error) ||
         !optional_string(obj, "display_name", out.display_name, error) ||
         !require_string(obj, "definition_file", out.definition_file, error) ||
         !require_string(obj, "definition_kind", definition_kind, error) ||
@@ -561,8 +609,9 @@ bool parse_mock(const json::Object &obj, MockClassInfo &out, std::string &error)
     if (out.display_name.empty()) {
         out.display_name = out.qualified_name;
     }
-    if (const auto offset = obj.getInteger("attachment_insertion_offset"); offset.has_value()) {
-        if (*offset < 0) {
+    if (obj.get("attachment_insertion_offset") != nullptr) {
+        const auto offset = obj.getInteger("attachment_insertion_offset");
+        if (!offset.has_value() || *offset < 0) {
             error = "invalid integer field 'attachment_insertion_offset'";
             return false;
         }
@@ -601,15 +650,9 @@ std::string serialize(std::vector<MockClassInfo> mocks, std::span<const std::str
         mock_values.push_back(mock_object(mock));
     }
 
-    json::Object root{
-        {.K = "schema", .V = std::string(kSchema)},
-        {.K = "mock_output_domain_modules", .V = std::move(domain_modules)},
-        {.K = "mocks", .V = std::move(mock_values)},
-    };
-
     std::string              text;
     llvm::raw_string_ostream os(text);
-    os << json::Value(std::move(root));
+    os << json::Value(root_object(std::move(domain_modules), std::move(mock_values)));
     os << '\n';
     os.flush();
     return text;
@@ -674,6 +717,9 @@ ReadResult read(const std::filesystem::path &path) {
         return result;
     }
 
+    if (!reject_unknown_fields(*root, root_object({}, {}), result.error)) {
+        return result;
+    }
     if (root->getArray("mock_output_domain_modules") == nullptr) {
         result.error = "mock manifest is missing 'mock_output_domain_modules'";
         return result;
