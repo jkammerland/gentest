@@ -80,6 +80,12 @@ struct Overloads {
     static int second(int n) { return n + 1; }
 };
 
+struct NonAssignable {
+    NonAssignable &operator=(const NonAssignable &) = delete;
+    int            read() { return 1; }
+    int            unused();
+};
+
 struct PartiallyOverridden : InheritedBase {
     int inherited(int value) override { return value; }
 };

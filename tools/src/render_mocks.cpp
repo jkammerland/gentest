@@ -846,8 +846,7 @@ std::string build_mock_access(const MockClassInfo &cls, bool module_mode = false
             // Comparing every same-signature member would require definitions
             // for unused methods. Dispatch already knows this pointer's key.
             body.append("        constexpr bool skip_comparison = runtime && compatible_method_count > 1 &&\n"
-                        "            ::gentest::detail::mocking::is_member_of<MethodPtr, {0}> &&\n"
-                        "            !requires {{ static_cast<MethodPtr>(&{0}::operator=); }};\n",
+                        "            ::gentest::detail::mocking::is_non_assignment_member<MethodPtr, {}>;\n",
                         fq_type);
             body.append_raw("        if constexpr (skip_comparison) {\n"
                             "            if (method) return push(instance.gentest_mock_state_.identify(method), \"(mock method)\");\n"
@@ -899,9 +898,9 @@ std::string build_mock_access(const MockClassInfo &cls, bool module_mode = false
     if (has_member_template || has_static_template) {
         body.append_raw("        bool matched = false;\n");
         if (has_member_template && cls.all_members_mocked) {
-            body.append("        if constexpr (::gentest::detail::mocking::is_member_of<MethodPtr, {}> &&\n", fq_type);
-            body.append("                      !requires {{ static_cast<MethodPtr>(&{}::operator=); }}) matched = method != nullptr;\n",
-                        fq_type);
+            body.append(
+                "        if constexpr (::gentest::detail::mocking::is_non_assignment_member<MethodPtr, {}>) matched = method != nullptr;\n",
+                fq_type);
         }
         // A speculative address can instantiate a template whose body is ill-formed
         // for the ordinary overload's argument types.

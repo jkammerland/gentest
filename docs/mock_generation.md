@@ -290,6 +290,10 @@ For example, if both `Reader` and `Writer` declare `close()`, a single override
 handles calls through either base. Use `gentest::expect(stream, &Reader::close)`
 to set its expectation.
 
+Use pointers to methods declared on the target or its bases. Casting a
+subclass member pointer back to the target is unsupported. Such a pointer
+can pass the signature check even though the mock cannot intercept the call.
+
 For a method template, select the instantiation your code calls. Use the
 function form when a comma would split a macro argument.
 

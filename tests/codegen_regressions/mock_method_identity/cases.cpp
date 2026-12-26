@@ -61,6 +61,10 @@ void hidden_overloads() {
     gentest::expect_eq(overloaded.read(3), 12, "runtime ordinary pointer");
 #endif
 
+    gentest::mock<NonAssignable> non_assignable;
+    EXPECT_CALL(non_assignable, read).returns(16);
+    gentest::expect_eq(non_assignable.read(), 16, "selector on a class with deleted assignment");
+
     gentest::mock<Buffer> buffer;
     EXPECT_CALL(buffer, read).returns(14);
 #if defined(_MSC_VER)

@@ -12,4 +12,5 @@ using PartiallyOverriddenMock = gentest::mock<fixture::PartiallyOverridden>;
 using ApiMock                 = gentest::mock<fixture::Holder::Api>;
 using BufferMock              = gentest::mock<fixture::Buffer>;
 using OverloadsMock           = gentest::mock<fixture::Overloads>;
+using NonAssignableMock       = gentest::mock<fixture::NonAssignable>;
 } // namespace fixture::mocks

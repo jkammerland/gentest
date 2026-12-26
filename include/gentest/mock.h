@@ -139,6 +139,10 @@ template <auto Method> inline MethodIdentity method_constant_identity() noexcept
 template <class Method, class Owner> inline constexpr bool   is_member_of                           = false;
 template <class Function, class Owner> inline constexpr bool is_member_of<Function Owner::*, Owner> = true;
 
+// Keep the owner dependent so a deleted operator= makes the requirement false.
+template <class Method, class Owner>
+inline constexpr bool is_non_assignment_member = is_member_of<Method, Owner> && !requires { static_cast<Method>(&Owner::operator=); };
+
 template <class Method, class Owner> inline constexpr bool is_template_pointer = is_member_of<Method, Owner> || std::is_pointer_v<Method>;
 
 // A constant identifies one ordinary overload. A runtime pointer can only

@@ -23,6 +23,7 @@ using ::gentest::detail::mocking::ExpectationHandle;
 using ::gentest::detail::mocking::ExpectationPusher;
 using ::gentest::detail::mocking::InstanceState;
 using ::gentest::detail::mocking::is_member_of;
+using ::gentest::detail::mocking::is_non_assignment_member;
 using ::gentest::detail::mocking::is_template_pointer;
 using ::gentest::detail::mocking::matches_method;
 using ::gentest::detail::mocking::may_name_ordinary_method;
