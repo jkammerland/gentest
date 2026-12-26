@@ -268,6 +268,8 @@ static auto run_async_task(gentest::awaitable<void> operation, std::string_view 
     {
         gentest::runner::detail::CurrentTestContextScope current_scope(ctx);
         task_ptr.reset();
+        if (!exception)
+            report_pending_mock_failures(*ctx);
     }
 
     // The owning phase decides whether to print captured hook logs. All

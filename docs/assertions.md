@@ -369,12 +369,15 @@ inline void rounds_half_up() {
 | `gentest::xfail("reason")` | Marks the case as an expected failure and lets it continue. If it then fails or throws, it is reported as XFAIL. If it passes, it is reported as XPASS, which counts as a failure. |
 | `gentest::xfail_if(condition, "reason")` | Calls `xfail` when `condition` is true. |
 
-The reason is optional in all four. A skip doesn't hide a failure recorded
-before it: the case is reported as failed. That includes a [mock](mock_generation.md)
-call with wrong arguments, but not an expected call that the case skipped before
-making. A skip after `xfail` wins, and the case is reported as skipped. The
-end-of-run summary counts XFAIL cases as skipped too. [Reports](reports.md)
-shows how each outcome appears in JUnit and Allure reports.
+The reason is optional in all four. A failure recorded before a skip still
+fails the case, including a [mock](mock_generation.md) call with wrong arguments.
+When `skip()` ends the case, Gentest ignores missing calls during unwinding and
+local fixture cleanup. If you catch the skip and continue, missing calls still
+count even when the mock was destroyed before the catch.
+
+A skip after `xfail` wins, and the case is reported as skipped. The end-of-run
+summary counts XFAIL cases as skipped too. [Reports](reports.md) shows how each
+outcome appears in JUnit and Allure reports.
 
 ### Static skip
 

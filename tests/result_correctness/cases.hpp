@@ -138,8 +138,23 @@ struct VerifyingTeardown : gentest::FixtureSetup, gentest::FixtureTearDown {
 [[using gentest: test]] void                     skip_with_unmet_teardown(VerifyingTeardown &);
 [[using gentest: test]] gentest::awaitable<void> async_skip_with_unmet_expectation();
 [[using gentest: test]] gentest::awaitable<void> async_skip_with_unmet_fixture(ExpectingFixture &);
+[[using gentest: test]] gentest::awaitable<void> async_joined_skips_with_unmet_expectations();
 [[using gentest: test]] void                     skip_with_wrong_argument();
 [[using gentest: test]] void                     swallowed_skip_with_unmet_expectation();
+[[using gentest: test]] void                     swallowed_skip_during_mock_destruction();
+[[using gentest: test]] gentest::awaitable<void> async_swallowed_skip_during_mock_destruction();
+[[using gentest: test]] void                     swallowed_skip_before_another_skip_request();
+
+struct [[gentest::fixture(suite)]] SwallowInSetup : gentest::FixtureSetup {
+    void setUp() override;
+};
+
+struct [[gentest::fixture(suite)]] SwallowInAsyncSetup : gentest::AsyncFixtureSetup {
+    gentest::awaitable<> setUp() override;
+};
+
+[[using gentest: test]] void swallowed_skip_in_setup(SwallowInSetup &);
+[[using gentest: test]] void swallowed_skip_in_async_setup(SwallowInAsyncSetup &);
 
 [[using gentest: test, death]] void                     body_death();
 [[using gentest: test, death]] void                     setup_death(AbortingSetup &);
@@ -174,6 +189,7 @@ struct LateFailure {
 [[using gentest: bench("bench_noexcept_mismatch"), bench_once]] void bench_noexcept_mismatch();
 [[gentest::jitter("jitter_noexcept_mismatch")]] void                 jitter_noexcept_mismatch();
 [[using gentest: bench("ordinary_mismatch"), bench_once]] void       ordinary_mismatch();
+[[using gentest: bench("swallowed_skip"), bench_once]] void          swallowed_skip();
 [[using gentest: bench("noexcept_match"), bench_once]] void          noexcept_match();
 
 struct DeferredMismatch : gentest::FixtureTearDown {

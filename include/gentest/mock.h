@@ -184,10 +184,14 @@ struct MethodIdentityHash {
 
 template <typename Lhs, typename Rhs> inline constexpr bool same_v = std::is_same_v<Lhs, Rhs>;
 
-inline void record_mock_failure(std::string message, const std::source_location &location = {}) {
+inline auto mock_failure_message(std::string message, const std::source_location &location) -> std::string {
     if (location.line() != 0)
         message += fmt::format(" (expectation at {})", ::gentest::detail::loc_to_string(location));
-    ::gentest::detail::record_failure(std::move(message), location);
+    return message;
+}
+
+inline void record_mock_failure(std::string message, const std::source_location &location = {}) {
+    ::gentest::detail::record_failure(mock_failure_message(std::move(message), location), location);
 }
 
 inline void reject_method_pointer(std::string_view target) {
@@ -451,10 +455,8 @@ inline void verify_calls_or_fail(std::size_t expected, std::size_t observed, std
         return;
     already_verified = true;
     if (observed < expected) {
-        // A skipped case never got to the missing calls.
-        if (::gentest::detail::skip_is_ending_case())
-            return;
-        record_mock_failure(fmt::format("expected {} call(s) to {} but observed {}", expected, method_name, observed), location);
+        auto message = fmt::format("expected {} call(s) to {} but observed {}", expected, method_name, observed);
+        ::gentest::detail::record_missing_mock_call(mock_failure_message(std::move(message), location), location);
     }
 }
 

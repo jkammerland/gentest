@@ -239,6 +239,9 @@ bool run_fixture_phase(std::string_view label, const std::function<void(std::str
         } catch (const std::exception &e) { error_out = fmt::format("std::exception: {}", e.what()); } catch (...) {
             error_out = "unknown exception";
         }
+
+        if (!caught_runtime_skip)
+            gentest::detail::report_pending_mock_failures(*ctx);
     }
     issue = describe_fixture_issue(ctx, resolve_fixture_context_issue(ctx, std::move(error_out), caught_assertion, caught_runtime_skip));
     if (fixture_already_failed || !issue.reason.empty()) {
@@ -316,6 +319,9 @@ void initialize_shared_fixture(std::size_t target_idx) {
             } catch (const std::exception &e) { error = fmt::format("std::exception: {}", e.what()); } catch (...) {
                 error = "unknown exception";
             }
+
+            if (!caught_runtime_skip)
+                gentest::detail::report_pending_mock_failures(*ctx);
         }
         error = resolve_fixture_context_issue(ctx, std::move(error), caught_assertion, caught_runtime_skip);
         issue = describe_fixture_issue(ctx, error);

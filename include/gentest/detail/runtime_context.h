@@ -110,9 +110,10 @@ struct TestContextInfo {
     TestLogObserverFn                   log_observer        = nullptr;
     std::size_t                         log_observer_id     = 0;
 
-    std::atomic<bool> runtime_skip_requested{false};
-    bool              preserve_skip_reason = false;
-    std::string       runtime_skip_reason;
+    std::shared_ptr<SkipState> pending_skip;
+    std::atomic<bool>          runtime_skip_requested{false};
+    bool                       preserve_skip_reason = false;
+    std::string                runtime_skip_reason;
     enum class RuntimeSkipKind {
         User,
         SharedFixtureInfra,
@@ -360,15 +361,15 @@ inline std::string first_recorded_failure(const std::shared_ptr<TestContextInfo>
     return ctx->failures.front();
 }
 
-inline void request_runtime_skip(std::string_view reason, TestContextInfo::RuntimeSkipKind kind) {
-    require_owner_context("skip called");
-    auto                        ctx = current_test_storage();
-    std::lock_guard<std::mutex> lk(ctx->mtx);
-    if (ctx->preserve_skip_reason)
-        return;
-    ctx->runtime_skip_requested.store(true, std::memory_order_relaxed);
-    ctx->runtime_skip_reason = std::string(reason);
-    ctx->runtime_skip_kind   = kind;
-}
+struct SkipState {
+    struct PendingMockFailure {
+        std::string                 message;
+        TestContextInfo::FailureLoc location;
+    };
+    std::vector<PendingMockFailure> missing_calls;
+};
+
+GENTEST_RUNTIME_API void report_pending_mock_failures(TestContextInfo &ctx);
+GENTEST_RUNTIME_API auto request_runtime_skip(std::string_view reason, TestContextInfo::RuntimeSkipKind kind) -> skip_exception;
 
 } // namespace gentest::detail

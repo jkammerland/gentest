@@ -168,11 +168,11 @@ void log(std::string_view message) {
         std::terminate();
     }
 
-    detail::request_runtime_skip(reason, detail::TestContextInfo::RuntimeSkipKind::User);
 #if GENTEST_EXCEPTIONS_ENABLED
     // NOLINTNEXTLINE(bugprone-std-exception-baseclass): framework control signal bypasses std::exception handlers.
-    throw detail::skip_exception{};
+    throw detail::request_runtime_skip(reason, detail::TestContextInfo::RuntimeSkipKind::User);
 #else
+    detail::request_runtime_skip(reason, detail::TestContextInfo::RuntimeSkipKind::User);
     ::gentest::detail::terminate_no_exceptions_fatal("gentest::skip");
 #endif
 }

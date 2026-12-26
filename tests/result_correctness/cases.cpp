@@ -56,6 +56,10 @@ gentest::awaitable<void> async_skip_with_unmet_fixture(ExpectingFixture &) {
     gentest::skip("unmet expectation");
 }
 
+gentest::awaitable<void> async_joined_skips_with_unmet_expectations() {
+    (void)co_await gentest::async::when_all(async_skip_with_unmet_expectation(), async_skip_with_unmet_expectation());
+}
+
 void skip_with_wrong_argument() {
     gentest::mock<mocking::Calculator> calculator;
     gentest::expect(calculator, &mocking::Calculator::compute).times(1).with(1, 1).returns(7);
@@ -70,6 +74,31 @@ void swallowed_skip_with_unmet_expectation() {
         gentest::skip("swallowed");
     } catch (...) { gentest::log("the case continues"); }
 }
+
+void swallowed_skip_during_mock_destruction() {
+    try {
+        auto                               context = gentest::diagnostic_context("before the catch");
+        gentest::mock<mocking::Calculator> calculator;
+        gentest::expect(calculator, &mocking::Calculator::reset).times(1);
+        gentest::skip("swallowed");
+    } catch (...) { gentest::log("the case continues"); }
+}
+
+gentest::awaitable<void> async_swallowed_skip_during_mock_destruction() {
+    co_await gentest::async::yield();
+    swallowed_skip_during_mock_destruction();
+}
+
+void swallowed_skip_before_another_skip_request() {
+    swallowed_skip_during_mock_destruction();
+    gentest::skip("second skip");
+}
+
+void                 SwallowInSetup::setUp() { swallowed_skip_during_mock_destruction(); }
+gentest::awaitable<> SwallowInAsyncSetup::setUp() { co_await async_swallowed_skip_during_mock_destruction(); }
+
+void swallowed_skip_in_setup(SwallowInSetup &) { gentest::log("body ran after setup failure"); }
+void swallowed_skip_in_async_setup(SwallowInAsyncSetup &) { gentest::log("body ran after setup failure"); }
 
 int exiting_factory() {
     (void)std::fputs("input factory exited\n", stderr);
@@ -237,6 +266,7 @@ template <class Policy> void put(int value) {
 void bench_noexcept_mismatch() { put<noexcept_policy::NoThrow>(11); }
 void jitter_noexcept_mismatch() { put<noexcept_policy::NoThrow>(11); }
 void ordinary_mismatch() { put<noexcept_policy::Throw>(11); }
+void swallowed_skip() { result_correctness::swallowed_skip_during_mock_destruction(); }
 void noexcept_match() { put<noexcept_policy::NoThrow>(10); }
 
 void DeferredMismatch::mismatchOnFourthCall(bool skip_after) {

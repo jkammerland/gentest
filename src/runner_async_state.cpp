@@ -12,7 +12,7 @@
 
 namespace gentest::runner {
 
-void classify_async_exception(AsyncCaseRun &run) {
+static void read_async_exception(AsyncCaseRun &run) {
     if (run.exception != InvokeException::None || !run.task) {
         return;
     }
@@ -42,6 +42,15 @@ void classify_async_exception(AsyncCaseRun &run) {
         run.exception = InvokeException::Unknown;
         gentest::detail::record_failure("unknown exception");
         run.message = "unknown exception";
+    }
+}
+
+void classify_async_exception(AsyncCaseRun &run) {
+    read_async_exception(run);
+
+    if (run.exception != InvokeException::Skip && run.ctxinfo->pending_skip) {
+        gentest::runner::detail::CurrentTestContextScope current_scope(run.ctxinfo);
+        gentest::detail::report_pending_mock_failures(*run.ctxinfo);
     }
 }
 

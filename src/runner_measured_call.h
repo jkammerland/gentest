@@ -116,6 +116,7 @@ double run_call_phase_with_context(const gentest::Case &c, std::string_view defa
     {
         gentest::runner::detail::BasicCurrentTestScope<OnWaiting> test_scope(ctxinfo, std::move(on_waiting));
         gentest::detail::BenchPhaseScope                          bench_scope(gentest::detail::BenchPhase::Call);
+        bool                                                      caught_skip = false;
         try {
             // Bench/jitter per-call timing should measure only the user call body.
             start = clock::now();
@@ -124,6 +125,7 @@ double run_call_phase_with_context(const gentest::Case &c, std::string_view defa
         } catch (const gentest::detail::skip_exception &) {
             stop_timer();
             on_interrupted();
+            caught_skip        = true;
             assertion_fallback = default_skip_reason;
             had_assert_fail    = true;
         } catch (const gentest::assertion &e) {
@@ -147,6 +149,9 @@ double run_call_phase_with_context(const gentest::Case &c, std::string_view defa
             gentest::detail::record_bench_error("unknown exception");
             had_assert_fail = true;
         }
+
+        if (!caught_skip)
+            gentest::detail::report_pending_mock_failures(*ctxinfo);
     }
     finalize_call_phase_failure(ctxinfo, default_skip_reason, assertion_fallback, had_assert_fail, failure);
     return std::chrono::duration<double>(end - start).count();

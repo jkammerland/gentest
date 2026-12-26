@@ -150,6 +150,7 @@ if __name__ == "__main__":
         ("bench_noexcept_mismatch", "bench", mismatch),
         ("jitter_noexcept_mismatch", "jitter", mismatch),
         ("ordinary_mismatch", "bench", mismatch),
+        ("swallowed_skip", "bench", "expected 1 call(s) to ::mocking::Calculator::reset but observed 0"),
         ("noexcept_match", "bench", None),
         ("supplied_ok", "bench", None),
     ):
