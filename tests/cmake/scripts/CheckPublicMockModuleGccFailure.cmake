@@ -81,8 +81,9 @@ function(_gentest_probe_real_gnu_cxx out_is_gnu out_is_clang compiler_path)
   endif()
 endfunction()
 
-set(_gcc "")
-set(_gxx "")
+# An empty variable suppresses find_program when the main build uses Clang.
+unset(_gcc)
+unset(_gxx)
 if(DEFINED C_COMPILER AND DEFINED CXX_COMPILER AND NOT "${C_COMPILER}" STREQUAL "" AND NOT "${CXX_COMPILER}" STREQUAL "")
   _gentest_probe_real_gnu_cxx(_configured_is_gnu _configured_is_clang "${CXX_COMPILER}")
   if(_configured_is_gnu)

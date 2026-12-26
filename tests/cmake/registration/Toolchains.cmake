@@ -212,6 +212,8 @@ gentest_add_fixture_prefix_test(
 set_property(TEST gentest_module_registration_without_import APPEND PROPERTY LABELS "modules")
 
 _gentest_project_check(cross_compile_emulator_serialization CheckCrossCompileEmulatorSerialization cmake)
+# This check always runs. Its failure output can include the nested CTest skip expression.
+set_property(TEST gentest_cross_compile_emulator_serialization PROPERTY SKIP_REGULAR_EXPRESSION "")
 
 _gentest_project_check(cross_compile_exit_code_no_emulator CheckCrossCompileExitCodeNoEmulator cmake)
 
