@@ -342,10 +342,8 @@ template <typename T>
             reason.empty() ? fmt::format("shared fixture unavailable for '{}'", fixture) : fmt::format("shared fixture unavailable for '{}': {}", fixture, reason);
         if constexpr (::gentest::detail::exceptions_enabled) {
             ::gentest::detail::skip_shared_fixture_unavailable(msg);
-        } else if (::gentest::detail::bench_phase() != ::gentest::detail::BenchPhase::None) {
-            ::gentest::detail::record_bench_error(std::move(msg));
         } else {
-            ::gentest::detail::record_failure(std::move(msg));
+            ::gentest::detail::block_shared_fixture_unavailable(msg);
         }
         return false;
     }

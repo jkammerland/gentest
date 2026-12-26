@@ -327,9 +327,13 @@ auto skip_is_ending_case() -> bool {
     return ctx->preserve_skip_reason || std::uncaught_exceptions() > 0;
 }
 
+void block_shared_fixture_unavailable(std::string_view reason) {
+    request_runtime_skip(reason, TestContextInfo::RuntimeSkipKind::SharedFixtureInfra);
+}
+
 [[noreturn]] void skip_shared_fixture_unavailable(std::string_view reason, const std::source_location &loc) {
     (void)loc;
-    request_runtime_skip(reason, TestContextInfo::RuntimeSkipKind::SharedFixtureInfra);
+    block_shared_fixture_unavailable(reason);
 #if GENTEST_EXCEPTIONS_ENABLED
     // NOLINTNEXTLINE(bugprone-std-exception-baseclass): framework control signal bypasses std::exception handlers.
     throw skip_exception{};
