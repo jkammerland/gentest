@@ -44,8 +44,9 @@
 - Cancellation destroys suspended case locals before local fixture teardown.
   [Workers with context guards](docs/logging_and_threads.md#when-the-case-ends)
   must be able to finish before teardown starts.
-- An early `std::exit(0)` during a run, an incomplete report write or a failed
-  notification makes the run fail. Death tests keep their chosen exit status.
+- An early `std::exit(0)`, an incomplete report write or a notification
+  rejected during the run makes the run fail. Supervised death tests keep
+  their chosen exit status.
 - [Benchmark and jitter reports](docs/benchmarks.md) preserve failure details
   and expected failures. Calibration checks the iteration count after a slow
   first call.

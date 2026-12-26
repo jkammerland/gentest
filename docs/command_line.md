@@ -157,8 +157,8 @@ report.
 
 | Code | Meaning |
 | --- | --- |
-| `0` | Every selected occurrence passed, skipped, or failed as expected (XFAIL). An empty selection without `--fail-on-empty`, `--help` and the listing options also return `0`; `--list-selected` returns the same selection errors as a run. |
-| `1` | A case failed, passed unexpectedly (XPASS) or was blocked. Also covers fixture failures, incomplete reports or listings, failed [notifications](notifications.md) and invalid options. |
+| `0` | Every selected occurrence passed, skipped, or failed as expected (XFAIL). An empty selection without `--fail-on-empty`, `--help` and the listing options also return `0`. `--list-selected` returns the same selection errors as a run. |
+| `1` | A case failed, passed unexpectedly (XPASS) or was blocked. Also covers fixture failures, incomplete reports or listings, rejected [notifications](notifications.md) and invalid options. |
 | `3` | `--run` matched no case. The runner prints `Case not found: <name>`. |
 | `4` to `255` | The value of `--skip-return-code` when every selected occurrence skipped and nothing failed. Without that option, such a run exits with `0`. |
 
@@ -168,9 +168,10 @@ XFAIL, even when you set `--skip-return-code`.
 The runner can exit with `1` before any case starts. This includes
 [selection errors](test_selection.md#selection-errors) other than a missing
 `--run` name, JSON or CSV output with ordinary tests selected, and invalid
-benchmark options in a [hand-written case](runner_api.md). A filter that
-matches no case of the requested kind is an error. Selecting `--kind=bench`
-alone in a suite without benchmarks succeeds unless you use `--fail-on-empty`.
+benchmark options in a [hand-written case](runner_api.md). With `--kind=bench`
+or `--kind=jitter`, a name filter that matches no case of that kind is an error.
+Selecting `--kind=bench` alone in a suite without benchmarks succeeds unless
+you use `--fail-on-empty`.
 
 During an ordinary run, `std::exit()` in a case, callback or worker stops the
 run with status `1`. Gentest attempts a short diagnostic on stderr. Buffered
