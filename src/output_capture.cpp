@@ -377,6 +377,21 @@ auto frameworkTerminalSize() -> std::pair<std::size_t, std::size_t> {
 #endif
 }
 
+// A user stream buffer can call exit while holding its own lock. Do not
+// flush streams or acquire the framework's console lock from this handler.
+[[noreturn]] void failProcessExit() noexcept {
+    constexpr char message[] = "gentest: fatal: the process exited during the test run.\n";
+#ifdef _WIN32
+    DWORD written = 0;
+    (void)::WriteFile(::GetStdHandle(STD_ERROR_HANDLE), message, sizeof(message) - 1, &written, nullptr);
+    // A runtime DLL may be detaching, where ExitProcess can deadlock.
+    (void)::TerminateProcess(::GetCurrentProcess(), 1);
+#else
+    (void)::write(STDERR_FILENO, message, sizeof(message) - 1);
+#endif
+    std::_Exit(1);
+}
+
 auto captureOutput(std::FILE *caller_stdout, std::FILE *caller_stderr, void *callback, void (*invoke)(void *)) -> CapturedOutput {
     if (caller_stdout != stdout || caller_stderr != stderr)
         throw std::logic_error("capture_output requires the caller and Gentest to share standard streams");

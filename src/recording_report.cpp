@@ -141,8 +141,8 @@ void prepare_record_reports(RunAccumulator &acc, const gentest::detail::Recordin
                                          json_string(c->outcome), bags.at(&c->data).json);
                 }
                 index += "],\"errors\":" + string_array(acc.infra_errors) + "}\n";
-                const auto junit = cfg.junit_path ? argumentPath(cfg.junit_path, cfg.utf8_paths) : std::filesystem::path{};
-                auto       root  = cfg.records_dir ? argumentPath(cfg.records_dir, cfg.utf8_paths) : junit;
+                const auto junit = cfg.junit_path ? cfg.report_path(cfg.junit_path) : std::filesystem::path{};
+                auto       root  = cfg.records_dir ? cfg.report_path(cfg.records_dir) : junit;
                 if (!cfg.records_dir)
                     root += ".records";
                 const auto bundle = create_bundle(root);

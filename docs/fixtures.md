@@ -251,6 +251,9 @@ fixture.
 
 A failed shared `tearDown()` fails the run.
 
+A blocked case names one reason. The error for the run lists every failure that
+the shared fixture recorded, followed by the exception, if it threw one.
+
 Conflicting registrations of one shared fixture, for example with two
 different lifetimes, are an error for the whole run.
 

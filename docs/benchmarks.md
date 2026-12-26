@@ -114,7 +114,9 @@ call. A mixed table labels the maximum `Max sample`.
 
 `Jitter debug` shows `Mode`, the timing loop that ran (`batch` or `per-call`),
 and the estimated timing overhead per call (`Overhead/call`, and `Overhead %` of
-the median). The overhead is reported, not subtracted.
+the median). For `per-call` that is the cost of one clock read, because a sample
+starts inside the first read and ends inside the second. The overhead is
+reported, not subtracted.
 
 Each jitter case also gets a histogram with `--jitter-bins=N` equal-width bins
 (default 10, at most 10000) from the smallest to the largest sample, per item.
@@ -139,8 +141,11 @@ The runner uses `std::chrono::steady_clock` and includes the cost of the
 wrapper, loop and clock reads.
 
 1. **Calibrate.** Start with one call and double the calls per epoch until
-   an epoch takes at least `--bench-min-epoch-time-s`.
-2. **Warm up.** Run `--bench-warmup` epochs and discard their samples.
+   an epoch takes at least `--bench-min-epoch-time-s`. A second epoch checks
+   the count: if it takes less than half that time, for example because the first
+   call built a cache, doubling continues.
+2. **Warm up.** Run `--bench-warmup` epochs and discard their samples. The check
+   epoch is the first of them. With no warmup it counts as calibration.
 3. **Measure.** Collect `--bench-epochs` epochs and meet the minimum total
    time. Once the minimum is met, the maximum time can stop a slow case
    before it reaches the requested epoch count.
@@ -446,10 +451,11 @@ The JSON document has three members:
 - `report`: `bench`, `jitter`, or `measured` when the run has both kinds.
 - `tables`: one object per table, with `report`, `id`, `title` and `rows`. Each
   row is an object of fields.
-- `issues`: one object per measured case that failed, was skipped or was
-  blocked, plus runner-level failures, with `name`, `file`, `line`, `message`
-  and `infrastructure`. A skipped case's `message` starts with `SKIP` and a
-  blocked case's with `BLOCKED:`. These cases have no table rows.
+- `issues`: one object per failure of a measured case, one per case that was
+  skipped, blocked, failed as expected or passed unexpectedly, plus runner-level
+  failures, with `name`, `file`, `line`, `message` and `infrastructure`. The
+  `message` starts with `SKIP`, `BLOCKED:`, `XFAIL` or `XPASS` for those four
+  outcomes. None of these cases have table rows.
 
 CSV has one line per field under the header `report,table,row,field,type,value`.
 `type` is `string`, `number`, `bool` or `null`, and the issues appear in a table
@@ -558,10 +564,16 @@ lists them.
 
 ## When a measurement fails
 
-A failed check stops measurement of that case. The failure identifies the
-case and phase, for example `benchmark setup failed for strings/concat`.
-Teardown still runs after a failed setup or call. The executable exits with
-`1` and runs the remaining cases unless you pass `--fail-fast`.
+A failed check stops measurement of that case. The first failure identifies the
+case and phase, for example `benchmark setup failed for strings/concat`; other
+failures follow it. In a timed call, the first failed check also ends the call,
+even an `EXPECT_*`. Teardown still runs after a failed setup or call. The
+executable exits with `1` and runs the remaining cases unless you pass
+`--fail-fast`.
+
+[`gentest::xfail()`](assertions.md) in setup, a timed call or teardown applies to
+the whole case, as in a test. A case that fails as expected or passes
+unexpectedly has no results in the tables.
 
 To [record properties](recording.md), use fixture setup or teardown. Recording
 during a timed call fails the case.

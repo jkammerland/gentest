@@ -187,6 +187,37 @@ void bench_deferred(DeferredMismatch &fixture, bool skip_after);
 [[using gentest: jitter("jitter_deferred"), parameters(skip_after, false, true)]]
 void jitter_deferred(DeferredMismatch &fixture, bool skip_after);
 
+// Records two failures in each phase that `phases` names, and one message per phase.
+struct SeveralFailures : gentest::FixtureTearDown {
+    unsigned phases = 0;
+    void     tearDown() override;
+};
+
+[[using gentest: bench("bench_several"), bench_once, parameters(phases, 0, 1, 2, 3)]]
+void bench_several(SeveralFailures &fixture, unsigned phases);
+[[using gentest: jitter("jitter_several"), parameters(phases, 0, 1, 2, 3)]]
+void jitter_several(SeveralFailures &fixture, unsigned phases);
+
+// Setup expects a failure, and `phase` decides where the case fails: nowhere (0), in the call (1) or in teardown (2).
+struct ExpectedFailure : gentest::FixtureSetup, gentest::FixtureTearDown {
+    int  phase = 0;
+    void setUp() override;
+    void tearDown() override;
+};
+
+struct ExpectedFailureThenSkip : gentest::FixtureSetup {
+    void setUp() override;
+};
+
+[[using gentest: bench("bench_xfail"), parameters(phase, 0, 1, 2)]]
+void bench_xfail(ExpectedFailure &fixture, int phase);
+[[using gentest: jitter("jitter_xfail"), parameters(phase, 0, 1, 2)]]
+void jitter_xfail(ExpectedFailure &fixture, int phase);
+[[using gentest: bench("bench_xfail_in_call"), parameters(fails, false, true)]]
+void bench_xfail_in_call(bool fails);
+[[using gentest: bench("bench_xfail_then_skip")]]
+void bench_xfail_then_skip(ExpectedFailureThenSkip &fixture);
+
 } // namespace measured_outcomes
 
 // Later includes can introduce a macro for an identifier bound by the declaration.

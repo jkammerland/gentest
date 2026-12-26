@@ -69,10 +69,28 @@ gentest_add_check_exit_code(
     ARGS wildcard-literal-star)
 
 gentest_add_check_exit_code(
+    NAME regression_selection_wildcard_utf8
+    PROG $<TARGET_FILE:gentest_regression_runner_selection_reports>
+    EXPECT_RC 0
+    ARGS wildcard-utf8)
+
+gentest_add_check_exit_code(
     NAME regression_measured_calibration_cap
     PROG $<TARGET_FILE:gentest_regression_runner_selection_reports>
     EXPECT_RC 0
     ARGS calibration-cap)
+
+gentest_add_check_exit_code(
+    NAME regression_measured_calibration_slow_first_call
+    PROG $<TARGET_FILE:gentest_regression_runner_selection_reports>
+    EXPECT_RC 0
+    ARGS calibration-slow-first-call)
+
+gentest_add_check_exit_code(
+    NAME regression_measured_clock_read_estimate
+    PROG $<TARGET_FILE:gentest_regression_runner_selection_reports>
+    EXPECT_RC 0
+    ARGS clock-read)
 
 gentest_add_check_exit_code(
     NAME regression_replay_powershell_quote_delimiters

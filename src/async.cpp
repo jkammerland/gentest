@@ -262,6 +262,12 @@ static auto run_async_task(gentest::awaitable<void> operation, std::string_view 
     close_context_to_late_operations(*ctx);
     flush_current_buffer_for(ctx.get());
 
+    // The caller gets one error text. A shared fixture reports the other failures too.
+    if (parent && !ctx->failures.empty()) {
+        std::lock_guard lock(parent->mtx);
+        parent->hook_failures.insert(parent->hook_failures.end(), ctx->failures.begin(), ctx->failures.end());
+    }
+
     // Canceled fixture teardown runs in a nested context. Only the owning
     // case knows whether to retain directories after all hooks finish.
     if (const auto owner = current_test(); owner && !ctx->temporary_directories.empty()) {

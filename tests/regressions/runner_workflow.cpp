@@ -5,6 +5,10 @@
 #include <array>
 #include <chrono>
 #include <csignal>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <iostream>
 #include <latch>
 #include <memory>
 #include <semaphore>
@@ -14,6 +18,11 @@
 #include <string_view>
 #include <thread>
 #include <vector>
+
+#if !defined(_WIN32)
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 
 namespace {
 
@@ -302,6 +311,202 @@ auto blocked_probe(const char *binary) -> int {
     return gentest::run_cases(std::span{&test, 1}, args);
 }
 
+// _Exit skips every flush, as a crash or a killed hanging process does.
+auto crash_probe(const char *binary, const char *order) -> int {
+    const auto crash = +[](void *) {
+        gentest::log("last message before the crash");
+        std::_Exit(7);
+    };
+    auto skipped        = test_case("crash/b_skipped", &pass);
+    skipped.should_skip = true;
+
+    const std::array cases{test_case("crash/a_pass", &pass), skipped, test_case("crash/c_crash", crash)};
+    const char      *args[]{binary, order, "--no-color"};
+    return gentest::run_cases(cases, args);
+}
+
+auto measured_crash_probe(const char *binary) -> int {
+    const auto log_call = +[](void *) {
+        if (gentest::detail::bench_phase() == gentest::detail::BenchPhase::Call) {
+            gentest::log("timed call marker");
+        }
+    };
+    auto first                = test_case("crash/a_logs", log_call);
+    first.is_benchmark        = true;
+    first.benchmark.execution = gentest::BenchmarkExecution::Once;
+    auto second               = first;
+    second.name               = "crash/b_crash";
+    second.fn                 = +[](void *) { std::_Exit(7); };
+
+    const std::array cases{first, second};
+    const char      *args[]{binary, "--no-color"};
+    return gentest::run_cases(cases, args);
+}
+
+void exit_successfully(void *) { std::exit(0); }
+
+// Re-entering a user buffer during exit can deadlock. Detect it without waiting.
+class ExitingBuffer final : public std::stringbuf {
+    auto sync() -> int override {
+        if (entered_)
+            std::_Exit(42);
+        entered_ = true;
+        std::exit(0);
+    }
+
+    bool entered_ = false;
+};
+
+void fail_connection() {
+    gentest::expect(false, "cannot reach the server");
+    throw std::runtime_error("null handle");
+}
+
+void fail_cleanup() {
+    gentest::expect(false, "first cleanup failure");
+    gentest::expect(false, "second cleanup failure");
+}
+
+struct FailingSetup : gentest::FixtureSetup {
+    void setUp() override { fail_connection(); }
+};
+
+struct FailingAsyncSetup : gentest::AsyncFixtureSetup {
+    gentest::awaitable<void> setUp() override {
+        co_await gentest::async::yield();
+        fail_connection();
+    }
+};
+
+struct FailingCreation {
+    FailingCreation() { fail_connection(); }
+};
+
+struct FailingTeardown : gentest::FixtureTearDown {
+    void tearDown() override { fail_cleanup(); }
+};
+
+struct FailingAsyncTeardown : gentest::AsyncFixtureTearDown {
+    gentest::awaitable<void> tearDown() override {
+        co_await gentest::async::yield();
+        fail_cleanup();
+    }
+};
+
+template <typename Fixture> auto shared_failure_case(std::string_view name) -> gentest::Case {
+    gentest::detail::register_shared_fixture<Fixture>(gentest::detail::SharedFixtureScope::Global, "", name);
+    auto test             = test_case(name, &pass);
+    test.fixture          = name;
+    test.fixture_lifetime = gentest::FixtureLifetime::MemberGlobal;
+    return test;
+}
+
+// A shared fixture phase can fail for several reasons at once.
+auto shared_failures_probe(std::vector<const char *> args) -> int {
+    args.erase(args.begin() + 1);
+    const std::array cases{
+        shared_failure_case<FailingSetup>("shared/setup"),
+        shared_failure_case<FailingAsyncSetup>("shared/async_setup"),
+        shared_failure_case<FailingCreation>("shared/creation"),
+        shared_failure_case<FailingTeardown>("shared/teardown"),
+        shared_failure_case<FailingAsyncTeardown>("shared/async_teardown"),
+    };
+    return gentest::run_cases(cases, args);
+}
+
+// The exit handler of a run must report an exit by code under test, and only that.
+auto exit_probe(const char *binary, std::string_view scenario) -> int {
+    const char *args[]{binary, "--no-color"};
+    std::vector cases{test_case("exit/a_fails", &fail), test_case("exit/b_exits", &exit_successfully), test_case("exit/c_later", &pass)};
+    if (scenario == "after-run") {
+        const auto result = gentest::run_cases(std::span{&cases.back(), 1}, args);
+        std::exit(result == 0 ? 5 : 6);
+    }
+    if (scenario == "log-write") {
+        cases[1].fn = +[](void *) {
+            ExitingBuffer buffer;
+            auto         *previous = std::cout.rdbuf(&buffer);
+            gentest::log("interrupted message");
+            std::cout.rdbuf(previous);
+        };
+    }
+    if (scenario == "worker") {
+        cases[1].fn = +[](void *) { std::thread([] { exit_successfully(nullptr); }).join(); };
+    }
+    if (scenario == "async") {
+        cases[1].is_async = true;
+        cases[1].async_fn = +[](void *) {
+            return gentest::detail::make_async_task([]() -> gentest::awaitable<void> {
+                co_await gentest::async::yield();
+                exit_successfully(nullptr);
+            }());
+        };
+    }
+    if (scenario == "bench") {
+        cases[1].is_benchmark = true;
+    }
+#if !defined(_WIN32)
+    if (scenario == "forked-child") {
+        // A child inherits the handler, but neither its exit nor a run of its own is this run's.
+        cases[1].fn = +[](void *) {
+            for (const bool runs_cases : {false, true}) {
+                const auto child = ::fork();
+                if (child == 0) {
+                    const auto  inner = test_case("exit/child", &pass);
+                    const char *inner_args[]{"child", "--no-color"};
+                    if (runs_cases) {
+                        (void)gentest::run_cases(std::span{&inner, 1}, inner_args);
+                    }
+                    std::exit(9);
+                }
+                int status = 0;
+                EXPECT_EQ(::waitpid(child, &status, 0), child);
+                EXPECT_TRUE(WIFEXITED(status));
+                EXPECT_EQ(WEXITSTATUS(status), 9);
+            }
+        };
+    }
+#endif
+    return gentest::run_cases(cases, args);
+}
+
+// Leaves the run in another directory, which no longer exists where the platform allows that.
+auto directory_probe(std::vector<const char *> args) -> int {
+    args.erase(args.begin() + 1);
+    const auto leave = +[](void *) {
+        gentest::record_property("left", true);
+        std::filesystem::create_directory("elsewhere");
+        std::filesystem::current_path("elsewhere");
+#if !defined(_WIN32)
+        std::filesystem::remove(std::filesystem::current_path());
+#endif
+    };
+    const auto test = test_case("directory/leaves", leave);
+    return gentest::run_cases(std::span{&test, 1}, args);
+}
+
+// Every message is recorded twice, so the summary must also remove repeats.
+void many_failures(void *) {
+    for (int repeat = 0; repeat < 2; ++repeat) {
+        for (int index = 0; index < 60'000; ++index) {
+            gentest::detail::record_failure("distinct failure " + std::to_string(index));
+        }
+    }
+}
+
+auto many_failures_probe(std::vector<const char *> args) -> int {
+    args.erase(args.begin() + 1);
+    std::array cases{test_case("many/failures", &many_failures),
+                     test_case(
+                         "many/measured", +[](void *) {
+                             if (gentest::detail::bench_phase() == gentest::detail::BenchPhase::Teardown) {
+                                 many_failures(nullptr);
+                             }
+                         })};
+    cases[1].is_benchmark = true;
+    return gentest::run_cases(cases, args);
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -328,6 +533,24 @@ int main(int argc, char **argv) {
     }
     if (argc == 2 && std::string_view(argv[1]) == "--probe=blocked") {
         return blocked_probe(argv[0]);
+    }
+    if (argc == 3 && std::string_view(argv[1]) == "--probe=crash") {
+        return crash_probe(argv[0], argv[2]);
+    }
+    if (argc == 2 && std::string_view(argv[1]) == "--probe=measured-crash") {
+        return measured_crash_probe(argv[0]);
+    }
+    if (argc == 3 && std::string_view(argv[1]) == "--probe=exit") {
+        return exit_probe(argv[0], argv[2]);
+    }
+    if (argc > 1 && std::string_view(argv[1]) == "--probe=shared-failures") {
+        return shared_failures_probe({argv, argv + argc});
+    }
+    if (argc > 1 && std::string_view(argv[1]) == "--probe=directory") {
+        return directory_probe({argv, argv + argc});
+    }
+    if (argc > 1 && std::string_view(argv[1]) == "--probe=many-failures") {
+        return many_failures_probe({argv, argv + argc});
     }
 
     std::vector<const char *> args(argv, argv + argc);

@@ -257,4 +257,53 @@ void DeferredMismatch::tearDown() {
 void bench_deferred(DeferredMismatch &fixture, bool skip_after) { fixture.mismatchOnFourthCall(skip_after); }
 void jitter_deferred(DeferredMismatch &fixture, bool skip_after) { fixture.mismatchOnFourthCall(skip_after); }
 
+namespace {
+void run_several(SeveralFailures &fixture, unsigned phases) {
+    fixture.phases = phases;
+    gentest::log("call message");
+    if ((phases & 1U) != 0) {
+        // The failed check ends the timed call, and the mock then reports its unmet expectation.
+        gentest::mock<mocking::Calculator> calculator;
+        gentest::expect(calculator, &mocking::Calculator::reset).times(1);
+        gentest::expect(false, "first call failure");
+    }
+}
+} // namespace
+
+void SeveralFailures::tearDown() {
+    gentest::log("teardown message");
+    if ((phases & 2U) != 0) {
+        gentest::expect(false, "first teardown failure");
+        gentest::expect(false, "second teardown failure");
+    }
+}
+
+void bench_several(SeveralFailures &fixture, unsigned phases) { run_several(fixture, phases); }
+void jitter_several(SeveralFailures &fixture, unsigned phases) { run_several(fixture, phases); }
+
+namespace {
+void run_expected_failure(ExpectedFailure &fixture, int phase) {
+    fixture.phase = phase;
+    gentest::expect(phase != 1, "known call failure");
+}
+} // namespace
+
+void ExpectedFailure::setUp() { gentest::xfail("BUG-123"); }
+void ExpectedFailure::tearDown() { gentest::expect(phase != 2, "known teardown failure"); }
+
+void ExpectedFailureThenSkip::setUp() {
+    gentest::xfail("BUG-123");
+    gentest::skip("not on this machine");
+}
+
+void bench_xfail(ExpectedFailure &fixture, int phase) { run_expected_failure(fixture, phase); }
+void jitter_xfail(ExpectedFailure &fixture, int phase) { run_expected_failure(fixture, phase); }
+
+void bench_xfail_in_call(bool fails) {
+    gentest::xfail("BUG-456");
+    gentest::expect(!fails, "known call failure");
+}
+
+void bench_xfail_then_skip(ExpectedFailureThenSkip &) {}
+
 } // namespace measured_outcomes

@@ -12,4 +12,6 @@ auto frameworkStdout() -> std::ostream &;
 void writeFrameworkStderrLine(std::string_view message);
 auto frameworkTerminalSize() -> std::pair<std::size_t, std::size_t>;
 
+[[noreturn]] void failProcessExit() noexcept;
+
 } // namespace gentest::detail

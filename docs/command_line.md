@@ -122,7 +122,7 @@ them.
 | `--time-unit=<unit>` | `auto` (default) picks a unit for each table cell; `ns` prints nanoseconds. |
 | `--bench-epochs=N` | Number of measured epochs per case (at least 1, default 12). |
 | `--bench-warmup=N` | Warmup epochs before measuring (default 1). |
-| `--bench-min-epoch-time-s=<sec>` | Calibration doubles the calls per epoch until one epoch takes at least this long (default 0.01). |
+| `--bench-min-epoch-time-s=<sec>` | Calibration doubles the calls per epoch until one epoch takes at least this long (default 0.01). A second epoch [checks the count](benchmarks.md#how-measurement-works). With 0, every epoch is one call. |
 | `--bench-min-total-time-s=<sec>` | Keeps measuring until this much measured time has accumulated, even past `--bench-epochs` (default 0). |
 | `--bench-max-total-time-s=<sec>` | Stops measuring a case after this much time once the minimum total is reached, even before `--bench-epochs` (default 1; 0 removes the limit). |
 | `--jitter-bins=N` | Histogram bins in jitter reports (1 to 10000, default 10). |
@@ -158,12 +158,18 @@ report.
 | Code | Meaning |
 | --- | --- |
 | `0` | Every selected occurrence passed, skipped, or failed as expected (XFAIL). An empty selection without `--fail-on-empty`, `--help` and the listing options also return `0`; `--list-selected` returns the same selection errors as a run. |
-| `1` | A case failed, passed unexpectedly (XPASS) or was blocked; shared fixture setup or teardown failed; a report could not be written; a notification could not be delivered (see [Notifications](notifications.md)); or the command line was invalid. Errors found before any case runs also exit with `1`: every [selection error](test_selection.md#selection-errors) except `Case not found` (for example a `--filter` that matches no case of the kind given by `--kind=bench` or `--kind=jitter`; `--kind=bench` alone with no benchmarks exits with `0`), `--report-format=csv` or `json` with a selection that contains tests, and invalid benchmark options in a [hand-written case](runner_api.md). |
+| `1` | A case failed, passed unexpectedly (XPASS) or was blocked; shared fixture setup or teardown failed; a report file, a measured report on stdout or a listing could not be written completely; a notification could not be delivered (see [Notifications](notifications.md)); or the command line was invalid. Errors found before any case runs also exit with `1`: every [selection error](test_selection.md#selection-errors) except `Case not found` (for example a `--filter` that matches no case of the kind given by `--kind=bench` or `--kind=jitter`; `--kind=bench` alone with no benchmarks exits with `0`), `--report-format=csv` or `json` with a selection that contains tests, and invalid benchmark options in a [hand-written case](runner_api.md). |
 | `3` | `--run` matched no case. The runner prints `Case not found: <name>`. |
 | `4` to `255` | The value of `--skip-return-code` when every selected occurrence skipped and nothing failed. Without that option, such a run exits with `0`. |
 
 An XFAIL keeps the run successful and prevents the `--skip-return-code` status:
 a run where every case either skipped or failed as expected exits with `0`.
+
+If a case, or code it calls, ends the process with `std::exit()`, the runner
+attempts a short diagnostic on stderr and exits with `1`. Buffered output may be lost.
+Later cases don't run, and the summary and reports are missing. `std::_Exit()`,
+`_exit()` and `std::quick_exit()` bypass this check: the process ends with their
+status, even `0`. To test code that exits, write a [death test](death_tests.md).
 
 [CTest integration](discover_tests.md) registers each case with
 `--skip-return-code=77` and the CTest property `SKIP_RETURN_CODE 77`, so skipped
