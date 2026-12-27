@@ -126,6 +126,15 @@ jobs:
       candidate_sha: ${{ needs.revision.outputs.candidate_sha }}
       base_sha: ${{ needs.revision.outputs.base_sha }}
       pr_number: ${{ needs.revision.outputs.pr_number }}
+  harness:
+    needs: revision
+    uses: ./.github/workflows/harness.yml
+    permissions:
+      contents: read
+    with:
+      candidate_sha: ${{ needs.revision.outputs.candidate_sha }}
+      base_sha: ${{ needs.revision.outputs.base_sha }}
+      pr_number: ${{ needs.revision.outputs.pr_number }}
   clang-leaks:
     needs: revision
     uses: ./.github/workflows/clang_leaks.yml
@@ -138,7 +147,7 @@ jobs:
   aggregate:
     name: Full CI result (informational)
     if: ${{ always() }}
-    needs: [revision, cmake, lint, coverage, cross-qemu, buildsystems, measured, recording, clang-leaks]
+    needs: [revision, cmake, lint, coverage, cross-qemu, buildsystems, measured, recording, harness, clang-leaks]
     runs-on: ubuntu-24.04
     steps:
       - name: Reject incomplete or unsuccessful suites

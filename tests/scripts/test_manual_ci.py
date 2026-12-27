@@ -186,6 +186,34 @@ class ManualCiTests(unittest.TestCase):
         self.assertIn('git worktree add --detach "${GENTEST_MEASURED_BASE_SOURCE}" "${CI_BASE_SHA}"', text)
         self.assertNotIn("github.event.pull_request", text)
 
+    def test_harness_lane_builds_and_runs_every_harness_test(self):
+        body = jobs(self.workflows["harness.yml"])["harness"]
+
+        # The harness needs the virtual machine's kernel and namespaces.
+        self.assertNotRegex(body, r"(?m)^    container:")
+        self.assertIn("kernel.apparmor_restrict_unprivileged_userns=0", body)
+        self.assertNotIn("continue-on-error", body)
+        for option in ("GENTEST_BUILD_HARNESS", "GENTEST_BUILD_RING_EXAMPLE"):
+            self.assertIn(f"-D{option}=ON", body)
+        self.assertIn("--target experimental/harness/all", body)
+
+        # Select by label only, so a new harness test can't be left out.
+        command = re.search(r"ctest --test-dir build/harness ((?:.*\\\n)*.*\n)", body)[1]
+        self.assertEqual(command.replace("\\\n", " ").split(),
+                         ["-L", "'^harness$'", "--no-tests=error", "--output-on-failure"])
+
+        # Every test registered by the harness and its example carries the label.
+        sources = [path.read_text(encoding="utf-8") for path in (ROOT / "experimental/harness").rglob("CMakeLists.txt")]
+        registered = {name for text in sources for name in re.findall(r"add_test\(NAME (\S+)", text)}
+        labels = {}
+        for text in sources:
+            for names, properties in re.findall(r"set_tests_properties\(([^)]*?) PROPERTIES ([^)]*)\)", text):
+                # A later LABELS replaces an earlier one.
+                if value := re.search(r'LABELS ("[^"]*"|\S+)', properties):
+                    labels.update(dict.fromkeys(names.split(), value[1].strip('"').split(";")))
+        self.assertTrue(registered)
+        self.assertEqual({name for name in registered if "harness" not in labels.get(name, [])}, set())
+
     def test_xmake_resource_locks_remain(self):
         text = (ROOT / "tests/cmake/registration/Downstream.cmake").read_text()
         self.assertEqual(text.count('PROPERTY RESOURCE_LOCK "xmake"'), 4)

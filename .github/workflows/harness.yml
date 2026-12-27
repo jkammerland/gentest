@@ -1,0 +1,109 @@
+name: network-harness
+
+on:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      candidate_sha:
+        description: Exact candidate commit to test
+        required: true
+        type: string
+      base_sha:
+        description: Frozen comparison base
+        type: string
+        default: ''
+      pr_number:
+        description: Validated PR number for concurrency isolation
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: network-harness-${{ inputs.pr_number && format('pr-{0}', inputs.pr_number) || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  harness:
+    name: Ubuntu 24.04 • LLVM 23 • network harness
+    # The harness creates its own user and network namespaces, so run on the
+    # virtual machine and not in a job container.
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Install dependencies
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            iproute2 nftables procps util-linux \
+            g++ ninja-build pkg-config curl zip unzip tar \
+            libfmt-dev zlib1g-dev libzstd-dev libxml2-dev libffi-dev
+          python3 -m pip install --user --break-system-packages --upgrade cmake
+          python3 -m site --user-base | sed 's|$|/bin|' >> "$GITHUB_PATH"
+
+      - name: Enable rootless network namespaces
+        run: |
+          set -euxo pipefail
+          # Some Ubuntu cloud kernels ship netem in a separate package.
+          modinfo sch_netem >/dev/null 2>&1 || sudo apt-get install -y "linux-modules-extra-$(uname -r)"
+          sudo modprobe -a veth bridge sch_netem nf_conntrack nft_masq
+
+          # Ubuntu denies capabilities in unprivileged user namespaces by default.
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+
+          # Fail here, not in a test, if the runner can't host the harness.
+          unshare --user --map-root-user --net --pid --fork --mount-proc bash -euxc '
+            ip link add probe type veth peer name peer
+            tc qdisc add dev probe root netem delay 1ms
+            nft add table ip probe
+            nft add chain ip probe postrouting "{ type nat hook postrouting priority srcnat; }"
+            nft add rule ip probe postrouting masquerade
+          '
+
+      - name: Checkout trusted provisioning
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Setup LLVM toolchain
+        uses: ./.github/actions/setup-llvm
+      - name: Checkout candidate
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.candidate_sha || github.sha }}
+          persist-credentials: false
+
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          repository: microsoft/vcpkg
+          ref: cc73782a88db48af17f8bfb8328d4cab3d4c246f
+          path: .deps/vcpkg
+      - name: Install Boost.Asio for the UDP ring
+        run: |
+          .deps/vcpkg/bootstrap-vcpkg.sh -disableMetrics
+          .deps/vcpkg/vcpkg install --x-feature=harness-asio --x-install-root=build/harness-vcpkg
+
+      - name: Configure
+        run: |
+          cmake --preset=debug-system \
+            -B build/harness \
+            -DCMAKE_C_COMPILER="${CC}" \
+            -DCMAKE_CXX_COMPILER="${CXX}" \
+            -DLLVM_DIR="${LLVM_DIR}" \
+            -DClang_DIR="${Clang_DIR}" \
+            -DCMAKE_PREFIX_PATH="$PWD/build/harness-vcpkg/x64-linux" \
+            -DGENTEST_ENABLE_PACKAGE_TESTS=OFF \
+            -DGENTEST_BUILD_HARNESS=ON \
+            -DGENTEST_BUILD_RING_EXAMPLE=ON
+      - name: Build the harness and its helper programs
+        run: cmake --build build/harness --target experimental/harness/all --parallel
+      - name: Run every harness test
+        run: |
+          ctest --test-dir build/harness \
+            -L '^harness$' \
+            --no-tests=error \
+            --output-on-failure
