@@ -513,14 +513,18 @@ Binding parse_binding(const std::string &text, ASTContext &context) {
     Binding        result;
     tok::TokenKind previous  = tok::unknown;
     bool           qualified = false;
+    bool           builtin   = false;
     for_each_binding_token(text, context, [&](const Token &token) {
         if (token.is(tok::identifier)) {
             if (!qualified) {
                 result.names.emplace_back().absolute = previous == tok::coloncolon;
             }
             result.names.back().parts.push_back(token.getIdentifierInfo());
-        } else if (token.isNot(tok::coloncolon) && tok::getKeywordSpelling(token.getKind()) == nullptr) {
-            // A plain fixture type can only contain identifiers, keywords and scope operators.
+        } else if (token.isOneOf(tok::kw_bool, tok::kw_char, tok::kw_char8_t, tok::kw_char16_t, tok::kw_char32_t, tok::kw_wchar_t,
+                                 tok::kw_signed, tok::kw_unsigned, tok::kw_short, tok::kw_int, tok::kw_long, tok::kw_float,
+                                 tok::kw_double)) {
+            builtin = true;
+        } else if (!token.isOneOf(tok::coloncolon, tok::kw_const, tok::kw_volatile)) {
             result.simple_type = false;
         }
 
@@ -528,6 +532,9 @@ Binding parse_binding(const std::string &text, ASTContext &context) {
         qualified = previous == tok::identifier && token.is(tok::coloncolon);
         previous  = token.getKind();
     });
+
+    // A fixture needs either a named type or a built-in type such as unsigned long.
+    result.simple_type = result.simple_type && (builtin ? result.names.empty() : result.names.size() == 1);
     return result;
 }
 
@@ -1107,18 +1114,14 @@ struct BoundFixtureType {
 // of a class, enum or alias yields nullopt.
 std::optional<BoundFixtureType> resolve_bound_fixture_type(const std::string &binding, const FunctionDecl &function, ASTContext &context,
                                                            const PrintingPolicy &policy) {
-    const auto type_name            = llvm::StringRef(binding).trim();
     const auto [names, simple_type] = parse_binding(binding, context);
-    if (type_name.empty() || !simple_type) {
+    if (!simple_type) {
         return std::nullopt;
     }
     if (names.empty()) {
-        // Only keywords: a fundamental type such as "int" or "unsigned long".
-        return BoundFixtureType{.type_name = type_name.str()};
+        return BoundFixtureType{.type_name = llvm::StringRef(binding).trim().str()};
     }
-    if (names.size() != 1) {
-        return std::nullopt;
-    }
+
     std::optional<BoundFixtureType> resolved;
     for (const NamedDecl *candidate : lookup_binding_name(names.front(), *function.getDeclContext(), context)) {
         BoundFixtureType bound;
