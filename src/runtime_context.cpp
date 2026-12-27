@@ -296,6 +296,16 @@ GENTEST_RUNTIME_API void require_not_adopted_context(std::string_view operation)
 
 void record_failure(std::string msg) { append_failure(std::move(msg), {}); }
 
+#if GENTEST_EXCEPTIONS_ENABLED
+// Keep exception handling out of the coroutine resume function. Windows Clang
+// 21 and 22 miscompile the inlined catch when the timeout result resumes it.
+void record_joined_failure(const std::exception_ptr &error) {
+    try {
+        std::rethrow_exception(error);
+    } catch (const failure &e) { record_failure(std::string("FAIL() :: ") + e.what()); }
+}
+#endif
+
 void record_failure(std::string msg, const std::source_location &loc) { append_failure(std::move(msg), failure_location(loc)); }
 
 void record_failure_at(std::string msg, std::string file, unsigned line) {

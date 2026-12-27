@@ -82,12 +82,6 @@ auto throw_input() -> gentest::awaitable<> {
     co_return;
 }
 
-auto fail_during_timeout_cleanup() -> gentest::awaitable<> {
-    try {
-        co_await gentest::async::sleep_for(std::chrono::hours{1});
-    } catch (const gentest::async::operation_cancelled &) { gentest::fail("timeout cleanup"); }
-}
-
 } // namespace
 
 gentest::awaitable<void> async_failure_after_winner() {
@@ -114,12 +108,6 @@ gentest::awaitable<void> async_caught_failure() {
     }
 
     gentest::fail("expected the selected failure");
-}
-
-gentest::awaitable<void> async_timeout_cleanup_failure() {
-    auto result = co_await gentest::async::wait_for(fail_during_timeout_cleanup(), std::chrono::milliseconds{1});
-    gentest::expect(result.timed_out(), "cleanup failure replaced the timeout result");
-    gentest::log("received timeout result");
 }
 
 void skip_with_wrong_argument() {

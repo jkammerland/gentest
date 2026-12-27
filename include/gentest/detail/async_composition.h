@@ -269,9 +269,7 @@ class AsyncCompositionState : public std::enable_shared_from_this<AsyncCompositi
                 continue;
             }
 
-            try {
-                std::rethrow_exception(errors_[i]);
-            } catch (const failure &e) { record_failure(std::string("FAIL() :: ") + e.what()); }
+            record_joined_failure(errors_[i]);
         }
 #endif
 
