@@ -1198,20 +1198,34 @@ using CompileCommandsByFile = std::unordered_map<std::string, std::vector<clang:
         return true;
     }
 
-    // Narrow only the authored interfaces. Imported providers can belong to other targets.
     auto prefix = normalize_compdb_lookup_path(module_object_dir, {});
     if (!prefix.ends_with('/')) {
         prefix.push_back('/');
     }
 
-    for (const auto &source : sources) {
-        auto &commands = commands_by_file[normalize_compdb_lookup_path(source, {})];
-        std::erase_if(commands, [&](const auto &command) {
-            return !normalize_compdb_lookup_path(command.Output, command.Directory).starts_with(prefix);
-        });
+    const auto in_target = [&](const auto &command) {
+        return normalize_compdb_lookup_path(command.Output, command.Directory).starts_with(prefix);
+    };
+    const auto select_command = [&](std::string_view source, auto &commands) {
+        std::erase_if(commands, std::not_fn(in_target));
         if (commands.size() != 1) {
             error = fmt::format("expected one compile command for '{}' with output under '{}', found {}", source, module_object_dir,
                                 commands.size());
+            return false;
+        }
+        return true;
+    };
+
+    // Every registration source must belong to this target.
+    for (const auto &source : sources) {
+        if (!select_command(source, commands_by_file[normalize_compdb_lookup_path(source, {})])) {
+            return false;
+        }
+    }
+
+    // Partitions and other imports can be shared across targets. Leave external providers alone.
+    for (auto &[file, commands] : commands_by_file) {
+        if (commands.size() > 1 && std::ranges::any_of(commands, in_target) && !select_command(file, commands)) {
             return false;
         }
     }
