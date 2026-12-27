@@ -6,12 +6,14 @@
 
 - [Async joins](docs/async.md#run-operations-concurrently) report uncaught
   `gentest::fail()` calls from losing operations and timeout cleanup while
-  preserving the selected value, exception or timeout.
+  preserving the selected value, exception or timeout. If a join stalls,
+  the diagnostic includes these failures.
 - [Mock actions](docs/mock_generation.md) reject `std::string_view` results
   that would borrow from a string returned by value or a string member of
   an object passed by value.
-- With [CMake and Ninja](docs/modules.md), two targets can register tests
-  from the same module interface using their own compiler flags and imports.
+- With [CMake and Ninja](docs/modules.md), targets that share a module
+  interface and its partitions register tests using their own compiler flags
+  and imports.
 - Module registration treats numeric literals such as `1e-3` and `42u` as
   single tokens, even when the module has private names such as `e` or `u`.
 

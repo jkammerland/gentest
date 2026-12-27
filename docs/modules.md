@@ -125,7 +125,8 @@ Put only primary interfaces (`export module name;`) without private module
 fragments in the registration file set. It can hold several modules.
 
 Give partitions a separate file set and re-export them from the primary
-interface with `export import :part;`.
+interface with `export import :part;`. If multiple targets compile the same
+interface and partitions, discovery uses each target's compiler flags.
 
 ```cmake
 target_sources(my_tests PRIVATE
