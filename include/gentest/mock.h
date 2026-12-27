@@ -664,7 +664,6 @@ template <typename R, typename... Args> struct ActionCall {
             return std::is_reference_v<decltype(*std::declval<Arg>())>;
     }
 
-    // References can bind to the action's result or the object held by a reference_wrapper.
     template <typename Callable, typename... A> static consteval bool compatible_result() {
         if constexpr (!std::is_invocable_r_v<R, Callable &, A...>) {
             return false;
@@ -676,8 +675,13 @@ template <typename R, typename... Args> struct ActionCall {
                     return false;
             }
 
+            // References can bind to the action's result or the object held by a reference_wrapper.
             using Result = std::invoke_result_t<Callable &, A...>;
             return direct_reference<Result> || direct_reference<std::unwrap_reference_t<std::remove_cvref_t<Result>>>;
+        } else if constexpr (borrowed_text<std::remove_cv_t<R>>) {
+            // Preserve references. An owner returned by value expires before the caller receives the view.
+            using Result = std::invoke_result_t<Callable &, A...>;
+            return !owns_text<std::remove_cv_t<Result>>;
         } else {
             return true;
         }

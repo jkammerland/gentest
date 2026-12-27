@@ -240,6 +240,10 @@ EXPECT_CALL(store, load).invokes([](std::string &out) {
   `std::unique_ptr<Job>`. It can also take only const references. The callable
   is stored once, so a `mutable` lambda keeps its state between calls, and it
   may be move-only. Argument checks run before the action.
+- For a `std::string_view` result, use
+  `.invokes([] { return std::string_view{"alice"}; })` or return a reference
+  to a string that outlives the view. Gentest rejects a `std::string` returned
+  by value because it would be destroyed before the caller receives the view.
 - For a member pointer such as `.invokes(&Shape::area)`, the first argument
   supplies the object. To return a reference, as in `.invokes(&Shape::height)`
   for a method returning `const int &`, the first parameter must be a

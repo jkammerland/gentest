@@ -76,6 +76,15 @@ template <typename Result> struct ConstOnly {
 static_assert(!AcceptsAction<const int &(int), ConstOnly<int>>);
 static_assert(AcceptsAction<const int &(int), ConstOnly<const int &>>);
 
+// A view can borrow a live string, but an action's by-value string expires before the caller receives the view.
+static_assert(!AcceptsAction<std::string_view(), std::string (*)()>);
+static_assert(!AcceptsAction<std::wstring_view(), const std::wstring (*)()>);
+static_assert(!AcceptsAction<std::string_view(int), ConstOnly<std::string>>);
+static_assert(AcceptsAction<std::string_view(), const std::string &(*)()>);
+static_assert(AcceptsAction<std::string_view(int), ConstOnly<const std::string &>>);
+static_assert(AcceptsAction<std::string_view(), std::string_view (*)()>);
+static_assert(AcceptsAction<std::string(), std::string (*)()>);
+
 void reference_action() {
     int                    cell = 7;
     gentest::mock<Factory> mock_factory;
