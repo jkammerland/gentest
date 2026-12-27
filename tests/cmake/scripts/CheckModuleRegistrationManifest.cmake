@@ -179,6 +179,7 @@ foreach(_expected_case IN ITEMS
     "module_registration/exported_global_fixture"
     "module_registration/short_body(next_value())"
     "module_registration/exported_parameters"
+    "module_registration/numeric_literals(1e-3, 42u)"
     "module_registration/exported_template"
     "module_registration/exported_template_alias_binding"
     "module_registration/exported_async"
@@ -203,6 +204,7 @@ foreach(_case IN ITEMS
     builtin_fixture
     exported_suite_fixture
     exported_global_fixture
+    "numeric_literals(1e-3, 42u)"
     exported_async)
   gentest_check_run_or_fail(
     COMMAND "${_exe}" "--run=module_registration/${_case}"

@@ -32,6 +32,10 @@ template <typename T> struct AliasTemplateFixture : gentest::FixtureSetup {
 
 namespace story034_module_registration {
 
+// The exponent and suffix in numeric_literals must not name these private constants.
+inline constexpr int e = 2;
+inline constexpr int u = 3;
+
 struct [[using gentest: fixture(suite)]] HiddenSharedFixture : gentest::FixtureSetup {
     void setUp() override { value = 19; }
     int  value = 0;
@@ -89,6 +93,12 @@ void builtin_fixture(int &fixture) {
 [[using gentest: test("module_registration/exported_parameters"), parameters(value, 1, 2)]]
 void exported_parameters(int value) {
     gentest::asserts::EXPECT_TRUE(value == 1 || value == 2);
+}
+
+[[using gentest: test("module_registration/numeric_literals"), parameters(fraction, 1e-3), parameters(count, 42u)]]
+void numeric_literals(double fraction, unsigned count) {
+    gentest::asserts::EXPECT_EQ(fraction, 0.001);
+    gentest::asserts::EXPECT_EQ(count, 42u);
 }
 
 inline int evaluations = 0;

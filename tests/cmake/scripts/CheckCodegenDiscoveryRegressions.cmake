@@ -725,6 +725,13 @@ template <typename T> [[using gentest: test("unresolved"), template(T, Box<int>)
 } // namespace tpl
 ]=])
   _gentest_cdr_expect_failure("unresolvable fixture binding" "cannot use template binding 'Box<int>' as the fixture type")
+
+  # A literal has no identifiers, just like a built-in type.
+  _gentest_cdr_scan(literal CODEGEN_ARGS --quiet-clang CONTENT [=[
+#pragma once
+template <typename T> [[using gentest: test, template(T, 42u)]] void literal(T &fx) { (void)fx; }
+]=])
+  _gentest_cdr_expect_failure("literal fixture binding" "cannot use template binding '42u' as the fixture type")
 elseif(SCENARIO STREQUAL "unnameable_fixture_types")
   # The generated source repeats the fixture type, so the type needs a name.
   set(_types [=[
