@@ -64,8 +64,8 @@ struct Deadlines {
     [[nodiscard]] auto earliest() const -> Clock::time_point { return std::min(active, stop); }
 };
 
-// An observable exit wins, including after a delayed wakeup. Otherwise
-// check the clock again after any marker I/O before choosing the next wait.
+// An observable exit wins, including after a delayed wakeup or marker I/O.
+// Check the clock after marker I/O before choosing the next wait.
 template <typename Poll, typename Now = decltype(&Clock::now)>
 bool waitForExit(const ChildDeadline &nextDeadline, Clock::duration pollInterval, Poll poll, Now now = &Clock::now) {
     auto delay = Clock::duration::zero();
@@ -73,7 +73,7 @@ bool waitForExit(const ChildDeadline &nextDeadline, Clock::duration pollInterval
         const auto deadline = nextDeadline();
         const auto current  = now();
         if (current >= deadline)
-            return false;
+            return poll(Clock::duration::zero());
         delay = std::min(pollInterval, deadline - current);
     }
     return true;
