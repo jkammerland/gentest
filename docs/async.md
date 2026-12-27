@@ -67,14 +67,20 @@ EXPECT_EQ(left + right, 84);
 `when_all()` starts its operations and waits for every one to finish. The result
 is an owning `std::tuple` in input order, even if completion order differs. A
 void operation contributes `std::monostate`. If an operation throws, the others
-run to completion before the first exception is rethrown. If gentest reports
-that the case cannot resume, it includes the pending exception in the diagnostic.
+run to completion before the first exception is rethrown.
 
 `when_any()` selects the first value or exception, requests stop for the other
 operations, and waits for all of them to finish. It then returns an owning
 `std::variant` whose index identifies the winning input, or rethrows the winning
 exception. A void result contributes `std::monostate`. Losing operations never
 continue detached after the call returns.
+
+If an operation calls [`gentest::fail()`](assertions.md#fail-explicitly)
+and the join selects its exception, you can catch `gentest::failure` as
+usual. An uncaught failure from any other input still fails the test,
+including during cancellation after a timeout or a skip request. If the
+join cannot resume, the diagnostic includes the selected exception and
+any other uncaught `gentest::fail()` messages.
 
 Keep inputs passed by reference alive until the wait finishes. Both helpers
 own temporary inputs and copy results returned by reference. Create a fresh

@@ -679,6 +679,7 @@ struct ArtifactManifestValidationOptions {
     std::filesystem::path                                               manifest;
     std::filesystem::path                                               stamp;
     std::filesystem::path                                               compilation_database;
+    std::string                                                         module_object_dir;
     std::vector<std::string>                                            expected_sources;
     std::vector<std::string>                                            expected_source_kinds;
     std::vector<std::string>                                            expected_registration_outputs;
@@ -834,6 +835,10 @@ using ArtifactManifestSourceScanContexts = std::unordered_map<std::string, Artif
             }
         } else if (arg == "--compdb") {
             if (!parse_path_option(options.compilation_database, idx)) {
+                return false;
+            }
+        } else if (arg == "--module-object-dir") {
+            if (!parse_string_option(options.module_object_dir, idx)) {
                 return false;
             }
         } else if (arg == "--expected-source") {
@@ -1177,6 +1182,56 @@ using ArtifactManifestSourceScanContexts = std::unordered_map<std::string, Artif
     return true;
 }
 
+using CompileCommandsByFile = std::unordered_map<std::string, std::vector<clang::tooling::CompileCommand>>;
+
+[[nodiscard]] bool collect_compile_commands(const clang::tooling::CompilationDatabase &database, std::span<const std::string> sources,
+                                            std::string_view module_object_dir, CompileCommandsByFile &commands_by_file,
+                                            std::string &error) {
+    for (const auto &command : database.getAllCompileCommands()) {
+        const std::string key = normalize_compdb_lookup_path(command.Filename, command.Directory);
+        if (!key.empty()) {
+            commands_by_file[key].push_back(command);
+        }
+    }
+
+    if (module_object_dir.empty()) {
+        return true;
+    }
+
+    auto prefix = normalize_compdb_lookup_path(module_object_dir, {});
+    if (!prefix.ends_with('/')) {
+        prefix.push_back('/');
+    }
+
+    const auto in_target = [&](const auto &command) {
+        return normalize_compdb_lookup_path(command.Output, command.Directory).starts_with(prefix);
+    };
+    const auto select_command = [&](std::string_view source, auto &commands) {
+        std::erase_if(commands, std::not_fn(in_target));
+        if (commands.size() != 1) {
+            error = fmt::format("expected one compile command for '{}' with output under '{}', found {}", source, module_object_dir,
+                                commands.size());
+            return false;
+        }
+        return true;
+    };
+
+    // Every registration source must belong to this target.
+    for (const auto &source : sources) {
+        if (!select_command(source, commands_by_file[normalize_compdb_lookup_path(source, {})])) {
+            return false;
+        }
+    }
+
+    // Partitions and other imports can be shared across targets. Leave external providers alone.
+    for (auto &[file, commands] : commands_by_file) {
+        if (commands.size() > 1 && std::ranges::any_of(commands, in_target) && !select_command(file, commands)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 [[nodiscard]] bool build_artifact_manifest_source_scan_contexts(const ArtifactManifestValidationOptions &options,
                                                                 ArtifactManifestSourceScanContexts &contexts, std::string &error) {
     if (options.compilation_database.empty()) {
@@ -1190,12 +1245,9 @@ using ArtifactManifestSourceScanContexts = std::unordered_map<std::string, Artif
         return false;
     }
 
-    std::unordered_map<std::string, std::vector<clang::tooling::CompileCommand>> commands_by_file;
-    for (const auto &command : database->getAllCompileCommands()) {
-        const std::string key = normalize_compdb_lookup_path(command.Filename, command.Directory);
-        if (!key.empty()) {
-            commands_by_file[key].push_back(command);
-        }
+    CompileCommandsByFile commands_by_file;
+    if (!collect_compile_commands(*database, options.expected_sources, options.module_object_dir, commands_by_file, error)) {
+        return false;
     }
 
     for (std::size_t idx = 0; idx < options.expected_sources.size(); ++idx) {
@@ -4212,6 +4264,7 @@ struct ParsedArguments {
     CollectorOptions                   options;
     std::optional<std::string>         explicit_host_clang_path;
     std::optional<std::string>         filter_compdb;
+    std::string                        module_object_dir;
     MockPhaseCommand                   mock_phase                           = MockPhaseCommand::None;
     bool                               inspect_source                       = false;
     bool                               removed_output_requested             = false;
@@ -4291,6 +4344,9 @@ ParsedArguments parse_arguments(int argc, const char **argv) {
     static llvm::cl::opt<std::string> module_provider_compdb_option{
         "module-provider-compdb", llvm::cl::desc("Directory of compile commands for linked module providers in the active configuration"),
         llvm::cl::init(""), llvm::cl::cat(category)};
+    static llvm::cl::opt<std::string> module_object_dir_option{
+        "module-object-dir", llvm::cl::desc("Select module compile commands with object files under this directory"),
+        llvm::cl::cat(category)};
     static llvm::cl::list<std::string> external_module_file_option{
         "external-module-file", llvm::cl::desc("Module interface to resolve with the importing file's compiler settings"),
         llvm::cl::ZeroOrMore, llvm::cl::cat(category)};
@@ -4542,9 +4598,10 @@ ParsedArguments parse_arguments(int argc, const char **argv) {
     return ParsedArguments{
         .options                  = std::move(opts),
         .explicit_host_clang_path = std::move(explicit_host_clang_path),
-        .filter_compdb  = filter_compdb_option.getNumOccurrences() ? std::optional{filter_compdb_option.getValue()} : std::nullopt,
-        .mock_phase     = mock_phase,
-        .inspect_source = inspect_source_option.getValue(),
+        .filter_compdb     = filter_compdb_option.getNumOccurrences() ? std::optional{filter_compdb_option.getValue()} : std::nullopt,
+        .module_object_dir = module_object_dir_option.getValue(),
+        .mock_phase        = mock_phase,
+        .inspect_source    = inspect_source_option.getValue(),
         .removed_output_requested   = output_option.getNumOccurrences() != 0,
         .removed_template_requested = template_option.getNumOccurrences() != 0,
         .removed_no_include_sources_requested =
@@ -5015,8 +5072,7 @@ int run_codegen_tool(int argc, const char **argv) {
 
     class SnapshotCompilationDatabase final : public clang::tooling::CompilationDatabase {
       public:
-        explicit SnapshotCompilationDatabase(std::unordered_map<std::string, std::vector<clang::tooling::CompileCommand>> commands_by_file)
-            : commands_by_file_(std::move(commands_by_file)) {}
+        explicit SnapshotCompilationDatabase(CompileCommandsByFile commands_by_file) : commands_by_file_(std::move(commands_by_file)) {}
 
         std::vector<clang::tooling::CompileCommand> getCompileCommands(llvm::StringRef file_path) const override {
             const auto it = commands_by_file_.find(normalize_compdb_lookup_path(file_path.str()));
@@ -5036,17 +5092,15 @@ int run_codegen_tool(int argc, const char **argv) {
         }
 
       private:
-        std::unordered_map<std::string, std::vector<clang::tooling::CompileCommand>> commands_by_file_;
+        CompileCommandsByFile commands_by_file_;
     };
 
-    std::unordered_map<std::string, std::vector<clang::tooling::CompileCommand>> compile_commands_by_file;
-    for (const auto &command : database->getAllCompileCommands()) {
-        const std::string key = normalize_compdb_lookup_path(command.Filename, command.Directory);
-        if (key.empty()) {
-            continue;
-        }
-        compile_commands_by_file[key].push_back(command);
+    CompileCommandsByFile compile_commands_by_file;
+    if (!collect_compile_commands(*database, options.sources, parsed_arguments.module_object_dir, compile_commands_by_file, db_error)) {
+        gentest::codegen::log_err("gentest_codegen: {}\n", db_error);
+        return 1;
     }
+
     std::vector<std::string> compdb_files;
     compdb_files.reserve(compile_commands_by_file.size());
     for (const auto &[file, _] : compile_commands_by_file) {
@@ -6373,7 +6427,7 @@ int run_codegen_tool(int argc, const char **argv) {
                 tu_diag_consumer = std::make_unique<ErrorOnlyDiagnosticConsumer>(std::move(tu_diag_consumer));
             }
 
-            std::unordered_map<std::string, std::vector<clang::tooling::CompileCommand>> file_commands;
+            CompileCommandsByFile file_commands;
             file_commands.emplace(normalize_compdb_lookup_path(options.sources[idx]), tool_compile_commands[idx]);
             const SnapshotCompilationDatabase file_database{std::move(file_commands)};
 
@@ -6506,7 +6560,7 @@ int run_codegen_tool(int argc, const char **argv) {
             return 1;
         }
     } else {
-        std::unordered_map<std::string, std::vector<clang::tooling::CompileCommand>> file_commands;
+        CompileCommandsByFile file_commands;
         for (std::size_t i = 0; i < options.sources.size(); ++i) {
             file_commands.emplace(normalize_compdb_lookup_path(options.sources[i]), tool_compile_commands[i]);
         }

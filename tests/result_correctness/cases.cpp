@@ -11,6 +11,7 @@
 #include <limits>
 #include <stdexcept>
 #include <string_view>
+#include <variant>
 
 namespace result_correctness {
 
@@ -60,6 +61,53 @@ gentest::awaitable<void> async_skip_with_unmet_fixture(ExpectingFixture &) {
 
 gentest::awaitable<void> async_joined_skips_with_unmet_expectations() {
     (void)co_await gentest::async::when_all(async_skip_with_unmet_expectation(), async_skip_with_unmet_expectation());
+}
+
+namespace {
+
+auto succeed() -> gentest::awaitable<int> { co_return 42; }
+
+auto fail_input(std::string_view message) -> gentest::awaitable<> {
+    gentest::fail(message);
+    co_return;
+}
+
+auto skip_input() -> gentest::awaitable<> {
+    gentest::skip("unavailable");
+    co_return;
+}
+
+auto throw_input() -> gentest::awaitable<> {
+    throw std::runtime_error("ordinary losing exception");
+    co_return;
+}
+
+} // namespace
+
+gentest::awaitable<void> async_failure_after_winner() {
+    auto result = co_await gentest::async::when_any(succeed(), fail_input("lost race"));
+    gentest::expect_eq(std::get<0>(result), 42, "first value wins");
+    gentest::log("received winning value");
+}
+
+gentest::awaitable<void> async_failure_after_skip() { (void)co_await gentest::async::when_all(skip_input(), fail_input("after skip")); }
+
+gentest::awaitable<void> async_joined_failures() { (void)co_await gentest::async::when_all(fail_input("first"), fail_input("second")); }
+
+gentest::awaitable<void> async_losing_exception() {
+    auto result = co_await gentest::async::when_any(succeed(), throw_input());
+    gentest::expect_eq(std::get<0>(result), 42, "ordinary losing exception leaves the winner unchanged");
+}
+
+gentest::awaitable<void> async_caught_failure() {
+    try {
+        (void)co_await gentest::async::when_any(fail_input("caught"), succeed());
+    } catch (const gentest::failure &error) {
+        gentest::expect_eq(std::string_view(error.what()), "caught", "selected failure keeps its message");
+        co_return;
+    }
+
+    gentest::fail("expected the selected failure");
 }
 
 void skip_with_wrong_argument() {

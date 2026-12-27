@@ -179,6 +179,9 @@ foreach(_expected_case IN ITEMS
     "module_registration/exported_global_fixture"
     "module_registration/short_body(next_value())"
     "module_registration/exported_parameters"
+    "module_registration/numeric_literals(1e-3, 42u)"
+    "module_registration/qualified_template(values::template make<int>())"
+    "module_registration/qualified_operator(values::operator+(values::Value{1}, values::Value{2}))"
     "module_registration/exported_template"
     "module_registration/exported_template_alias_binding"
     "module_registration/exported_async"
@@ -203,6 +206,9 @@ foreach(_case IN ITEMS
     builtin_fixture
     exported_suite_fixture
     exported_global_fixture
+    "numeric_literals(1e-3, 42u)"
+    "qualified_template(values::template make<int>())"
+    "qualified_operator(values::operator+(values::Value{1}, values::Value{2}))"
     exported_async)
   gentest_check_run_or_fail(
     COMMAND "${_exe}" "--run=module_registration/${_case}"
@@ -444,11 +450,13 @@ function(_gentest_expect_codegen_failure scenario expected_substring)
     message(FATAL_ERROR "Expected MODULE_REGISTRATION scenario '${scenario}' to fail")
   endif()
   set(_scenario_combined "${_scenario_out}\n${_scenario_err}")
-  string(FIND "${_scenario_combined}" "${expected_substring}" _expected_pos)
-  if(_expected_pos EQUAL -1)
-    message(FATAL_ERROR
-      "Codegen scenario '${scenario}' missed '${expected_substring}'.\n${_scenario_combined}")
-  endif()
+  foreach(_expected IN LISTS expected_substring ARGN)
+    string(FIND "${_scenario_combined}" "${_expected}" _expected_pos)
+    if(_expected_pos EQUAL -1)
+      message(FATAL_ERROR
+        "Codegen scenario '${scenario}' missed '${_expected}'.\n${_scenario_combined}")
+    endif()
+  endforeach()
 endfunction()
 
 _gentest_expect_codegen_failure(
@@ -465,7 +473,8 @@ _gentest_expect_codegen_failure(
   "fixture type 'GlobalFragmentFixture' is not reachable after importing named module 'gentest.story034.global_fragment_fixture'")
 _gentest_expect_codegen_failure(
   hidden_parameter
-  "parameter expression 'detail::hidden_value' names 'story034_hidden_parameter::detail::hidden_value' which is not reachable after importing named module 'gentest.story034.hidden_parameter'")
+  "parameter expression 'detail::hidden_value' names 'story034_hidden_parameter::detail::hidden_value' which is not reachable after importing named module 'gentest.story034.hidden_parameter'"
+  "parameter expression 'detail::template make<int>()' names 'story034_hidden_parameter::detail::make' which is not reachable after importing named module 'gentest.story034.hidden_parameter'")
 _gentest_expect_codegen_failure(
   hidden_parameter_pack
   "parameter expression 'detail::first' names 'story034_hidden_parameter_pack::detail::first' which is not reachable after importing named module 'gentest.story034.hidden_parameter_pack'")

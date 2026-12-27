@@ -79,6 +79,24 @@ def main():
     with tempfile.TemporaryDirectory(prefix="gentest-results-") as directory:
         root = Path(directory)
         report = root / "results.xml"
+        # A join delivers its selected result, but every explicit failure belongs to the case.
+        run("--run=result_correctness/async_losing_exception")
+        run("--run=result_correctness/async_caught_failure")
+        for name, messages in (
+            ("async_failure_after_winner", ["lost race"]),
+            ("async_failure_after_skip", ["after skip\nSkip requested: unavailable"]),
+            ("async_joined_failures", ["first", "second"]),
+        ):
+            text = run(f"--run=result_correctness/{name}", "--skip-return-code=77", "--junit=" + str(report), expected=1)
+            suite = ET.parse(report).getroot()
+            assert suite.attrib["failures"] == "1" and suite.attrib["skipped"] == "0", text
+            failures = [item.text for item in suite.findall("./testcase/failure")]
+            assert sorted(failures) == ["FAIL() :: " + message for message in messages], text
+            if name == "async_failure_after_winner":
+                assert "received winning value" in text, text
+            if name == "async_failure_after_skip":
+                assert "Skip requested: unavailable" in text, text
+
         run("--run=result_correctness/pass", "--junit=" + str(report))
         assert ET.parse(report).getroot().attrib["tests"] == "1"
         for args in (("--filter=absent",), ("--filter=absent", "--kind=test"),

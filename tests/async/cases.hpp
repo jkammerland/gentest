@@ -990,6 +990,12 @@ gentest::awaitable<void> blocked_when_any_after_failure();
 [[using gentest: test("blocked/joined/02_already_caught")]]
 gentest::awaitable<void> blocked_after_caught_join_exception();
 
+[[using gentest: test("blocked/joined/03_when_any_after_value")]]
+gentest::awaitable<void> blocked_when_any_after_value();
+
+[[using gentest: test("blocked/joined/04_when_all_after_failures")]]
+gentest::awaitable<void> blocked_when_all_after_failures();
+
 [[using gentest: test("blocked/never")]]
 gentest::awaitable<void> blocked_never();
 

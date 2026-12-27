@@ -19,6 +19,9 @@ void runtime_skip_prefix_user_text();
 [[using gentest: test("xfail_expect_fail")]]
 void xfail_expect_fail();
 
+[[using gentest: test("xfail_after_failure")]]
+void xfail_after_failure();
+
 [[using gentest: test("xfail_throw")]]
 void xfail_throw();
 

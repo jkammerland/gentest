@@ -3,6 +3,10 @@
 #include "gentest/attributes.h"
 #include "gentest/fixture.h"
 
+#if GENTEST_XREPO_HEADER_CONSUMER_DEFINE != 1 || GENTEST_XREPO_HEADER_CONSUMER_CODEGEN != 1
+#error "Both discovery and compilation need the suite's defines and clang_args"
+#endif
+
 namespace downstream {
 
 struct [[using gentest: fixture(suite)]] SuiteFixture : gentest::FixtureSetup {

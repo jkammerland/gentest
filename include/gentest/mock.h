@@ -664,22 +664,27 @@ template <typename R, typename... Args> struct ActionCall {
             return std::is_reference_v<decltype(*std::declval<Arg>())>;
     }
 
-    // References can bind to the action's result or the object held by a reference_wrapper.
     template <typename Callable, typename... A> static consteval bool compatible_result() {
         if constexpr (!std::is_invocable_r_v<R, Callable &, A...>) {
             return false;
-        } else if constexpr (std::is_reference_v<R>) {
+        } else {
+            using Result                   = std::invoke_result_t<Callable &, A...>;
+            constexpr bool view_from_owner = borrowed_text<std::remove_cv_t<R>> && owns_text<std::remove_cvref_t<Result>>;
+
+            // A view into a string member needs the receiver to outlive the call, just like a reference.
             using Action = std::remove_cvref_t<std::unwrap_reference_t<Callable>>;
-            if constexpr (std::is_member_pointer_v<Action>) {
+            if constexpr (std::is_member_pointer_v<Action> && (std::is_reference_v<R> || view_from_owner)) {
                 using First = std::tuple_element_t<0, std::tuple<A...>>;
                 if constexpr (!borrows_object<First>(Action{}))
                     return false;
             }
 
-            using Result = std::invoke_result_t<Callable &, A...>;
-            return direct_reference<Result> || direct_reference<std::unwrap_reference_t<std::remove_cvref_t<Result>>>;
-        } else {
-            return true;
+            // References can bind to the action's result or the object held by a reference_wrapper.
+            if constexpr (std::is_reference_v<R>)
+                return direct_reference<Result> || direct_reference<std::unwrap_reference_t<std::remove_cvref_t<Result>>>;
+
+            // An owner returned by value expires before the caller receives the view.
+            return !view_from_owner || std::is_reference_v<Result>;
         }
     }
 

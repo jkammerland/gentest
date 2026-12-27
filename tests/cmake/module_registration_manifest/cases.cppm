@@ -32,6 +32,13 @@ template <typename T> struct AliasTemplateFixture : gentest::FixtureSetup {
 
 namespace story034_module_registration {
 
+// The exponent and suffix in numeric_literals must not name these private constants.
+inline constexpr int e = 2;
+inline constexpr int u = 3;
+
+// An unqualified lookup for make would find this private name.
+inline constexpr int make = 0;
+
 struct [[using gentest: fixture(suite)]] HiddenSharedFixture : gentest::FixtureSetup {
     void setUp() override { value = 19; }
     int  value = 0;
@@ -89,6 +96,33 @@ void builtin_fixture(int &fixture) {
 [[using gentest: test("module_registration/exported_parameters"), parameters(value, 1, 2)]]
 void exported_parameters(int value) {
     gentest::asserts::EXPECT_TRUE(value == 1 || value == 2);
+}
+
+[[using gentest: test("module_registration/numeric_literals"), parameters(fraction, 1e-3), parameters(count, 42u)]]
+void numeric_literals(double fraction, unsigned count) {
+    gentest::asserts::EXPECT_EQ(fraction, 0.001);
+    gentest::asserts::EXPECT_EQ(count, 42u);
+}
+
+namespace values {
+
+template <typename T> constexpr T make() { return T{1}; }
+
+struct Value {
+    int n;
+};
+constexpr int operator+(Value lhs, Value rhs) { return lhs.n + rhs.n; }
+
+} // namespace values
+
+[[using gentest: test("module_registration/qualified_template"), parameters(value, values::template make<int>())]]
+void qualified_template(int value) {
+    gentest::asserts::EXPECT_EQ(value, 1);
+}
+
+[[using gentest: test("module_registration/qualified_operator"),
+  parameters(value, values::operator+(values::Value{1}, values::Value{2}))]] void qualified_operator(int value) {
+    gentest::asserts::EXPECT_EQ(value, 3);
 }
 
 inline int evaluations = 0;

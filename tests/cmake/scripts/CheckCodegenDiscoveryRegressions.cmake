@@ -687,7 +687,7 @@ namespace nested {
 struct FxC {};
 } // namespace nested
 using Alias = nested::FxC;
-template <typename T> [[using gentest: test("tfx"), template(T, FxA, tpl::FxB, Alias)]] void tfx(T &fx) { (void)fx; }
+template <typename T> [[using gentest: test("tfx"), template(T, FxA, tpl::FxB, Alias, unsigned long)]] void tfx(T &fx) { (void)fx; }
 template <typename T> [[using gentest: test("deduced"), parameters(value, 1)]] void deduced(T value) { (void)value; }
 template <typename T = int> [[using gentest: test("defaulted")]] void defaulted() {}
 } // namespace tpl
@@ -696,6 +696,7 @@ template <typename T = int> [[using gentest: test("defaulted")]] void defaulted(
   _gentest_cdr_expect_registered("template fixture bindings"
     "auto fx0_ = ::gentest::detail::FixtureHandle<tpl::FxA>::empty()"
     "auto fx0_ = ::gentest::detail::FixtureHandle<tpl::nested::FxC>::empty()"
+    "auto fx0_ = ::gentest::detail::FixtureHandle<unsigned long>::empty()"
     "::gentest::detail::SharedFixtureScope::Suite, \"tpl\", \"tpl::FxB\""
     "\"tpl/tfx<FxA>\"" "\"tpl/tfx<tpl::FxB>\"" "\"tpl/tfx<Alias>\"" "tpl::deduced<>(1)" "tpl::defaulted<>()")
   _gentest_cdr_expect_not_registered("template fixture bindings" "type-parameter")
@@ -725,6 +726,20 @@ template <typename T> [[using gentest: test("unresolved"), template(T, Box<int>)
 } // namespace tpl
 ]=])
   _gentest_cdr_expect_failure("unresolvable fixture binding" "cannot use template binding 'Box<int>' as the fixture type")
+
+  # The suffix of the literal cannot name a fixture.
+  _gentest_cdr_scan(literal CODEGEN_ARGS --quiet-clang CONTENT [=[
+#pragma once
+struct u {};
+template <typename T> [[using gentest: test, template(T, 42u)]] void literal(T &fx) { (void)fx; }
+]=])
+  _gentest_cdr_expect_failure("literal fixture binding" "cannot use template binding '42u' as the fixture type")
+
+  _gentest_cdr_scan(keyword CODEGEN_ARGS --quiet-clang CONTENT [=[
+#pragma once
+template <typename T> [[using gentest: test, template(T, this)]] void keyword(T &fx) { (void)fx; }
+]=])
+  _gentest_cdr_expect_failure("non-type keyword fixture binding" "cannot use template binding 'this' as the fixture type")
 elseif(SCENARIO STREQUAL "unnameable_fixture_types")
   # The generated source repeats the fixture type, so the type needs a name.
   set(_types [=[

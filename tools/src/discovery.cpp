@@ -478,85 +478,68 @@ bool is_importer_reachable_type(QualType type, const FunctionDecl &importer, AST
     return is_reachable_from_importer(*decl, importer, context);
 }
 
-struct BindingName {
-    bool                     absolute = false;
-    std::vector<std::string> parts;
-};
+// Keep literals intact and classify keywords without expanding macros. Clang's
+// raw lexer requires a null terminator immediately after the input.
+void for_each_binding_token(const std::string &text, ASTContext &context, auto visit) {
+    const auto *begin = text.c_str();
+    Lexer       lexer(SourceLocation{}, context.getLangOpts(), begin, begin, begin + text.size());
+    for (;;) {
+        Token token;
+        lexer.LexFromRawLexer(token);
+        if (token.is(tok::eof)) {
+            return;
+        }
 
-bool is_identifier_start(char ch) { return std::isalpha(static_cast<unsigned char>(ch)) != 0 || ch == '_'; }
-
-bool is_identifier_continue(char ch) { return std::isalnum(static_cast<unsigned char>(ch)) != 0 || ch == '_'; }
-
-bool is_binding_keyword(std::string_view name) {
-    static constexpr std::array keywords{
-        std::string_view{"alignof"},  std::string_view{"auto"},     std::string_view{"bool"},     std::string_view{"char"},
-        std::string_view{"char8_t"},  std::string_view{"char16_t"}, std::string_view{"char32_t"}, std::string_view{"const"},
-        std::string_view{"decltype"}, std::string_view{"double"},   std::string_view{"false"},    std::string_view{"float"},
-        std::string_view{"int"},      std::string_view{"long"},     std::string_view{"noexcept"}, std::string_view{"nullptr"},
-        std::string_view{"short"},    std::string_view{"signed"},   std::string_view{"sizeof"},   std::string_view{"true"},
-        std::string_view{"unsigned"}, std::string_view{"void"},     std::string_view{"volatile"}, std::string_view{"wchar_t"}};
-    return std::ranges::find(keywords, name) != keywords.end();
+        if (token.is(tok::raw_identifier)) {
+            auto &id = context.Idents.get(token.getRawIdentifier());
+            token.setKind(id.getTokenID());
+            token.setIdentifierInfo(&id);
+        }
+        visit(token);
+    }
 }
 
-std::vector<BindingName> binding_names(std::string_view text) {
+struct BindingName {
+    bool                          absolute = false;
+    std::vector<IdentifierInfo *> parts;
+};
+
+struct Binding {
     std::vector<BindingName> names;
-    for (std::size_t i = 0; i < text.size();) {
-        if (text[i] == '\'' || text[i] == '"') {
-            const char quote = text[i++];
-            while (i < text.size()) {
-                if (text[i] == '\\' && i + 1 < text.size()) {
-                    i += 2;
-                    continue;
-                }
-                if (text[i++] == quote) {
-                    break;
-                }
+    bool                     simple_type = true;
+};
+
+Binding parse_binding(const std::string &text, ASTContext &context) {
+    Binding        result;
+    tok::TokenKind previous  = tok::unknown;
+    bool           qualified = false;
+    bool           builtin   = false;
+    for_each_binding_token(text, context, [&](const Token &token) {
+        if (token.is(tok::identifier)) {
+            if (!qualified) {
+                result.names.emplace_back().absolute = previous == tok::coloncolon;
             }
-            continue;
+            result.names.back().parts.push_back(token.getIdentifierInfo());
+        } else if (token.isOneOf(tok::kw_bool, tok::kw_char, tok::kw_char8_t, tok::kw_char16_t, tok::kw_char32_t, tok::kw_wchar_t,
+                                 tok::kw_signed, tok::kw_unsigned, tok::kw_short, tok::kw_int, tok::kw_long, tok::kw_float,
+                                 tok::kw_double)) {
+            builtin = true;
+        } else if (!token.isOneOf(tok::coloncolon, tok::kw_const, tok::kw_volatile)) {
+            result.simple_type = false;
         }
 
-        BindingName name{};
-        if (i + 1 < text.size() && text[i] == ':' && text[i + 1] == ':') {
-            name.absolute = true;
-            i += 2;
-            while (i < text.size() && std::isspace(static_cast<unsigned char>(text[i])) != 0) {
-                ++i;
-            }
-        }
-        if (i >= text.size() || !is_identifier_start(text[i])) {
-            ++i;
-            continue;
+        // The disambiguator in ns::template make<T>() leaves the scope unchanged.
+        if (previous == tok::coloncolon && token.is(tok::kw_template)) {
+            return;
         }
 
-        for (;;) {
-            const std::size_t start = i++;
-            while (i < text.size() && is_identifier_continue(text[i])) {
-                ++i;
-            }
-            name.parts.emplace_back(text.substr(start, i - start));
+        qualified = previous == tok::identifier && token.is(tok::coloncolon);
+        previous  = token.getKind();
+    });
 
-            std::size_t next = i;
-            while (next < text.size() && std::isspace(static_cast<unsigned char>(text[next])) != 0) {
-                ++next;
-            }
-            if (next + 1 >= text.size() || text[next] != ':' || text[next + 1] != ':') {
-                break;
-            }
-            next += 2;
-            while (next < text.size() && std::isspace(static_cast<unsigned char>(text[next])) != 0) {
-                ++next;
-            }
-            if (next >= text.size() || !is_identifier_start(text[next])) {
-                break;
-            }
-            i = next;
-        }
-
-        if (!(name.parts.size() == 1 && is_binding_keyword(name.parts.front()))) {
-            names.push_back(std::move(name));
-        }
-    }
-    return names;
+    // A fixture needs either a named type or a built-in type such as unsigned long.
+    result.simple_type = result.simple_type && (builtin ? result.names.empty() : result.names.size() == 1);
+    return result;
 }
 
 std::vector<const NamedDecl *> lookup_binding_name(const BindingName &name, const DeclContext &origin, ASTContext &context) {
@@ -564,10 +547,9 @@ std::vector<const NamedDecl *> lookup_binding_name(const BindingName &name, cons
         return {};
     }
 
-    const auto lookup = [&](const DeclContext &decl_context, std::string_view part) {
+    const auto lookup = [](const DeclContext &decl_context, IdentifierInfo *part) {
         std::vector<const NamedDecl *> matches;
-        const DeclarationName          declaration_name(&context.Idents.get(part));
-        for (const auto *decl : decl_context.lookup(declaration_name)) {
+        for (const auto *decl : decl_context.lookup(DeclarationName(part))) {
             if (const auto *named = llvm::dyn_cast<NamedDecl>(decl)) {
                 matches.push_back(named);
             }
@@ -617,11 +599,13 @@ std::vector<const NamedDecl *> lookup_binding_name(const BindingName &name, cons
     return current;
 }
 
-bool validate_importer_binding(const FunctionDecl &function, std::string_view binding, std::string_view binding_kind, ASTContext &context,
+bool validate_importer_binding(const FunctionDecl &function, const std::string &binding, std::string_view binding_kind, ASTContext &context,
                                const std::function<void(const std::string &)> &report) {
-    for (const auto &name : binding_names(binding)) {
+    for (const auto &name : parse_binding(binding, context).names) {
         const auto declarations = lookup_binding_name(name, *function.getDeclContext(), context);
-        if (declarations.empty()) {
+        // In ns::operator+ the namespace only qualifies a non-identifier.
+        // Let the importer resolve the operator and keep checking its arguments.
+        if (declarations.empty() || llvm::isa<NamespaceDecl>(declarations.front())) {
             continue;
         }
         const auto reachable = [&](const NamedDecl *decl) {
@@ -808,15 +792,12 @@ bool can_spell_death_type(QualType type) {
 
 // A later include can define a macro for a bound factory, field or type.
 std::vector<std::string> bound_identifiers(const std::string &declarations, ASTContext &context) {
-    const auto           *begin = declarations.c_str();
-    Lexer                 lexer(SourceLocation{}, context.getLangOpts(), begin, begin, begin + declarations.size());
-    Token                 token;
     std::set<std::string> names;
-    do {
-        lexer.LexFromRawLexer(token);
-        if (token.is(tok::raw_identifier) && context.Idents.get(token.getRawIdentifier()).getTokenID() == tok::identifier)
-            names.insert(token.getRawIdentifier().str());
-    } while (!token.is(tok::eof));
+    for_each_binding_token(declarations, context, [&](const Token &token) {
+        if (token.is(tok::identifier)) {
+            names.insert(token.getIdentifierInfo()->getName().str());
+        }
+    });
     return {names.begin(), names.end()};
 }
 
@@ -1133,35 +1114,20 @@ struct BoundFixtureType {
     const NamedDecl *declaration = nullptr;
 };
 
-bool is_simple_type_name(std::string_view text) {
-    return !text.empty() && std::ranges::all_of(text, [](char ch) {
-        return is_identifier_continue(ch) || ch == ':' || std::isspace(static_cast<unsigned char>(ch)) != 0;
-    });
-}
-
 // Resolves a template binding such as "FxA" or "ns::FxA", written in the
 // scope of `function`, to the fully qualified type it names. Fundamental type
 // names are returned unchanged. Anything that is not a plain (qualified) name
 // of a class, enum or alias yields nullopt.
-std::optional<BoundFixtureType> resolve_bound_fixture_type(std::string_view binding, const FunctionDecl &function, ASTContext &context,
+std::optional<BoundFixtureType> resolve_bound_fixture_type(const std::string &binding, const FunctionDecl &function, ASTContext &context,
                                                            const PrintingPolicy &policy) {
-    while (!binding.empty() && std::isspace(static_cast<unsigned char>(binding.front())) != 0) {
-        binding.remove_prefix(1);
-    }
-    while (!binding.empty() && std::isspace(static_cast<unsigned char>(binding.back())) != 0) {
-        binding.remove_suffix(1);
-    }
-    if (!is_simple_type_name(binding)) {
+    const auto [names, simple_type] = parse_binding(binding, context);
+    if (!simple_type) {
         return std::nullopt;
     }
-    const auto names = binding_names(binding);
     if (names.empty()) {
-        // Only keywords: a fundamental type such as "int" or "unsigned long".
-        return BoundFixtureType{.type_name = std::string(binding)};
+        return BoundFixtureType{.type_name = llvm::StringRef(binding).trim().str()};
     }
-    if (names.size() != 1) {
-        return std::nullopt;
-    }
+
     std::optional<BoundFixtureType> resolved;
     for (const NamedDecl *candidate : lookup_binding_name(names.front(), *function.getDeclContext(), context)) {
         BoundFixtureType bound;

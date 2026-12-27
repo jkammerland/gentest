@@ -259,14 +259,26 @@ gentest_add_cmake_script_test(
         "EXPECT_RC=1"
         "REQUIRED_SUBSTRINGS=Summary: passed 1/4; failed 2; skipped 0; blocked 1|[ BLOCKED ] async/blocked/released_by_destruction/01_promise_waiter|event waiter resumed after the owner was destroyed|async event key 'still never set' was not set")
 
+string(JOIN "|" _gentest_join_diagnostics
+    "'nothing finishes the join' was not set; another operation already threw std::exception: outer root cause; another operation already threw std::exception: inner root cause"
+    "cannot resume async test"
+    "another operation already failed: winning failure"
+    "another operation already failed: losing failure"
+    "another operation already failed: first failure"
+    "another operation already failed: second failure")
 gentest_add_cmake_script_test(
     NAME async_unresumable_join_reports_held_exceptions
     PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
     SCRIPT "${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckNoSubstring.cmake"
-    ARGS --filter=async/blocked/joined/0*_when_* --kind=test --no-color
+    ARGS --filter=async/blocked/joined/0*_when_* --kind=test --no-color --github-annotations
     DEFINES
         "EXPECT_RC=1"
-        "REQUIRED_SUBSTRINGS='nothing finishes the join' was not set; another operation already threw std::exception: outer root cause; another operation already threw std::exception: inner root cause|cannot resume async test|another operation already failed: winning failure")
+        "REQUIRED_SUBSTRINGS=${_gentest_join_diagnostics}"
+        # Each of the four explicit failures appears in its case, summary and annotation.
+        "EXPECT_COUNT_SUBSTRING=another operation already failed:"
+        "EXPECT_COUNT=12"
+        "FORBID_SUBSTRING=unselected exception")
+unset(_gentest_join_diagnostics)
 
 gentest_add_cmake_script_test(
     NAME async_unresumable_wait_omits_caught_join_exception
@@ -566,7 +578,7 @@ gentest_add_check_counts(
     NAME async_inventory
     PROG $<TARGET_FILE:${PROJECT_NAME}_async_tests>
     LIST
-    CASES 120
+    CASES 122
     ARGS --kind=test)
 
 gentest_add_cmake_script_test(

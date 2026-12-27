@@ -76,6 +76,29 @@ template <typename Result> struct ConstOnly {
 static_assert(!AcceptsAction<const int &(int), ConstOnly<int>>);
 static_assert(AcceptsAction<const int &(int), ConstOnly<const int &>>);
 
+// A view can borrow a live string, but an action's by-value string expires before the caller receives the view.
+static_assert(!AcceptsAction<std::string_view(), std::string (*)()>);
+static_assert(!AcceptsAction<std::wstring_view(), const std::wstring (*)()>);
+static_assert(!AcceptsAction<std::string_view(int), ConstOnly<std::string>>);
+static_assert(AcceptsAction<std::string_view(), const std::string &(*)()>);
+static_assert(AcceptsAction<std::string_view(int), ConstOnly<const std::string &>>);
+static_assert(AcceptsAction<std::string_view(), std::string_view (*)()>);
+static_assert(AcceptsAction<std::string(), std::string (*)()>);
+
+// A reference to a string member is only as stable as the object that owns it.
+struct Person {
+    std::string      name;
+    std::string_view nickname;
+};
+
+using Name = decltype(&Person::name);
+static_assert(!AcceptsAction<std::string_view(Person), Name>);
+static_assert(!AcceptsAction<std::string_view(std::unique_ptr<Person>), Name>);
+static_assert(AcceptsAction<std::string_view(Person &), Name>);
+static_assert(AcceptsAction<std::string_view(const std::unique_ptr<Person> &), Name>);
+static_assert(AcceptsAction<std::string_view(Person), decltype(&Person::nickname)>);
+static_assert(AcceptsAction<std::string(Person), Name>);
+
 void reference_action() {
     int                    cell = 7;
     gentest::mock<Factory> mock_factory;

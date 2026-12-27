@@ -117,6 +117,13 @@ foreach(_generator IN ITEMS "Ninja" "Ninja Multi-Config")
     string(TOLOWER "${_id}" _id)
     gentest_add_fixture_prefix_test(
         CLANG
+        gentest_module_shared_source_${_id}
+        ${PROJECT_SOURCE_DIR}/tests/cmake/module_shared_source
+        ${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckModuleSharedSource.cmake
+        "cmake;modules;codegen"
+        "-DPROBE_GENERATOR=${_generator}")
+    gentest_add_fixture_prefix_test(
+        CLANG
         gentest_module_provider_scan_${_id}
         ${PROJECT_SOURCE_DIR}/tests/cmake/module_provider_scan
         ${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckModuleProviderScan.cmake

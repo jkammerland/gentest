@@ -22,7 +22,7 @@ git clone https://github.com/jkammerland/gentest.git ../gentest
 ```starlark
 module(name = "my_tests")
 
-bazel_dep(name = "gentest", version = "2.6.0")
+bazel_dep(name = "gentest", version = "2.7.0")
 
 local_path_override(
     module_name = "gentest",
@@ -146,6 +146,11 @@ For a complete workspace with mocks and modules, see the
 | `clang_args` | Flags for codegen and the compiler. |
 | `source_includes` | Include directories relative to the target package, shared by codegen and the compiler. Declare the headers in `source_hdrs` or `deps`. |
 | `linkopts`, `visibility` | Passed to the `cc_test`. |
+
+Pass flags that change which tests are declared to `gentest_attach_codegen`.
+For example, use `defines = ["ENABLE_SLOW=1"]` for tests inside
+`#if ENABLE_SLOW`. Bazel's `--copt` and `--cxxopt` alone leave those tests
+out of discovery. Check the result with `--list-tests`.
 
 Declare every header the generator reads. Put headers in this package
 in `source_hdrs`. Use `deps` for libraries in other packages and
