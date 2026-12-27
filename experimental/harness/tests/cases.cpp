@@ -671,18 +671,67 @@ auto command(Session &session, unsigned peer, unsigned tag, std::string payload 
     expect_eq(message.tag, tag);
     co_return std::move(message.payload);
 }
-auto statefulNat() -> awaitable<> {
+
+// Start one UDP peer on each node. Programs keep the order of the nodes.
+auto startUdpPeers(Topology topology, const char *mode, std::vector<std::string> nodes) -> awaitable<Session> {
     SessionSpec spec;
     spec.supervisor = HARNESS_SUPERVISOR;
-    spec.topology   = harness_examples::twoNat();
-    for (const char *node : {"internet", "peer_a", "peer_b"}) {
-        spec.programs.push_back({.node = node, .argv = {HARNESS_PEER, "udp"}, .environment = {}, .workingDirectory = {}});
+    spec.topology   = std::move(topology);
+    for (auto &node : nodes) {
+        spec.programs.push_back({.node = std::move(node), .argv = {HARNESS_PEER, mode}, .environment = {}, .workingDirectory = {}});
     }
-    auto session = co_await Session::start(std::move(spec));
-    for (unsigned i = 0; i != 3; ++i) {
+    const auto count   = spec.programs.size();
+    auto       session = co_await Session::start(std::move(spec));
+    for (std::size_t i = 0; i != count; ++i) {
         co_await session.launch(i);
         expect_eq((co_await session.receive(i)).payload, std::string("ready"));
     }
+    co_return session;
+}
+auto stopUdpPeers(Session &session, unsigned count) -> awaitable<> {
+    for (unsigned i = 0; i != count; ++i) {
+        session.send(i, {.tag = 9, .payload = {}});
+        expect_true((co_await session.wait(i)).succeeded());
+    }
+    co_await session.stop();
+}
+
+// One datagram as its receiver saw it. Both peers read the same host clock.
+struct Observation {
+    std::string              source, payload;
+    unsigned                 port{}, hopLimit{};
+    std::chrono::nanoseconds latency{};
+};
+auto observe(Session &session, unsigned sender, unsigned receiver, std::string destination, std::string payload) -> awaitable<Observation> {
+    // Request the receive first, so its wait normally covers the arrival.
+    session.send(receiver, {.tag = 4, .payload = {}});
+    session.send(sender, {.tag = 2, .payload = destination + " " + payload});
+    auto [sent, received] = co_await when_all(session.receive(sender), session.receive(receiver));
+    assert_eq(sent.tag, 2U);
+    assert_true(received.tag == 4 && received.payload != "none", "expected datagram did not arrive: " + payload);
+
+    Observation        result;
+    std::int64_t       arrival{};
+    std::istringstream input(received.payload);
+    input >> arrival >> result.hopLimit >> result.source >> result.port >> result.payload;
+    assert_true(!input.fail(), "invalid observation: " + received.payload);
+    result.latency = std::chrono::steady_clock::duration(arrival - std::stoll(sent.payload));
+    co_return result;
+}
+
+// Read "packets N" from an nftables counter.
+auto packets(Session &session, std::string node, std::vector<std::string> counter) -> awaitable<std::uint64_t> {
+    std::vector<std::string> arguments{"nft", "list", "counter"};
+    arguments.insert(arguments.end(), counter.begin(), counter.end());
+    const auto        listing = co_await session.execute(std::move(node), std::move(arguments));
+    const std::string label   = "packets ";
+    const auto        found   = listing.find(label);
+    assert_true(found != std::string::npos, listing);
+    co_return std::stoull(listing.substr(found + label.size()));
+}
+
+auto statefulNat() -> awaitable<> {
+    auto session = co_await startUdpPeers(harness_examples::twoNat(), "udp", {"internet", "peer_a", "peer_b"});
 
     // Unsolicited inbound traffic must not create a path into either LAN.
     std::array<std::string, 2> mappings;
@@ -723,14 +772,100 @@ auto statefulNat() -> awaitable<> {
     expect_eq(co_await command(session, 1, 7, "control survives"), std::string("control survives"));
     const auto counter = co_await session.execute("nat_a", {"nft", "list", "counter", "inet", "block", "dropped"});
     expect_true(counter.find("packets 1 ") != std::string::npos);
-    (void)co_await session.execute("nat_a", {"nft", "delete", "table", "inet", "block"});
-    (void)co_await session.execute("nat_a", {"tc", "qdisc", "add", "dev", "wan", "root", "netem", "delay", "20ms"});
-    (void)co_await command(session, 1, 2, "198.18.0.1 5000 delayed");
-    expect_eq(co_await command(session, 0, 3), mappings[0] + " delayed");
-    for (unsigned i = 0; i != 3; ++i) {
-        session.send(i, {.tag = 9, .payload = {}});
-        expect_true((co_await session.wait(i)).succeeded());
+    co_await stopUdpPeers(session, 3);
+}
+
+auto netemDelay() -> awaitable<> {
+    constexpr auto     delay     = 50ms;
+    constexpr unsigned datagrams = 5;
+
+    auto session = co_await startUdpPeers(harness_examples::twoNat(), "udp", {"internet", "peer_a", "peer_b"});
+    (void)co_await session.execute("nat_a", {"tc", "qdisc", "add", "dev", "wan", "root", "netem", "delay", "50ms"});
+
+    // Only gateway A is impaired. Peer B's path is the control: it shows that
+    // the delay comes from that qdisc and not from a slow host.
+    const std::string filler(1000, 'x');
+    auto              direct = std::chrono::nanoseconds::max();
+    for (unsigned i = 0; i != datagrams; ++i) {
+        const auto payload = std::to_string(i) + filler;
+        const auto slow    = co_await observe(session, 1, 0, "198.18.0.1 5000", payload);
+        expect_eq(slow.source, std::string("198.18.0.2"));
+        expect_eq(slow.payload, payload);
+        expect_true(slow.latency >= delay, "netem released a datagram after " + std::to_string(slow.latency.count()) + " ns");
+
+        const auto fast = co_await observe(session, 2, 0, "198.18.0.1 5000", payload);
+        expect_eq(fast.source, std::string("198.18.0.3"));
+        expect_eq(fast.payload, payload);
+        direct = std::min(direct, fast.latency);
     }
-    co_await session.stop();
+    expect_true(direct < delay, "the fastest control datagram took " + std::to_string(direct.count()) + " ns");
+
+    // Each gateway forwarded exactly its own peer's datagrams.
+    expect_eq(co_await packets(session, "nat_a", {"ip", "gentest", "outbound"}), std::uint64_t{datagrams});
+    expect_eq(co_await packets(session, "nat_b", {"ip", "gentest", "outbound"}), std::uint64_t{datagrams});
+
+    // The impaired qdisc carried them. Compare bytes: ARP and IPv6 housekeeping
+    // also pass through it, but stay far below the size of these payloads.
+    const auto        qdisc = co_await session.execute("nat_a", {"tc", "-s", "qdisc", "show", "dev", "wan"});
+    const std::string label = "Sent ";
+    const auto        sent  = qdisc.find(label);
+    assert_true(qdisc.starts_with("qdisc netem ") && qdisc.find("delay 50ms") != std::string::npos && sent != std::string::npos, qdisc);
+    expect_true(std::stoull(qdisc.substr(sent + label.size())) >= datagrams * filler.size(), qdisc);
+    co_await stopUdpPeers(session, 3);
+}
+
+// A new IPv6 address can't send until duplicate address detection finishes.
+auto usableIpv6(Session &session, std::string node) -> awaitable<> {
+    while (!(co_await session.execute(node, {"ip", "-6", "address", "show", "tentative"})).empty()) {
+        co_await sleep_for(20ms);
+    }
+}
+
+auto ipv6Forwarding() -> awaitable<> {
+    Topology topology{
+        .nodes  = {{.name = "client"}, {.name = "router", .ipv6Forwarding = true}, {.name = "server"}},
+        .links  = {{.left  = {.node = "client", .interface = "eth0", .address = "fd00:1::2/64"},
+                    .right = {.node = "router", .interface = "near", .address = "fd00:1::1/64"}},
+                   {.left  = {.node = "router", .interface = "far", .address = "fd00:2::1/64"},
+                    .right = {.node = "server", .interface = "eth0", .address = "fd00:2::2/64"}}},
+        .routes = {{.node = "client", .destination = "fd00:2::/64", .gateway = "fd00:1::1"},
+                   {.node = "server", .destination = "fd00:1::/64", .gateway = "fd00:2::1"}},
+        .nats   = {},
+    };
+    auto session = co_await startUdpPeers(std::move(topology), "udp6", {"client", "server"});
+    auto ready =
+        co_await wait_for(when_all(usableIpv6(session, "client"), usableIpv6(session, "router"), usableIpv6(session, "server")), 10s);
+    assert_true(ready.ready(), "IPv6 addresses stayed tentative");
+
+    // Count at the router, independently of what the peers report.
+    (void)co_await session.execute(
+        "router", {"nft", "-f", "-"},
+        "table inet observe {\n counter request {}\n counter reply {}\n"
+        " chain forward {\n type filter hook forward priority 0;\n"
+        " iifname \"near\" oifname \"far\" ip6 saddr fd00:1::2 ip6 daddr fd00:2::2 udp dport 5000 counter name request\n"
+        " iifname \"far\" oifname \"near\" ip6 saddr fd00:2::2 ip6 daddr fd00:1::2 udp dport 5000 counter name reply\n"
+        " }\n}\n");
+
+    // The peers send with hop limit 64. Exactly one router must lower it.
+    const auto request = co_await observe(session, 0, 1, "fd00:2::2 5000", "request");
+    expect_eq(request.source, std::string("fd00:1::2"));
+    expect_eq(request.port, 5000U);
+    expect_eq(request.payload, std::string("request"));
+    expect_eq(request.hopLimit, 63U);
+
+    const auto reply = co_await observe(session, 1, 0, "fd00:1::2 5000", "reply");
+    expect_eq(reply.source, std::string("fd00:2::2"));
+    expect_eq(reply.port, 5000U);
+    expect_eq(reply.payload, std::string("reply"));
+    expect_eq(reply.hopLimit, 63U);
+    expect_eq(co_await packets(session, "router", {"inet", "observe", "request"}), std::uint64_t{1});
+    expect_eq(co_await packets(session, "router", {"inet", "observe", "reply"}), std::uint64_t{1});
+
+    // The router is the only path: dropping there stops delivery.
+    (void)co_await session.execute("router", {"nft", "add", "rule", "inet", "observe", "forward", "udp", "dport", "5000", "drop"});
+    (void)co_await command(session, 0, 2, "fd00:2::2 5000 blocked");
+    expect_eq(co_await command(session, 1, 3), std::string("none"));
+    expect_eq(co_await packets(session, "router", {"inet", "observe", "request"}), std::uint64_t{2});
+    co_await stopUdpPeers(session, 2);
 }
 } // namespace harness_tests

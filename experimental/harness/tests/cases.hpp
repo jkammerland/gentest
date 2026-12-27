@@ -19,6 +19,8 @@ namespace harness_tests {
 [[gentest::test("harness/session/descriptor_limits")]] auto    descriptorLimits() -> gentest::awaitable<>;
 [[gentest::test("harness/session/cleanup")]] auto              cleanup() -> gentest::awaitable<>;
 [[gentest::test("harness/network/stateful_nat")]] auto         statefulNat() -> gentest::awaitable<>;
+[[gentest::test("harness/network/netem_delay")]] auto          netemDelay() -> gentest::awaitable<>;
 [[gentest::test("harness/network/forwarding")]] auto           forwarding() -> gentest::awaitable<>;
+[[gentest::test("harness/network/ipv6_forwarding")]] auto      ipv6Forwarding() -> gentest::awaitable<>;
 [[gentest::test("harness/network/forwarding_failure")]] auto   forwardingFailure() -> gentest::awaitable<>;
 } // namespace harness_tests
