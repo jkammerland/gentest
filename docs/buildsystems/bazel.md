@@ -147,6 +147,11 @@ For a complete workspace with mocks and modules, see the
 | `source_includes` | Include directories relative to the target package, shared by codegen and the compiler. Declare the headers in `source_hdrs` or `deps`. |
 | `linkopts`, `visibility` | Passed to the `cc_test`. |
 
+Pass flags that change which tests are declared to `gentest_attach_codegen`.
+For example, use `defines = ["ENABLE_SLOW=1"]` for tests inside
+`#if ENABLE_SLOW`. Bazel's `--copt` and `--cxxopt` alone leave those tests
+out of discovery. Check the result with `--list-tests`.
+
 Declare every header the generator reads. Put headers in this package
 in `source_hdrs`. Use `deps` for libraries in other packages and
 `mock_targets` for [generated mocks](#mocks). For example, a suite with

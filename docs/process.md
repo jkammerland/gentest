@@ -55,8 +55,10 @@ errors. Copy the result if it needs to outlive the process owner.
 
 A server can start before its port is ready. Give it a fresh path where
 it creates a regular file once it can accept requests. Give it a second
-path to watch for a shutdown request. Keep both paths distinct, absolute
-and inside a private directory on a local filesystem until cleanup ends.
+fresh path to watch for a shutdown request. Use distinct absolute paths
+inside a private directory on a local filesystem. Leave both files in place
+once created, including during shutdown. Remove them after the owner has
+finished waiting for the worker.
 
 In the [service case](../examples/process_owner/cases.cpp), `work` is a
 `gentest::TemporaryDirectory` fixture. The Python worker in `program` creates
@@ -153,8 +155,10 @@ the readiness file.
 
 For a long-running helper, supply `--stop-file PATH` and `--grace-ms N`
 before `--` and give the helper the same stop path. To stop it, the
-controller creates a regular file there and leaves it in place. The
-supervisor enforces the earlier of the grace and active deadlines.
+controller creates a regular file there. Both files must remain in place
+until `gentest_supervise` exits, even if the helper exits immediately.
+The controller can then remove them. The supervisor enforces the earlier
+of the grace and active deadlines.
 
 | Exit code | Meaning |
 | --- | --- |

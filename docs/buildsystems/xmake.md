@@ -178,6 +178,12 @@ target("my_tests")
 | `module_name` | Modules: the name of the module that `source` exports. Required. |
 | `public_modules_via_deps` | Modules: take gentest's modules from a `gentest_add_public_modules` target in `deps`. |
 
+Pass flags that change which tests are declared to `gentest_attach_codegen`.
+For example, use `clang_args = {"-std=c++23"}` for tests guarded by
+`__cplusplus`. With `set_languages("cxx23")` alone, discovery still uses
+C++20. Use `defines` for conditional tests and check the result with
+`--list-tests`.
+
 Codegen also sees `incdirs`, `gentest_common_defines`,
 `gentest_common_cxxflags`, the include directories of the Xmake packages the
 target uses, and the include directories of helper-created targets in `deps`.
