@@ -186,9 +186,8 @@ needs GnuPG. The script verifies each signature before it reports success.
 1. Set the version in `CMakeLists.txt` (`project(gentest VERSION ...)`) and in
    the files that repeat it: `vcpkg.json`, `MODULE.bazel`, `BUILD.bazel`
    (`_gentest_version`), `meson.build` and `xmake.lua`. The CTest test
-   `gentest_vcpkg_manifest_metadata` fails when they differ. Change the
-   release's heading in `CHANGELOG.md` to `## X.Y.Z - YYYY-MM-DD`, and merge
-   the change to `master`.
+   `gentest_vcpkg_manifest_metadata` fails when they differ. Merge version
+   changes to `master`.
 
 2. Run full CI on that `master` commit (see [Continuous integration](ci_profiles.md)). `base_ref`
    is the branch, tag or commit that the measured-report comparison uses as
@@ -209,8 +208,10 @@ needs GnuPG. The script verifies each signature before it reports success.
    ```
 
 3. Dispatch the release workflow with the tag and the CI run ID, then wait for
-   it. Don't push to `master` in between: the workflow requires the CI run's
-   commit to be the tip of `master`.
+   it. The tag and source archives use the commit tested by that CI run.
+   Keep `master` unchanged while the release workflow runs, including while
+   it waits for approval. If `master` moves, dispatch a new release run from
+   the current `master` with the same CI run ID.
 
    ```bash
    gh workflow run release.yml --ref master -f tag="v$version" -f ci_run_id="$ci_run_id"
@@ -219,13 +220,19 @@ needs GnuPG. The script verifies each signature before it reports success.
    gh run watch "$release_run_id" --exit-status
    ```
 
+4. After publication, set the release's heading in `CHANGELOG.md` to
+   `## X.Y.Z - YYYY-MM-DD` and merge the change to `master`. A changelog
+   update does not require another full CI run. Published archives keep the
+   changelog from the tested commit.
+
 The release workflow runs in the protected `release` environment, so it can
 wait for a reviewer. It:
 
 - checks that the CI run is a successful `ci.yml` run, dispatched on `master`
-  with the title `CI (full) — master`, for the commit that `master` points to;
-- checks that the tag matches the version in `CMakeLists.txt` and that
-  `CHANGELOG.md` has a dated heading for it;
+  with the title `CI (full) — master`, and that its commit is in `master`'s
+  history;
+- checks out that tested commit and checks that the tag matches its version
+  in `CMakeLists.txt`;
 - imports the key, compares its fingerprint with `GPG_FINGERPRINT`, and signs a
   test file;
 - packages the source once without signing before it creates the tag;

@@ -41,22 +41,22 @@ class ReleaseWorkflowTests(unittest.TestCase):
         self.assertLess(signing, package)
         self.assertIn('test "$(jq -r .conclusion <<< "${ci_run}")" = success', self.workflow)
         self.assertIn("= 'CI (full) — master'", self.workflow)
+        self.assertIn('release_commit="$(jq -r .head_sha <<< "${ci_run}")"', self.workflow)
+        self.assertIn('git checkout --detach "${release_commit}"', self.workflow)
+        self.assertIn('test "${GITHUB_SHA}" = "$(git rev-parse origin/master)"', self.workflow)
         self.assertIn(
-            'test "$(jq -r .head_sha <<< "${ci_run}")" = "${release_commit}"',
+            'test "$(git ls-remote origin refs/heads/master | awk \'{print $1}\')" = "${GITHUB_SHA}"',
             self.workflow,
         )
-        self.assertIn('test "${release_commit}" = "$(git rev-parse origin/master)"', self.workflow)
         self.assertIn('tag -s "${RELEASE_TAG}"', self.workflow)
         self.assertIn('tag -s "${RELEASE_TAG}" -m "${RELEASE_TAG}"', self.workflow)
         self.assertIn('git verify-tag "${RELEASE_TAG}"', self.workflow)
 
-    def test_changelog_and_packaging_are_checked_before_the_tag_exists(self) -> None:
+    def test_packaging_is_checked_before_the_tag_exists(self) -> None:
         step = self.workflow.split("- name: Sign and verify release tag", 1)[1].split("\n      - name: ", 1)[0]
         tag_creation = step.index('tag -s "${RELEASE_TAG}"')
         tag_lookup = step.index("git ls-remote origin")
-        changelog_check = step.index('grep -Eq "${changelog_heading}" CHANGELOG.md')
         dry_run = step.index('python3 scripts/package_source_release.py "${dry_run_dir}" --ref "${release_commit}"')
-        self.assertLess(changelog_check, tag_lookup)
         self.assertLess(dry_run, tag_lookup)
         self.assertLess(tag_lookup, tag_creation)
         # The dry run must not sign, and must not leave assets where the real packaging writes.
@@ -66,26 +66,164 @@ class ReleaseWorkflowTests(unittest.TestCase):
         self.assertEqual(re.findall(r"\$\{\{[^}]*\}\}", step), ["${{ inputs.tag }}"])
         self.assertIn("RELEASE_TAG: ${{ inputs.tag }}", step.split("run: |", 1)[0])
 
-        heading = next(line.strip() for line in step.splitlines() if line.strip().startswith("changelog_heading="))
+        self.assertNotIn("CHANGELOG.md", step)
+        self.assertNotIn('release_commit="$(git rev-parse HEAD)"', step)
+
+    def test_ci_gate_selects_the_tested_commit_and_rejects_invalid_runs(self) -> None:
         bash = find_bash()
-        self.assertIsNotNone(bash, "bash is required to exercise the changelog check")
-        cases = {
-            "## 2.0.0 - 2026-11-20\n": True,
-            "# Changelog\n\n## 2.0.0 - 2026-11-20\n\n## 1.3.0 - 2026-10-18\n": True,
-            "## 2.0.0 - Unreleased\n\n## 1.3.0 - 2026-10-18\n": False,
-            "## 1.3.0 - 2026-10-18\n": False,
-            "## 12.0.0 - 2026-11-20\n## 2.0.01 - 2026-11-20\n## 2x0y0 - 2026-11-20\n": False,
-            "notes mention ## 2.0.0 - 2026-11-20 inline\n": False,
-        }
+        self.assertIsNotNone(bash, "bash is required to exercise release selection")
+        step = self.workflow.split("- name: Verify successful full CI for exact commit", 1)[1]
+        script = textwrap.dedent(step.split("run: |", 1)[1].split("\n      - name: ", 1)[0])
+
         with tempfile.TemporaryDirectory() as tmp:
-            changelog = Path(tmp) / "CHANGELOG.md"
-            for text, accepted in cases.items():
-                with self.subTest(text=text):
-                    changelog.write_text(text, encoding="utf-8")
+            root = Path(tmp)
+            repo = root / "repo"
+            repo.mkdir()
+            env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+            env.pop("BASH_ENV", None)
+            env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+
+            def git(*args: str) -> str:
+                return subprocess.run(
+                    ["git", *args], cwd=repo, env=env, check=True, capture_output=True, text=True,
+                ).stdout.strip()
+
+            git("init", "--quiet")
+            git("symbolic-ref", "HEAD", "refs/heads/master")
+            git("config", "user.name", "Release workflow test")
+            git("config", "user.email", "release@example.invalid")
+            git("config", "commit.gpgsign", "false")
+            git("config", "core.autocrlf", "false")
+            (repo / "CHANGELOG.md").write_text("## 2.7.0 - Unreleased\n", encoding="utf-8")
+            (repo / "CMakeLists.txt").write_text("project(gentest\n    VERSION 2.7.0\n)\n", encoding="utf-8")
+            git("add", ".")
+            git("commit", "--quiet", "-m", "Tested release")
+            tested = git("rev-parse", "HEAD")
+
+            (repo / "workflow.txt").write_text("release workflow revision\n", encoding="utf-8")
+            (repo / "CMakeLists.txt").write_text("project(gentest\n    VERSION 2.8.0\n)\n", encoding="utf-8")
+            git("add", ".")
+            git("commit", "--quiet", "-m", "Release workflow")
+            workflow = git("rev-parse", "HEAD")
+            git("remote", "add", "origin", repo.as_posix())
+            git("fetch", "--quiet", "origin", "master")
+
+            git("checkout", "--quiet", "--orphan", "unrelated")
+            git("commit", "--quiet", "-m", "Unrelated release")
+            unrelated = git("rev-parse", "HEAD")
+
+            mock = root / "github.py"
+            mock.write_text(textwrap.dedent("""\
+                import json, os, sys
+                sys.stdout.reconfigure(encoding="utf-8", newline="\\n")
+                mode, *args = sys.argv[1:]
+                if mode == "gh":
+                    if args == ["api", "repos/example/gentest/actions/runs/123"]:
+                        print(os.environ["TEST_CI_RUN"])
+                    elif args == ["api", "repos/example/gentest/actions/workflows/ci.yml", "--jq", ".id"]:
+                        print(42)
+                    else:
+                        raise AssertionError(args)
+                else:
+                    assert mode == "jq" and args[0] == "-r", args
+                    value = json.load(sys.stdin)
+                    for part in args[1].removeprefix(".").split("."):
+                        value = value[part]
+                    print("null" if value is None else value)
+                """), encoding="utf-8")
+            launcher = textwrap.dedent("""\
+                test_python="$1"
+                mock_script="$2"
+                if command -v cygpath >/dev/null 2>&1; then
+                  test_python="$(cygpath -u "$test_python")"
+                  mock_script="$(cygpath -u "$mock_script")"
+                fi
+                gh() { "$test_python" "$mock_script" gh "$@"; }
+                jq() { "$test_python" "$mock_script" jq "$@"; }
+                """)
+            github_env = root / "github-env"
+            env.update(
+                GITHUB_REPOSITORY="example/gentest", CI_RUN_ID="123",
+                GITHUB_SHA=workflow, GITHUB_ENV=github_env.as_posix(),
+            )
+            run = {
+                "workflow_id": 42, "head_repository": {"full_name": "example/gentest"},
+                "head_branch": "master", "event": "workflow_dispatch",
+                "display_title": "CI (full) — master", "conclusion": "success", "head_sha": tested,
+            }
+            cases = [
+                ({}, {}, True),
+                ({"head_sha": workflow}, {}, True),
+                ({"head_sha": None}, {}, False),
+                ({"head_sha": "not-a-commit"}, {}, False),
+                ({"head_sha": "a" * 40}, {}, False),
+                ({"head_sha": unrelated}, {}, False),
+                ({"workflow_id": 43}, {}, False),
+                ({"head_repository": {"full_name": "other/repo"}}, {}, False),
+                ({"head_branch": "feature"}, {}, False),
+                ({"event": "pull_request"}, {}, False),
+                ({"display_title": "lint"}, {}, False),
+                ({"conclusion": "failure"}, {}, False),
+                ({}, {"CI_RUN_ID": "invalid"}, False),
+                ({}, {"GITHUB_SHA": tested}, False),
+            ]
+            for changes, overrides, accepted in cases:
+                with self.subTest(changes=changes, overrides=overrides):
+                    git("checkout", "--quiet", "--detach", workflow)
+                    github_env.write_text("", encoding="utf-8")
                     result = subprocess.run(
-                        [bash, "-c", f'set -euo pipefail\n{heading}\ngrep -Eq "${{changelog_heading}}" CHANGELOG.md'],
-                        cwd=tmp, env={**os.environ, "project_version": "2.0.0"}, check=False)
-                    self.assertEqual(result.returncode == 0, accepted)
+                        [bash, "-c", launcher + script, "release-selection", sys.executable, str(mock)],
+                        cwd=repo, env={**env, "TEST_CI_RUN": json.dumps({**run, **changes}), **overrides},
+                        capture_output=True, text=True, check=False,
+                    )
+                    self.assertEqual(result.returncode == 0, accepted, result.stderr)
+                    expected = changes.get("head_sha", tested)
+                    self.assertEqual(git("rev-parse", "HEAD"), expected if accepted else workflow)
+                    self.assertEqual(
+                        github_env.read_text(encoding="utf-8"),
+                        f"RELEASE_COMMIT={expected}\n" if accepted else "",
+                    )
+
+            # A dispatch must not continue with a workflow revision that left master's tip.
+            git("checkout", "--quiet", "master")
+            (repo / "workflow.txt").write_text("newer workflow revision\n", encoding="utf-8")
+            git("add", ".")
+            git("commit", "--quiet", "-m", "New master tip")
+            git("checkout", "--quiet", "--detach", workflow)
+            github_env.write_text("", encoding="utf-8")
+            result = subprocess.run(
+                [bash, "-c", launcher + script, "release-selection", sys.executable, str(mock)],
+                cwd=repo, env={**env, "TEST_CI_RUN": json.dumps(run)},
+                capture_output=True, text=True, check=False,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(git("rev-parse", "HEAD"), workflow)
+            self.assertEqual(github_env.read_text(encoding="utf-8"), "")
+
+            # The signing step must independently reject a wrong or missing checkout.
+            step = self.workflow.split("- name: Sign and verify release tag", 1)[1]
+            body = step.split("run: |", 1)[1]
+            preflight = textwrap.dedent(body[:body.index("# Everything that can reject")])
+            cases = [
+                (tested, tested, "v2.7.0", True),
+                (workflow, workflow, "v2.8.0", True),
+                (tested, tested, "v2.8.0", False),
+                (workflow, workflow, "v2.7.0", False),
+                (workflow, tested, "v2.8.0", False),
+                (workflow, None, "v2.8.0", False),
+            ]
+            for head, selected, tag, accepted in cases:
+                with self.subTest(head=head, selected=selected, tag=tag):
+                    git("checkout", "--quiet", "--detach", head)
+                    signing_env = {**env, "RELEASE_TAG": tag}
+                    signing_env.pop("RELEASE_COMMIT", None)
+                    if selected is not None:
+                        signing_env["RELEASE_COMMIT"] = selected
+                    result = subprocess.run(
+                        [bash, "-c", preflight], cwd=repo, env=signing_env,
+                        capture_output=True, text=True, check=False,
+                    )
+                    self.assertEqual(result.returncode == 0, accepted, result.stderr)
 
     def test_release_title_matches_tag_for_new_and_resumed_drafts(self) -> None:
         self.assertEqual(self.workflow.count('-f name="${RELEASE_TAG}"'), 2)
