@@ -249,7 +249,8 @@ EXPECT_CALL(store, load).invokes([](std::string &out) {
   for a method returning `const int &`, the first parameter must be a
   reference, a raw pointer or a `std::reference_wrapper`. A pointer-like
   parameter such as `const std::unique_ptr<Shape> &` must dereference to a
-  reference. Keep the object alive while using the result.
+  reference. These rules also apply when a `std::string` member supplies a
+  `std::string_view` result. Keep the object alive while using the result.
 
 Without an action, a call returns a value-initialized result such as `0`
 or an empty string. **A call that needs a reference or another result that
