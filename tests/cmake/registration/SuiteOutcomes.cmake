@@ -80,6 +80,7 @@ set(_gentest_outcomes_runtime_checks
     "outcomes_runtime_skip_if|0|0|1|0|0|outcomes/runtime_skip_if"
     "outcomes_runtime_skip_prefix_user_text|0|0|1|0|0|outcomes/runtime_skip_prefix_user_text"
     "outcomes_xfail_expect_fail|0|0|0|1|0|outcomes/xfail_expect_fail"
+    "outcomes_xfail_after_failure|0|0|0|1|0|outcomes/xfail_after_failure"
     "outcomes_xfail_throw|0|0|0|1|0|outcomes/xfail_throw"
     "outcomes_xfail_xpass|0|0|0|0|1|outcomes/xfail_xpass"
     "outcomes_skip_overrides_xfail|0|0|1|0|0|outcomes/skip_overrides_xfail"

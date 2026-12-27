@@ -25,6 +25,11 @@ void xfail_expect_fail() {
     EXPECT_TRUE(false, "trigger expected failure");
 }
 
+void xfail_after_failure() {
+    EXPECT_TRUE(false, "earlier nonfatal failure");
+    gentest::xfail("applies to the whole case");
+}
+
 } // namespace outcomes
 
 namespace outcomes {
