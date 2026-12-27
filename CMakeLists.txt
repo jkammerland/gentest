@@ -179,6 +179,17 @@ if(TARGET gentest_notifications_native AND gentest_BUILD_TESTING)
     add_subdirectory(examples/notifications)
 endif()
 
+# The portable relay has no host prerequisites, so native test builds include it.
+set(_gentest_build_udp_relay_default OFF)
+if(gentest_BUILD_TESTING AND TARGET gentest_process)
+    set(_gentest_build_udp_relay_default ON)
+endif()
+option(GENTEST_BUILD_UDP_RELAY "Build the experimental portable UDP relay" "${_gentest_build_udp_relay_default}")
+unset(_gentest_build_udp_relay_default)
+if(GENTEST_BUILD_UDP_RELAY)
+    add_subdirectory(experimental/udp_relay)
+endif()
+
 option(GENTEST_BUILD_HARNESS "Build the experimental rootless Linux network harness" OFF)
 option(GENTEST_BUILD_RING_EXAMPLE "Build the experimental Boost.Asio UDP ring example" OFF)
 if(GENTEST_BUILD_HARNESS)
