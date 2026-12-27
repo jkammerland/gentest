@@ -144,6 +144,11 @@ else()
     target_compile_options(gentest_regression_async_waiter_token_growth PRIVATE -O2)
 endif()
 
+# The coroutine instantiations exceed MSVC's default COFF section limit in RelWithDebInfo.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+    target_compile_options(gentest_regression_async_composition PRIVATE /bigobj)
+endif()
+
 gentest_add_python_program_test(NAME runner_workflow_contract
     PROG gentest_regression_runner_workflow
     SCRIPT ${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_runner_workflow.py)

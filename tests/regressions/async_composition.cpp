@@ -757,6 +757,8 @@ void timeoutPreservesCleanupFailure() {
     Scheduler scheduler;
     scheduler.start(task);
     scheduler.pump();
+    require(!task.handle().done(), "timeout cleanup child did not suspend before its deadline");
+
     scheduler.advance(100ms);
     scheduler.pump();
     requireDone(task);

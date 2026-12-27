@@ -125,19 +125,25 @@ void childBody(gentest::LinuxNotificationChannel &channel, int readyFd, ChildMod
     if (mode != ChildMode::silent) {
         require(notifier.start("service operation") == gentest::NotifyResult::accepted, "start rejected");
     }
+
+    // Queue the entire flood before the parent starts the monitor. Observer
+    // overflow disconnects the producer and would reject later submissions.
+    if (mode == ChildMode::flood) {
+        for (int i = 0; i != 32; ++i) {
+            require(notifier.notify("detail", "value") == gentest::NotifyResult::accepted, "flood rejected by producer");
+        }
+    }
+
     readyByte(readyFd);
     ::close(readyFd);
+
     if (mode == ChildMode::normal) {
         require(notifier.progress("done") == gentest::NotifyResult::accepted, "progress rejected");
         require(notifier.finish() == gentest::NotifyResult::accepted, "finish rejected");
         require(sink->close(3s), "normal sink drain failed");
         ::_exit(0);
     }
-    if (mode == ChildMode::flood) {
-        for (int i = 0; i != 32; ++i) {
-            require(notifier.notify("detail", "value") == gentest::NotifyResult::accepted, "flood rejected by producer");
-        }
-    }
+
     // Actual atomic operations keep this non-yielding C++20 loop well-defined;
     // a signal fence alone does not satisfy the forward-progress requirement.
     std::atomic<unsigned> iterations{0};

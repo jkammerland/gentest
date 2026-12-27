@@ -3,6 +3,7 @@
 #include "gentest/detail/runtime_base.h"
 
 #include <cstddef>
+#include <exception>
 #include <memory>
 #include <optional>
 #include <source_location>
@@ -180,5 +181,9 @@ inline void run_noexceptions_fatal_hook() noexcept {
 }
 
 GENTEST_RUNTIME_API void record_failure(std::string msg);
+
+#if GENTEST_EXCEPTIONS_ENABLED
+GENTEST_RUNTIME_API void record_joined_failure(const std::exception_ptr &error);
+#endif
 
 } // namespace gentest::detail
