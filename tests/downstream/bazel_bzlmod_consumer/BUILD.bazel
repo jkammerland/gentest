@@ -46,6 +46,7 @@ gentest_attach_codegen(
         "tests/private_case_value.hpp",
     ],
     mock_targets = [":gentest_downstream_header_mocks"],
+    defines = ["GENTEST_BAZEL_HEADER_TEST=1"],
     deps = [":codegen_headers"],
     source_includes = ["tests"],
 )

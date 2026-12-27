@@ -3,6 +3,10 @@
 #include "gentest/attributes.h"
 #include "gentest/fixture.h"
 
+#if GENTEST_BAZEL_HEADER_TEST != 1
+#error "Both discovery and compilation need the suite's defines"
+#endif
+
 namespace downstream {
 
 struct [[using gentest: fixture(suite)]] SuiteFixture : gentest::FixtureSetup {
