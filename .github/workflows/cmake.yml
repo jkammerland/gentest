@@ -144,23 +144,67 @@ jobs:
           }
           cmake @cmakeArgs
 
-      - name: Compare cleanup in a catch handler with cleanup after cancellation
+      - name: Locate the fault and compare timeout handling
         shell: pwsh
         run: |
           $path = "tests/regressions/async_composition.cpp"
           $source = Get-Content -Raw $path
-          $traced = $source.Replace("            test.run();", '            (void)std::fprintf(stderr, "Running %s\n", test.name); test.run();')
-          $outside = $traced.Replace('} catch (const gentest::async::operation_cancelled &) { gentest::fail("cleanup failed"); }', '    co_return; } catch (const gentest::async::operation_cancelled &) {} gentest::fail("cleanup failed");')
-          $external = $traced.Replace('auto                                      child = []() -> gentest::awaitable<> {', 'gentest::async::event<int> work; auto child = [&]() -> gentest::awaitable<> {').Replace('        gentest::async::event<int> work;', '')
-          if ($traced -eq $source -or $outside -eq $traced -or $external -eq $traced) { throw "missing probe" }
+          $diag = @'
+          #define NOMINMAX
+          #include <windows.h>
+          static LONG WINAPI reportFault(EXCEPTION_POINTERS *ex) {
+              CONTEXT ctx = *ex->ContextRecord;
+              DWORD64 base = (DWORD64)GetModuleHandleW(nullptr);
+              fprintf(stderr, "fault: %lx at %llx touching %llx base %llx\n", ex->ExceptionRecord->ExceptionCode, ctx.Rip, (unsigned long long)ex->ExceptionRecord->ExceptionInformation[1], base);
+              for(int i=0; i!=24 && ctx.Rip; ++i) {
+                  DWORD64 image = 0;
+                  auto entry = RtlLookupFunctionEntry(ctx.Rip, &image, nullptr);
+                  if ((image == base || !image) && ctx.Rip >= base && ctx.Rip-base < 0x10000000) fprintf(stderr, "frame: 0x%llx\n", ctx.Rip-base);
+                  if (!entry) {
+                      ctx.Rip = *(DWORD64*)ctx.Rsp;
+                      ctx.Rsp += 8;
+                  } else {
+                      void* data = nullptr; DWORD64 frame = 0;
+                      RtlVirtualUnwind(UNW_FLAG_NHANDLER,image,ctx.Rip,entry,&ctx,&data,&frame,nullptr);
+                  }
+              }
+              return EXCEPTION_EXECUTE_HANDLER;
+          }
+          int main() {
+              SetUnhandledExceptionFilter(&reportFault);
+          '@
+          $trace = $source.Replace('int main() {',$diag).Replace('            test.run();','            (void)std::fprintf(stderr,"Running %s\n",test.name); test.run();')
+          $events = $trace
+          foreach ($token in @('gentest::test_support::ActiveProofContext context', 'auto      task = operation();', 'scheduler.start(task);', 'scheduler.advance(100ms);', 'requireDone(task);', 'const auto events = context.snapshot();', 'gentest::fail("cleanup failed");', 'require(result.timed_out(),')) {
+              $events = $events.Replace($token, ('fprintf(stderr,"before {0}\n"); ' -f $token.Replace('"','\"')) + $token)
+          }
+          $sleeping = $trace.Replace('(void)co_await work.wait("pending work");','co_await gentest::async::sleep_until(TimePoint::max());').Replace('        gentest::async::event<int> work;', '')
+          $named = $trace.Replace('auto result = co_await gentest::async::timeout_detail::timeout_awaitable<gentest::awaitable<>, ManualClock>{','auto wait = gentest::async::timeout_detail::timeout_awaitable<gentest::awaitable<>, ManualClock>{').Replace('child(), TimePoint{100ms}, std::source_location::current()};','child(), TimePoint{100ms}, std::source_location::current()}; auto result = co_await wait;')
+          $original = Get-Content -Raw include/gentest/detail/async_composition.h
+          $start = $original.IndexOf('            try {', $original.IndexOf('explicit failures left behind'))
+          $end = $original.IndexOf('e.what()); }', $start) + 'e.what()); }'.Length
+          $body = $original.Substring($start, $end-$start)
+          $helper = "#if GENTEST_EXCEPTIONS_ENABLED`n[[clang::noinline]] inline void report_join_failure(const std::exception_ptr &error) {`n" + $body.Replace('errors_[i]', 'error') + "`n}`n#endif`n"
+          $separate = $trace
           $failed = 0
-          foreach ($case in @("source", "traced", "outside", "external")) {
+          foreach ($case in @("trace", "events", "sleeping", "named", "separate")) {
             Write-Host "Checking $case"
             Set-Content -Path $path -Value (Get-Variable -Name $case -ValueOnly) -Encoding utf8 -NoNewline
+            if ($case -eq 'separate') {
+              $edited = $original.Replace($body, '            report_join_failure(errors_[i]);').Replace('namespace gentest::detail {', "namespace gentest::detail {`n$helper")
+              Set-Content -Path include/gentest/detail/async_composition.h -Value $edited -Encoding utf8 -NoNewline
+            }
             cmake --build --preset=debug-system --config RelWithDebInfo --target gentest_regression_async_composition
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            ctest --preset=debug-system -C RelWithDebInfo --no-tests=error -R '^regression_async_composition_ordinary_awaitables_and_join$' -V
-            Write-Host "$case ctest status $LASTEXITCODE"
-            if ($LASTEXITCODE -ne 0) { $failed = 1 }
+            $exe = "build/debug-system/tests/gentest_regression_async_composition.exe"
+            $output = & $exe 2>&1
+            $status = $LASTEXITCODE
+            $output | ForEach-Object { Write-Host $_ }
+            Write-Host "$case status $status"
+            if ($status -ne 0) {
+              $failed = 1
+              $frames = $output | ForEach-Object { if ("$_" -match 'frame: (0x[0-9a-f]+)') { $Matches[1] } }
+              if ($frames) { & (Join-Path $env:LLVM_BIN 'llvm-symbolizer.exe') "--obj=$exe" --relative-address @frames }
+            }
           }
           exit $failed
