@@ -1571,12 +1571,23 @@ gentest::awaitable<void> blocked_when_all_after_exceptions() {
 
 namespace async {
 
-static gentest::awaitable<void> fail_joined() {
-    gentest::fail("winning failure");
+static gentest::awaitable<void> fail_joined(std::string message) {
+    gentest::fail(message);
     co_return;
 }
 
-gentest::awaitable<void> blocked_when_any_after_failure() { co_await gentest::async::when_any(fail_joined(), UnsupportedSuspend{}); }
+gentest::awaitable<void> blocked_when_any_after_failure() {
+    co_await gentest::async::when_any(fail_joined("winning failure"), UnsupportedSuspend{});
+}
+
+gentest::awaitable<void> blocked_when_any_after_value() {
+    co_await gentest::async::when_any(std::suspend_never{}, fail_joined("losing failure"), UnsupportedSuspend{});
+}
+
+gentest::awaitable<void> blocked_when_all_after_failures() {
+    co_await gentest::async::when_all(fail_joined("first failure"), fail_joined("second failure"), throw_joined("unselected exception"),
+                                      UnsupportedSuspend{});
+}
 
 } // namespace async
 

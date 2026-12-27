@@ -463,6 +463,12 @@ class AsyncCompositionState : public std::enable_shared_from_this<AsyncCompositi
             hold_exception(Index);
         }
 
+        // A stalled join never reaches result(). Keep unselected explicit
+        // failures visible to the runner alongside the selected exception.
+        if (failed_[Index] && errors_[Index]) {
+            adapters_[Index].frame()->held_exception = errors_[Index];
+        }
+
         --remaining_;
         publish_join();
     }
