@@ -87,7 +87,7 @@ function(_gentest_prepare_module_importer target target_id tool executable out o
     set(${out_all} "$<TARGET_OBJECTS:${importer}>" PARENT_SCOPE)
 endfunction()
 
-function(_gentest_add_module_provider_commands target output)
+function(_gentest_add_module_provider_commands target output out_target_dir)
     get_property(multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
     set(manifest build.ninja)
     set(ninja_deps "${CMAKE_BINARY_DIR}/CMakeFiles/rules.ninja")
@@ -106,6 +106,7 @@ function(_gentest_add_module_provider_commands target output)
             string(APPEND target_dir "/$<CONFIG>")
         endif()
     endif()
+    set(${out_target_dir} "${target_dir}" PARENT_SCOPE)
 
     set(script "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/ModuleProviderCommands.cmake")
     add_custom_command(

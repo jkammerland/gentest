@@ -1423,11 +1423,22 @@ function(_gentest_define_codegen_rules target)
         list(APPEND _gentest_codegen_deps ${_gentest_codegen_target})
     endif()
     set(_gentest_module_context_args "")
+    set(_gentest_module_object_arg "")
     if(CMAKE_GENERATOR MATCHES "^Ninja" AND NOT _gentest_mode STREQUAL "header_declaration")
         set(_gentest_provider_dir "${_gentest_output_dir}/module-providers")
-        _gentest_add_module_provider_commands(${target} "${_gentest_provider_dir}/compile_commands.json")
+        _gentest_add_module_provider_commands(${target} "${_gentest_provider_dir}/compile_commands.json" _gentest_object_dir)
         list(APPEND _gentest_codegen_deps "${_gentest_provider_dir}/compile_commands.json")
         list(APPEND _gentest_module_context_args "--module-provider-compdb=${_gentest_provider_dir}")
+
+        # A module interface can be compiled with different flags by several targets.
+        if(_gentest_mode STREQUAL "module_registration")
+            _gentest_supports_codegen_option(module-object-dir "${_gentest_codegen_target}" "${_gentest_codegen_executable}" _can_select_target)
+            if(_can_select_target)
+                set(_gentest_module_object_arg "--module-object-dir=${_gentest_object_dir}")
+                list(APPEND _gentest_module_context_args "${_gentest_module_object_arg}")
+            endif()
+        endif()
+
         _gentest_collect_codegen_dep_targets_from_link_graph(${target}
             _gentest_linked_codegen_dep_targets _gentest_linked_explicit_mock_targets)
     else()
@@ -1723,7 +1734,7 @@ function(_gentest_define_codegen_rules target)
         _gentest_add_artifact_manifest_validation_command(
             STAMP "${_gentest_manifest_validation_stamp}"
             COMMAND_LAUNCHER ${_command_launcher}
-            VALIDATION_ARGS ${_gentest_manifest_validation_args}
+            VALIDATION_ARGS ${_gentest_manifest_validation_args} ${_gentest_module_object_arg}
             DEPENDS
                 ${_gentest_codegen_outputs}
                 ${_gentest_codegen_tool_depends}
