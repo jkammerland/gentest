@@ -1,5 +1,4 @@
 #include "../../src/async_scheduler_core.h"
-#include "../support/context_proof_support.h"
 #include "gentest/detail/runtime_context.h"
 #include "gentest/runner.h"
 
@@ -739,32 +738,6 @@ void timeoutCancelsAndJoins() {
     require(child.cleaned && status == gentest::async::wait_status::timeout, "late child result replaced timeout");
 }
 
-void timeoutPreservesCleanupFailure() {
-    gentest::test_support::ActiveProofContext context("timeout cleanup");
-    auto                                      child = []() -> gentest::awaitable<> {
-        gentest::async::event<int> work;
-        try {
-            (void)co_await work.wait("pending work");
-        } catch (const gentest::async::operation_cancelled &) { gentest::fail("cleanup failed"); }
-    };
-    auto operation = [&]() -> gentest::awaitable<> {
-        auto result = co_await gentest::async::timeout_detail::timeout_awaitable<gentest::awaitable<>, ManualClock>{
-            child(), TimePoint{100ms}, std::source_location::current()};
-        require(result.timed_out(), "cleanup failure replaced the timeout result");
-    };
-
-    auto      task = operation();
-    Scheduler scheduler;
-    scheduler.start(task);
-    scheduler.pump();
-    scheduler.advance(100ms);
-    scheduler.pump();
-    requireDone(task);
-    const auto events = context.snapshot();
-    require(events.event_kinds == std::vector<char>{'F'} && events.event_lines == std::vector<std::string>{"FAIL() :: cleanup failed"},
-            "timeout lost or duplicated the cleanup failure");
-}
-
 void timeoutCancelsSleepTimer() {
     std::optional<gentest::async::wait_status> status;
     unsigned                                   completions = 0;
@@ -1298,7 +1271,6 @@ int main() {
         {.name = "when_any cancels, joins, and preserves winner", .run = &anyCancelsAndJoinsWithoutChangingWinner},
         {.name = "when_any preserves first exception through cleanup", .run = &anyKeepsFirstExceptionThroughCleanup},
         {.name = "timeout cancels and joins", .run = &timeoutCancelsAndJoins},
-        {.name = "timeout preserves explicit cleanup failures", .run = &timeoutPreservesCleanupFailure},
         {.name = "timeout cancels inner sleep timer", .run = &timeoutCancelsSleepTimer},
         {.name = "direct future and expired deadline", .run = &directFutureAndExpiredDeadline},
         {.name = "ordinary completion deadline receipt", .run = &ordinaryCompletionDeadlineReceipt},

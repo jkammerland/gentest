@@ -140,6 +140,9 @@ unset(_gentest_manual_source)
 if(MSVC)
     # Native MSVC Debug enables /RTC1, which is incompatible with /O2.
     target_compile_options(gentest_regression_async_waiter_token_growth PRIVATE "$<$<NOT:$<CONFIG:Debug>>:/O2>")
+    # This intentionally broad coroutine regression driver exceeds COFF's
+    # default section count in optimized builds.
+    target_compile_options(gentest_regression_async_composition PRIVATE /bigobj)
 else()
     target_compile_options(gentest_regression_async_waiter_token_growth PRIVATE -O2)
 endif()

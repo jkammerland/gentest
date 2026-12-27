@@ -86,6 +86,7 @@ def main():
             ("async_failure_after_winner", ["lost race"]),
             ("async_failure_after_skip", ["after skip\nSkip requested: unavailable"]),
             ("async_joined_failures", ["first", "second"]),
+            ("async_timeout_cleanup_failure", ["timeout cleanup"]),
         ):
             text = run(f"--run=result_correctness/{name}", "--skip-return-code=77", "--junit=" + str(report), expected=1)
             suite = ET.parse(report).getroot()
@@ -96,6 +97,8 @@ def main():
                 assert "received winning value" in text, text
             if name == "async_failure_after_skip":
                 assert "Skip requested: unavailable" in text, text
+            if name == "async_timeout_cleanup_failure":
+                assert "received timeout result" in text, text
 
         run("--run=result_correctness/pass", "--junit=" + str(report))
         assert ET.parse(report).getroot().attrib["tests"] == "1"
