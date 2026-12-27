@@ -94,7 +94,7 @@ void checkDeadlines() {
         const bool exited        = waitForExit(nextDeadline, 10ms, poll, [&] { return current; });
         auto       expectedWaits = std::vector<Clock::duration>{0ms, 10ms, 750us};
         if (exitAt == 12ms)
-            expectedWaits.push_back(0ms);
+            expectedWaits.emplace_back(0ms);
         require(waits == expectedWaits, "poll exceeded stop grace");
         require(exited == (exitAt == 11ms), "observable exit should win at the deadline");
     }
