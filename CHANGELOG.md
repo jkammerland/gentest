@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.7.0 - Unreleased
+## 2.7.0 - 2026-12-27
 
 ### Fixed
 
@@ -16,6 +16,8 @@
   and imports.
 - Module registration treats numeric literals such as `1e-3` and `42u` as
   single tokens, even when the module has private names such as `e` or `u`.
+- [Process supervision](docs/process.md) preserves a child's exit status when
+  it exits while the supervisor checks the deadline.
 
 ## 2.6.0 - 2026-12-26
 
