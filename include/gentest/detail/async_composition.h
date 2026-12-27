@@ -261,6 +261,20 @@ class AsyncCompositionState : public std::enable_shared_from_this<AsyncCompositi
 
         joined_skip_.restore();
 
+#if GENTEST_EXCEPTIONS_ENABLED
+        // The selected exception has moved out of errors_. Report only
+        // explicit failures left behind by a winner or timeout.
+        for (std::size_t i = 0; i != count; ++i) {
+            if (!failed_[i] || !errors_[i]) {
+                continue;
+            }
+
+            try {
+                std::rethrow_exception(errors_[i]);
+            } catch (const failure &e) { record_failure(std::string("FAIL() :: ") + e.what()); }
+        }
+#endif
+
         if constexpr (timed) {
             if (selection_ == Selection::Timeout) {
                 return Result::make_timeout();
@@ -392,6 +406,9 @@ class AsyncCompositionState : public std::enable_shared_from_this<AsyncCompositi
         } catch (const skip_exception &) {
             state->errors_[Index] = std::current_exception();
             state->joined_skip_.capture();
+        } catch (const failure &) {
+            state->errors_[Index] = std::current_exception();
+            state->failed_[Index] = true;
         } catch (...) { state->errors_[Index] = std::current_exception(); }
 #endif
     }
@@ -437,7 +454,7 @@ class AsyncCompositionState : public std::enable_shared_from_this<AsyncCompositi
                 observe_completion(AsyncResumeReason::Ready, Clock::now());
             }
             if (selection_ == Selection::Ready) {
-                exception_ = errors_[Index];
+                exception_ = std::exchange(errors_[Index], {});
             }
             // Retire the internal timer even when readiness won far before its
             // deadline. A second queued timer receipt cannot claim its frame.
@@ -452,7 +469,7 @@ class AsyncCompositionState : public std::enable_shared_from_this<AsyncCompositi
 
     // Rethrown after the join. Until then the runner can only find it on the frame.
     void hold_exception(std::size_t index) noexcept {
-        exception_                               = errors_[index];
+        exception_                               = std::exchange(errors_[index], {});
         adapters_[index].frame()->held_exception = exception_;
     }
 
@@ -549,6 +566,7 @@ class AsyncCompositionState : public std::enable_shared_from_this<AsyncCompositi
     std::tuple<std::optional<StoredResult<Input>>...>            values_;
     std::array<awaitable<void>, count + (timed ? 1 : 0)>         adapters_;
     std::array<std::exception_ptr, count>                        errors_{};
+    std::array<bool, count>                                      failed_{};
     JoinedSkip                                                   joined_skip_;
     AsyncTimePoint                                               deadline_;
     std::source_location                                         loc_;

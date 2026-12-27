@@ -139,6 +139,13 @@ struct VerifyingTeardown : gentest::FixtureSetup, gentest::FixtureTearDown {
 [[using gentest: test]] gentest::awaitable<void> async_skip_with_unmet_expectation();
 [[using gentest: test]] gentest::awaitable<void> async_skip_with_unmet_fixture(ExpectingFixture &);
 [[using gentest: test]] gentest::awaitable<void> async_joined_skips_with_unmet_expectations();
+
+[[using gentest: test]] gentest::awaitable<void> async_failure_after_winner();
+[[using gentest: test]] gentest::awaitable<void> async_failure_after_skip();
+[[using gentest: test]] gentest::awaitable<void> async_joined_failures();
+[[using gentest: test]] gentest::awaitable<void> async_losing_exception();
+[[using gentest: test]] gentest::awaitable<void> async_caught_failure();
+
 [[using gentest: test]] void                     skip_with_wrong_argument();
 [[using gentest: test]] void                     swallowed_skip_with_unmet_expectation();
 [[using gentest: test]] void                     swallowed_skip_during_mock_destruction();

@@ -76,6 +76,11 @@ operations, and waits for all of them to finish. It then returns an owning
 exception. A void result contributes `std::monostate`. Losing operations never
 continue detached after the call returns.
 
+If an operation calls [`gentest::fail()`](assertions.md#fail-explicitly)
+and the join selects its exception, you can catch `gentest::failure` as
+usual. An uncaught failure from any other input still fails the test,
+including during cancellation after a timeout or a skip request.
+
 Keep inputs passed by reference alive until the wait finishes. Both helpers
 own temporary inputs and copy results returned by reference. Create a fresh
 `when_all()` or `when_any()` for each await. A second or concurrent await of the
