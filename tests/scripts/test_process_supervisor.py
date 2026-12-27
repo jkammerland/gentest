@@ -1,6 +1,7 @@
 """Verify readiness and process ownership without a Gentest child runner."""
 
 from contextlib import ExitStack
+import os
 from pathlib import Path
 import socket
 import subprocess
@@ -161,9 +162,11 @@ if __name__ == "__main__":
         sys.exit(wait_for_parent(*sys.argv[2:]))
     if sys.argv[1] == "--ready-exit":
         _, _, marker, literal, status = sys.argv
-        Path(marker).touch(exist_ok=False)
         print(literal)
         print(sys.stdin.readline(), end="")
         print("child stderr", file=sys.stderr)
-        sys.exit(int(status))
+        sys.stdout.flush()
+        sys.stderr.flush()
+        Path(marker).touch(exist_ok=False)
+        os._exit(int(status))
     main(sys.argv[1])
