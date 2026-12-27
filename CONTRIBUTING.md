@@ -234,7 +234,7 @@ changed:
 
 Then run the check CI runs, a dry run over the tracked C and C++ files under
 `include/`, `src/`, `tests/`, `tools/`, `examples/async/` and
-`experimental/harness/`:
+`experimental/`:
 
 ```bash
 scripts/check_clang_format.sh

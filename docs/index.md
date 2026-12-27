@@ -48,6 +48,7 @@
 
 - [Async tests](async.md) — C++20 coroutines, events, cancellation and event loops.
 - [Linux network harness](../experimental/harness/README.md) — network isolation, NAT and traffic shaping. See the [harness design](../experimental/harness/DESIGN.md).
+- [UDP relay](../experimental/udp_relay/README.md) — packet loss, delay and reordering between two programs on Linux, Windows and macOS.
 
 ## Reference
 

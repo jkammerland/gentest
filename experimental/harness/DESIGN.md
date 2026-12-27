@@ -191,6 +191,9 @@ names, addresses, connections and programs.
   forwarding off. Application-level UDP forwarding, as in the ring example,
   needs neither flag. If the IPv6 `sysctl` fails, session startup fails and
   tears down the partly configured topology.
+- A new IPv6 address can't send until duplicate address detection finishes,
+  up to about two seconds after `Session::start()` returns. Wait until
+  `ip -6 address show tentative` prints nothing in each node.
 - A node can own an IPv4 bridge (`Node::bridgeAddress`). A link end with an
   empty address joins that node's bridge.
 - Each `Link` is a veth pair between two nodes; each `Route` adds a route in a
@@ -368,7 +371,7 @@ Every harness test has the CTest label `harness`.
 | --- | --- |
 | `harness_ipc` | Channel queues, cross-process messages, mutex owner death, channel failures, pidfd signals |
 | `harness_session` | Composition, signals and signal cancellation, failures, orphans, control backpressure, startup, descriptor limits, cleanup, runner death |
-| `harness_network` | Stateful NAT (source translation, blocked unsolicited inbound traffic, ordered UDP hole punches), UDP dropped while shared-memory control keeps working, a netem delay, IPv4 and IPv6 forwarding, and a failed forwarding `sysctl` |
+| `harness_network` | Stateful NAT (source translation, blocked unsolicited inbound traffic, ordered UDP hole punches), UDP dropped while shared-memory control keeps working, a netem delay timed against an unimpaired path, UDP routed over IPv6 in both directions, the forwarding flags, and a failed forwarding `sysctl` |
 | `harness_signal_mask` | Signals blocked by the test thread don't reach the supervisor or programs |
 | `harness_runner_inherited_writer`, `harness_runner_during_command` | A killed test runner whose forked child keeps the liveness pipe, while idle and during a command |
 | `harness_shutdown_ack`, `harness_shutdown_missing_ack` | Shutdown with and without the supervisor's acknowledgement |
