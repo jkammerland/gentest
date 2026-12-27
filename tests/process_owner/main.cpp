@@ -91,8 +91,11 @@ void checkDeadlines() {
             return current >= start + exitAt;
         };
 
-        const bool exited = waitForExit(nextDeadline, 10ms, poll, [&] { return current; });
-        require(waits == std::vector<Clock::duration>{0ms, 10ms, 750us}, "poll exceeded stop grace");
+        const bool exited        = waitForExit(nextDeadline, 10ms, poll, [&] { return current; });
+        auto       expectedWaits = std::vector<Clock::duration>{0ms, 10ms, 750us};
+        if (exitAt == 12ms)
+            expectedWaits.push_back(0ms);
+        require(waits == expectedWaits, "poll exceeded stop grace");
         require(exited == (exitAt == 11ms), "observable exit should win at the deadline");
     }
 
@@ -107,6 +110,26 @@ void checkDeadlines() {
         };
         const bool exited = waitForExit([&] { return start + 1ms; }, 10ms, poll, [&] { return current; });
         require(exited == completed && current == start + 3ms, "late wakeup lost the observable exit state");
+    }
+
+    // Marker I/O can cross the deadline after the last process poll. An exit
+    // visible afterward must win without granting another wait.
+    for (const bool completed : {true, false}) {
+        auto       current      = start;
+        const auto nextDeadline = [&] {
+            current += 2ms;
+            return start + 1ms;
+        };
+        std::vector<Clock::duration> waits;
+        const auto                   poll = [&](Clock::duration delay) {
+            waits.push_back(delay);
+            current += delay;
+            return completed && current >= start + 1ms;
+        };
+
+        const bool exited = waitForExit(nextDeadline, 10ms, poll, [&] { return current; });
+        require(exited == completed, "marker I/O lost the observable exit state");
+        require(waits == std::vector<Clock::duration>{0ms, 0ms} && current == start + 2ms, "deadline recheck granted another wait");
     }
 
     // An active work deadline can be earlier than the stop deadline.
