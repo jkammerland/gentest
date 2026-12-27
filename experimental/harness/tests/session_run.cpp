@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
+#include <linux/futex.h>
 #include <poll.h>
 #include <spawn.h>
 #include <sys/stat.h>
@@ -479,6 +480,24 @@ extern "C" long __wrap_syscall(long number, ...) {
         const auto flags  = va_arg(arguments, int);
         va_end(arguments);
         return __real_syscall(number, pidfd, signal, info, flags);
+    }
+    if (number == SYS_futex) {
+        // libstdc++ 13 waits on atomics through inline calls in its headers, so
+        // they reach this wrapper too. Forward the two operations it uses, with
+        // or without the private flag.
+        const auto *address   = va_arg(arguments, const void *);
+        const auto  operation = va_arg(arguments, int);
+        const auto  value     = va_arg(arguments, int);
+        const auto  command   = operation & FUTEX_CMD_MASK;
+        if (command == FUTEX_WAKE) {
+            va_end(arguments);
+            return __real_syscall(number, address, operation, value);
+        }
+        if (command == FUTEX_WAIT) {
+            const auto *timeout = va_arg(arguments, const void *);
+            va_end(arguments);
+            return __real_syscall(number, address, operation, value, timeout);
+        }
     }
     va_end(arguments);
     unknownSyscall = true;
