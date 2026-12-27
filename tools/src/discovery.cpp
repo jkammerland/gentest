@@ -528,7 +528,11 @@ Binding parse_binding(const std::string &text, ASTContext &context) {
             result.simple_type = false;
         }
 
-        // Only a scope operator following an identifier continues a name.
+        // The disambiguator in ns::template make<T>() leaves the scope unchanged.
+        if (previous == tok::coloncolon && token.is(tok::kw_template)) {
+            return;
+        }
+
         qualified = previous == tok::identifier && token.is(tok::coloncolon);
         previous  = token.getKind();
     });
@@ -599,7 +603,9 @@ bool validate_importer_binding(const FunctionDecl &function, const std::string &
                                const std::function<void(const std::string &)> &report) {
     for (const auto &name : parse_binding(binding, context).names) {
         const auto declarations = lookup_binding_name(name, *function.getDeclContext(), context);
-        if (declarations.empty()) {
+        // In ns::operator+ the namespace only qualifies a non-identifier.
+        // Let the importer resolve the operator and keep checking its arguments.
+        if (declarations.empty() || llvm::isa<NamespaceDecl>(declarations.front())) {
             continue;
         }
         const auto reachable = [&](const NamedDecl *decl) {

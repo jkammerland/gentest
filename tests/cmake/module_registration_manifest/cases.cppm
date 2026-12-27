@@ -36,6 +36,9 @@ namespace story034_module_registration {
 inline constexpr int e = 2;
 inline constexpr int u = 3;
 
+// An unqualified lookup for make would find this private name.
+inline constexpr int make = 0;
+
 struct [[using gentest: fixture(suite)]] HiddenSharedFixture : gentest::FixtureSetup {
     void setUp() override { value = 19; }
     int  value = 0;
@@ -99,6 +102,27 @@ void exported_parameters(int value) {
 void numeric_literals(double fraction, unsigned count) {
     gentest::asserts::EXPECT_EQ(fraction, 0.001);
     gentest::asserts::EXPECT_EQ(count, 42u);
+}
+
+namespace values {
+
+template <typename T> constexpr T make() { return T{1}; }
+
+struct Value {
+    int n;
+};
+constexpr int operator+(Value lhs, Value rhs) { return lhs.n + rhs.n; }
+
+} // namespace values
+
+[[using gentest: test("module_registration/qualified_template"), parameters(value, values::template make<int>())]]
+void qualified_template(int value) {
+    gentest::asserts::EXPECT_EQ(value, 1);
+}
+
+[[using gentest: test("module_registration/qualified_operator"),
+  parameters(value, values::operator+(values::Value{1}, values::Value{2}))]] void qualified_operator(int value) {
+    gentest::asserts::EXPECT_EQ(value, 3);
 }
 
 inline int evaluations = 0;
