@@ -13,23 +13,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - llvm-version: '22.1.0'
-            compiler: clang
-            host_llvm_major: '22'
-            preset: debug-system
           - llvm-version: '21.1.4'
-            compiler: clang
-            host_llvm_major: '21'
-            preset: debug-system
-          - llvm-version: '22.1.0'
             compiler: msvc
-            host_llvm_major: '22'
+            host_llvm_major: '21'
             preset: debug-system
     steps:
       - name: Checkout
         uses: actions/checkout@v6
         with:
-          ref: ad2a560106e875c30b51dcf6199366e248eae37e
+          ref: aad7aecc38a334049562372657e124f08353e17d
           persist-credentials: false
 
       - name: Install modern Ninja
@@ -141,10 +133,10 @@ jobs:
           $cxx = if ("${{ matrix.compiler }}" -eq 'msvc') { 'cl' } else { Join-Path $env:LLVM_BIN 'clang++.exe' }
           cmake -S . -B build/native-probe -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -Dgentest_BUILD_TESTING=ON -DGENTEST_ENABLE_PACKAGE_TESTS=OFF "-DCMAKE_C_COMPILER=$cc" "-DCMAKE_CXX_COMPILER=$cxx" "-DLLVM_DIR=$env:LLVM_DIR" "-DClang_DIR=$env:Clang_DIR"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Build and verify async and result reporting
+      - name: Build and verify process supervision
         shell: pwsh
         run: |
-          cmake --build build/native-probe --config RelWithDebInfo --target gentest_regression_async_composition gentest_result_correctness_tests --parallel 4
+          cmake --build build/native-probe --config RelWithDebInfo --target gentest_supervise gentest_process_checks gentest_process_cleanup_checks --parallel 4
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          ctest --test-dir build/native-probe -C RelWithDebInfo --no-tests=error --output-on-failure -R '^(regression_async_composition_ordinary_awaitables_and_join|result_correctness_contract)$'
+          ctest --test-dir build/native-probe -C RelWithDebInfo --no-tests=error --output-on-failure -R '^(process_owner|process_cleanup_failures|process_owner_killed|process_supervisor)$'
           exit $LASTEXITCODE
