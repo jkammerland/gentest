@@ -10,6 +10,7 @@ jobs:
     name: ${{ matrix.compiler }} with LLVM ${{ matrix.llvm-version }}
     runs-on: windows-2022
     strategy:
+      fail-fast: false
       matrix:
         include:
           - llvm-version: '22.1.0'
@@ -28,7 +29,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
         with:
-          ref: ad2a5601
+          ref: ad2a560106e875c30b51dcf6199366e248eae37e
           persist-credentials: false
 
       - name: Install modern Ninja
