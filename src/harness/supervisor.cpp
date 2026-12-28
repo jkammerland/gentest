@@ -287,9 +287,11 @@ auto spawn(const OwnerWatch &owner, int net, const std::vector<std::string> &arg
             ::execvp(argv[0], argv.data());
             throw std::system_error(errno, std::generic_category(), "exec " + arguments[0]);
         } catch (const std::exception &failure) {
-            // Report first: writing to a full log can end this process.
-            ::dprintf(setupWrite.value, "%c%s", attemptedExec ? execFailed : setupFailed, failure.what());
+            // Write the log first, because the supervisor may kill this process as
+            // soon as it has the report. A full log must not end it before that.
+            (void)::signal(SIGXFSZ, SIG_IGN);
             ::dprintf(STDERR_FILENO, "%s\n", failure.what());
+            ::dprintf(setupWrite.value, "%c%s", attemptedExec ? execFailed : setupFailed, failure.what());
             ::_exit(127);
         }
     }
