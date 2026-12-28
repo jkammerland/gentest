@@ -125,7 +125,15 @@ if(DEFINED EXPECT_COMPILE AND EXPECT_COMPILE)
     OUTPUT_STRIP_TRAILING_WHITESPACE
     ERROR_STRIP_TRAILING_WHITESPACE)
 
-  if(NOT _compile_rc EQUAL 0)
+  # EXPECT_COMPILE_ERROR names a diagnostic that must reject the output.
+  if(DEFINED EXPECT_COMPILE_ERROR AND NOT EXPECT_COMPILE_ERROR STREQUAL "")
+    string(FIND "${_compile_out}\n${_compile_err}" "${EXPECT_COMPILE_ERROR}" _position)
+    if(_compile_rc EQUAL 0 OR _position EQUAL -1)
+      message(FATAL_ERROR
+        "Expected generated output for '${SMOKE_SOURCE}' to be rejected with '${EXPECT_COMPILE_ERROR}'.\n"
+        "Compiler output:\n${_compile_out}\n${_compile_err}")
+    endif()
+  elseif(NOT _compile_rc EQUAL 0)
     message(FATAL_ERROR
       "Expected generated output for '${SMOKE_SOURCE}' to compile successfully.\n"
       "Generated file: ${_output}\n"

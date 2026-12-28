@@ -145,6 +145,23 @@ _gentest_add_cmake_helper_test(
     "-DREJECTED_SUBSTRINGS=#include \"gentest/async.h\";;#include \"gentest/detail/generated_runtime.h\";;gentest_async_local_teardown_guard;;_bench_state();;fmt::")
 set_property(TEST gentest_codegen_emit_narrow_local_preamble APPEND PROPERTY LABELS "codegen;headers")
 
+# A synchronous case would skip the async hooks of its local fixture.
+_gentest_add_cmake_helper_test(
+    gentest_codegen_rejects_sync_case_async_hooks
+    ${PROJECT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/tests/cmake/scripts/CheckCodegenSmokeEmission.cmake
+    cmake
+    -DPROG=${_gentest_codegen_prog}
+    -DCOMPDB_ROOT=${CMAKE_BINARY_DIR}
+    -DCODEGEN_STD=${_gentest_codegen_scan_std_flag}
+    -DTARGET_ARG=${_gentest_codegen_cross_target_arg}
+    -DCXX_COMPILER=${CMAKE_CXX_COMPILER}
+    -DEXPECT_COMPILE=ON
+    "-DEXPECT_COMPILE_ERROR=a synchronous case can't run the async hooks of a local fixture"
+    -DSMOKE_SOURCE=tests/smoke/codegen_sync_case_async_hooks.cpp
+    -DEXPECT_CASE_COUNT=1)
+set_property(TEST gentest_codegen_rejects_sync_case_async_hooks APPEND PROPERTY LABELS "codegen;headers")
+
 _gentest_add_cmake_helper_test(
     gentest_codegen_emit_async_full_preamble
     ${PROJECT_SOURCE_DIR}

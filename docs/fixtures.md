@@ -234,9 +234,9 @@ in [your own main](runner_api.md) before calling the runner.
 
 For coroutine hooks, derive from `gentest::AsyncFixtureSetup` or
 `gentest::AsyncFixtureTearDown` and return `gentest::awaitable<void>`.
-Shared fixtures run these hooks for any case. Synchronous cases skip the
-async hooks of local fixtures, so use synchronous hooks for local fixtures
-that both kinds of cases need.
+Shared fixtures run these hooks for any case. A synchronous case can't use a
+local fixture with async hooks: it doesn't compile. Use synchronous hooks for
+local fixtures that both kinds of cases need.
 
 When an async case cannot resume or `--fail-fast` cancels it, gentest destroys
 the suspended body's locals before tearing down the local fixtures that entered
