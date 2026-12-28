@@ -341,15 +341,21 @@ inline void relayStopBeforeDue() {
     // The packet becomes due while the relay's thread waits, just after stop()
     // was called. On a busy machine it can also leave just before the call, so
     // require a discard in one of the rounds and consistent results in all.
+    // Don't sleep between checks, since a coarse timer can outlast the delay.
     std::uint64_t discarded = 0;
     for (int round = 0; round != 10; ++round) {
         const UdpSocket left, right;
         UdpRelay        relay({.delay = 8ms});
         relay.start(left.port(), right.port());
         left.send(relay.leftPort(), "x");
-        ASSERT_TRUE(eventually([&] { return relay.status().leftToRight.received == 1; }));
+
+        const auto deadline = std::chrono::steady_clock::now() + 10s;
+        while (relay.status().leftToRight.received == 0 && std::chrono::steady_clock::now() < deadline) {
+            std::this_thread::yield();
+        }
 
         const auto stopped = relay.stop().leftToRight;
+        ASSERT_EQ(stopped.received, 1U);
         expectBalanced(stopped);
         EXPECT_EQ(right.receive(0ms).has_value(), stopped.forwarded == 1);
         discarded += stopped.discarded;
