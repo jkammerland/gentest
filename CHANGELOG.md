@@ -7,6 +7,39 @@
 - [`gentest::UdpRelay`](docs/udp_relay.md) loses, delays or reorders chosen UDP
   packets between two programs under test on Linux, Windows and macOS. Link
   `gentest::udp_relay`.
+- CMake installations on Linux include the
+  [network harness](docs/network_harness.md), which runs programs on private
+  networks with NAT, firewall rules and packet loss. Link `gentest::harness`.
+
+### Changed
+
+- [Async tests](docs/async.md) are no longer experimental.
+- Clang warns when a test discards the result of `wait_for()` or `wait_until()`.
+- An event, future, sleep or yield wait with its own stop token also ends at a
+  surrounding deadline or when it loses a race. An empty token still shields
+  cleanup.
+- A synchronous test that takes a local fixture with
+  [async hooks](docs/fixtures.md#async-setup-and-teardown) doesn't compile.
+  Gentest used to skip the hooks.
+- Handlers for `std::exception` don't catch the blocked outcome of an abandoned
+  promise, so the test is reported as blocked.
+- The network harness has a new API. `Session::wait()` returns the
+  `gentest::ProcessResult` of `gentest::Process`, `Session::inspect()` returns a
+  `ProgramStatus`, and a missing executable is reported as `launchFailed`.
+  `Program` has `command`, `extraEnvironment` and `limits`, and names use
+  camel case, such as `runSession()` and `stopUntil()`. All test-side
+  declarations are in `gentest/harness.h`. Tests no longer set the supervisor's
+  path. Repository builds select the harness tests with
+  `GENTEST_ENABLE_HARNESS_TESTS`.
+
+### Fixed
+
+- Awaiting a moved-from `wait_for()`, `when_all()`, `when_any()` or future wait
+  throws `std::logic_error` instead of crashing.
+- Network harness sessions work when the test starts with closed standard
+  streams or ignores `SIGCHLD`, and several tasks can stop one session.
+  Launched programs no longer inherit ignored signals, and a stopped session
+  closes its copies of inherited descriptors.
 
 ## 2.7.0 - 2026-12-27
 

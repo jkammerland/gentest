@@ -51,7 +51,7 @@ every full CI run covers the whole set.
 | `buildsystems_linux.yml` | Bazel, Meson and Xmake consumers |
 | `measured_reports.yml` | Benchmark and jitter reports compared against the base commit |
 | `recording.yml` | Runtime recording with the real Glaze and cbor_tags serializers |
-| `harness.yml` | The [Linux network harness](../experimental/harness/README.md) and its UDP ring example, on an Ubuntu 24.04 virtual machine |
+| `harness.yml` | The [Linux network harness](network_harness.md) and its UDP ring example, on an Ubuntu 24.04 virtual machine |
 | `clang_leaks.yml` | Two strict expected-failure probes for known libclang leaks in Clang 20 |
 
 ### Build matrix

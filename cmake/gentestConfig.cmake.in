@@ -37,6 +37,15 @@ block()
     get_property(_before DIRECTORY PROPERTY IMPORTED_TARGETS)
     include("${CMAKE_CURRENT_LIST_DIR}/@ARG_EXPORT_NAME@Targets.cmake")
 
+    # Tell harness tests where this package keeps its supervisor.
+    if(TARGET gentest::harness)
+        include("${CMAKE_CURRENT_LIST_DIR}/gentestHarnessTargets.cmake")
+        if(NOT "gentest::harness" IN_LIST _before)
+            set_property(TARGET gentest::harness APPEND PROPERTY INTERFACE_COMPILE_DEFINITIONS
+                "GENTEST_HARNESS_SUPERVISOR=\"$<TARGET_FILE:gentest::harness_supervisor>\"")
+        endif()
+    endif()
+
     # Separate imports of the same modules produce duplicate Ninja rules.
     # Share the entire export set so subsequent finds see a complete package.
     get_target_property(_modules gentest::gentest INTERFACE_CXX_MODULE_SETS)

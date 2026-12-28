@@ -74,8 +74,8 @@ other sender on the left and counts its packets as `unexpected`, and the right
 program can speak first.
 
 Both programs share the machine's network stack. For separate stacks, kernel
-NAT, routing or firewall rules, use the experimental
-[Linux network harness](../experimental/harness/README.md).
+NAT, routing or firewall rules, use the
+[Linux network harness](network_harness.md).
 
 ## Choose the faults
 

@@ -63,5 +63,5 @@ child. A program that embeds the transport takes on the same jobs.
 For the notification and watchdog API, see
 [Notifications and progress watchdogs](../../docs/notifications.md). To
 supervise programs inside a test, the
-[Experimental Linux network harness](../../experimental/harness/README.md) can
+[Linux network harness](../../docs/network_harness.md) can
 attach a watchdog to each program it launches.

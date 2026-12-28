@@ -10,7 +10,14 @@ if(NOT _producer_fmt_dir STREQUAL "")
   list(APPEND _example_cache_args "-Dfmt_DIR=${_producer_fmt_dir}")
 endif()
 
-foreach(_example IN ITEMS parameterized fixtures mocking measured metadata recording async process_owner udp_relay)
+set(_examples parameterized fixtures mocking measured metadata recording async process_owner udp_relay)
+
+# The package has the harness where the toolchain supports it.
+if(EXISTS "${_config_dir}/gentestHarnessTargets.cmake")
+  list(APPEND _examples network_harness)
+endif()
+
+foreach(_example IN LISTS _examples)
   set(_example_source "${_work_dir}/examples/${_example}")
   set(_example_build "${_work_dir}/e_${_example}")
   message(STATUS "Build and validate example: ${_example}")
@@ -39,6 +46,11 @@ foreach(_example IN ITEMS parameterized fixtures mocking measured metadata recor
   string(REPLACE "\r\n" "\n" _expected "${_expected}")
   if(NOT _actual STREQUAL _expected)
     message(FATAL_ERROR "${_example} inventory mismatch. Expected:\n${_expected}Actual:\n${_actual}")
+  endif()
+
+  # Containers often deny the namespaces that it needs. harness.yml runs it.
+  if(_example STREQUAL "network_harness")
+    continue()
   endif()
 
   # Discovery executes each case separately; the second run exercises shared
