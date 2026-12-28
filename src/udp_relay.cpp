@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <array>
+#include <concepts>
 #include <mutex>
 #include <new>
 #include <stdexcept>
@@ -99,6 +100,10 @@ auto openNative() -> Native {
 }
 auto configure(Native socket) -> bool { return ::fcntl(socket, F_SETFD, FD_CLOEXEC) == 0 && ::fcntl(socket, F_SETFL, O_NONBLOCK) == 0; }
 #endif
+
+auto samePeer(const sockaddr_in &left, const sockaddr_in &right) -> bool {
+    return left.sin_port == right.sin_port && left.sin_addr.s_addr == right.sin_addr.s_addr;
+}
 
 auto loopback(std::uint16_t port) -> sockaddr_in {
     sockaddr_in address{};
@@ -201,6 +206,19 @@ struct UdpRelay::State {
     State(const State &)            = delete;
     State &operator=(const State &) = delete;
 
+    void start(std::optional<std::uint16_t> leftProgram, std::uint16_t rightProgram) {
+        for (const auto program : {leftProgram.value_or(rightProgram), rightProgram}) {
+            if (program == 0 || program == left.port() || program == right.port()) {
+                throw std::invalid_argument("UDP programs need bound ports other than the relay's");
+            }
+        }
+        if (worker.joinable() || stopping) {
+            throw std::logic_error("UDP relay was already started or stopped");
+        }
+        const auto fixedLeft = leftProgram ? std::optional(loopback(*leftProgram)) : std::nullopt;
+        worker               = std::thread([this, fixedLeft, rightPeer = loopback(rightProgram)] { run(fixedLeft, rightPeer); });
+    }
+
     void stop() {
         {
             // Sends hold the same lock, so nothing leaves after this.
@@ -216,21 +234,37 @@ struct UdpRelay::State {
         right.close();
     }
 
-    void run(const sockaddr_in &leftPeer, const sockaddr_in &rightPeer) {
+    // Without a fixed left peer, the latest sender on the left takes that role.
+    void run(const std::optional<sockaddr_in> &fixedLeft, const sockaddr_in &rightPeer) {
+        auto       leftPeer = fixedLeft;
+        const auto fromLeft = [&](const sockaddr_in &source) {
+            if (fixedLeft) {
+                return samePeer(source, *fixedLeft);
+            }
+            if (samePeer(source, rightPeer)) {
+                return false;
+            }
+            leftPeer = source;
+            return true;
+        };
+        const auto fromRight = [&](const sockaddr_in &source) { return samePeer(source, rightPeer); };
+
+        // A reply belongs to the left program at the time it arrives, however
+        // late the policy sends it.
+        const auto toRight = [&]() -> detail::UdpLane::Send {
+            return [this, rightPeer](std::string_view payload) { return right.send(payload, rightPeer); };
+        };
+        const auto toLeft = [&]() -> detail::UdpLane::Send {
+            return [this, leftPeer](std::string_view payload) {
+                return leftPeer ? left.send(payload, *leftPeer) : std::make_error_code(std::errc::destination_address_required);
+            };
+        };
+
         try {
             std::vector<char> buffer(65536);
-            for (;;) {
+            do {
                 wait(left, right, timeToNext());
-
-                // Send and count under one lock, so a datagram that a peer has
-                // received is already visible in status().
-                const std::scoped_lock lock(mutex);
-                if (stopping) {
-                    return;
-                }
-                forward(leftToRight, left, leftPeer, right, rightPeer, buffer);
-                forward(rightToLeft, right, rightPeer, left, leftPeer, buffer);
-            }
+            } while (forward(leftToRight, left, fromLeft, toRight, buffer) && forward(rightToLeft, right, fromRight, toLeft, buffer));
         } catch (const std::system_error &failure) { fail(failure.code()); } catch (const std::bad_alloc &) {
             fail(std::make_error_code(std::errc::not_enough_memory));
         }
@@ -254,10 +288,9 @@ struct UdpRelay::State {
         return std::max(std::chrono::ceil<std::chrono::milliseconds>(wake - Clock::now()), 0ms);
     }
 
-    static void forward(detail::UdpLane &lane, const Socket &input, const sockaddr_in &peer, const Socket &output,
-                        const sockaddr_in &destination, std::vector<char> &buffer) {
-        const auto send = [&](std::string_view payload) { return output.send(payload, destination); };
-
+    // Returns false once the relay is stopping.
+    auto forward(detail::UdpLane &lane, const Socket &input, const std::predicate<const sockaddr_in &> auto &expected,
+                 const std::invocable auto &sender, std::vector<char> &buffer) -> bool {
         // Take a bounded batch so a busy side can't starve the other one.
         for (unsigned i = 0; i != 64; ++i) {
             sockaddr_in source{};
@@ -265,13 +298,42 @@ struct UdpRelay::State {
             if (!payload) {
                 break;
             }
-            if (source.sin_port == peer.sin_port && source.sin_addr.s_addr == peer.sin_addr.s_addr) {
-                lane.arrive(*payload, Clock::now(), send);
-            } else {
+            const bool known   = expected(source);
+            const bool matched = known && matches(lane, *payload);
+
+            // Send and count under one lock, so a datagram that a peer has
+            // received is already visible in status().
+            const std::scoped_lock lock(mutex);
+            if (!known) {
                 lane.unexpected();
+            } else if (stopping) {
+                lane.abandon();
+            } else {
+                lane.arrive(*payload, matched, Clock::now(), sender());
+            }
+            if (stopping) {
+                return false;
             }
         }
-        lane.release(Clock::now(), send);
+
+        const std::scoped_lock lock(mutex);
+        if (stopping) {
+            return false;
+        }
+        lane.release(Clock::now());
+        return true;
+    }
+
+    // The test may hold a lock that its function needs while it calls status(),
+    // so don't hold the relay's lock here.
+    auto matches(detail::UdpLane &lane, std::string_view payload) -> bool {
+        try {
+            return lane.matches(payload);
+        } catch (...) {
+            const std::scoped_lock lock(mutex);
+            lane.abandon();
+            throw std::system_error(std::make_error_code(std::errc::operation_canceled), "match UDP packet");
+        }
     }
 };
 
@@ -282,18 +344,8 @@ UdpRelay::~UdpRelay() = default;
 auto UdpRelay::leftPort() const noexcept -> std::uint16_t { return state_->left.port(); }
 auto UdpRelay::rightPort() const noexcept -> std::uint16_t { return state_->right.port(); }
 
-void UdpRelay::start(std::uint16_t leftPeer, std::uint16_t rightPeer) {
-    for (const auto peer : {leftPeer, rightPeer}) {
-        if (peer == 0 || peer == leftPort() || peer == rightPort()) {
-            throw std::invalid_argument("UDP peers need bound ports other than the relay's");
-        }
-    }
-    if (state_->worker.joinable() || state_->stopping) {
-        throw std::logic_error("UDP relay was already started or stopped");
-    }
-    state_->worker =
-        std::thread([state = state_.get(), left = loopback(leftPeer), right = loopback(rightPeer)] { state->run(left, right); });
-}
+void UdpRelay::start(std::uint16_t rightProgram) { state_->start(std::nullopt, rightProgram); }
+void UdpRelay::start(std::uint16_t leftProgram, std::uint16_t rightProgram) { state_->start(leftProgram, rightProgram); }
 
 auto UdpRelay::status() const -> UdpRelayStatus {
     const std::scoped_lock lock(state_->mutex);

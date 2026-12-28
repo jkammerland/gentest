@@ -4,8 +4,10 @@
 #include "gentest/test.h"
 #include "gentest/udp_relay.h"
 
+#include <atomic>
 #include <chrono>
 #include <concepts>
+#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -77,28 +79,233 @@ inline void relayBeforeStart() {
     expectDatagram(right, relay.rightPort(), "early");
 }
 
+[[gentest::test("relay/left_program_moves")]]
+inline void relayLeftProgramMoves() {
+    const UdpSocket right;
+    UdpRelay        relay({.drop = {3}});
+    {
+        // The first packet arrives before the relay knows either program.
+        const UdpSocket left;
+        left.send(relay.leftPort(), "one");
+        relay.start(right.port());
+        expectDatagram(right, relay.rightPort(), "one");
+        right.send(relay.rightPort(), "reply one");
+        expectDatagram(left, relay.leftPort(), "reply one");
+    }
+
+    // A new socket takes over, and packet numbers continue across it.
+    const UdpSocket replacement;
+    replacement.send(relay.leftPort(), "two");
+    replacement.send(relay.leftPort(), "three");
+    replacement.send(relay.leftPort(), "four");
+    expectDatagram(right, relay.rightPort(), "two");
+    expectDatagram(right, relay.rightPort(), "four");
+    right.send(relay.rightPort(), "reply two");
+    expectDatagram(replacement, relay.leftPort(), "reply two");
+
+    // The right program on the left port is a mistake, not a new left program.
+    right.send(relay.leftPort(), "wrong side");
+    ASSERT_TRUE(eventually([&] { return relay.status().leftToRight.unexpected == 1; }));
+    right.send(relay.rightPort(), "reply three");
+    expectDatagram(replacement, relay.leftPort(), "reply three");
+
+    const auto status = relay.stop();
+    EXPECT_TRUE(status.success());
+    EXPECT_EQ(status.leftToRight.received, 4U);
+    EXPECT_EQ(status.leftToRight.dropped, 1U);
+    EXPECT_EQ(status.rightToLeft.forwarded, 3U);
+}
+
+[[gentest::test("relay/left_program_unknown")]]
+inline void relayLeftProgramUnknown() {
+    const UdpSocket left, right;
+    UdpRelay        relay;
+    relay.start(right.port());
+    right.send(relay.rightPort(), "nobody to send to");
+    ASSERT_TRUE(eventually([&] { return relay.status().rightToLeft.received == 1; }));
+    auto status = relay.status();
+    EXPECT_EQ(status.rightToLeft.sendFailed, 1U);
+    EXPECT_TRUE(status.rightToLeft.sendError == std::errc::destination_address_required);
+    EXPECT_TRUE(!status.error);
+    EXPECT_FALSE(status.success());
+
+    left.send(relay.leftPort(), "here");
+    expectDatagram(right, relay.rightPort(), "here");
+    right.send(relay.rightPort(), "welcome");
+    expectDatagram(left, relay.leftPort(), "welcome");
+}
+
+[[gentest::test("relay/late_reply")]]
+inline void relayLateReply() {
+    // Reply 1 answers the original program and waits for reply 2, which answers
+    // its replacement. Being late must not give the replacement both.
+    const UdpSocket original, replacement, right;
+    UdpRelay        relay({}, {.hold = {{.packet = 1, .behind = 1, .limit = 1h}}});
+    relay.start(right.port());
+    original.send(relay.leftPort(), "original");
+    expectDatagram(right, relay.rightPort(), "original");
+    right.send(relay.rightPort(), "reply 1");
+    ASSERT_TRUE(eventually([&] { return relay.status().rightToLeft.queued == 1; }));
+
+    replacement.send(relay.leftPort(), "replacement");
+    expectDatagram(right, relay.rightPort(), "replacement");
+    right.send(relay.rightPort(), "reply 2");
+    expectDatagram(replacement, relay.leftPort(), "reply 2");
+    expectDatagram(original, relay.leftPort(), "reply 1");
+    EXPECT_TRUE(!replacement.receive(0ms).has_value());
+    EXPECT_TRUE(relay.stop().success());
+}
+
+[[gentest::test("relay/match_shares_lock")]]
+inline void relayMatchSharesLock() {
+    // A match often records what it saw, under a lock that the test also uses.
+    const UdpSocket  left, right;
+    std::mutex       mutex;
+    std::atomic<int> calls{};
+    UdpRelay         relay({.match = [&](std::string_view) {
+        ++calls;
+        const std::scoped_lock lock(mutex);
+        return true;
+    }});
+    relay.start(right.port());
+    {
+        const std::scoped_lock lock(mutex);
+        left.send(relay.leftPort(), "x");
+        ASSERT_TRUE(eventually([&] { return calls == 1; }));
+        EXPECT_EQ(relay.status().leftToRight.received, 0U);
+    }
+    expectDatagram(right, relay.rightPort(), "x");
+}
+
+[[gentest::test("relay/stop_during_match")]]
+inline void relayStopDuringMatch() {
+    // Packet 2 would release packet 1, but stop() begins while it is matched.
+    const UdpSocket   left, right;
+    const UdpRelay   *running = nullptr;
+    std::atomic<bool> matching{};
+    UdpRelay          relay({.match =
+                                 [&](std::string_view payload) {
+                            if (payload == "second") {
+                                matching = true;
+                                return eventually([&] { return running->status().leftToRight.discarded == 1; });
+                            }
+                            return true;
+                                 },
+                             .hold = {{.packet = 1, .behind = 1, .limit = 1h}}});
+    running = &relay;
+    relay.start(right.port());
+    left.send(relay.leftPort(), "first");
+    left.send(relay.leftPort(), "second");
+    ASSERT_TRUE(eventually([&] { return matching.load(); }));
+
+    // The relay had read both packets, so both need an outcome.
+    const auto status = relay.stop();
+    EXPECT_EQ(status.leftToRight.received, 2U);
+    EXPECT_EQ(status.leftToRight.discarded, 2U);
+    EXPECT_TRUE(!right.receive(0ms).has_value());
+}
+
+[[gentest::test("relay/endless_sender")]]
+inline void relayEndlessSender() {
+    // Every packet that the relay reads on the left brings another one.
+    const UdpSocket left, right;
+    std::uint16_t   leftPort{};
+    UdpRelay        relay({.match = [&](std::string_view) {
+        left.send(leftPort, "more");
+        return true;
+    }});
+    leftPort = relay.leftPort();
+    relay.start(right.port());
+    left.send(leftPort, "first");
+    ASSERT_TRUE(right.receive(10s).has_value());
+
+    // The other direction still gets its turn, and stop() still returns.
+    right.send(relay.rightPort(), "reply");
+    expectDatagram(left, leftPort, "reply");
+    expectBalanced(relay.stop().leftToRight);
+}
+
+[[gentest::test("relay/match_failure")]]
+inline void relayMatchFailure() {
+    const UdpSocket left, right;
+    UdpRelay        relay({.match = [](std::string_view payload) { return payload.at(0) == 'x'; }, .delay = 1h}, {.delay = 1h});
+    relay.start(left.port(), right.port());
+    left.send(relay.leftPort(), "queued");
+    right.send(relay.rightPort(), "queued");
+    ASSERT_TRUE(eventually([&] {
+        const auto status = relay.status();
+        return status.leftToRight.queued == 1 && status.rightToLeft.queued == 1;
+    }));
+
+    left.send(relay.leftPort(), "");
+    ASSERT_TRUE(eventually([&] { return static_cast<bool>(relay.status().error); }));
+    const auto status = relay.stop();
+    EXPECT_TRUE(status.error == std::errc::operation_canceled);
+    EXPECT_FALSE(status.success());
+
+    // Every packet that was sent is accounted for, including the empty one.
+    EXPECT_EQ(status.leftToRight.received, 2U);
+    EXPECT_EQ(status.leftToRight.discarded, 2U);
+    EXPECT_EQ(status.rightToLeft.received, 1U);
+    EXPECT_EQ(status.rightToLeft.discarded, 1U);
+}
+
+[[gentest::test("relay/success")]]
+inline void relaySuccess() {
+    // Losses that the test asked for, or caused by stopping, are no failure.
+    gentest::UdpRelayStatus healthy;
+    healthy.leftToRight = {.received = 4, .forwarded = 1, .dropped = 1, .discarded = 2, .unexpected = 1};
+    healthy.rightToLeft = healthy.leftToRight;
+    EXPECT_TRUE(healthy.success());
+
+    auto stopped  = healthy;
+    stopped.error = std::make_error_code(std::errc::not_enough_memory);
+    EXPECT_FALSE(stopped.success());
+    for (const auto direction : {&gentest::UdpRelayStatus::leftToRight, &gentest::UdpRelayStatus::rightToLeft}) {
+        for (const auto loss : {&UdpCounters::overflowed, &UdpCounters::sendFailed}) {
+            auto lossy             = healthy;
+            lossy.*direction.*loss = 1;
+            EXPECT_FALSE(lossy.success());
+        }
+    }
+}
+
 [[gentest::test("relay/unexpected_source")]]
 inline void relayUnexpectedSource() {
     const UdpSocket left, right, stranger;
-    UdpRelay        relay({.drop = {1}});
+    UdpRelay        relay({
+        .match =
+            [](std::string_view payload) {
+                // Throwing here would stop the relay.
+                return payload == "stranger" ? throw std::runtime_error("matched a stranger") : true;
+            },
+        .drop = {1},
+    });
     relay.start(left.port(), right.port());
 
-    // The right peer is a stranger on the left side too. Neither datagram may
-    // use up packet number 1.
+    // The right program is a stranger on the left side too. Neither packet may
+    // use up number 1.
     stranger.send(relay.leftPort(), "stranger");
     right.send(relay.leftPort(), "wrong side");
-    ASSERT_TRUE(eventually([&] { return relay.status().leftToRight.unexpected == 2; }));
+    stranger.send(relay.rightPort(), "stranger");
+    ASSERT_TRUE(eventually([&] {
+        const auto status = relay.status();
+        return status.leftToRight.unexpected == 2 && status.rightToLeft.unexpected == 1;
+    }));
 
     left.send(relay.leftPort(), "dropped");
     left.send(relay.leftPort(), "forwarded");
     expectDatagram(right, relay.rightPort(), "forwarded");
+    right.send(relay.rightPort(), "reply");
+    expectDatagram(left, relay.leftPort(), "reply");
 
     const auto status = relay.stop();
     EXPECT_EQ(status.leftToRight.received, 2U);
     EXPECT_EQ(status.leftToRight.dropped, 1U);
     EXPECT_EQ(status.leftToRight.forwarded, 1U);
     EXPECT_EQ(status.leftToRight.unexpected, 2U);
-    EXPECT_EQ(status.rightToLeft.unexpected, 0U);
+    EXPECT_EQ(status.rightToLeft.received, 1U);
+    EXPECT_EQ(status.rightToLeft.unexpected, 1U);
 }
 
 [[gentest::test("relay/overflow_and_stop")]]
@@ -253,8 +460,11 @@ inline void relayLifecycle() {
 
     EXPECT_THROW(relay.start(0, right.port()), std::invalid_argument);
     EXPECT_THROW(relay.start(left.port(), relay.rightPort()), std::invalid_argument);
+    EXPECT_THROW(relay.start(0), std::invalid_argument);
+    EXPECT_THROW(relay.start(relay.leftPort()), std::invalid_argument);
     relay.start(left.port(), right.port());
     EXPECT_THROW(relay.start(left.port(), right.port()), std::logic_error);
+    EXPECT_THROW(relay.start(right.port()), std::logic_error);
 
     (void)relay.stop();
     (void)relay.stop();

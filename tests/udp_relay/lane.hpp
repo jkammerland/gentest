@@ -32,8 +32,8 @@ struct LaneRun {
             return result;
         };
     }
-    void arrive(std::string_view payload, std::chrono::nanoseconds time) { lane.arrive(payload, at(time), send()); }
-    void release(std::chrono::nanoseconds time) { lane.release(at(time), send()); }
+    void arrive(std::string_view payload, std::chrono::nanoseconds time) { lane.arrive(payload, lane.matches(payload), at(time), send()); }
+    void release(std::chrono::nanoseconds time) { lane.release(at(time)); }
 };
 
 using Payloads = std::vector<std::string>;
@@ -235,9 +235,10 @@ inline void laneQueuingFailure() {
     const std::size_t impossible = std::string().max_size() + 1;
     EXPECT_THROW(run.arrive(std::string_view("x", impossible), 0ms), std::length_error);
 
-    // A datagram that could not be queued is in no counter.
+    // The packet was read, so it needs an outcome.
     const auto counters = run.lane.counters();
-    EXPECT_EQ(counters.received, 0U);
+    EXPECT_EQ(counters.received, 1U);
+    EXPECT_EQ(counters.discarded, 1U);
     EXPECT_EQ(counters.queued, 0U);
 }
 
@@ -256,6 +257,40 @@ inline void laneDiscard() {
     EXPECT_EQ(counters.discarded, 2U);
     EXPECT_EQ(counters.queued, 0U);
     EXPECT_EQ(counters.unexpected, 1U);
+}
+
+[[gentest::test("lane/match_faults")]]
+inline void laneMatchFaults() {
+    // Only requests are numbered. The delay applies to every packet.
+    const auto request = [](std::string_view payload) { return payload.starts_with("request"); };
+    LaneRun    run({.match = request, .drop = {2}, .delay = 5ms, .hold = {{.packet = 1, .behind = 1}}});
+    for (const char *payload : {"ping-1", "request-1", "ping-2", "request-2", "ping-3", "request-3", "ping-4"}) {
+        run.arrive(payload, 0ms);
+    }
+    EXPECT_TRUE(run.sent.empty());
+
+    // Request 1 waits for another request, however many pings leave first.
+    run.release(5ms);
+    EXPECT_EQ(run.sent, (Payloads{"ping-1", "ping-2", "ping-3", "request-3", "request-1", "ping-4"}));
+    const auto counters = run.lane.counters();
+    EXPECT_EQ(counters.received, 7U);
+    EXPECT_EQ(counters.dropped, 1U);
+    EXPECT_EQ(counters.reordered, 1U);
+    EXPECT_EQ(counters.holdsExpired, 0U);
+}
+
+[[gentest::test("lane/match_retry")]]
+inline void laneMatchRetry() {
+    // A retry has the same bytes, so it is the second packet that matches. It
+    // overtakes the original, and the receiver gets the request twice.
+    LaneRun run({.match = [](std::string_view payload) { return payload == "request-2"; }, .hold = {{.packet = 1, .behind = 1}}});
+    run.arrive("request-1", 0ms);
+    run.arrive("request-2", 0ms);
+    run.arrive("request-3", 0ms);
+    EXPECT_EQ(run.sent, (Payloads{"request-1", "request-3"}));
+    run.arrive("request-2", 10ms);
+    EXPECT_EQ(run.sent, (Payloads{"request-1", "request-3", "request-2", "request-2"}));
+    EXPECT_EQ(run.lane.counters().reordered, 1U);
 }
 
 [[gentest::test("lane/invalid_policy")]]

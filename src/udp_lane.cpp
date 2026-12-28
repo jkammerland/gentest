@@ -20,7 +20,8 @@ void require(bool valid, const char *message) {
 }
 } // namespace
 
-UdpLane::UdpLane(UdpPolicy policy) : drop_(policy.drop.begin(), policy.drop.end()), delay_(policy.delay), limit_(policy.queueLimit) {
+UdpLane::UdpLane(UdpPolicy policy)
+    : match_(std::move(policy.match)), drop_(policy.drop.begin(), policy.drop.end()), delay_(policy.delay), limit_(policy.queueLimit) {
     require(limit_ >= 1 && limit_ <= maximumQueue, "UDP queue limit must be between 1 and 1024");
     require(delay_ >= 0ms && delay_ <= maximumWait, "UDP delay must fit in a non-negative int of milliseconds");
     require(!drop_.contains(0) && drop_.size() == policy.drop.size(), "dropped UDP packets must be unique numbers from 1");
@@ -35,32 +36,46 @@ UdpLane::UdpLane(UdpPolicy policy) : drop_(policy.drop.begin(), policy.drop.end(
     }
 }
 
-void UdpLane::arrive(std::string_view payload, Time now, const Send &send) {
+void UdpLane::arrive(std::string_view payload, bool matched, Time now, Send send) {
     // Datagrams that are already due must not make this one overflow.
-    release(now, send);
+    release(now);
 
-    const auto number = counters_.received + 1;
+    ++counters_.received;
+    const auto number = matched ? ++matched_ : 0;
     if (drop_.contains(number)) {
         ++counters_.dropped;
     } else if (queue_.size() == limit_) {
         ++counters_.overflowed;
     } else {
-        Entry entry{.number = number, .payload = std::string(payload), .at = now + delay_, .behind = 0};
-        if (const auto hold = hold_.find(number); hold != hold_.end()) {
-            entry.at += hold->second.limit;
-            entry.behind = hold->second.behind;
+        // Queuing can run out of memory.
+        try {
+            Entry entry{.arrival = counters_.received,
+                        .number  = number,
+                        .payload = std::string(payload),
+                        .send    = std::move(send),
+                        .at      = now + delay_,
+                        .behind  = 0};
+            if (const auto hold = hold_.find(number); hold != hold_.end()) {
+                entry.at += hold->second.limit;
+                entry.behind = hold->second.behind;
+            }
+            queue_.push_back(std::move(entry));
+        } catch (...) {
+            ++counters_.discarded;
+            throw;
         }
-        queue_.push_back(std::move(entry));
     }
-
-    // Queuing can run out of memory, so count only what was accounted for.
-    ++counters_.received;
-    release(now, send);
+    release(now);
 }
 
-void UdpLane::release(Time now, const Send &send) {
+void UdpLane::abandon() {
+    ++counters_.received;
+    ++counters_.discarded;
+}
+
+void UdpLane::release(Time now) {
     for (;;) {
-        const auto next = std::ranges::min_element(queue_, {}, [](const Entry &entry) { return std::tie(entry.at, entry.number); });
+        const auto next = std::ranges::min_element(queue_, {}, [](const Entry &entry) { return std::tie(entry.at, entry.arrival); });
         if (next == queue_.end() || next->at > now) {
             return;
         }
@@ -70,14 +85,15 @@ void UdpLane::release(Time now, const Send &send) {
             ++counters_.holdsExpired;
         }
 
-        if (const auto error = send(entry.payload)) {
+        if (const auto error = entry.send(entry.payload)) {
             ++counters_.sendFailed;
             counters_.sendError = error;
             continue;
         }
         ++counters_.forwarded;
 
-        // This datagram overtook every earlier one that is still held.
+        // This datagram overtook every earlier one that is still held. One
+        // without a number is 0 here, so it never counts towards a hold.
         for (auto &held : queue_) {
             if (held.number > entry.number || held.behind == 0) {
                 continue;
