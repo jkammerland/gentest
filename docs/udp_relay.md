@@ -1,10 +1,8 @@
-# Experimental UDP relay
+# UDP relay
 
 Run two native programs on Linux, Windows or macOS and choose which of their
 UDP datagrams are lost, delayed or reordered. The relay sits between them on
 `127.0.0.1`, inside your test process.
-
-Build the relay from source. Installed packages omit it. Its API may change.
 
 ## Test two programs
 
@@ -14,7 +12,6 @@ program you want to run.
 ```cmake
 include(CTest)
 set(GENTEST_BUILD_CODEGEN ON)
-set(GENTEST_BUILD_UDP_RELAY ON)
 add_subdirectory(path/to/gentest gentest)
 
 add_executable(udp_peer peer.cpp)
@@ -34,7 +31,7 @@ gentest_discover_tests(network_tests)
 
 The relay binds its two ports first, so you can pass them to the programs. Each
 program binds a port of its own, writes the number to a file and then creates
-the file that [`gentest::Process`](../../docs/process.md#start-and-stop-a-service)
+the file that [`gentest::Process`](process.md#start-and-stop-a-service)
 waits for. `start()` connects the two sides.
 
 ```cpp
@@ -44,13 +41,12 @@ waits for. `start()` connects the two sides.
 #include "gentest/udp_relay.h"
 
 using namespace gentest::asserts;
-using namespace gentest::harness;
 using namespace std::chrono_literals;
 
 [[gentest::test("process/lossy_exchange")]]
 inline void lossyExchange(gentest::TemporaryDirectory &work) {
     // Lose request 2, let request 4 overtake request 3 and delay every reply.
-    UdpRelay relay({.drop = {2}, .hold = {{.packet = 3, .behind = 1, .limit = 10s}}},
+    gentest::UdpRelay relay({.drop = {2}, .hold = {{.packet = 3, .behind = 1, .limit = 10s}}},
                    {.delay = 50ms});
 
     auto serverOptions     = peerOptions(work.path(), "server", relay.rightPort());
@@ -72,9 +68,9 @@ inline void lossyExchange(gentest::TemporaryDirectory &work) {
 ```
 
 This is part of the `lossy_exchange` case in
-[tests/process.hpp](tests/process.hpp), which also defines `peerOptions()` and
+[tests/process.hpp](../tests/udp_relay/process.hpp), which also defines `peerOptions()` and
 `peerPort()` and checks the order and times that the programs logged.
-[tests/peer.cpp](tests/peer.cpp) is the program. To run the case from a gentest
+[tests/peer.cpp](../tests/udp_relay/peer.cpp) is the program. To run the case from a gentest
 checkout:
 
 ```bash
@@ -98,7 +94,7 @@ ctest --preset=debug-system \
 
 Both programs share the machine's network stack. For separate stacks, kernel
 NAT, routing or firewall rules, use the
-[Linux network harness](../harness/README.md).
+[Linux network harness](../experimental/harness/README.md).
 
 ## Choose the faults
 
@@ -150,7 +146,7 @@ hundreds. The relay can't count those.
 
 - **A program exits.** The relay keeps running, and packets for the closed port
   count as `forwarded`. Check the program's own
-  [result](../../docs/process.md#run-a-worker-and-check-its-result).
+  [result](process.md#run-a-worker-and-check-its-result).
 - **A send fails.** That packet counts as `sendFailed`. Forwarding continues.
 - **A receive fails or memory runs out.** Forwarding stops in both directions,
   waiting packets count as `discarded`, and `error` in the status holds the

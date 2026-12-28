@@ -8,7 +8,7 @@ Build the experimental harness from source. Installed packages omit the
 harness targets. Its API may change.
 
 To drop, delay or reorder UDP between two ordinary programs, also on Windows
-and macOS, use the [UDP relay](../udp_relay/README.md).
+and macOS, use the [UDP relay](../../docs/udp_relay.md).
 
 ## Requirements
 

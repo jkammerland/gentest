@@ -9,7 +9,7 @@
 #include <string>
 #include <string_view>
 
-namespace gentest::harness::detail {
+namespace gentest::detail {
 
 // One direction of a relay: numbering, policy, queue and counters. The caller
 // supplies the time and the send, so scheduling needs no clock or socket.
@@ -47,4 +47,4 @@ class UdpLane {
     UdpCounters                      counters_;
 };
 
-} // namespace gentest::harness::detail
+} // namespace gentest::detail

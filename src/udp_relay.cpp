@@ -30,7 +30,7 @@
 #include <thread>
 #include <utility>
 
-namespace gentest::harness {
+namespace gentest {
 namespace {
 using namespace std::chrono_literals;
 using Clock = std::chrono::steady_clock;
@@ -305,4 +305,4 @@ auto UdpRelay::stop() -> UdpRelayStatus {
     return status();
 }
 
-} // namespace gentest::harness
+} // namespace gentest

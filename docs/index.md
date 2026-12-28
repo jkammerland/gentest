@@ -16,6 +16,7 @@
 - [Fixtures](fixtures.md) — local, suite and global lifetimes, setup and teardown.
 - [Fixture allocation hooks](fixtures_allocation.md) — custom construction and ownership with `gentest_allocate`.
 - [Child processes](process.md) — starting and stopping workers.
+- [UDP relay](udp_relay.md) — packet loss, delay and reordering between two programs.
 - [Death tests](death_tests.md) — expected crashes, exit status and diagnostics.
 - [Mocks](mock_generation.md) — generation, expectations, matchers, gMock and Trompeloeil.
 - [Logging and threads](logging_and_threads.md) — log sinks, worker threads and live output.
@@ -48,7 +49,6 @@
 
 - [Async tests](async.md) — C++20 coroutines, events, cancellation and event loops.
 - [Linux network harness](../experimental/harness/README.md) — network isolation, NAT and traffic shaping. See the [harness design](../experimental/harness/DESIGN.md).
-- [UDP relay](../experimental/udp_relay/README.md) — packet loss, delay and reordering between two programs on Linux, Windows and macOS.
 
 ## Reference
 

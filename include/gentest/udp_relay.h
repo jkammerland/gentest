@@ -7,7 +7,7 @@
 #include <system_error>
 #include <vector>
 
-namespace gentest::harness {
+namespace gentest {
 
 // Send one datagram later than the datagrams that follow it.
 struct UdpHold {
@@ -54,7 +54,7 @@ struct UdpRelayStatus {
     std::error_code error;
 };
 
-// Experimental. Forwards UDP between two programs on 127.0.0.1 and applies a
+// Forwards UDP between two programs on 127.0.0.1 and applies a
 // policy to each direction. One thread owns the relay; status() is thread-safe.
 class UdpRelay {
   public:
@@ -82,4 +82,4 @@ class UdpRelay {
     std::unique_ptr<State> state_;
 };
 
-} // namespace gentest::harness
+} // namespace gentest

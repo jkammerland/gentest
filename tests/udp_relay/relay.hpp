@@ -14,7 +14,8 @@
 // these sockets sent and received.
 namespace udp_relay_tests {
 using namespace gentest::asserts;
-using namespace gentest::harness;
+using gentest::UdpCounters;
+using gentest::UdpRelay;
 using namespace std::chrono_literals;
 
 inline auto eventually(const std::predicate auto &condition) -> bool {

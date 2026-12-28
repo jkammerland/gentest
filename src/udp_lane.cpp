@@ -6,7 +6,7 @@
 #include <tuple>
 #include <utility>
 
-namespace gentest::harness::detail {
+namespace gentest::detail {
 namespace {
 using namespace std::chrono_literals;
 
@@ -107,4 +107,4 @@ auto UdpLane::counters() const -> UdpCounters {
     return result;
 }
 
-} // namespace gentest::harness::detail
+} // namespace gentest::detail

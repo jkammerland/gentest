@@ -191,6 +191,10 @@ if(TARGET gentest_supervise)
     set_tests_properties(process_supervisor PROPERTIES LABELS "runner" TIMEOUT 60)
 endif()
 
+if(TARGET gentest_udp_relay AND TARGET gentest_process)
+    add_subdirectory(udp_relay)
+endif()
+
 add_executable(gentest_recording_tests recording/main.cpp recording/cases.hpp)
 target_link_libraries(gentest_recording_tests PRIVATE gentest::gentest)
 target_compile_features(gentest_recording_tests PRIVATE cxx_std_20)

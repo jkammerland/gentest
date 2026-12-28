@@ -1,7 +1,7 @@
 #pragma once
 
-#include "../src/udp_lane.h"
 #include "gentest/test.h"
+#include "udp_lane.h"
 
 #include <stdexcept>
 #include <string>
@@ -12,7 +12,8 @@
 // Scheduling and accounting with explicit times. Nothing here reads a clock.
 namespace udp_relay_tests {
 using namespace gentest::asserts;
-using namespace gentest::harness;
+using gentest::UdpPolicy;
+namespace detail = gentest::detail;
 using namespace std::chrono_literals;
 
 struct LaneRun {

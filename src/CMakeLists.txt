@@ -31,6 +31,20 @@ if(WIN32 OR CMAKE_SYSTEM_NAME MATCHES "^(Linux|Darwin)$")
     target_link_libraries(gentest_notifications_native PUBLIC gentest::notifications Threads::Threads)
     target_sources(gentest_notifications_native PUBLIC FILE_SET public_headers TYPE HEADERS
         BASE_DIRS ${PROJECT_SOURCE_DIR}/include FILES ${PROJECT_SOURCE_DIR}/include/gentest/notification_native.h)
+
+    add_library(gentest_udp_relay STATIC
+        ${PROJECT_SOURCE_DIR}/src/udp_lane.cpp
+        ${PROJECT_SOURCE_DIR}/src/udp_relay.cpp)
+    add_library(gentest::udp_relay ALIAS gentest_udp_relay)
+    set_target_properties(gentest_udp_relay PROPERTIES EXPORT_NAME udp_relay POSITION_INDEPENDENT_CODE ON
+        SPDX_LICENSE "${gentest_SPDX_LICENSE}")
+    target_compile_features(gentest_udp_relay PUBLIC cxx_std_20)
+    target_link_libraries(gentest_udp_relay PUBLIC Threads::Threads)
+    if(WIN32)
+        target_link_libraries(gentest_udp_relay PRIVATE ws2_32)
+    endif()
+    target_sources(gentest_udp_relay PUBLIC FILE_SET public_headers TYPE HEADERS
+        BASE_DIRS ${PROJECT_SOURCE_DIR}/include FILES ${PROJECT_SOURCE_DIR}/include/gentest/udp_relay.h)
 endif()
 
 # Linkage selection: default STATIC, optional SHARED
