@@ -111,7 +111,9 @@ jobs:
             --output-on-failure
       - name: Run the network example with an installed gentest
         run: |
-          cmake --build build/harness --target src/all tools/all gentest_process --parallel
+          cmake --build build/harness \
+            --target src/all src/harness/all tools/all gentest_process gentest_supervise \
+            --parallel
           cmake --install build/harness --prefix "$PWD/build/harness-install"
           cmake -S examples/network_harness \
             -B build/network_harness \
