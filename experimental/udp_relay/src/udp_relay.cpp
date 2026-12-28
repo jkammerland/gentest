@@ -24,7 +24,6 @@
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <mutex>
 #include <new>
 #include <stdexcept>
@@ -194,8 +193,8 @@ struct UdpRelay::State {
     detail::UdpLane    leftToRight, rightToLeft;
     std::error_code    error;
 
-    std::atomic<bool> stopping{};
-    std::thread       worker;
+    bool        stopping{};
+    std::thread worker;
 
     State(UdpPolicy toRight, UdpPolicy toLeft) : leftToRight(std::move(toRight)), rightToLeft(std::move(toLeft)) {}
     ~State() { stop(); }
@@ -203,13 +202,16 @@ struct UdpRelay::State {
     State &operator=(const State &) = delete;
 
     void stop() {
-        stopping.store(true);
+        {
+            // Sends hold the same lock, so nothing leaves after this.
+            const std::scoped_lock lock(mutex);
+            stopping = true;
+            leftToRight.discard();
+            rightToLeft.discard();
+        }
         if (worker.joinable()) {
             worker.join();
         }
-        const std::scoped_lock lock(mutex);
-        leftToRight.discard();
-        rightToLeft.discard();
         left.close();
         right.close();
     }
@@ -217,12 +219,15 @@ struct UdpRelay::State {
     void run(const sockaddr_in &leftPeer, const sockaddr_in &rightPeer) {
         try {
             std::vector<char> buffer(65536);
-            while (!stopping.load()) {
+            for (;;) {
                 wait(left, right, timeToNext());
 
                 // Send and count under one lock, so a datagram that a peer has
                 // received is already visible in status().
                 const std::scoped_lock lock(mutex);
+                if (stopping) {
+                    return;
+                }
                 forward(leftToRight, left, leftPeer, right, rightPeer, buffer);
                 forward(rightToLeft, right, rightPeer, left, leftPeer, buffer);
             }
@@ -283,7 +288,7 @@ void UdpRelay::start(std::uint16_t leftPeer, std::uint16_t rightPeer) {
             throw std::invalid_argument("UDP peers need bound ports other than the relay's");
         }
     }
-    if (state_->worker.joinable() || state_->stopping.load()) {
+    if (state_->worker.joinable() || state_->stopping) {
         throw std::logic_error("UDP relay was already started or stopped");
     }
     state_->worker =
