@@ -94,7 +94,7 @@ class UdpRelay {
 
     // Start forwarding to the right program's port. The left program is the
     // latest one to send to leftPort(), so its port may be unknown or change.
-    // Replies go to the one that was latest when they reached the relay.
+    // Each reply goes to the one that was latest when the relay read the reply.
     //
     // Throws std::invalid_argument for port 0 or one of the relay's own ports,
     // std::logic_error if the relay was already started or stopped, and

@@ -249,7 +249,7 @@ struct UdpRelay::State {
         };
         const auto fromRight = [&](const sockaddr_in &source) { return samePeer(source, rightPeer); };
 
-        // A reply belongs to the left program at the time it arrives, however
+        // A reply belongs to the left program at the time it is read, however
         // late the policy sends it.
         const auto toRight = [&]() -> detail::UdpLane::Send {
             return [this, rightPeer](std::string_view payload) { return right.send(payload, rightPeer); };

@@ -59,8 +59,9 @@ if `match` never found its packet.
 
 - **The left program** sends to `127.0.0.1:leftPort()`, so take that address
   from the test. It can use any port and change it, but only one at a time. A
-  reply goes to the port that sent last when the reply reached the relay, even
-  if a delay lets it leave later. If nothing had been sent, the reply fails.
+  reply goes to the port that sent last when the relay read the reply, even if
+  a delay lets it leave later. A reply still on its way when the port changes
+  can therefore reach the new port. If nothing had been sent, the reply fails.
 - **The right program** binds a port on `127.0.0.1` and tells the test its
   number. If it restarts, it must bind the same port again.
 - Each program sees every packet come from the relay, never from the other
