@@ -1,146 +1,157 @@
-# UDP relay
+# Testing over a lossy UDP link
 
-Run two native programs on Linux, Windows or macOS and choose which of their
-UDP datagrams are lost, delayed or reordered. The relay sits between them on
-`127.0.0.1`, inside your test process.
+Use `gentest::UdpRelay` to run two programs on Linux, Windows or macOS and
+choose which of their UDP packets are lost, delayed or reordered. The relay
+sits between them on `127.0.0.1`, inside your test process.
 
-## Test two programs
+## Lose a request
 
-Link the test to the relay and to `gentest::process`, and pass the path of the
-program you want to run.
+The [relay example](../examples/udp_relay/) runs a client that retries until
+each of its requests is answered. From the repository root, with gentest
+installed and visible to CMake:
 
-```cmake
-include(CTest)
-set(GENTEST_BUILD_CODEGEN ON)
-add_subdirectory(path/to/gentest gentest)
-
-add_executable(udp_peer peer.cpp)
-target_compile_features(udp_peer PRIVATE cxx_std_20)
-if(WIN32)
-    target_link_libraries(udp_peer PRIVATE ws2_32)
-endif()
-
-add_executable(network_tests cases.hpp)
-target_link_libraries(network_tests PRIVATE
-    gentest::gentest_main gentest::process gentest::udp_relay)
-target_compile_definitions(network_tests PRIVATE UDP_PEER="$<TARGET_FILE:udp_peer>")
-add_dependencies(network_tests udp_peer)
-gentest_attach_codegen(network_tests)
-gentest_discover_tests(network_tests)
+```bash
+cmake \
+  -S examples/udp_relay \
+  -B build/udp_relay \
+  -G Ninja
+cmake --build build/udp_relay
+ctest \
+  --test-dir build/udp_relay \
+  --output-on-failure
 ```
 
-The relay binds its two ports first, so you can pass them to the programs. Each
-program binds a port of its own, writes the number to a file and then creates
-the file that [`gentest::Process`](process.md#start-and-stop-a-service)
-waits for. `start()` connects the two sides.
+For your own test target, link `gentest::udp_relay` and
+[`gentest::process`](process.md) alongside `gentest::gentest_main`.
 
 ```cpp
-#include "gentest/process.h"
-#include "gentest/temporary_directory.h"
-#include "gentest/test.h"
-#include "gentest/udp_relay.h"
+[[gentest::test]]
+inline void retries_lost_request(gentest::TemporaryDirectory &work) {
+    // Lose the first packet that carries request 3.
+    gentest::UdpRelay relay({
+        .match = [](std::string_view payload) { return payload == "request 3"; },
+        .drop  = {1},
+    });
 
-using namespace gentest::asserts;
-using namespace std::chrono_literals;
+    // The server picks its port and writes the number to a file.
+    const auto       portFile = work.path() / "port";
+    gentest::Process server({.command = {PYTHON, PROGRAMS "/server.py", utf8(portFile)}, .readyFile = portFile});
+    ASSERT_TRUE(server.waitReady());
+    std::uint16_t port{};
+    std::ifstream(portFile) >> port;
+    relay.start(port);
 
-[[gentest::test("process/lossy_exchange")]]
-inline void lossyExchange(gentest::TemporaryDirectory &work) {
-    // Lose request 2, let request 4 overtake request 3 and delay every reply.
-    gentest::UdpRelay relay({.drop = {2}, .hold = {{.packet = 3, .behind = 1, .limit = 10s}}},
-                   {.delay = 50ms});
-
-    auto serverOptions     = peerOptions(work.path(), "server", relay.rightPort());
-    serverOptions.stopFile = work.path() / "server.stop";
-    gentest::Process server(serverOptions);
-    gentest::Process client(peerOptions(work.path(), "client", relay.leftPort(), {"4", "3"}));
-    ASSERT_TRUE(server.waitReady() && client.waitReady());
-
-    relay.start(peerPort(work.path(), "client"), peerPort(work.path(), "server"));
+    // The client succeeds once every request has its reply.
+    gentest::Process client({.command = {PYTHON, PROGRAMS "/client.py", std::to_string(relay.leftPort())}});
     EXPECT_TRUE(client.wait().success());
-    EXPECT_TRUE(server.stop().success());
 
     const auto status = relay.stop();
-    EXPECT_TRUE(!status.error);
-    EXPECT_EQ(status.leftToRight.received, 4U);
+    EXPECT_TRUE(status.success());
     EXPECT_EQ(status.leftToRight.dropped, 1U);
-    EXPECT_EQ(status.leftToRight.reordered, 1U);
 }
 ```
 
-This is part of the `lossy_exchange` case in
-[tests/process.hpp](../tests/udp_relay/process.hpp), which also defines `peerOptions()` and
-`peerPort()` and checks the order and times that the programs logged.
-[tests/peer.cpp](../tests/udp_relay/peer.cpp) is the program. To run the case from a gentest
-checkout:
+The client is the left program and the server is the right one. The last line
+proves that the request was really lost. Without it, the test would also pass
+if `match` never found its packet.
 
-```bash
-cmake --preset=debug-system
-cmake --build --preset=debug-system \
-    --target gentest_udp_relay_tests
-ctest --preset=debug-system \
-    -L '^udp_relay$' \
-    --no-tests=error \
-    --output-on-failure
-```
+## Connect the programs
 
-## What the programs need
+- **The left program** sends to `127.0.0.1:leftPort()`, so take that address
+  from the test. It can use any port and change it, but only one at a time. A
+  reply goes to the port that sent last when the reply reached the relay, even
+  if a delay lets it leave later. If nothing had been sent, the reply fails.
+- **The right program** binds a port on `127.0.0.1` and tells the test its
+  number. If it restarts, it must bind the same port again.
+- Each program sees every packet come from the relay, never from the other
+  program's port.
 
-- Take the address to send to from the test. Only traffic sent to the relay's
-  ports is affected.
-- Bind an unused port on `127.0.0.1` and tell the test its number. Port 0 lets
-  the operating system choose.
-- Expect every datagram to come from the relay. The left program sees
-  `127.0.0.1:leftPort()` and never the right program's port.
+`start()` takes the right program's port. Packets that arrive earlier wait in
+the operating system's buffer. If both programs have fixed ports, pass the left
+one first, as in `start(leftProgram, rightProgram)`. The relay then ignores any
+other sender on the left and counts its packets as `unexpected`, and the right
+program can speak first.
 
 Both programs share the machine's network stack. For separate stacks, kernel
-NAT, routing or firewall rules, use the
+NAT, routing or firewall rules, use the experimental
 [Linux network harness](../experimental/harness/README.md).
 
 ## Choose the faults
 
-Pass one `UdpPolicy` for left to right and one for right to left. Packets are
-numbered from 1 in each direction, in the order the relay receives them.
-Dropped packets keep their number.
+Pass one `UdpPolicy` for left to right and one for right to left.
 
 | Field | Effect |
 | --- | --- |
+| `match` | Number only the packets for which this returns true, starting at 1. By default every packet has a number. |
 | `drop` | Lose the packets with these numbers. |
-| `delay` | Send each packet this long after it arrived. |
-| `hold` | Send `packet` after `behind` later packets have left. After `limit` (default 1 s) without them, send it anyway. |
+| `delay` | Send every packet this long after the relay read it. |
+| `hold` | Send `packet` after `behind` later numbered packets have left. After `limit` (default 1 s) without them, send it anyway. |
 | `queueLimit` | Keep at most this many packets waiting, from 1 to 1024 (default 256). Lose new arrivals while the queue is full. |
 
+Without `match`, retries and keepalives use up numbers too. A timer that fires
+early can then move a fault to another packet, so number packets by arrival only
+when the programs send a fixed sequence.
+
+`match` runs on the relay's thread, so guard anything it shares with the test.
+`stop()` waits for a call that is still running.
+
 A packet is never sent early. How late it leaves depends on the machine, but
-packets always leave in their scheduled order.
+packets always leave in their scheduled order. With a `delay`, set `queueLimit`
+above the number of packets that arrive during it: at 1000 packets per second,
+300 ms needs more than 300.
 
 A held packet keeps its place in the queue, so `queueLimit` must exceed the
 number of holds. The constructor throws `std::invalid_argument` for that and
 for other invalid policies, such as packet number 0 or a packet that is both
 dropped and held.
 
+### Deliver a request twice
+
+To check that a server handles a repeated request once, hold the request until
+the client's retry overtakes it. The server then receives both.
+
+```cpp
+gentest::UdpRelay relay({
+    .match = [](std::string_view payload) { return payload == "request 3"; },
+    .hold = {{.packet = 1, .behind = 1, .limit = std::chrono::seconds(10)}},
+});
+```
+
+Check that `reordered` is 1, which proves that the retry came. Otherwise the
+request counts in `holdsExpired` if the limit passed, or in `discarded` if the
+relay stopped first.
+
 ## Check what happened
 
-`status()` returns the counters of both directions while the relay runs, and
-`stop()` returns the final ones. A packet that a program has received is
-already counted.
+`stop()` returns the final status, and `status()` the current one from any
+thread. `success()` is true if forwarding never stopped early and the relay
+lost only the packets you chose to drop. It ignores packets that `stop()`
+discards and `unexpected` ones. If you pass both ports to `start()`, also check
+that `unexpected` is 0. Each direction has its own counters. A packet that a
+program has received is already counted.
 
 | Counter | Meaning |
 | --- | --- |
-| `received` | Packets from the configured program |
+| `received` | Packets the relay read from the program on that side |
 | `forwarded` | Packets the operating system accepted for sending |
-| `dropped` | Losses you asked for with `drop` |
+| `dropped` | Losses the policy asked for |
 | `overflowed` | Losses because the queue was full |
-| `sendFailed` | Packets the operating system refused, with the latest reason in `sendError` |
-| `discarded` | Packets still waiting when the relay stopped or failed |
+| `sendFailed` | Packets that couldn't be sent, with the latest reason in `sendError` |
+| `discarded` | Packets the relay had read but not sent when it stopped |
 | `queued` | Packets waiting now |
 
-`received` always equals the sum of the other six. Three more counters stand
-apart from that sum: `reordered` and `holdsExpired` tell you whether each hold
-got its later packets or reached its limit, and `unexpected` counts packets
-from any other source, which are never numbered or forwarded.
+Each received packet has exactly one of these outcomes, so `received` equals
+the sum of the other six. Three more counters stand apart from that sum:
+`reordered` and `holdsExpired` tell you whether each hold got its later packets
+or reached its limit, and `unexpected` counts packets that were never numbered
+or forwarded because `start()` excludes their sender.
 
 Compare `received` with the number of packets your program sent. The operating
 system can lose packets before the relay reads them, for example in a burst of
 hundreds. The relay can't count those.
+
+Later releases can add members to the end of these structs. Use member names
+rather than positional initializers or structured bindings.
 
 ## Failures and shutdown
 
@@ -148,16 +159,13 @@ hundreds. The relay can't count those.
   count as `forwarded`. Check the program's own
   [result](process.md#run-a-worker-and-check-its-result).
 - **A send fails.** That packet counts as `sendFailed`. Forwarding continues.
-- **A receive fails or memory runs out.** Forwarding stops in both directions,
-  waiting packets count as `discarded`, and `error` in the status holds the
-  reason. Always check it.
+- **Forwarding stops early.** If a receive fails, memory runs out or `match`
+  throws, that packet and the waiting ones count as `discarded`, and the status
+  holds the reason in `error`. For `match` it is `std::errc::operation_canceled`.
 - **You call `stop()`.** Waiting packets are discarded, not sent, and both ports
   close. To let them arrive, first wait, with a deadline, until `received` matches
   the number your program sent and `queued` is 0. The destructor also stops the
   relay.
 
-Packets sent before `start()` wait in the operating system's buffer and are
-forwarded afterwards. Call `start()` once: a second call, or one after
-`stop()`, throws `std::logic_error`.
-
-Use the relay from one thread. Only `status()` is safe to call from others.
+A relay starts once. Another `start()`, or one after `stop()`, throws
+`std::logic_error`. Except for `status()`, use the relay from one thread.

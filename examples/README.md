@@ -40,4 +40,5 @@ See the [module requirements](../docs/modules.md#requirements).
 | Track requirements and owners | [Metadata](metadata/) |
 | Wait for events or callbacks | [Async tests](async/) |
 | Wait for a service or check a child’s exit status | [Process ownership](process_owner/) |
+| Test two programs over a lossy UDP link | [UDP relay](udp_relay/) |
 | Stop a stalled worker | [Native watchdog](../docs/notifications.md#run-the-native-example) · [Linux monitor](notifications/) |
