@@ -565,6 +565,34 @@ auto invalidSpecs() -> awaitable<> {
         spec.programs[0].notificationObserver = std::make_shared<Observer>();
     });
     co_await expectInvalid("GENTEST_HARNESS_SUPERVISOR", [](SessionSpec &spec) { spec.supervisor.clear(); });
+
+    // The topology and each program must fit in one channel message.
+    const std::string oversized(Channel::maxPayload + 1, 'x');
+    co_await expectInvalid("is not a network name", [&](SessionSpec &spec) { spec.topology.nodes.push_back({.name = oversized}); });
+    co_await expectInvalid("the topology exceeds the 4096-byte channel payload",
+                           [&](SessionSpec &spec) { spec.topology.nodes[0].bridgeAddress = oversized; });
+    co_await expectInvalid("program 0 exceeds the 4096-byte channel payload",
+                           [&](SessionSpec &spec) { spec.programs[0].command.push_back(oversized); });
+    co_await expectInvalid("borrowed descriptor 1000000 is not open",
+                           [](SessionSpec &spec) { spec.programs[0].inheritedFds = {{.source = 1'000'000, .target = 40}}; });
+}
+
+// A mistake in a command is reported like a mistake in the specification.
+auto invalidCommands() -> awaitable<> {
+    auto       session       = co_await Session::start(local({}));
+    const auto expectInvalid = [&](std::string_view reason, std::string node, std::vector<std::string> command) -> awaitable<> {
+        std::string message;
+        try {
+            (void)co_await session.execute(std::move(node), std::move(command));
+        } catch (const std::invalid_argument &error) { message = error.what(); }
+        expect_true(message.find(reason) != std::string::npos, "expected \"" + std::string(reason) + "\", got \"" + message + "\"");
+    };
+    co_await expectInvalid("unknown node \"hots\"", "hots", {"ip", "link"});
+    co_await expectInvalid("the command exceeds the 4096-byte channel payload", "host", {"ip", std::string(Channel::maxPayload + 1, 'x')});
+
+    // Neither mistake affects the session.
+    expect_true((co_await session.execute("host", {"ip", "link"})).find("lo:") != std::string::npos, "the session no longer runs commands");
+    co_await session.stop();
 }
 
 // The session's environment entries replace inherited ones and keep the others.

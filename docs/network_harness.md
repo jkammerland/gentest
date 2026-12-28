@@ -10,8 +10,8 @@ and macOS, use the [UDP relay](udp_relay.md).
 ## Run the example
 
 The [network example](../examples/network_harness/) runs a UDP client and a
-server on two nodes and cuts the link between them. From the repository root,
-with gentest installed and visible to CMake:
+server on two nodes, each with its own network stack, and cuts the link between
+them. From the repository root, with gentest installed and visible to CMake:
 
 ```bash
 cmake \
@@ -99,9 +99,9 @@ inline auto answers_ping() -> awaitable<> {
 The program's position in `programs` identifies it. `launch()` returns once the
 process exists, so wait for a message before you rely on it.
 
-The example's [peer.cpp](../examples/network_harness/peer.cpp) implements both
-programs. Every program opens its channel, reports that it is ready and then
-waits for messages. They use shared memory, never the network under test:
+A program opens its channel to exchange messages with the test. The messages use
+shared memory, never the network under test. This program reports that it is
+ready and then waits for a message:
 
 ```cpp
 #include "gentest/harness_client.h"
@@ -118,7 +118,8 @@ int main() {
 }
 ```
 
-`Message::tag` is a number for your own use.
+`Message::tag` is a number for your own use. The example's
+[peer.cpp](../examples/network_harness/peer.cpp) implements both of its programs.
 
 ### Change the network
 
@@ -150,10 +151,14 @@ snapshot without waiting, and `signal()` sends a signal.
 
 ### Handle deadlines
 
-At `workDeadline`, `runSession()` cancels the callback. Cleanup finishes by
-`cleanupDeadline`. Give CTest a longer `TIMEOUT`. If the callback, the deadline
-or cleanup fails, `runSession()` throws `SessionRunError` with every cause.
-Await it directly: a surrounding `wait_for()` can hide a cleanup failure.
+At `workDeadline`, `runSession()` cancels the callback. Cleanup must finish by
+`cleanupDeadline`. Give CTest a longer `TIMEOUT`.
+
+If startup, the callback or cleanup fails, or a deadline passes, `runSession()`
+throws `SessionRunError` with every cause. A mistake in the `SessionSpec` is a
+startup failure too. A skip or a failed assertion in the callback ends the test
+as usual, after cleanup. Await `runSession()` directly: a surrounding
+`wait_for()` can hide a cleanup failure.
 
 A fixture can own the session instead. Start it with `Session::start()` and
 call `stop()` in the teardown hook, because the destructor can't report a
@@ -209,11 +214,12 @@ list the remaining limits.
 
 ## Use another build system
 
-Only the CMake build provides the harness. A test that doesn't link its CMake
-target must set `SessionSpec::supervisor`, or define
-`GENTEST_HARNESS_SUPERVISOR` as a string. An installation keeps the supervisor
-at `libexec/gentest/gentest_harness_supervisor`. Set the member too when you run
-a cross-compiled test on a machine with another file layout.
+Only the CMake build provides the harness. Each session starts a helper program,
+the supervisor, which builds the network and launches your programs. A test that
+doesn't link the CMake target must set its path in `SessionSpec::supervisor`, or
+define `GENTEST_HARNESS_SUPERVISOR` as a string. An installation keeps it at
+`libexec/gentest/gentest_harness_supervisor`. Set the member too when you run a
+cross-compiled test on a machine with another file layout.
 
 ## Run a larger network
 

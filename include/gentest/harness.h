@@ -179,8 +179,9 @@ class Session {
     // has exited. Signal zero only checks that it exists.
     auto signal(std::size_t program, int number) -> awaitable<SignalResult>;
 
-    // Run ip, nft or tc on a node and return its standard output. Throws
-    // std::runtime_error if the command fails.
+    // Run ip, nft or tc on a node, with input as its standard input, and return
+    // its standard output. Throws std::invalid_argument for an unknown node or a
+    // command over 4 KiB, and std::runtime_error if the command fails.
     auto execute(std::string node, std::vector<std::string> command, std::string input = {}) -> awaitable<std::string>;
 
     // Stop every program and remove the network, even in a cancelled test.
@@ -242,6 +243,9 @@ struct SessionRunOutcome {
         workError    = failure.workError();
         cleanupError = failure.cleanupError();
     }
+
+    // Throw what runSession() documents, or return after a complete success.
+    void report() const;
 };
 
 template <class Body>
@@ -265,7 +269,9 @@ auto runSessionWork(Session &session, SessionSpec &spec, RunOptions options, Bod
 // but whatever it captures by reference must outlive it.
 //
 // Throws std::invalid_argument for invalid deadlines, and SessionRunError if
-// startup, the body or cleanup fails. A program that fails isn't an error: check
+// startup, the body or cleanup fails or a deadline passes. A skip, a failed
+// assertion or a blocked wait in the body ends the test as it does without a
+// session, unless cleanup fails too. A program that fails isn't an error: check
 // its ProcessResult in the body. Await this directly rather than in wait_until(),
 // which can hide a cleanup failure.
 template <class Body>
@@ -288,9 +294,7 @@ auto runSession(SessionSpec spec, RunOptions options, Body body) -> awaitable<> 
         co_await session.stopUntil(options.cleanupDeadline);
     } catch (...) { outcome.cleanupError = std::current_exception(); }
 
-    if (outcome.timedOut || outcome.workError || outcome.cleanupError) {
-        throw SessionRunError(outcome.timedOut, std::move(outcome.workError), std::move(outcome.cleanupError));
-    }
+    outcome.report();
 }
 
 } // namespace gentest::harness

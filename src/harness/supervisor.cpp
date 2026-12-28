@@ -8,6 +8,7 @@
 #include <csignal>
 #include <cstdlib>
 #include <deque>
+#include <exception>
 #include <fcntl.h>
 #include <fstream>
 #include <iostream>
@@ -286,8 +287,9 @@ auto spawn(const OwnerWatch &owner, int net, const std::vector<std::string> &arg
             ::execvp(argv[0], argv.data());
             throw std::system_error(errno, std::generic_category(), "exec " + arguments[0]);
         } catch (const std::exception &failure) {
-            ::dprintf(STDERR_FILENO, "%s\n", failure.what());
+            // Report first: writing to a full log can end this process.
             ::dprintf(setupWrite.value, "%c%s", attemptedExec ? execFailed : setupFailed, failure.what());
+            ::dprintf(STDERR_FILENO, "%s\n", failure.what());
             ::_exit(127);
         }
     }

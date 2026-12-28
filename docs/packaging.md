@@ -79,7 +79,7 @@ require CMake 4.3 or newer.
 
 | Option | Installs |
 | --- | --- |
-| `GENTEST_ENABLE_CPS=ON` | Common Package Specification (CPS) metadata, `share/cps/gentest/gentest.cps`. It describes the `gentest`, `gentest_main` and `gentest_runtime` components, the fmt dependency and the `BSL-1.0` license. It can't describe the CMake functions or the harness supervisor, so CMake projects that use this install must pass `-Dgentest_DIR=<prefix>/share/cmake/gentest`. |
+| `GENTEST_ENABLE_CPS=ON` | Common Package Specification (CPS) metadata, `share/cps/gentest/gentest.cps`. It describes each installed library as a component, such as `gentest`, `gentest_main` and `harness`, with the fmt dependency and the `BSL-1.0` license. It can't describe the CMake functions or the harness supervisor, so CMake projects that use this install must pass `-Dgentest_DIR=<prefix>/share/cmake/gentest`. |
 | `GENTEST_ENABLE_SBOM=ON` | SPDX 3.0.1 software bills of materials in `share/sbom/gentest/`, one for the libraries and one for the installed programs. CMake 4.5 includes the build configuration in the filenames, for example `gentest-tools-Release.spdx.json`. |
 
 CMake 4.3 and 4.4 require a version-specific activation value for SBOM generation.

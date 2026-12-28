@@ -53,10 +53,10 @@ when one fails.
   `std::invalid_argument` before anything starts.
 - `launch(program)` completes when the process exists. Readiness is an
   application message. If the executable can't run, `wait()` returns a result
-  with `launchFailed` and the reason in `error`. Child setup errors, such as a
-  failed `chdir()` or `setrlimit()`, fail `launch()` with a diagnostic even when
-  stderr is redirected. A failed or cancelled launch closes the session and
-  cleans up its children.
+  whose `exit` is `ProcessExit::launchFailed`, with the reason in `diagnostic`.
+  Child setup errors, such as a failed `chdir()` or `setrlimit()`, fail
+  `launch()` with a diagnostic even when stderr is redirected. A failed or
+  cancelled launch closes the session and cleans up its children.
 - `send(program, message)` queues a message for the program; `receive(program)`
   awaits the next one. Each program allows one pending `receive()`. Cancelling
   a receive unregisters it.
@@ -73,7 +73,9 @@ when one fails.
   more, invalid indices and programs never launched are errors. Cancellation
   can't undo a submitted signal.
 - `execute(node, command, input)` runs `ip`, `nft` or `tc` inside a node, for
-  extra policy, packet counters or netem, with a five-second deadline. On exit
+  extra policy, packet counters or netem, with a five-second deadline. The
+  command reads `input` from its standard input, for example the rules for
+  `nft -f -`. An unknown node throws `std::invalid_argument`. On exit
   status 0 it returns the command's stdout; stdout larger than 4088 bytes fails
   the call. A failing command reports its exit status or signal and the last
   1500 bytes of stderr. Cancelling doesn't undo a command the supervisor has
@@ -211,7 +213,7 @@ The NAT tests build this topology with a
 
 ```text
 peer_a 10.0.1.2 -- 10.0.1.1 nat_a 198.18.0.2 --+
-                                             +-- internet bridge 198.18.0.1/24
+                                               +-- internet bridge 198.18.0.1/24
 peer_b 10.0.2.2 -- 10.0.2.1 nat_b 198.18.0.3 --+
 ```
 
@@ -241,9 +243,7 @@ mutexes.
   errors and never turn into `ChannelClosed`. A dead mutex owner permanently
   invalidates its queue; a live but stalled holder is bounded by a one-second
   lock deadline.
-- The supervisor detects a program's exit and wakes its receivers. A
-  standalone channel needs an explicit `close()` or a deadline to detect
-  abandonment.
+- The supervisor detects a program's exit and wakes its receivers.
 
 The channel is a trusted local interface between processes from the same
 build, not a persistent or network protocol.
@@ -389,7 +389,7 @@ ctest --test-dir build/harness \
 | CTest tests | What they check |
 | --- | --- |
 | `harness_ipc` | Channel queues, cross-process messages, mutex owner death, channel failures, pidfd signals |
-| `harness_session` | Composition, invalid specifications, the environment, signals and signal cancellation, failures, overlapping stops, orphans, control backpressure, startup, descriptor limits, cleanup, runner death |
+| `harness_session` | Composition, invalid specifications and commands, the environment, signals and signal cancellation, failures, overlapping stops, orphans, control backpressure, startup, descriptor limits, cleanup, runner death |
 | `harness_network` | Stateful NAT (source translation, blocked unsolicited inbound traffic, ordered UDP hole punches), UDP dropped while shared-memory control keeps working, a netem delay timed against an unimpaired path, UDP routed over IPv6 in both directions, the forwarding flags, and a failed forwarding `sysctl` |
 | `harness_signal_mask`, `harness_ignored_signals` | Signals that the test process blocks or ignores don't affect the supervisor or programs |
 | `harness_runner_inherited_writer`, `harness_runner_during_command` | A killed test runner whose forked child keeps the liveness pipe, while idle and during a command |
@@ -397,6 +397,7 @@ ctest --test-dir build/harness \
 | `harness_descriptors_*` | Inherited descriptors, closed standard streams, output files, resource limits and exec boundaries |
 | `harness_watchdog_*` | Per-program watchdogs: normal progress, a frozen program, a frozen program next to a busy sibling, and acknowledgement through `inspect()` |
 | `harness_session_run_*` | `runSession()` deadlines, startup and cleanup failures, cancellation and nested sessions |
+| `harness_run_outcome_*` | What the runner reports when a `runSession()` callback skips, blocks or fails an assertion |
 | `harness_group_cleanup_*` | The `SIGTERM` and `SIGKILL` cleanup sequence with real pidfds |
 | `harness_asio_ring` | The ring example, when `GENTEST_BUILD_RING_EXAMPLE=ON` |
 

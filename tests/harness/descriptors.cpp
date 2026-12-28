@@ -267,6 +267,19 @@ auto resourceLimits() -> awaitable<> {
     co_await session.launch(1);
     require(signaledBy(co_await session.wait(1), SIGKILL), "CPU hard limit did not terminate the child");
     co_await session.stop();
+
+    // The log is already full, so the child can't write why it failed to start.
+    const auto log                   = directory.file("full");
+    spec                             = specification();
+    spec.programs[0].command         = {"/gentest-missing-program"};
+    spec.programs[0].standardErrorFd = log.value;
+    spec.programs[0].limits          = ResourceLimits{.coreBytes = 0, .fileBytes = 0};
+    session                          = co_await Session::start(std::move(spec));
+    co_await session.launch(0);
+    const auto missing = co_await session.wait(0);
+    require(missing.exit == gentest::ProcessExit::launchFailed && !missing.ready, "a full log hid the launch failure");
+    require(missing.diagnostic.find("/gentest-missing-program") != std::string::npos, "launch failure lost its reason");
+    co_await session.stop();
 }
 
 auto messageBoundary() -> awaitable<> {

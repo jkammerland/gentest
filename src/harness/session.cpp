@@ -42,8 +42,33 @@ auto remainingMilliseconds(Clock::time_point deadline) -> int {
 auto exceptionMessage(const std::exception_ptr &error) -> std::string {
     try {
         std::rethrow_exception(error);
-    } catch (const std::exception &failure) { return failure.what(); } catch (...) {
+    } catch (const std::exception &failure) { return failure.what(); } catch (const assertion &failure) {
+        return failure.message();
+    } catch (const gentest::detail::blocked_exception &blocked) {
+        return blocked.reason();
+    } catch (const gentest::detail::skip_exception &) { return "the test was skipped"; } catch (...) {
         return "non-standard exception";
+    }
+}
+
+// Gentest uses these exceptions to end a test. The runner reports each of them
+// as that outcome, not as an unexpected error.
+auto endsTest(const std::exception_ptr &error) -> bool {
+    try {
+        std::rethrow_exception(error);
+    } catch (const failure &) { return true; } catch (const assertion &) {
+        return true;
+    } catch (const gentest::detail::blocked_exception &) { return true; } catch (const gentest::detail::skip_exception &) {
+        return true;
+    } catch (...) { return false; }
+}
+
+// The supervisor receives the topology and each command in one message.
+template <class Encode> auto encodeMessage(const std::string &subject, const Encode &encode) -> std::string {
+    try {
+        return encode();
+    } catch (const std::length_error &) {
+        throw std::invalid_argument(subject + " exceeds the " + std::to_string(Channel::maxPayload) + "-byte channel payload");
     }
 }
 
@@ -149,7 +174,9 @@ void validateDescriptor(int fd, bool output) {
     if (fd < 0) {
         throw std::invalid_argument("invalid borrowed descriptor");
     }
-    systemCheck(::fcntl(fd, F_GETFD) >= 0, "invalid borrowed descriptor");
+    if (::fcntl(fd, F_GETFD) < 0) {
+        throw std::invalid_argument("borrowed descriptor " + std::to_string(fd) + " is not open");
+    }
     if (output) {
         struct stat info{};
         systemCheck(::fstat(fd, &info) == 0, "inspect redirected output");
@@ -280,6 +307,15 @@ SessionRunError::SessionRunError(bool timedOut, std::exception_ptr workError, st
     : std::runtime_error(describeRun(timedOut, workError, cleanupError)), timedOut_(timedOut), workError_(std::move(workError)),
       cleanupError_(std::move(cleanupError)) {}
 
+void detail::SessionRunOutcome::report() const {
+    if (!timedOut && !cleanupError && workError && endsTest(workError)) {
+        std::rethrow_exception(workError);
+    }
+    if (timedOut || workError || cleanupError) {
+        throw SessionRunError(timedOut, workError, cleanupError);
+    }
+}
+
 struct Session::Impl {
     struct Operation {
         std::optional<std::size_t>                       programIndex;
@@ -291,6 +327,7 @@ struct Session::Impl {
     SessionSpec                                     spec;
     std::unique_ptr<Channel>                        control;
     std::vector<Fd>                                 retained;
+    std::string                                     topologyCommand;
     std::vector<std::string>                        launchCommands;
     std::vector<Channel>                            channels;
     Fd                                              notification, liveness, process, namespaceProcess, emergency;
@@ -512,6 +549,7 @@ struct Session::Impl {
             throw std::invalid_argument("set SessionSpec::supervisor or define GENTEST_HARNESS_SUPERVISOR");
         }
         validateNames(spec);
+        topologyCommand = encodeMessage("the topology", [&] { return encode(spec.topology); });
         reserveStandardDescriptors();
         prepareWatchdogs();
 
@@ -519,7 +557,8 @@ struct Session::Impl {
         // infrastructure or starting the supervisor. Snapshot borrowed fds first.
         std::vector<int> sources;
         for (std::size_t i = 0; i != spec.programs.size(); ++i) {
-            launchCommands.push_back(encodeProgram(spec.programs, i, sources));
+            launchCommands.push_back(
+                encodeMessage("program " + std::to_string(i), [&] { return encodeProgram(spec.programs, i, sources); }));
         }
         for (int source : sources) {
             Fd fd(::fcntl(source, F_DUPFD_CLOEXEC, 3));
@@ -1196,10 +1235,9 @@ auto Session::request(std::string command, std::optional<std::stop_token> stop, 
     co_return response(co_await pending);
 }
 auto Session::start(SessionSpec spec) -> awaitable<Session> {
-    auto    topology = encode(spec.topology);
     Session session;
     session.impl_ = std::make_shared<Impl>(std::move(spec));
-    (void)co_await session.request(std::move(topology));
+    (void)co_await session.request(std::move(session.impl_->topologyCommand));
     session.impl_->retainNamespaceProcess();
     session.impl_->startCleanupWorker();
     co_return std::move(session);
@@ -1208,13 +1246,12 @@ auto detail::SessionAccess::start(SessionSpec spec, Deadline cleanupDeadline) ->
     if (cleanupDeadline <= Clock::now()) {
         throw std::runtime_error("session cleanup deadline exceeded before startup");
     }
-    auto    topology = encode(spec.topology);
     Session session;
     session.impl_ = std::make_shared<Session::Impl>(std::move(spec), cleanupDeadline);
 
     std::exception_ptr workFailure;
     try {
-        (void)co_await session.request(std::move(topology));
+        (void)co_await session.request(std::move(session.impl_->topologyCommand));
         session.impl_->retainNamespaceProcess();
         session.impl_->startCleanupWorker();
     } catch (...) { workFailure = std::current_exception(); }
@@ -1303,15 +1340,23 @@ auto Session::signal(std::size_t program, int signal) -> awaitable<SignalResult>
     co_return sent ? SignalResult::sent : SignalResult::alreadyExited;
 }
 auto Session::execute(std::string node, std::vector<std::string> arguments, std::string input) -> awaitable<std::string> {
-    Writer writer;
-    writer.number(static_cast<unsigned>(Command::execute));
-    writer.text(node);
-    writer.number(static_cast<unsigned>(arguments.size()));
-    for (const auto &argument : arguments) {
-        writer.text(argument);
+    checkActive();
+    if (std::ranges::none_of(impl_->spec.topology.nodes, [&](const Node &candidate) { return candidate.name == node; })) {
+        throw std::invalid_argument("command names unknown node \"" + node + "\"");
     }
-    writer.text(input);
-    co_return (co_await request(std::move(writer.bytes))).payload;
+
+    auto command = encodeMessage("the command", [&] {
+        Writer writer;
+        writer.number(static_cast<unsigned>(Command::execute));
+        writer.text(node);
+        writer.number(static_cast<unsigned>(arguments.size()));
+        for (const auto &argument : arguments) {
+            writer.text(argument);
+        }
+        writer.text(input);
+        return writer.bytes;
+    });
+    co_return (co_await request(std::move(command))).payload;
 }
 auto Session::stop() -> awaitable<> { co_await stopUntil(Clock::now() + std::chrono::seconds(5)); }
 auto Session::stopUntil(Deadline cleanupDeadline) -> awaitable<> {

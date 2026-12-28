@@ -34,8 +34,10 @@
 
 ### Fixed
 
-- Awaiting a moved-from `wait_for()`, `when_all()`, `when_any()` or future wait
-  throws `std::logic_error` instead of crashing.
+- Awaiting a moved-from `wait_for()`, `when_all()`, `when_any()`, event wait or
+  future wait throws `std::logic_error` instead of crashing or timing out.
+- A skip, failed assertion or blocked wait in a network harness callback has that
+  outcome in the report. It used to fail with `non-standard exception`.
 - Network harness sessions work when the test starts with closed standard
   streams or ignores `SIGCHLD`, and several tasks can stop one session.
   Launched programs no longer inherit ignored signals, and a stopped session

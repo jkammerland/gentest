@@ -17,6 +17,7 @@ namespace harness_tests {
 [[gentest::test("harness/session/orphans")]] auto              orphans() -> gentest::awaitable<>;
 [[gentest::test("harness/session/control_backpressure")]] auto controlBackpressure() -> gentest::awaitable<>;
 [[gentest::test("harness/session/invalid_specs")]] auto        invalidSpecs() -> gentest::awaitable<>;
+[[gentest::test("harness/session/invalid_commands")]] auto     invalidCommands() -> gentest::awaitable<>;
 [[gentest::test("harness/session/environment")]] auto          environment() -> gentest::awaitable<>;
 [[gentest::test("harness/session/overlapping_stops")]] auto    overlappingStops() -> gentest::awaitable<>;
 [[gentest::test("harness/session/moved_session")]] auto        movedSession() -> gentest::awaitable<>;

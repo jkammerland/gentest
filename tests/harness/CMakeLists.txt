@@ -114,6 +114,24 @@ foreach(mode IN ITEMS success body_failure partial_startup startup_dual cancella
     set_tests_properties(harness_session_run_${mode} PROPERTIES TIMEOUT 30 LABELS harness)
 endforeach()
 
+# A skip, blocked wait or failed assertion in the body must reach the runner.
+add_executable(gentest_harness_run_outcomes_tests run_outcomes.cpp)
+target_link_libraries(gentest_harness_run_outcomes_tests PRIVATE gentest::gentest_main gentest::harness)
+add_dependencies(gentest_harness_run_outcomes_tests gentest_harness_supervisor)
+gentest_attach_codegen(gentest_harness_run_outcomes_tests)
+set(_gentest_run_outcome_skip "\\[ SKIP \\] harness_run_outcomes/harness/run/skip :: no radio")
+set(_gentest_run_outcome_blocked "\\[ BLOCKED \\] harness_run_outcomes/harness/run/blocked.*promise was abandoned")
+set(_gentest_run_outcome_assertion "\\[ FAIL \\] harness_run_outcomes/harness/run/assertion :: 1 issue.*lost the reply")
+set(_gentest_run_outcome_failure "\\[ FAIL \\] harness_run_outcomes/harness/run/failure :: 1 issue.*lost the reply")
+set(_gentest_run_outcome_combined "Summary: passed 1/1")
+foreach(outcome IN ITEMS skip blocked assertion failure combined)
+    add_test(NAME harness_run_outcome_${outcome} COMMAND gentest_harness_run_outcomes_tests
+        --run=harness_run_outcomes/harness/run/${outcome} --no-color)
+    set_tests_properties(harness_run_outcome_${outcome} PROPERTIES TIMEOUT 30 LABELS harness
+        PASS_REGULAR_EXPRESSION "${_gentest_run_outcome_${outcome}}"
+        FAIL_REGULAR_EXPRESSION "unexpected std::exception;non-standard exception")
+endforeach()
+
 # Observe the actual cleanup engine with real pidfds and deterministic barriers.
 add_executable(gentest_harness_group_cleanup_tests group_cleanup.cpp)
 target_link_libraries(gentest_harness_group_cleanup_tests PRIVATE gentest::harness_client)
