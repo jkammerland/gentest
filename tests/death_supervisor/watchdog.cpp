@@ -20,6 +20,9 @@ using gentest::detail::DeathWatchdog;
 
 constexpr auto interval = 500ms;
 
+// For checks that aren't about inactivity, so a paused machine can't fail them.
+constexpr auto unlimited = 1h;
+
 void require(bool condition, const char *why) {
     if (!condition)
         throw std::runtime_error(why);
@@ -41,8 +44,8 @@ void report(const gentest::Notifier &subject, std::string_view label) {
 }
 
 struct Channel {
-    explicit Channel(const std::filesystem::path &path)
-        : watchdog(path, interval), events(gentest::detail::deathWatchdogNotifier(path, {})) {
+    explicit Channel(const std::filesystem::path &path, std::chrono::milliseconds inactivity = interval)
+        : watchdog(path, inactivity), events(gentest::detail::deathWatchdogNotifier(path, {})) {
         admitted(events.start("case"));
     }
     DeathWatchdog     watchdog;
@@ -88,7 +91,7 @@ void checkAllowanceOrder(const std::filesystem::path &path) {
 
 // Only progress can be superseded. Losing any other record is still an error.
 void checkOverflow(const std::filesystem::path &path) {
-    Channel channel(path);
+    Channel channel(path, unlimited);
     auto    result = NotifyResult::accepted;
     for (int i = 0; i < 1000 && result == NotifyResult::accepted; ++i)
         result = channel.events.allowSilenceFor(1s);
@@ -97,7 +100,7 @@ void checkOverflow(const std::filesystem::path &path) {
 }
 
 void checkCapacity(const std::filesystem::path &path) {
-    Channel    channel(path);
+    Channel    channel(path, unlimited);
     const auto available = [&](std::chrono::milliseconds limit) {
         return gentest::detail::NotificationForwarder::awaitCapacity(channel.events, limit);
     };
@@ -107,12 +110,14 @@ void checkCapacity(const std::filesystem::path &path) {
         admitted(channel.events.allowSilenceFor(1min));
     require(!available(20ms), "a stuck supervisor did not end the wait");
 
+    std::string reason;
     std::thread supervisor([&] {
         std::this_thread::sleep_for(20ms);
-        channel.watchdog.check();
+        reason = failure(channel.watchdog);
     });
     const bool  resumed = available(10s);
     supervisor.join();
+    require(reason.empty(), "draining a full channel failed the watchdog");
     require(resumed, "a drained channel kept the runner waiting");
 }
 
@@ -136,7 +141,7 @@ void checkLateExit(const std::filesystem::path &path) {
 
 // Publish while the supervisor reads, so both sides contend for one record.
 void checkContention(const std::filesystem::path &path) {
-    Channel           channel(path);
+    Channel           channel(path, unlimited);
     std::atomic<bool> finished{false};
     std::thread       worker([&] {
         for (int i = 0; i < 20; ++i)
@@ -144,7 +149,7 @@ void checkContention(const std::filesystem::path &path) {
         admitted(channel.events.finish());
         finished = true;
     });
-    // Stop with the worker. An idle channel expires, and rightly so.
+    // Read until the worker is done.
     std::string reason;
     while (!finished && reason.empty()) {
         reason = failure(channel.watchdog);
