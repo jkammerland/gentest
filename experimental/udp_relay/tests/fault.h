@@ -28,10 +28,14 @@ inline auto findSocket(std::uint16_t port) -> NativeSocket {
     constexpr NativeSocket first = 0, last = 4096, step = 1;
 #endif
     for (auto candidate = first; candidate < last; candidate += step) {
+        // A TCP socket or another address can use the same port number.
+        int         type{};
+        auto        typeLength = static_cast<SocketLength>(sizeof(type));
         sockaddr_in address{};
         auto        length = static_cast<SocketLength>(sizeof(address));
-        if (::getsockname(candidate, reinterpret_cast<sockaddr *>(&address), &length) == 0 && address.sin_family == AF_INET &&
-            address.sin_port == htons(port)) {
+        if (::getsockopt(candidate, SOL_SOCKET, SO_TYPE, reinterpret_cast<char *>(&type), &typeLength) == 0 && type == SOCK_DGRAM &&
+            ::getsockname(candidate, reinterpret_cast<sockaddr *>(&address), &length) == 0 && address.sin_family == AF_INET &&
+            address.sin_addr.s_addr == htonl(INADDR_LOOPBACK) && address.sin_port == htons(port)) {
             return candidate;
         }
     }
