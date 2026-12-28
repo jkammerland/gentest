@@ -12,6 +12,16 @@ class operation_cancelled : public std::exception {
 
 namespace gentest::detail {
 
+// Report a mistake in how a test uses an async object.
+[[noreturn]] inline void async_contract_violation(std::string_view message) {
+#if GENTEST_EXCEPTIONS_ENABLED
+    throw std::logic_error(std::string(message));
+#else
+    (void)message;
+    std::abort();
+#endif
+}
+
 // A cancelled wait reports through operation_cancelled, so an explicit stop
 // token cannot be honoured without exceptions. The condition is dependent to
 // reject only the overloads a translation unit actually uses.
@@ -22,8 +32,8 @@ template <typename Tag> constexpr void require_async_explicit_stop_support() noe
                   "gentest::async stop-token overloads require exception support: a cancelled wait throws operation_cancelled");
 }
 
-// A wait inherits the stop request of its coroutine. A token that can be stopped
-// adds another; an empty one shields the wait from both.
+// A wait inherits the stop request of its coroutine. Its own token adds another;
+// an empty token shields the wait from both.
 class AsyncWaitCancellation {
   public:
     explicit AsyncWaitCancellation(std::optional<std::stop_token> explicit_token = {}) : explicit_(std::move(explicit_token)) {}
@@ -52,7 +62,9 @@ class AsyncWaitCancellation {
   private:
     using Callback = std::unique_ptr<std::stop_callback<std::function<void()>>>;
 
-    [[nodiscard]] auto inherits() const noexcept -> bool { return !explicit_ || explicit_->stop_possible(); }
+    // Compare rather than ask stop_possible(): that is also false for a token
+    // whose stop_source is gone, and such a wait still has to meet a deadline.
+    [[nodiscard]] auto inherits() const noexcept -> bool { return !explicit_ || *explicit_ != std::stop_token{}; }
 
     void listen(Callback &callback, const std::stop_token &token, const AsyncScheduler::WaiterTokenPtr &continuation) {
         if (!token.stop_possible()) {

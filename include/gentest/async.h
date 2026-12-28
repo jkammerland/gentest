@@ -637,6 +637,9 @@ template <typename T = std::any> class event {
         ~awaitable() { unregister(); }
 
         [[nodiscard]] auto await_ready() -> bool {
+            if (!state_) {
+                detail::async_contract_violation("gentest::async::event wait was moved from");
+            }
             cancellation_.check();
             std::lock_guard<std::mutex> lk(event_.mtx_);
             auto                        it = event_.slots_.find(key_);

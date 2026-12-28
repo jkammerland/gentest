@@ -116,6 +116,10 @@ gentest::awaitable<void> async_explicit_token_keeps_deadline() {
 
     const auto bounded = co_await wait_for(replies.wait("reply", application.get_token()), 1ms);
     gentest::expect(bounded.timed_out(), "deadline ends the wait");
+    // Its source may be gone by then. Only an empty token shields a wait.
+    const auto orphaned = std::stop_source{}.get_token();
+    const auto expired  = co_await wait_for(replies.wait("reply", orphaned), 1ms);
+    gentest::expect(expired.timed_out(), "deadline ends a wait whose stop source is gone");
     const auto race = co_await when_any(replies.wait("reply", application.get_token()), sleep_for(1ms));
     gentest::expect_eq(race.index(), std::size_t{1}, "timer wins the race");
 
@@ -159,9 +163,13 @@ gentest::awaitable<void> async_moved_waits_are_reported() {
     auto         future = source.get_future();
     auto         first  = future.wait("value");
     auto         timed  = wait_for(sleep_for(1ms), 1h);
+    event<int>   replies;
+    auto         reply  = replies.wait("reply");
     auto         second = std::move(first);
     auto         other  = std::move(timed);
+    auto         third  = std::move(reply);
     source.set_value(42);
+    replies.set("reply", 7);
 
     unsigned reported = 0;
     // NOLINTBEGIN(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
@@ -171,10 +179,14 @@ gentest::awaitable<void> async_moved_waits_are_reported() {
     try {
         (void)co_await timed;
     } catch (const std::logic_error &) { ++reported; }
+    try {
+        (void)co_await wait_for(reply, 1ms);
+    } catch (const std::logic_error &) { ++reported; }
     // NOLINTEND(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
-    gentest::expect_eq(reported, 2U, "moved-from waits throw");
+    gentest::expect_eq(reported, 3U, "moved-from waits throw");
     gentest::expect_eq(co_await second, 42, "the moved wait works");
     gentest::expect((co_await other).ready(), "the moved deadline works");
+    gentest::expect_eq(co_await third, 7, "the moved event wait works");
 }
 
 gentest::awaitable<void> async_caught_failure() {

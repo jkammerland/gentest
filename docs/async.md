@@ -99,8 +99,10 @@ const int value = co_await replies.wait("request-1");
 EXPECT_EQ(value, 42);
 ```
 
-If another thread supplies the value, bound the wait with
-[`wait_for()`](#limit-how-long-a-test-waits) so the test keeps waiting for it.
+If another thread supplies the value, wrap the wait in
+[`wait_for()`](#limit-how-long-a-test-waits). Gentest can't see that thread, so
+without a deadline the test can fail with `cannot resume async test` before the
+value arrives.
 
 An event remembers the value even if it arrives before the wait starts.
 A wait returns a reference, so keep the event alive. Synchronize concurrent

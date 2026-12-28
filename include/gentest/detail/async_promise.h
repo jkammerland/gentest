@@ -4,15 +4,6 @@
 
 namespace gentest::detail {
 
-[[noreturn]] inline void async_contract_violation(std::string_view message) {
-#if GENTEST_EXCEPTIONS_ENABLED
-    throw std::logic_error(std::string(message));
-#else
-    (void)message;
-    std::abort();
-#endif
-}
-
 enum class AsyncPromiseTerminal {
     Pending,
     Value,
