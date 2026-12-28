@@ -46,10 +46,10 @@ auto failure() -> gentest::awaitable<> {
     });
 }
 
-// A cleanup failure keeps both causes and stays an ordinary error.
+// The error for several failures names each of them.
 void combined() {
     const auto cleanup = std::make_exception_ptr(std::runtime_error("cleanup overran"));
     const auto text    = std::string(SessionRunError(false, std::make_exception_ptr(gentest::assertion("lost the reply")), cleanup).what());
-    gentest::expect_eq(text, std::string("session run failed; work: lost the reply; cleanup: cleanup overran"));
+    gentest::expect_eq(text, std::string("session run failed; work: failed assertion: lost the reply; cleanup: cleanup overran"));
 }
 } // namespace harness_run_outcomes

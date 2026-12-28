@@ -589,8 +589,11 @@ auto invalidCommands() -> awaitable<> {
     };
     co_await expectInvalid("unknown node \"hots\"", "hots", {"ip", "link"});
     co_await expectInvalid("the command exceeds the 4096-byte channel payload", "host", {"ip", std::string(Channel::maxPayload + 1, 'x')});
+    co_await expectInvalid("execute supports ip, nft and tc only", "host", {});
+    co_await expectInvalid("execute supports ip, nft and tc only", "host", {"sysctl", "-a"});
+    co_await expectInvalid("NUL in command argument", "host", {"ip", std::string("li\0nk", 5)});
 
-    // Neither mistake affects the session.
+    // No mistake affects the session.
     expect_true((co_await session.execute("host", {"ip", "link"})).find("lo:") != std::string::npos, "the session no longer runs commands");
     co_await session.stop();
 }

@@ -293,6 +293,30 @@ auto cleanupFailure(bool bodyFailure) -> awaitable<> {
     require(failed, "cleanup failure returned success");
 }
 
+// An assertion ends the test by itself, but it must not hide a missed deadline or
+// a cleanup failure.
+auto assertionWithOtherFailure(bool late) -> awaitable<> {
+    gentest::async::manual_event   events;
+    std::optional<SessionRunError> failure;
+    try {
+        co_await runSession(specification(), late ? options(1s) : options(), [&](Session &) -> awaitable<> {
+            try {
+                if (late) {
+                    co_await events.wait("never");
+                }
+            } catch (const gentest::async::operation_cancelled &) { require(late, "the body was cancelled early"); }
+            throw gentest::assertion("lost the reply");
+        });
+    } catch (const SessionRunError &error) { failure = error; }
+
+    require(failure.has_value(), "an assertion hid the other failure");
+    require(failure->timedOut() == late && static_cast<bool>(failure->cleanupError()) != late, "the other failure was lost");
+    require(failure->workError() != nullptr, "the assertion was discarded");
+    try {
+        std::rethrow_exception(failure->workError());
+    } catch (const gentest::assertion &assertion) { require(assertion.message() == "lost the reply", "the assertion changed"); }
+}
+
 auto nestedFailure() -> awaitable<> {
     bool failed{};
     try {
@@ -430,8 +454,14 @@ auto run(std::string_view mode) -> awaitable<> {
     } else if (mode == "timeout" || mode == "late_failure" || mode == "startup_timeout" || mode == "timeout_cleanup_failure") {
         co_await timeout(mode == "late_failure" || mode == "timeout_cleanup_failure", mode == "startup_timeout",
                          mode == "timeout_cleanup_failure");
+        if (mode == "late_failure") {
+            co_await assertionWithOtherFailure(true);
+        }
     } else if (mode == "dual_failure" || mode == "cleanup_failure") {
         co_await cleanupFailure(mode == "dual_failure");
+        if (mode == "dual_failure") {
+            co_await assertionWithOtherFailure(false);
+        }
     } else if (mode == "lifetime") {
         co_await lifetime();
     } else if (mode == "expired") {

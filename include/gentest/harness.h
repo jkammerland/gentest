@@ -157,8 +157,10 @@ class Session {
     Session(const Session &)                     = delete;
     auto operator=(const Session &) -> Session & = delete;
 
-    // Build the network. Throws std::invalid_argument for an invalid spec, before
-    // it starts anything, and std::runtime_error if the network can't be built.
+    // Build the network. Throws std::invalid_argument for a mistake in names,
+    // descriptors, limits or sizes, before it starts anything, and
+    // std::runtime_error if the network can't be built, for example because of a
+    // malformed address.
     static auto start(SessionSpec spec) -> awaitable<Session>;
 
     // Start a program, once. This doesn't wait until it is ready: have it send a
@@ -180,8 +182,9 @@ class Session {
     auto signal(std::size_t program, int number) -> awaitable<SignalResult>;
 
     // Run ip, nft or tc on a node, with input as its standard input, and return
-    // its standard output. Throws std::invalid_argument for an unknown node or a
-    // command over 4 KiB, and std::runtime_error if the command fails.
+    // its standard output. The command and its input must fit in one 4096-byte
+    // message. Throws std::invalid_argument if they don't, or for an unknown node
+    // or another program, and std::runtime_error if the command fails.
     auto execute(std::string node, std::vector<std::string> command, std::string input = {}) -> awaitable<std::string>;
 
     // Stop every program and remove the network, even in a cancelled test.
@@ -271,9 +274,9 @@ auto runSessionWork(Session &session, SessionSpec &spec, RunOptions options, Bod
 // Throws std::invalid_argument for invalid deadlines, and SessionRunError if
 // startup, the body or cleanup fails or a deadline passes. A skip, a failed
 // assertion or a blocked wait in the body ends the test as it does without a
-// session, unless cleanup fails too. A program that fails isn't an error: check
-// its ProcessResult in the body. Await this directly rather than in wait_until(),
-// which can hide a cleanup failure.
+// session, unless a deadline passes or cleanup fails too. A program that fails
+// isn't an error: check its ProcessResult in the body. Await this directly rather
+// than in wait_until(), which can hide a cleanup failure.
 template <class Body>
     requires std::same_as<std::invoke_result_t<Body &, Session &>, awaitable<>>
 auto runSession(SessionSpec spec, RunOptions options, Body body) -> awaitable<> {

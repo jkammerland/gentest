@@ -43,7 +43,7 @@ auto exceptionMessage(const std::exception_ptr &error) -> std::string {
     try {
         std::rethrow_exception(error);
     } catch (const std::exception &failure) { return failure.what(); } catch (const assertion &failure) {
-        return failure.message();
+        return "failed assertion: " + failure.message();
     } catch (const gentest::detail::blocked_exception &blocked) {
         return blocked.reason();
     } catch (const gentest::detail::skip_exception &) { return "the test was skipped"; } catch (...) {
@@ -1343,6 +1343,12 @@ auto Session::execute(std::string node, std::vector<std::string> arguments, std:
     checkActive();
     if (std::ranges::none_of(impl_->spec.topology.nodes, [&](const Node &candidate) { return candidate.name == node; })) {
         throw std::invalid_argument("command names unknown node \"" + node + "\"");
+    }
+    if (arguments.empty() || (arguments[0] != "ip" && arguments[0] != "nft" && arguments[0] != "tc")) {
+        throw std::invalid_argument("execute supports ip, nft and tc only");
+    }
+    if (std::ranges::any_of(arguments, [](const std::string &argument) { return argument.find('\0') != std::string::npos; })) {
+        throw std::invalid_argument("NUL in command argument");
     }
 
     auto command = encodeMessage("the command", [&] {

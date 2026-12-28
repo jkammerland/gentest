@@ -50,7 +50,8 @@ when one fails.
 
 - `Session::start(spec)` checks the specification, starts the supervisor and
   builds the network. Mistakes such as an unknown node name throw
-  `std::invalid_argument` before anything starts.
+  `std::invalid_argument` before anything starts. A malformed address fails
+  while the network is built, with the error of `ip` in a `std::runtime_error`.
 - `launch(program)` completes when the process exists. Readiness is an
   application message. If the executable can't run, `wait()` returns a result
   whose `exit` is `ProcessExit::launchFailed`, with the reason in `diagnostic`.
@@ -75,9 +76,10 @@ when one fails.
 - `execute(node, command, input)` runs `ip`, `nft` or `tc` inside a node, for
   extra policy, packet counters or netem, with a five-second deadline. The
   command reads `input` from its standard input, for example the rules for
-  `nft -f -`. An unknown node throws `std::invalid_argument`. On exit
-  status 0 it returns the command's stdout; stdout larger than 4088 bytes fails
-  the call. A failing command reports its exit status or signal and the last
+  `nft -f -`. The command and its input must fit in one 4096-byte message. If
+  they don't, or for an unknown node or another program, `execute()` throws
+  `std::invalid_argument`. On exit status 0 it returns the command's stdout;
+  stdout larger than 4088 bytes fails the call. A failing command reports its exit status or signal and the last
   1500 bytes of stderr. Cancelling doesn't undo a command the supervisor has
   accepted, and other operations wait until it ends.
 - `stop()` tears down the whole topology with a five-second cleanup deadline;
@@ -107,6 +109,9 @@ the body by value; references it captures only borrow. The body receives
   `cleanupError()` accessors report the timeout and both original exceptions
   (cancellation counts as a work exception), and its message includes both.
   Ordinary tests let it propagate.
+- A skip, a failed assertion or a blocked wait in the body ends the test as it
+  does without a session. If a deadline passes or cleanup fails too, it becomes
+  the `workError()` of a `SessionRunError`.
 - Successful cleanup doesn't mean the programs succeeded: the body checks each
   `ProcessResult`.
 - Await `runSession()` directly. An outer `wait_until(runSession(...), deadline)`
