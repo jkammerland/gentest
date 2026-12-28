@@ -145,6 +145,10 @@ struct VerifyingTeardown : gentest::FixtureSetup, gentest::FixtureTearDown {
 [[using gentest: test]] gentest::awaitable<void> async_joined_failures();
 [[using gentest: test]] gentest::awaitable<void> async_losing_exception();
 [[using gentest: test]] gentest::awaitable<void> async_caught_failure();
+[[using gentest: test]] gentest::awaitable<void> async_blocked_despite_handler();
+[[using gentest: test]] gentest::awaitable<void> async_explicit_token_keeps_deadline();
+[[using gentest: test]] gentest::awaitable<void> async_empty_token_shields_wait();
+[[using gentest: test]] gentest::awaitable<void> async_moved_waits_are_reported();
 
 [[using gentest: test]] void                     skip_with_wrong_argument();
 [[using gentest: test]] void                     swallowed_skip_with_unmet_expectation();

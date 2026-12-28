@@ -4,15 +4,6 @@
 
 namespace gentest::detail {
 
-[[noreturn]] inline void async_contract_violation(std::string_view message) {
-#if GENTEST_EXCEPTIONS_ENABLED
-    throw std::logic_error(std::string(message));
-#else
-    (void)message;
-    std::abort();
-#endif
-}
-
 enum class AsyncPromiseTerminal {
     Pending,
     Value,
@@ -196,6 +187,7 @@ template <typename T> class AsyncPromiseSharedState {
         }
         if (!blocked_reason.empty()) {
 #if GENTEST_EXCEPTIONS_ENABLED
+            // NOLINTNEXTLINE(bugprone-std-exception-baseclass): framework control signal bypasses std::exception handlers.
             throw blocked_exception(std::move(blocked_reason));
 #else
             std::abort();
@@ -355,6 +347,7 @@ template <> class AsyncPromiseSharedState<void> {
         }
         if (!blocked_reason.empty()) {
 #if GENTEST_EXCEPTIONS_ENABLED
+            // NOLINTNEXTLINE(bugprone-std-exception-baseclass): framework control signal bypasses std::exception handlers.
             throw blocked_exception(std::move(blocked_reason));
 #else
             std::abort();
@@ -421,6 +414,9 @@ template <typename T> class future {
         [[nodiscard]] auto await_ready(const std::source_location &loc = std::source_location::current()) const -> bool {
             if (direct_) {
                 loc_ = loc;
+            }
+            if (!state_) {
+                detail::async_contract_violation("gentest::async::future wait was moved from");
             }
             cancellation_.check();
             return state_->is_ready();
@@ -634,6 +630,9 @@ template <> class future<void> {
         [[nodiscard]] auto await_ready(const std::source_location &loc = std::source_location::current()) const -> bool {
             if (direct_) {
                 loc_ = loc;
+            }
+            if (!state_) {
+                detail::async_contract_violation("gentest::async::future wait was moved from");
             }
             cancellation_.check();
             return state_->is_ready();

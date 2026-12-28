@@ -193,9 +193,9 @@ class ManualCiTests(unittest.TestCase):
         self.assertNotRegex(body, r"(?m)^    container:")
         self.assertIn("kernel.apparmor_restrict_unprivileged_userns=0", body)
         self.assertNotIn("continue-on-error", body)
-        for option in ("GENTEST_BUILD_HARNESS", "GENTEST_BUILD_RING_EXAMPLE"):
+        for option in ("GENTEST_BUILD_HARNESS", "GENTEST_ENABLE_HARNESS_TESTS", "GENTEST_BUILD_RING_EXAMPLE"):
             self.assertIn(f"-D{option}=ON", body)
-        self.assertIn("--target experimental/harness/all", body)
+        self.assertIn("--target tests/harness/all examples/udp_ring/all", body)
 
         # Select by label only, so a new harness test can't be left out.
         command = re.search(r"ctest --test-dir build/harness ((?:.*\\\n)*.*\n)", body)[1]
@@ -203,7 +203,8 @@ class ManualCiTests(unittest.TestCase):
                          ["-L", "'^harness$'", "--no-tests=error", "--output-on-failure"])
 
         # Every test registered by the harness and its example carries the label.
-        sources = [path.read_text(encoding="utf-8") for path in (ROOT / "experimental/harness").rglob("CMakeLists.txt")]
+        sources = [(ROOT / directory / "CMakeLists.txt").read_text(encoding="utf-8")
+                   for directory in ("tests/harness", "examples/udp_ring")]
         registered = {name for text in sources for name in re.findall(r"add_test\(NAME (\S+)", text)}
         labels = {}
         for text in sources:
@@ -213,6 +214,11 @@ class ManualCiTests(unittest.TestCase):
                     labels.update(dict.fromkeys(names.split(), value[1].strip('"').split(";")))
         self.assertTrue(registered)
         self.assertEqual({name for name in registered if "harness" not in labels.get(name, [])}, set())
+
+        # Users build against an installation, so the lane runs the example that way too.
+        self.assertIn("cmake --install build/harness", body)
+        self.assertIn("cmake -S examples/network_harness", body)
+        self.assertIn("ctest --test-dir build/network_harness", body)
 
     def test_xmake_resource_locks_remain(self):
         text = (ROOT / "tests/cmake/registration/Downstream.cmake").read_text()

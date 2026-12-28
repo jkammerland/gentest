@@ -3,7 +3,8 @@
 # and gate policy here so CI does not duplicate it in workflow YAML.
 
 roots = ["src", "tools/src"]
-exclude_prefix = []
+# The harness tests need network namespaces, which the coverage container denies.
+exclude_prefix = ["src/harness"]
 
 intentional = [
   "src/gentest_anchor.cpp",

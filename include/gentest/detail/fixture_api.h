@@ -2,6 +2,10 @@
 
 namespace gentest {
 
+// Declared in gentest/async.h.
+struct AsyncFixtureSetup;
+struct AsyncFixtureTearDown;
+
 // Optional setup/teardown interfaces for fixtures.
 //
 // Implement these in your fixture type if you need explicit hooks that may

@@ -35,9 +35,10 @@ class recorded_assertion : public assertion {
     using assertion::assertion;
 };
 
-class blocked_exception : public std::runtime_error {
+// Like skip and assertion, this must bypass user std::exception handlers.
+class blocked_exception {
   public:
-    explicit blocked_exception(std::string reason) : std::runtime_error(reason), reason_(std::move(reason)) {}
+    explicit blocked_exception(std::string reason) : reason_(std::move(reason)) {}
     [[nodiscard]] auto reason() const -> const std::string & { return reason_; }
 
   private:

@@ -183,6 +183,10 @@ file(GLOB _gentest_headers
     ${PROJECT_SOURCE_DIR}/include/${PROJECT_NAME}/detail/*.hpp
     ${PROJECT_SOURCE_DIR}/include/${PROJECT_NAME}/detail/*.inl
 )
+# gentest::harness installs these where it is built.
+list(REMOVE_ITEM _gentest_headers
+    ${PROJECT_SOURCE_DIR}/include/${PROJECT_NAME}/harness.h
+    ${PROJECT_SOURCE_DIR}/include/${PROJECT_NAME}/harness_client.h)
 
 set(_gentest_module_interfaces
     ${PROJECT_SOURCE_DIR}/include/${PROJECT_NAME}/gentest.cppm

@@ -99,6 +99,96 @@ gentest::awaitable<void> async_losing_exception() {
     gentest::expect_eq(std::get<0>(result), 42, "ordinary losing exception leaves the winner unchanged");
 }
 
+// Dropping the promise blocks the test, whatever application errors it handles.
+gentest::awaitable<void> async_blocked_despite_handler() {
+    auto abandoned = gentest::async::promise<int>{}.get_future();
+    try {
+        (void)co_await abandoned;
+    } catch (const std::exception &) { gentest::log("handled an application error"); }
+}
+
+// A wait with its own stop token still ends at a deadline or when it loses a race.
+gentest::awaitable<void> async_explicit_token_keeps_deadline() {
+    using namespace gentest::async;
+    using namespace std::chrono_literals;
+    event<int>       replies;
+    std::stop_source application;
+
+    const auto bounded = co_await wait_for(replies.wait("reply", application.get_token()), 1ms);
+    gentest::expect(bounded.timed_out(), "deadline ends the wait");
+    // Its source may be gone by then. Only an empty token shields a wait.
+    const auto orphaned = std::stop_source{}.get_token();
+    const auto expired  = co_await wait_for(replies.wait("reply", orphaned), 1ms);
+    gentest::expect(expired.timed_out(), "deadline ends a wait whose stop source is gone");
+    const auto race = co_await when_any(replies.wait("reply", application.get_token()), sleep_for(1ms));
+    gentest::expect_eq(race.index(), std::size_t{1}, "timer wins the race");
+
+    // The token itself still cancels the wait.
+    bool       cancelled = false;
+    const auto waiter    = [&]() -> gentest::awaitable<> {
+        try {
+            (void)co_await replies.wait("reply", application.get_token());
+        } catch (const operation_cancelled &) { cancelled = true; }
+    };
+    const auto stopper = [&]() -> gentest::awaitable<> {
+        co_await yield();
+        application.request_stop();
+    };
+    co_await when_all(waiter(), stopper());
+    gentest::expect(cancelled, "stop token cancels the wait");
+}
+
+// Cleanup with an empty token finishes after the deadline cancelled its coroutine.
+gentest::awaitable<void> async_empty_token_shields_wait() {
+    using namespace gentest::async;
+    using namespace std::chrono_literals;
+    bool       cancelled = false;
+    bool       cleaned   = false;
+    const auto work      = [&]() -> gentest::awaitable<> {
+        try {
+            co_await sleep_for(1h);
+        } catch (const operation_cancelled &) { cancelled = true; }
+        co_await sleep_for(1ms, std::stop_token{});
+        cleaned = true;
+    };
+    const auto result = co_await wait_for(work(), 1ms);
+    gentest::expect(result.timed_out(), "deadline is reported");
+    gentest::expect(cancelled && cleaned, "cleanup finished after cancellation");
+}
+
+gentest::awaitable<void> async_moved_waits_are_reported() {
+    using namespace gentest::async;
+    using namespace std::chrono_literals;
+    promise<int> source;
+    auto         future = source.get_future();
+    auto         first  = future.wait("value");
+    auto         timed  = wait_for(sleep_for(1ms), 1h);
+    event<int>   replies;
+    auto         reply  = replies.wait("reply");
+    auto         second = std::move(first);
+    auto         other  = std::move(timed);
+    auto         third  = std::move(reply);
+    source.set_value(42);
+    replies.set("reply", 7);
+
+    unsigned reported = 0;
+    // NOLINTBEGIN(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
+    try {
+        (void)co_await first;
+    } catch (const std::logic_error &) { ++reported; }
+    try {
+        (void)co_await timed;
+    } catch (const std::logic_error &) { ++reported; }
+    try {
+        (void)co_await wait_for(reply, 1ms);
+    } catch (const std::logic_error &) { ++reported; }
+    // NOLINTEND(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
+    gentest::expect_eq(reported, 3U, "moved-from waits throw");
+    gentest::expect_eq(co_await second, 42, "the moved wait works");
+    gentest::expect((co_await other).ready(), "the moved deadline works");
+    gentest::expect_eq(co_await third, 7, "the moved event wait works");
+}
+
 gentest::awaitable<void> async_caught_failure() {
     try {
         (void)co_await gentest::async::when_any(fail_input("caught"), succeed());

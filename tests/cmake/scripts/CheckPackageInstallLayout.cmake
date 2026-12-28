@@ -110,6 +110,10 @@ foreach(_installed IN ITEMS
       "Expected '${_installed}' under CMAKE_INSTALL_DATADIR.")
   endif()
 endforeach()
+if(EXISTS "${_config_dir}/gentestHarnessTargets.cmake"
+   AND NOT EXISTS "${_install_prefix}/libexec/gentest/gentest_harness_supervisor")
+  message(FATAL_ERROR "The package describes the network harness but doesn't contain its supervisor.")
+endif()
 if(EXISTS "${_install_prefix}/share/cmake/gentest")
   message(FATAL_ERROR
     "CMake helpers were installed under the hard-coded '${_install_prefix}/share/cmake/gentest' although "

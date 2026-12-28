@@ -91,6 +91,9 @@ inline constexpr std::string_view wrapper_support_common = R"CPP(
 namespace {
 template <typename T>
 [[maybe_unused]] inline void gentest_maybe_setup(T& t) {
+    static_assert(!std::is_base_of_v<gentest::AsyncFixtureSetup, T> && !std::is_base_of_v<gentest::AsyncFixtureTearDown, T>,
+                  "a synchronous case can't run the async hooks of a local fixture: "
+                  "return gentest::awaitable<> from the case, or use FixtureSetup and FixtureTearDown");
     if constexpr (std::is_base_of_v<gentest::FixtureSetup, T>) {
         ::gentest::detail::FrameworkPhaseScope events(::gentest::FrameworkPhase::setup, true);
         t.setUp();

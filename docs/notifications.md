@@ -261,7 +261,7 @@ In the child, call `gentest::notifierFromEnvironment()` once and keep the
 result. It adopts the descriptors, marks them close-on-exec and removes
 the variables. Missing both variables disables reporting. Partial or
 malformed configuration throws. After `fork()`, attach a new sink to fresh
-descriptors. The experimental [network harness](../experimental/harness/README.md)
+descriptors. The [network harness](network_harness.md)
 sets up this channel for programs with `Program::watchdog`.
 
 ### The Linux process monitor

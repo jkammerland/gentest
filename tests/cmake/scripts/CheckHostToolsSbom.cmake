@@ -20,11 +20,15 @@ gentest_check_run_or_fail(COMMAND "${CMAKE_COMMAND}" -S "${SOURCE_DIR}" -B "${BU
 set(_stage "${BUILD_ROOT}/stage")
 gentest_check_run_or_fail(COMMAND "${CMAKE_COMMAND}" --install "${BUILD_ROOT}/provider" --config Release
     --component Unspecified --prefix "${_stage}")
+set(_tools gentest_codegen gentest_supervise)
+if(IS_DIRECTORY "${BUILD_ROOT}/provider/src/harness")
+    list(APPEND _tools gentest_harness_supervisor)
+endif()
 gentest_check_run_or_fail(COMMAND "${Python3_EXECUTABLE}" -B -c [=[
 from pathlib import Path
 import sys
 from validate_package_metadata import validate_sbom
-validate_sbom(Path(sys.argv[1]), {"gentest_codegen", "gentest_supervise"})
+validate_sbom(Path(sys.argv[1]), set(sys.argv[2:]))
 ]=]
-    "${_stage}/share/sbom/gentest/gentest-tools${_config_suffix}.spdx.json"
+    "${_stage}/share/sbom/gentest/gentest-tools${_config_suffix}.spdx.json" ${_tools}
     WORKING_DIRECTORY "${SOURCE_DIR}/scripts")

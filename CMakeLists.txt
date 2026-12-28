@@ -179,12 +179,53 @@ if(TARGET gentest_notifications_native AND gentest_BUILD_TESTING)
     add_subdirectory(examples/notifications)
 endif()
 
-option(GENTEST_BUILD_HARNESS "Build the experimental rootless Linux network harness" OFF)
-option(GENTEST_BUILD_RING_EXAMPLE "Build the experimental Boost.Asio UDP ring example" OFF)
+# The harness needs exceptions and process calls that musl and older C libraries lack.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    include(CheckCXXSourceCompiles)
+    set(CMAKE_REQUIRED_LIBRARIES Threads::Threads)
+    check_cxx_source_compiles([[
+        #include <csignal>
+        #include <linux/close_range.h>
+        #include <pthread.h>
+        #include <spawn.h>
+        #include <sys/mman.h>
+        #include <sys/syscall.h>
+
+        int main() {
+            posix_spawn_file_actions_t actions;
+            pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
+            timespec limit{};
+            try {
+                return posix_spawn_file_actions_addclosefrom_np(&actions, 3) + pthread_mutex_clocklock(&mutex, CLOCK_MONOTONIC, &limit) +
+                       SYS_pidfd_open + SYS_pidfd_send_signal + SYS_close_range + static_cast<int>(CLOSE_RANGE_CLOEXEC) +
+                       memfd_create("", MFD_CLOEXEC | MFD_ALLOW_SEALING);
+            } catch (...) { return 1; }
+        }
+    ]] GENTEST_HARNESS_SUPPORTED)
+    unset(CMAKE_REQUIRED_LIBRARIES)
+else()
+    set(GENTEST_HARNESS_SUPPORTED OFF)
+endif()
+
+option(GENTEST_BUILD_HARNESS "Build the Linux network harness" "${GENTEST_HARNESS_SUPPORTED}")
+option(GENTEST_ENABLE_HARNESS_TESTS "Test the network harness; needs unprivileged user namespaces" OFF)
+option(GENTEST_BUILD_RING_EXAMPLE "Build the Boost.Asio UDP ring example" OFF)
 if(GENTEST_BUILD_HARNESS)
-    add_subdirectory(experimental/harness)
-elseif(GENTEST_BUILD_RING_EXAMPLE)
-    message(FATAL_ERROR "Harness examples require GENTEST_BUILD_HARNESS=ON")
+    if(NOT GENTEST_HARNESS_SUPPORTED)
+        message(FATAL_ERROR "GENTEST_BUILD_HARNESS=ON requires Linux, C++ exceptions and glibc 2.34 or newer")
+    endif()
+    add_subdirectory(src/harness)
+elseif(GENTEST_ENABLE_HARNESS_TESTS OR GENTEST_BUILD_RING_EXAMPLE)
+    message(FATAL_ERROR "The harness tests and the ring example require GENTEST_BUILD_HARNESS=ON")
+endif()
+if(GENTEST_ENABLE_HARNESS_TESTS OR GENTEST_BUILD_RING_EXAMPLE)
+    enable_testing()
+endif()
+if(GENTEST_ENABLE_HARNESS_TESTS)
+    add_subdirectory(tests/harness)
+endif()
+if(GENTEST_BUILD_RING_EXAMPLE)
+    add_subdirectory(examples/udp_ring)
 endif()
 
 if(${PROJECT_NAME}_INSTALL)
@@ -269,6 +310,23 @@ if(${PROJECT_NAME}_INSTALL)
             ${_gentest_package_metadata_args})
     endif()
 
+    if(TARGET gentest_harness)
+        foreach(_gentest_harness_library IN ITEMS gentest_harness_client gentest_harness)
+            target_install_package(${_gentest_harness_library}
+                EXPORT_NAME ${PROJECT_NAME}
+                PUBLIC_DEPENDENCIES "Threads"
+                ${_gentest_package_metadata_args})
+        endforeach()
+
+        # Sessions run it by path, so it doesn't belong on PATH. It has its own
+        # export because CPS can't describe an executable before CMake 4.5.
+        set(_gentest_harness_libexec "${CMAKE_INSTALL_LIBEXECDIR}/${PROJECT_NAME}")
+        install(TARGETS gentest_harness_supervisor EXPORT gentest-harness
+            RUNTIME DESTINATION "${_gentest_harness_libexec}" COMPONENT Development)
+        install(EXPORT gentest-harness NAMESPACE gentest:: FILE gentestHarnessTargets.cmake
+            DESTINATION "${CMAKE_INSTALL_DATADIR}/cmake/${PROJECT_NAME}" COMPONENT Development)
+    endif()
+
     # Export a single 'gentest' package that contains both the interface target and the runtime library.
     target_install_package(gentest_runtime
         EXPORT_NAME ${PROJECT_NAME}
@@ -292,7 +350,11 @@ if(${PROJECT_NAME}_INSTALL)
         install(TARGETS gentest_supervise EXPORT gentest-tools
             RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT Development)
     endif()
-    if(GENTEST_ENABLE_SBOM AND (TARGET gentest_codegen OR TARGET gentest_supervise))
+    if(TARGET gentest_harness_supervisor)
+        install(TARGETS gentest_harness_supervisor EXPORT gentest-tools
+            RUNTIME DESTINATION "${_gentest_harness_libexec}" COMPONENT Development)
+    endif()
+    if(GENTEST_ENABLE_SBOM AND (TARGET gentest_codegen OR TARGET gentest_supervise OR TARGET gentest_harness_supervisor))
         # The export and license keywords changed as install(SBOM) matured.
         set(_gentest_sbom_exports EXPORTS)
         if(CMAKE_VERSION VERSION_LESS 4.4)
@@ -308,7 +370,7 @@ if(${PROJECT_NAME}_INSTALL)
             DESTINATION "share/sbom/${PROJECT_NAME}"
             VERSION "${PROJECT_VERSION}"
             ${_gentest_sbom_license} "${gentest_SPDX_LICENSE}"
-            DESCRIPTION "Gentest host tools"
+            DESCRIPTION "Gentest tools"
             HOMEPAGE_URL "${PROJECT_HOMEPAGE_URL}")
     endif()
 
