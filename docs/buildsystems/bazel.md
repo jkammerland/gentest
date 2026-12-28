@@ -106,9 +106,12 @@ bazel test \
 
 On Linux, macOS and Windows, add `@gentest//:gentest_process` to a
 C++20 target's `deps` to [own child processes](../process.md).
+To [lose, delay or reorder UDP packets](../udp_relay.md) between them,
+add `@gentest//:gentest_udp_relay`.
 For a [native watchdog](../notifications.md#launch-a-watched-process),
 use `@gentest//:gentest_notifications_native`. It brings in the portable
-notification model. Neither library requires a test runner or code generation.
+notification model. These libraries require neither a test runner nor code
+generation.
 
 ## Rules
 

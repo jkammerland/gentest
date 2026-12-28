@@ -29,6 +29,7 @@ class SuiteContracts(unittest.TestCase):
         self.assertIn("//:codegen_check_invalid", builds[0].args)
         self.assertIn("//:gentest_death", builds[0].args)
         self.assertIn("//:gentest_process_smoke", builds[0].args)
+        self.assertIn("//:gentest_udp_relay_smoke", builds[0].args)
         self.assertIn("//:gentest_notifications_native_smoke", builds[0].args)
         for command in builds:
             self.assertIn("--repo_contents_cache=", command.args)
@@ -70,7 +71,7 @@ class SuiteContracts(unittest.TestCase):
         for target in ("unit", "integration", "fixtures", "skiponly"):
             self.assertIn(["xmake", "r", "-y", f"gentest_{target}_xmake", "--fail-on-empty"], [c.args for c in commands])
         self.assertIn(["xmake", "test", "-y", "gentest_death/death"], [c.args for c in commands])
-        for target in ("gentest_process_smoke", "gentest_notifications_native_smoke"):
+        for target in ("gentest_process_smoke", "gentest_udp_relay_smoke", "gentest_notifications_native_smoke"):
             self.assertIn(["xmake", "r", "-y", target], [c.args for c in commands])
         self.assertTrue(commands[-2].args[-1].endswith("CheckXmakeHeaderConsumer.cmake"))
         self.assertIn("-DREQUIRE_XMAKE=ON", commands[-2].args)
