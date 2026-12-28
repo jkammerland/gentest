@@ -21,9 +21,9 @@ struct UdpHold {
 // Faults for one direction. Packet numbers start at 1 and count the datagrams
 // that arrive from the configured peer, including those dropped later.
 struct UdpPolicy {
-    std::vector<std::uint64_t> drop;
+    std::vector<std::uint64_t> drop{};
     std::chrono::milliseconds  delay{};
-    std::vector<UdpHold>       hold;
+    std::vector<UdpHold>       hold{};
     std::size_t                queueLimit{256};
 };
 
