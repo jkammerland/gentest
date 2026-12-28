@@ -138,22 +138,25 @@ gentest::awaitable<void> async_explicit_token_keeps_deadline() {
     gentest::expect(cancelled, "stop token cancels the wait");
 }
 
-// Cleanup with an empty token finishes after the deadline cancelled its coroutine.
+// Cleanup with an empty token finishes after its coroutine was cancelled.
 gentest::awaitable<void> async_empty_token_shields_wait() {
     using namespace gentest::async;
     using namespace std::chrono_literals;
+    event<int> started;
     bool       cancelled = false;
     bool       cleaned   = false;
     const auto work      = [&]() -> gentest::awaitable<> {
+        started.set("work", 1);
         try {
             co_await sleep_for(1h);
         } catch (const operation_cancelled &) { cancelled = true; }
         co_await sleep_for(1ms, std::stop_token{});
         cleaned = true;
     };
-    const auto result = co_await wait_for(work(), 1ms);
-    gentest::expect(result.timed_out(), "deadline is reported");
-    gentest::expect(cancelled && cleaned, "cleanup finished after cancellation");
+    const auto race = co_await when_any(work(), started.wait("work"));
+    gentest::expect_eq(race.index(), std::size_t{1}, "the running work loses the race");
+    gentest::expect(cancelled, "losing cancels the work");
+    gentest::expect(cleaned, "cleanup finished after cancellation");
 }
 
 gentest::awaitable<void> async_moved_waits_are_reported() {
@@ -180,7 +183,7 @@ gentest::awaitable<void> async_moved_waits_are_reported() {
         (void)co_await timed;
     } catch (const std::logic_error &) { ++reported; }
     try {
-        (void)co_await wait_for(reply, 1ms);
+        (void)co_await reply;
     } catch (const std::logic_error &) { ++reported; }
     // NOLINTEND(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
     gentest::expect_eq(reported, 3U, "moved-from waits throw");
