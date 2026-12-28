@@ -1,6 +1,6 @@
 set_project("gentest")
 -- Keep in sync with CMakeLists.txt (checked by gentest_vcpkg_manifest_metadata).
-local gentest_version = "2.7.0"
+local gentest_version = "2.8.0"
 set_version(gentest_version)
 set_languages("cxx20")
 set_policy("build.ccache", false)
@@ -67,6 +67,18 @@ if is_plat("linux", "macosx", "windows", "mingw") then
             add_syslinks("pthread", {public = true})
         end
 
+    target("gentest_udp_relay")
+        set_kind("static")
+        gentest_apply_windows_llvm_toolchain()
+        add_files("src/udp_lane.cpp", "src/udp_relay.cpp")
+        add_includedirs("include", {public = true})
+        if is_plat("windows", "mingw") then
+            add_syslinks("ws2_32", {public = true})
+        end
+        if is_plat("linux", "mingw") then
+            add_syslinks("pthread", {public = true})
+        end
+
     target("gentest_notifications_native")
         set_kind("static")
         gentest_apply_windows_llvm_toolchain()
@@ -81,6 +93,12 @@ if is_plat("linux", "macosx", "windows", "mingw") then
         gentest_apply_windows_llvm_toolchain()
         add_files("tests/process_owner/standalone.cpp")
         add_deps("gentest_process")
+
+    target("gentest_udp_relay_smoke")
+        set_kind("binary")
+        gentest_apply_windows_llvm_toolchain()
+        add_files("tests/udp_relay/standalone.cpp")
+        add_deps("gentest_udp_relay")
 
     target("gentest_notifications_native_smoke")
         set_kind("binary")

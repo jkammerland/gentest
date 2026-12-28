@@ -128,7 +128,8 @@ overrides from the shell. On Windows the code generator is
 ## Standalone libraries in the source checkout
 
 When defining a target in the repository's `xmake.lua` on Linux, macOS or
-Windows, use `add_deps("gentest_process")` for [child process ownership](../process.md)
+Windows, use `add_deps("gentest_process")` for [child process ownership](../process.md),
+`add_deps("gentest_udp_relay")` for [UDP loss, delay and reordering](../udp_relay.md)
 or `add_deps("gentest_notifications_native")` for the
 [native watchdog](../notifications.md#launch-a-watched-process).
 These targets work independently of the test runner. The installed Lua

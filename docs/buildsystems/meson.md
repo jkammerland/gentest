@@ -276,6 +276,7 @@ The gentest subproject also defines variables that you can read with
 | `gentest_dep` | The runtime plus gentest's `main()`. `dependency('gentest')` returns it once the subproject is configured. |
 | `gentest_runtime_dep` | The runtime library. |
 | `gentest_process_dep` | [Child process ownership](../process.md) on Linux, macOS and Windows. |
+| `gentest_udp_relay_dep` | [UDP loss, delay and reordering](../udp_relay.md) on Linux, macOS and Windows. |
 | `gentest_notifications_native_dep` | The [native watchdog](../notifications.md#launch-a-watched-process) and portable notification model on Linux, macOS and Windows. |
 | `gentest_main_dep` | gentest's `main()` (`gentest_main`); use it together with `gentest_runtime_dep`. |
 | `gentest_codegen` | The resolved path of `gentest_codegen`. |

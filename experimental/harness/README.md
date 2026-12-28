@@ -7,13 +7,19 @@ can still start and stop the programs when the network drops every packet.
 Build the experimental harness from source. Installed packages omit the
 harness targets. Its API may change.
 
+To drop, delay or reorder UDP between two ordinary programs, also on Windows
+and macOS, use the [UDP relay](../../docs/udp_relay.md).
+
 ## Requirements
 
 - Linux 5.11 or newer, glibc 2.34 or newer, and unprivileged user namespaces.
+  Ubuntu 23.10 and newer restrict them. Allow them until the next boot with
+  `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`.
 - A C++20 compiler with exceptions enabled.
 - On `PATH`: `unshare` (util-linux), `ip` and `tc` (iproute2), `nft`
-  (nftables) and `sysctl` (procps).
-- Kernel support for veth, bridges, conntrack and NAT, nftables and netem.
+  (nftables) and `sysctl` (procps). Fedora packages `tc` as `iproute-tc`.
+- Kernel support for veth, bridges, conntrack and NAT, nftables and netem. Some
+  Ubuntu cloud kernels ship netem in `linux-modules-extra-$(uname -r)`.
 - To build the harness tests or your own tests: everything a gentest source
   build with codegen needs, including the LLVM and Clang development packages
   (see [Install gentest on Linux](../../docs/install/linux.md)).
@@ -33,7 +39,7 @@ cmake --preset=debug-system \
 cmake --build build/harness \
     --target experimental/harness/all
 ctest --test-dir build/harness \
-    -R '^harness_' \
+    -L '^harness$' \
     --output-on-failure \
     --no-tests=error
 ```

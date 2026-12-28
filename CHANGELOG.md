@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.8.0 - Unreleased
+
+### Added
+
+- [`gentest::UdpRelay`](docs/udp_relay.md) loses, delays or reorders chosen UDP
+  packets between two programs under test on Linux, Windows and macOS. Link
+  `gentest::udp_relay`.
+
 ## 2.7.0 - 2026-12-27
 
 ### Fixed

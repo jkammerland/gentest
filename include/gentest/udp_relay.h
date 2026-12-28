@@ -1,0 +1,117 @@
+#pragma once
+
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <string_view>
+#include <system_error>
+#include <vector>
+
+namespace gentest {
+
+// These structs gain members at the end in later releases. Initialize and read
+// them by member name rather than by position.
+
+// Send one packet later than the packets that follow it.
+struct UdpHold {
+    std::uint64_t packet{};
+    // Release after this many later packets have left, or once the limit has
+    // passed since the packet was due.
+    std::size_t               behind{1};
+    std::chrono::milliseconds limit{1000};
+};
+
+// Faults for one direction. The delay and the queue limit apply to every
+// packet, drop and hold only to the numbered ones.
+struct UdpPolicy {
+    // Number a packet if this returns true, or every packet if it is empty. It
+    // runs on the relay's thread, and stop() waits for it. The payload is only
+    // valid during the call. If it throws, forwarding stops.
+    std::function<bool(std::string_view)> match{};
+    // Numbers start at 1 and include packets dropped later.
+    std::vector<std::uint64_t> drop{};
+    std::chrono::milliseconds  delay{};
+    std::vector<UdpHold>       hold{};
+    std::size_t                queueLimit{256};
+};
+
+// Each received packet has one outcome:
+// received == forwarded + dropped + overflowed + sendFailed + discarded + queued
+struct UdpCounters {
+    std::uint64_t received{};
+    // The operating system accepted the packet. This doesn't prove delivery.
+    std::uint64_t forwarded{};
+    // Lost because the policy asked for it.
+    std::uint64_t dropped{};
+    std::uint64_t overflowed{};
+    std::uint64_t sendFailed{};
+    // Read by the relay but not sent before it stopped or failed.
+    std::uint64_t discarded{};
+    std::uint64_t queued{};
+
+    // Holds that ended behind the requested packets, or at their limit.
+    std::uint64_t reordered{};
+    std::uint64_t holdsExpired{};
+
+    // Packets from a program that start() excludes. They are never numbered or
+    // forwarded, and success() ignores them.
+    std::uint64_t unexpected{};
+    // The latest reason for sendFailed. Forwarding continues after it.
+    std::error_code sendError{};
+};
+
+struct UdpRelayStatus {
+    UdpCounters leftToRight{};
+    UdpCounters rightToLeft{};
+    // Why forwarding stopped early: a receive or polling failure, lack of
+    // memory, or std::errc::operation_canceled if a policy's match threw.
+    std::error_code error{};
+
+    // Forwarding never stopped early, and the relay lost only the packets that
+    // a policy dropped. The operating system can lose others before the relay
+    // reads them, so compare received with the number sent.
+    [[nodiscard]] bool success() const noexcept {
+        return !error && leftToRight.overflowed + leftToRight.sendFailed + rightToLeft.overflowed + rightToLeft.sendFailed == 0;
+    }
+};
+
+// Forwards UDP between two programs on 127.0.0.1 and applies a policy to each
+// direction. Use it from one thread; only status() is safe to call from others.
+class UdpRelay {
+  public:
+    // Bind both ports. Throws std::invalid_argument for an invalid policy and
+    // std::system_error if the sockets can't be created.
+    explicit UdpRelay(UdpPolicy leftToRight = {}, UdpPolicy rightToLeft = {});
+    ~UdpRelay();
+    UdpRelay(const UdpRelay &)            = delete;
+    UdpRelay &operator=(const UdpRelay &) = delete;
+
+    // The left program sends to leftPort() and sees every packet come from it.
+    [[nodiscard]] auto leftPort() const noexcept -> std::uint16_t;
+    [[nodiscard]] auto rightPort() const noexcept -> std::uint16_t;
+
+    // Start forwarding to the right program's port. The left program is the
+    // latest one to send to leftPort(), so its port may be unknown or change.
+    // Each reply goes to the one that was latest when the relay read the reply.
+    //
+    // Throws std::invalid_argument for port 0 or one of the relay's own ports,
+    // std::logic_error if the relay was already started or stopped, and
+    // std::system_error if its thread can't start.
+    void start(std::uint16_t rightProgram);
+
+    // As above, but accept only packets from leftProgram on the left.
+    void start(std::uint16_t leftProgram, std::uint16_t rightProgram);
+
+    [[nodiscard]] auto status() const -> UdpRelayStatus;
+
+    // Discard queued packets, close the ports and return the final counters.
+    [[nodiscard]] auto stop() -> UdpRelayStatus;
+
+  private:
+    struct State;
+    std::unique_ptr<State> state_;
+};
+
+} // namespace gentest

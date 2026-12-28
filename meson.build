@@ -1,4 +1,4 @@
-project('gentest', 'cpp', version: '2.7.0', default_options: ['cpp_std=c++20'])
+project('gentest', 'cpp', version: '2.8.0', default_options: ['cpp_std=c++20'])
 
 cpp = meson.get_compiler('cpp')
 fs = import('fs')
@@ -181,6 +181,23 @@ if native_services
     dependencies: thread_dep,
   )
 
+  udp_relay_dependencies = [thread_dep]
+  if host_machine.system() == 'windows'
+    udp_relay_dependencies += cpp.find_library('ws2_32')
+  endif
+  libgentest_udp_relay = static_library(
+    'gentest_udp_relay',
+    ['src/udp_lane.cpp', 'src/udp_relay.cpp'],
+    include_directories: gentest_public_include,
+    dependencies: udp_relay_dependencies,
+    build_by_default: false,
+  )
+  gentest_udp_relay_dep = declare_dependency(
+    include_directories: gentest_public_include,
+    link_with: libgentest_udp_relay,
+    dependencies: udp_relay_dependencies,
+  )
+
   libgentest_notifications_native = static_library(
     'gentest_notifications_native',
     'src/notification_native.cpp',
@@ -297,9 +314,12 @@ if get_option('build_self_tests')
   if native_services
     process_smoke = executable('gentest_process_smoke', 'tests/process_owner/standalone.cpp',
                                dependencies: gentest_process_dep)
+    udp_relay_smoke = executable('gentest_udp_relay_smoke', 'tests/udp_relay/standalone.cpp',
+                                 dependencies: gentest_udp_relay_dep)
     native_smoke = executable('gentest_notifications_native_smoke', 'examples/notifications/native.cpp',
                               dependencies: gentest_notifications_native_dep)
     test('meson_process', process_smoke)
+    test('meson_udp_relay', udp_relay_smoke)
     test('meson_notifications_native', native_smoke)
   endif
 

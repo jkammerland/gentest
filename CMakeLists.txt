@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.31)
 project(gentest
-    VERSION 2.7.0
+    VERSION 2.8.0
     DESCRIPTION "C++20 testing framework with annotation-driven code generation"
     HOMEPAGE_URL "https://github.com/jkammerland/gentest"
     LANGUAGES C CXX)
@@ -240,6 +240,12 @@ if(${PROJECT_NAME}_INSTALL)
 
     if(TARGET gentest_process)
         target_install_package(gentest_process
+            EXPORT_NAME ${PROJECT_NAME}
+            PUBLIC_DEPENDENCIES "Threads"
+            ${_gentest_package_metadata_args})
+    endif()
+    if(TARGET gentest_udp_relay)
+        target_install_package(gentest_udp_relay
             EXPORT_NAME ${PROJECT_NAME}
             PUBLIC_DEPENDENCIES "Threads"
             ${_gentest_package_metadata_args})

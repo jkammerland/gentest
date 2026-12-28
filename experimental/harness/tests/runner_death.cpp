@@ -71,7 +71,13 @@ auto namespaceProcesses(std::uint64_t inode) -> std::vector<Fd> {
     for (const auto &entry : std::filesystem::directory_iterator("/proc")) {
         struct stat info{};
         if (::stat((entry.path() / "ns/pid").c_str(), &info) == 0 && info.st_ino == inode) {
-            processes.push_back(pidfd(std::stoi(entry.path().filename().string())));
+            const auto pid = std::stoi(entry.path().filename().string());
+            Fd         process(static_cast<int>(::syscall(SYS_pidfd_open, pid, 0)));
+            if (process.value < 0 && errno == ESRCH) {
+                continue; // Its parent collected it after the stat().
+            }
+            systemCheck(process.value >= 0, "open namespace process pidfd");
+            processes.push_back(std::move(process));
         }
     }
     return processes;
@@ -158,8 +164,16 @@ void runnerDeath(bool execute) {
     if (::poll(&alive, 1, 0) != 0) {
         throw std::runtime_error("holder exited before namespace cleanup completed");
     }
-    if (!namespaceProcesses(inode).empty()) {
-        throw std::runtime_error("runner left processes in its private PID namespace");
+
+    // A process that has exited stays in /proc until its parent collects it.
+    // Only one that still runs was left behind.
+    for (const auto &process : namespaceProcesses(inode)) {
+        pollfd    exited{.fd = process.value, .events = POLLIN, .revents = 0};
+        const int ended = ::poll(&exited, 1, 0);
+        systemCheck(ended >= 0, "check remaining namespace process");
+        if (ended == 0) {
+            throw std::runtime_error("runner left processes in its private PID namespace");
+        }
     }
 }
 } // namespace
