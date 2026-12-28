@@ -600,7 +600,12 @@ template <AsyncCompositionKind Kind, typename Clock, typename... Input> class As
     AsyncCompositionAwaitable(const AsyncCompositionAwaitable &)                         = delete;
     auto operator=(const AsyncCompositionAwaitable &) -> AsyncCompositionAwaitable &     = delete;
 
-    auto await_ready() -> bool { return state_->ready(); }
+    auto await_ready() -> bool {
+        if (!state_) {
+            async_contract_violation("gentest::async wait was moved from");
+        }
+        return state_->ready();
+    }
     auto await_suspend(std::coroutine_handle<> parent) -> bool { return state_->start(parent); }
     auto await_resume() -> typename State::Result { return state_->result(); }
 

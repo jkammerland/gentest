@@ -22,40 +22,57 @@ template <typename Tag> constexpr void require_async_explicit_stop_support() noe
                   "gentest::async stop-token overloads require exception support: a cancelled wait throws operation_cancelled");
 }
 
+// A wait inherits the stop request of its coroutine. A token that can be stopped
+// adds another; an empty one shields the wait from both.
 class AsyncWaitCancellation {
   public:
-    explicit AsyncWaitCancellation(std::optional<std::stop_token> override_token = {}) : override_(std::move(override_token)) {}
+    explicit AsyncWaitCancellation(std::optional<std::stop_token> explicit_token = {}) : explicit_(std::move(explicit_token)) {}
 
     void arm(const AsyncScheduler::WaiterTokenPtr &continuation) {
-        const auto token = override_.value_or(continuation->stop_token());
-        if (!token.stop_possible()) {
-            return;
+        if (inherits()) {
+            listen(inherited_callback_, continuation->stop_token(), continuation);
         }
-
-        // Stop callbacks may run on a worker. They only mark cancellation and
-        // enqueue a guarded resume; await_resume performs cleanup on the runner.
-        cancelled_ = std::make_shared<std::atomic_bool>(false);
-        callback_  = std::make_unique<std::stop_callback<std::function<void()>>>(token, [cancelled = cancelled_, continuation]() noexcept {
-            cancelled->store(true, std::memory_order_release);
-            continuation->post();
-        });
+        if (explicit_) {
+            listen(explicit_callback_, *explicit_, continuation);
+        }
     }
 
     void check() const { report(false); }
 
-    // Ends one wait and reports its cancellation. The callback goes first, so a
+    // Ends one wait and reports its cancellation. The callbacks go first, so a
     // late stop request cannot mark a later wait on the same object. It is const
     // because awaiters that wrap a wait can have a const await_resume().
     void finish() const {
-        callback_.reset();
+        inherited_callback_.reset();
+        explicit_callback_.reset();
         const auto cancelled = std::exchange(cancelled_, {});
         report(cancelled && cancelled->load(std::memory_order_acquire));
     }
 
   private:
+    using Callback = std::unique_ptr<std::stop_callback<std::function<void()>>>;
+
+    [[nodiscard]] auto inherits() const noexcept -> bool { return !explicit_ || explicit_->stop_possible(); }
+
+    void listen(Callback &callback, const std::stop_token &token, const AsyncScheduler::WaiterTokenPtr &continuation) {
+        if (!token.stop_possible()) {
+            return;
+        }
+        if (!cancelled_) {
+            cancelled_ = std::make_shared<std::atomic_bool>(false);
+        }
+
+        // Stop callbacks may run on a worker. They only mark cancellation and
+        // enqueue a guarded resume; await_resume performs cleanup on the runner.
+        callback = std::make_unique<Callback::element_type>(token, [cancelled = cancelled_, continuation]() noexcept {
+            cancelled->store(true, std::memory_order_release);
+            continuation->post();
+        });
+    }
+
     void report(bool cancelled) const {
         const auto *frame   = current_async_frame();
-        const bool  stopped = override_ ? override_->stop_requested() : frame && frame->stop_token().stop_requested();
+        const bool  stopped = (explicit_ && explicit_->stop_requested()) || (inherits() && frame && frame->stop_token().stop_requested());
         if (cancelled || stopped) {
 #if GENTEST_EXCEPTIONS_ENABLED
             throw async::operation_cancelled{};
@@ -65,9 +82,10 @@ class AsyncWaitCancellation {
         }
     }
 
-    std::optional<std::stop_token>                                     override_;
-    mutable std::shared_ptr<std::atomic_bool>                          cancelled_;
-    mutable std::unique_ptr<std::stop_callback<std::function<void()>>> callback_;
+    std::optional<std::stop_token>            explicit_;
+    mutable std::shared_ptr<std::atomic_bool> cancelled_;
+    mutable Callback                          inherited_callback_;
+    mutable Callback                          explicit_callback_;
 };
 
 } // namespace gentest::detail

@@ -82,6 +82,14 @@ def main():
         # A join delivers its selected result, but every explicit failure belongs to the case.
         run("--run=result_correctness/async_losing_exception")
         run("--run=result_correctness/async_caught_failure")
+        for name in ("async_explicit_token_keeps_deadline", "async_empty_token_shields_wait", "async_moved_waits_are_reported"):
+            run(f"--run=result_correctness/{name}")
+
+        # Like skip and ASSERT, a blocked wait bypasses std::exception handlers.
+        text = run("--run=result_correctness/async_blocked_despite_handler", expected=1)
+        assert "[ BLOCKED ] result_correctness/async_blocked_despite_handler" in text, text
+        assert "async promise was abandoned before completion" in text, text
+        assert "handled an application error" not in text, text
         for name, messages in (
             ("async_failure_after_winner", ["lost race"]),
             ("async_failure_after_skip", ["after skip\nSkip requested: unavailable"]),

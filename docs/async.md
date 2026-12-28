@@ -1,7 +1,7 @@
 # Async tests
 
 Use a coroutine to let other tests run while yours waits for a result.
-Async tests are experimental. Benchmarks and jitter cases must be synchronous.
+Benchmarks and jitter cases must be synchronous.
 
 ## Write your first async test
 
@@ -99,6 +99,9 @@ const int value = co_await replies.wait("request-1");
 EXPECT_EQ(value, 42);
 ```
 
+If another thread supplies the value, bound the wait with
+[`wait_for()`](#limit-how-long-a-test-waits) so the test keeps waiting for it.
+
 An event remembers the value even if it arrives before the wait starts.
 A wait returns a reference, so keep the event alive. Synchronize concurrent
 access if another call to `set()` could replace the value.
@@ -131,8 +134,8 @@ auto result = co_await wait_for(replies.wait("missing"), 1ms);
 EXPECT_TRUE(result.timed_out());
 ```
 
-A timeout leaves the decision to fail or continue to the test. Check
-`ready()` before reading `value()`. A result already available when the
+A timeout leaves the decision to fail or continue to the test, so always check
+the result. Check `ready()` before reading `value()`. A result already available when the
 wait begins wins even if the deadline has passed.
 
 Each `wait_for()` or `wait_until()` can be awaited only once, even if its input
@@ -145,7 +148,7 @@ to finish, so a slow or unresponsive operation can delay the test.
 
 Cancellation flows through nested coroutines and compositions. Event, future,
 sleep and yield waits inherit that stop request and throw `operation_cancelled`
-when cancelled. An explicit `std::stop_token` overrides the inherited one:
+when cancelled. An explicit `std::stop_token` adds another way to cancel:
 
 ```cpp
 event<int> pending;
@@ -156,7 +159,7 @@ try {
 } catch (const operation_cancelled &) {
     // Release application resources here.
 }
-co_await yield(std::stop_token{}); // Cleanup may need an uncancelled wait.
+co_await yield(std::stop_token{}); // An empty token ignores every stop request.
 ```
 
 Use an empty token only for cleanup that must finish after cancellation.
@@ -278,7 +281,8 @@ The awaiter owns its handle. If `await_suspend()` returns `false`, or
 registration throws, cancel the handle first (and release any backend resources
 before rethrowing). Keep a local copy until registration succeeds, as the worker
 example does. Awaiters that return a coroutine handle from `await_suspend()`
-need no gentest-specific hook.
+need no gentest-specific hook. Gentest's own waits work only inside coroutines
+that return `gentest::awaitable`.
 
 `continuation_handle::cancel()` retires that handle and its copies. It doesn't
 cancel the backend or resume the coroutine, so backend cancellation needs its

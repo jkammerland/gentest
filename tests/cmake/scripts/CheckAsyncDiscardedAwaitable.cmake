@@ -60,3 +60,12 @@ string(FIND "${_text}" "nodiscard" _position)
 if(_position EQUAL -1)
   message(FATAL_ERROR "The discarded helper failed for another reason:\n${_text}")
 endif()
+
+# GCC doesn't diagnose the discarded result of a co_await expression.
+if(CXX_COMPILER_ID MATCHES "^(Clang|AppleClang)$")
+  _gentest_compile_probe(_rc _text discarded_result -DDISCARD_RESULT)
+  string(FIND "${_text}" "nodiscard" _position)
+  if(_rc EQUAL 0 OR _position EQUAL -1)
+    message(FATAL_ERROR "The discarded result of wait_for() must be diagnosed:\n${_text}")
+  endif()
+endif()

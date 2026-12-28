@@ -304,7 +304,8 @@ namespace wait_result_detail {
 
 } // namespace wait_result_detail
 
-template <typename T> class wait_result {
+// A discarded result would let a timeout pass.
+template <typename T> class [[nodiscard]] wait_result {
     struct empty_value {};
     using storage_type = std::variant<empty_value, T>;
 
@@ -349,7 +350,7 @@ template <typename T> class wait_result {
     storage_type value_;
 };
 
-template <typename T> class wait_result<T &> {
+template <typename T> class [[nodiscard]] wait_result<T &> {
   public:
     [[nodiscard]] static auto make_ready(T &value) -> wait_result { return wait_result(wait_status::ready, &value); }
     [[nodiscard]] static auto make_timeout() -> wait_result { return wait_result(wait_status::timeout, nullptr); }
@@ -373,7 +374,7 @@ template <typename T> class wait_result<T &> {
     T          *value_  = nullptr;
 };
 
-template <> class wait_result<void> {
+template <> class [[nodiscard]] wait_result<void> {
   public:
     [[nodiscard]] static constexpr auto make_ready() noexcept -> wait_result { return wait_result(wait_status::ready); }
     [[nodiscard]] static constexpr auto make_timeout() noexcept -> wait_result { return wait_result(wait_status::timeout); }
