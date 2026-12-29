@@ -7,7 +7,10 @@ import sys
 
 exe, root, format = sys.argv[1], Path(sys.argv[2]), sys.argv[3]
 shutil.rmtree(root, ignore_errors=True)
-for name, rc in [("success", 0), ("errors", 1), ("timed", 1)]:
+cases = [("success", 0), ("errors", 1), ("timed", 1)]
+if format == "cbor":
+    cases.append(("team", 0))
+for name, rc in cases:
     directory = root / name
     result = subprocess.run([exe, f"--run=adapter/{name}", f"--records={directory}",
                              "--bench-epochs=1", "--bench-warmup=0", "--bench-max-total-time-s=0.01"],
@@ -29,6 +32,8 @@ for name, rc in [("success", 0), ("errors", 1), ("timed", 1)]:
             assert payloads["snapshot"] == b"\x82\x69simulator\x83\x01\x02\x03", payloads
             assert payloads["empty"] == b"\x80"
             assert payloads["tagged"] == b"\xd9\xea\x60\x42\x00\xff", payloads
+    elif name == "team":
+        assert payloads == {"snapshot": b"\x82\x69simulator\x83\x01\x02\x03"}, payloads
     elif name == "errors":
         assert set(payloads) == {"before", "after"}, payloads
         assert "serialization failed" in result.stderr

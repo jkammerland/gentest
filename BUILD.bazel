@@ -271,7 +271,7 @@ cc_binary(
 
 cc_library(
     name = 'gentest_cbor_tags',
-    hdrs = glob(['third_party/cbor_tags/include/cbor_tags/**/*.h'], allow_empty = False),
+    hdrs = glob(['third_party/cbor_tags/include/gentest_private_cbor/**/*.h'], allow_empty = False),
     includes = ['third_party/cbor_tags/include'],
     visibility = ['//visibility:private'],
 )

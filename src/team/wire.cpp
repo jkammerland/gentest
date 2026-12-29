@@ -3,13 +3,14 @@
 #include <algorithm>
 #include <utility>
 
-// A test program may use another version of cbor_tags. Under a name of its own, the
-// linker can't mix the inline functions of that version with these.
-#define cbor gentest_private_cbor
-#include <cbor_tags/cbor_decoder.h>
-#include <cbor_tags/cbor_encoder.h>
+// A copy of cbor_tags with other names, because the test program may use a version of its own.
+#include <gentest_private_cbor/cbor_decoder.h>
+#include <gentest_private_cbor/cbor_encoder.h>
 
 namespace gentest::detail::team {
+
+namespace cbor = gentest_private_cbor;
+
 namespace {
 
 template <class T> void put(Bytes &out, const T &value) {
@@ -29,8 +30,7 @@ void Writer::array(std::size_t size) { put(out, cbor::tags::as_array{size}); }
 
 struct Reader::Impl {
     // Each read returns the number of bytes it used, so finish() can tell whether any are left.
-    using Counting =
-        cbor::tags::Options<cbor::tags::Option<cbor::tags::expected<std::size_t, cbor::tags::status_code>>, cbor::tags::default_wrapping>;
+    using Counting = cbor::tags::byte_count_options;
 
     Bytes                                                                        in;
     decltype(cbor::tags::make_decoder_with_options<Counting>(std::as_const(in))) decoder;

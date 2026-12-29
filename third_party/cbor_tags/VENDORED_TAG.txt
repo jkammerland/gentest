@@ -1,15 +1,2 @@
-Source: https://github.com/jkammerland/cbor_tags
-Tag: v0.29.0
-Commit: 4e3fd9527ec294df72819a74ffd40fcce633b67c
-
-Copied paths:
-- The headers that include/cbor_tags/cbor_encoder.h and
-  include/cbor_tags/cbor_decoder.h need -> third_party/cbor_tags/include/cbor_tags
-- LICENSE -> third_party/licenses/cbor_tags-MIT.txt
-
-Generated files:
-- cbor_tags_config.h is cbor_tags_config.h.in with every option set to 0.
-
-Use:
-- Only src/team/wire.cpp includes these headers, under a private namespace. They
-  aren't installed, so a test program can use another version of cbor_tags.
+master
+5568bde978f17ed3b4d76ded598163e4c3b6b763

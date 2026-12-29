@@ -317,7 +317,7 @@ add_test(
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_manual_ci.py)
 set_property(TEST manual_ci_contract APPEND PROPERTY LABELS "scripts;github")
 
-foreach(_gentest_validation_contract IN ITEMS full_ci ci_matrix llvm_tools llvm_dependency_shims package_fixtures fixture_prefix compiler_cache public_module_producer target_command fixture_target_command report_output_isolation tsan_death_tests backend_prerequisite_skips clang_leak_probes validate_local discovery_skip coverage_policy)
+foreach(_gentest_validation_contract IN ITEMS full_ci ci_matrix llvm_tools llvm_dependency_shims package_fixtures fixture_prefix compiler_cache public_module_producer target_command fixture_target_command report_output_isolation tsan_death_tests backend_prerequisite_skips clang_leak_probes validate_local discovery_skip coverage_policy vendored_cbor_tags)
     add_test(NAME ${_gentest_validation_contract}_contract
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_${_gentest_validation_contract}.py)
     set_property(TEST ${_gentest_validation_contract}_contract APPEND PROPERTY LABELS "scripts")
@@ -451,6 +451,17 @@ if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "GNU")
     target_compile_options(gentest_team_smoke PRIVATE -Wconversion -Wsign-conversion -Wshadow -Werror=conversion -Werror=sign-conversion -Werror=shadow)
 endif()
 add_dependencies(gentest_test_suites gentest_team_smoke)
+
+# A project that builds gentest itself may set include directories and macros for its own cbor_tags.
+add_library(gentest_team_wire_beside_cbor_tags OBJECT ${PROJECT_SOURCE_DIR}/src/team/wire.cpp)
+target_compile_features(gentest_team_wire_beside_cbor_tags PRIVATE cxx_std_20)
+target_include_directories(gentest_team_wire_beside_cbor_tags PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/team/other_cbor_tags
+    $<TARGET_PROPERTY:gentest::gentest,INTERFACE_INCLUDE_DIRECTORIES>)
+target_include_directories(gentest_team_wire_beside_cbor_tags SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party/cbor_tags/include)
+target_compile_definitions(gentest_team_wire_beside_cbor_tags PRIVATE
+    CBOR_TAGS_DEBUG=1 CBOR_TAGS_STL_ONLY=1 CBOR_TAGS_USE_STD_EXPECTED=1 CBOR_TAGS_USE_STD_REFLECTION=1)
+add_dependencies(gentest_test_suites gentest_team_wire_beside_cbor_tags)
 
 # A team starts its own program again, which an emulator doesn't do for it.
 if(NOT CMAKE_CROSSCOMPILING AND (WIN32 OR APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux"))
