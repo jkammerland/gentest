@@ -10,6 +10,8 @@ intentional = [
   "src/gentest_anchor.cpp",
   "tools/src/tooling_support.cpp",
   "src/runtime_context.cpp",
+  # Only Windows compiles it, and coverage runs on Linux.
+  "src/team/system_windows.cpp",
 ]
 
 no_exec = []
