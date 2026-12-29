@@ -2,7 +2,9 @@ cmake_minimum_required(VERSION 3.31)
 project(udp_ring_example LANGUAGES CXX)
 
 include(CTest)
-find_package(gentest CONFIG REQUIRED)
+if(NOT TARGET gentest::gentest_main)
+    find_package(gentest CONFIG REQUIRED)
+endif()
 find_package(Boost 1.85 CONFIG REQUIRED)
 
 add_executable(asio_ring_peer peer.cpp)
@@ -15,4 +17,4 @@ target_compile_definitions(udp_ring_tests PRIVATE RING_PEER="$<TARGET_FILE:asio_
 add_dependencies(udp_ring_tests asio_ring_peer)
 
 gentest_attach_codegen(udp_ring_tests)
-gentest_discover_tests(udp_ring_tests PROPERTIES TIMEOUT 90 LABELS harness)
+gentest_discover_tests(udp_ring_tests FAIL_ON_EMPTY PROPERTIES TIMEOUT 90 LABELS harness)

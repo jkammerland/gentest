@@ -14,4 +14,4 @@ target_compile_definitions(network_harness_tests PRIVATE PEER="$<TARGET_FILE:udp
 add_dependencies(network_harness_tests udp_peer)
 
 gentest_attach_codegen(network_harness_tests)
-gentest_discover_tests(network_harness_tests PROPERTIES TIMEOUT 60 LABELS harness)
+gentest_discover_tests(network_harness_tests FAIL_ON_EMPTY PROPERTIES TIMEOUT 60 LABELS harness)

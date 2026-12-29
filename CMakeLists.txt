@@ -217,6 +217,11 @@ endif()
 if(GENTEST_ENABLE_HARNESS_TESTS)
     enable_testing()
     add_subdirectory(tests/harness)
+
+    # PR builds use the harness workflow from the default branch.
+    if(GENTEST_BUILD_RING_EXAMPLE)
+        add_subdirectory(examples/16_udp_ring examples/udp_ring)
+    endif()
 endif()
 
 if(${PROJECT_NAME}_INSTALL)

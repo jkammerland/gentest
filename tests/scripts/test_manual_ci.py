@@ -233,6 +233,7 @@ class ManualCiTests(unittest.TestCase):
             discovered = re.findall(r"gentest_discover_tests\(([^)]*)\)", text)
             self.assertTrue(discovered, f"{name} has no tests")
             for call in discovered:
+                self.assertIn("FAIL_ON_EMPTY", call.split())
                 self.assertRegex(call, r"LABELS harness$")
 
     def test_xmake_resource_locks_remain(self):
