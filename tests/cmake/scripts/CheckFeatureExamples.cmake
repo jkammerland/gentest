@@ -1,3 +1,5 @@
+cmake_minimum_required(VERSION 3.31)
+
 # Included by CheckPackageConsumer.cmake after its install and consumer checks.
 # Build the examples against that installation, first together and then alone.
 # An installation with modules builds the module example, and one without builds the rest.

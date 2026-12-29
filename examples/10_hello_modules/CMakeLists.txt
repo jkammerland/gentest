@@ -2,6 +2,10 @@ cmake_minimum_required(VERSION 3.31)
 project(hello_modules_example LANGUAGES CXX)
 
 include(CTest)
+
+# Match the C++ dialect of the imported modules.
+set(CMAKE_CXX_EXTENSIONS OFF)
+
 find_package(gentest CONFIG REQUIRED)
 
 get_target_property(module_sets gentest::gentest INTERFACE_CXX_MODULE_SETS)
