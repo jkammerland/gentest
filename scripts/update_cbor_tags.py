@@ -98,19 +98,22 @@ def main() -> None:
             if left := upstream_names(text):
                 raise SystemExit(f"{name} still has names of the original: {', '.join(left)}")
 
-        include = VENDORED / "include"
-        shutil.rmtree(include, ignore_errors=True)
-        for name, text in copied.items():
-            path = include / PRIVATE_NAME / name
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(text, encoding="utf-8", newline="\n")
-        shutil.copyfile(source / "LICENSE", LICENSES / "cbor_tags-MIT.txt")
+        license_text = (source / "LICENSE").read_text(encoding="utf-8")
 
     notice = LICENSES / "NOTICE.txt"
-    text, replaced = NOTICE_COMMIT.subn(rf"\g<1>{commit}", notice.read_text(encoding="utf-8"))
+    notice_text, replaced = NOTICE_COMMIT.subn(rf"\g<1>{commit}", notice.read_text(encoding="utf-8"))
     if replaced != 1:
         raise SystemExit(f"{notice} doesn't name the commit of cbor_tags")
-    notice.write_text(text, encoding="utf-8", newline="\n")
+
+    # Nothing has changed so far, so a failure above leaves the old copy as it was.
+    include = VENDORED / "include"
+    shutil.rmtree(include, ignore_errors=True)
+    for name, text in copied.items():
+        path = include / PRIVATE_NAME / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8", newline="\n")
+    (LICENSES / "cbor_tags-MIT.txt").write_text(license_text, encoding="utf-8", newline="\n")
+    notice.write_text(notice_text, encoding="utf-8", newline="\n")
 
     # The ref, then the exact commit it named when vendored.
     (VENDORED / "VENDORED_TAG.txt").write_text(f"{ref}\n{commit}\n", encoding="utf-8", newline="\n")
