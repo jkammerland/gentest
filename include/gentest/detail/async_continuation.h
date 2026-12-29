@@ -76,7 +76,7 @@ template <typename... Arguments, typename Receiver>
         // callback parameters are copied; explicit reference_wrapper stays borrowed.
         return next.try_invoke(
             [bound, values = std::tuple<std::decay_t<Arguments>...>(std::forward<Arguments>(arguments)...)]() mutable noexcept {
-                std::apply([&bound](auto &&...values) noexcept { std::invoke(*bound, std::forward<decltype(values)>(values)...); },
+                std::apply([&bound](auto &&...value) noexcept { std::invoke(*bound, std::forward<decltype(value)>(value)...); },
                            std::move(values));
             });
     };
