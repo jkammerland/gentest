@@ -619,7 +619,7 @@ cc_test(
 
 cc_test(
     name = 'gentest_notifications_native_smoke',
-    srcs = ['examples/notifications/native.cpp', 'examples/notifications/native_child.h'],
+    srcs = ['examples/13_notifications/native.cpp', 'examples/13_notifications/native_child.h'],
     copts = _gentest_public_copts,
     deps = [':gentest_notifications_native'],
     target_compatible_with = _gentest_native_platforms,

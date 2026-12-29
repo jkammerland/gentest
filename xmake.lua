@@ -103,7 +103,7 @@ if is_plat("linux", "macosx", "windows", "mingw") then
     target("gentest_notifications_native_smoke")
         set_kind("binary")
         gentest_apply_windows_llvm_toolchain()
-        add_files("examples/notifications/native.cpp")
+        add_files("examples/13_notifications/native.cpp")
         add_deps("gentest_notifications_native")
 end
 

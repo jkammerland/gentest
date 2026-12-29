@@ -99,28 +99,31 @@ jobs:
             -DGENTEST_ENABLE_PACKAGE_TESTS=OFF \
             -DGENTEST_BUILD_HARNESS=ON \
             -DGENTEST_ENABLE_HARNESS_TESTS=ON \
-            -DGENTEST_BUILD_RING_EXAMPLE=ON \
             -Dgentest_INSTALL=ON
       - name: Build the harness and its helper programs
-        run: cmake --build build/harness --target tests/harness/all examples/udp_ring/all --parallel
+        run: cmake --build build/harness --target tests/harness/all --parallel
       - name: Run every harness test
         run: |
           ctest --test-dir build/harness \
             -L '^harness$' \
             --no-tests=error \
             --output-on-failure
-      - name: Run the network example with an installed gentest
+      - name: Run the network examples with an installed gentest
         run: |
           cmake --build build/harness \
             --target src/all src/harness/all tools/all gentest_process gentest_supervise \
             --parallel
           cmake --install build/harness --prefix "$PWD/build/harness-install"
-          cmake -S examples/network_harness \
-            -B build/network_harness \
+          cmake -S examples \
+            -B build/examples \
             -G Ninja \
             -DCMAKE_CXX_COMPILER="${CXX}" \
-            -DCMAKE_PREFIX_PATH="$PWD/build/harness-install;$PWD/build/harness-vcpkg/x64-linux"
-          cmake --build build/network_harness
-          ctest --test-dir build/network_harness \
+            -DCMAKE_PREFIX_PATH="$PWD/build/harness-install;$PWD/build/harness-vcpkg/x64-linux" \
+            -DCMAKE_REQUIRE_FIND_PACKAGE_gentest=ON
+          cmake --build build/examples \
+            --target 15_network_harness/all 16_udp_ring/all \
+            --parallel
+          ctest --test-dir build/examples \
+            -L '^harness$' \
             --no-tests=error \
             --output-on-failure

@@ -5,7 +5,7 @@ it covers. From the [metadata example's build directory](test_selection.md),
 inspect the cases without running them.
 
 ```bash
-./gentest_metadata --list
+./metadata_tests --list
 ```
 
 ```text
@@ -14,7 +14,7 @@ metadata/bounded_value(11) [gentest:tags=fast;requires=LIMIT-001;owner=examples]
 metadata/plain (cases.hpp:21)
 ```
 
-The first two entries point to the same [function](../examples/metadata/cases.hpp).
+The first two entries point to the same [function](../examples/04_metadata/cases.hpp).
 Each input gets its own case and inherits the function's metadata.
 
 ## Find cases for a requirement
@@ -23,7 +23,7 @@ Export the inventory as JSON. For example, use `jq` to print the owner and
 case name for every input that covers `LIMIT-001`.
 
 ```bash
-./gentest_metadata --list-json > inventory.json
+./metadata_tests --list-json > inventory.json
 jq -r '
   .[] | select(.requirements | index("LIMIT-001"))
   | [.owner, .name] | join(" ")

@@ -169,7 +169,7 @@ can't build the modules; with `AUTO`, it turns them off instead.
 Build the module example to check the install:
 
 ```bash
-cmake -S "$gentest_source/examples/hello_modules" -B build-hello-modules -G Ninja \
+cmake -S "$gentest_source/examples/10_hello_modules" -B build-hello-modules -G Ninja \
   -DCMAKE_CXX_COMPILER="$llvm_prefix/bin/clang++" \
   -DCMAKE_PREFIX_PATH="$gentest_prefix"
 cmake --build build-hello-modules

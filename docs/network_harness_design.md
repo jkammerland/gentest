@@ -323,7 +323,7 @@ Descriptor and resource-limit validation errors fail startup.
 
 ## The ring example
 
-The [ring example](../examples/udp_ring/cases.cpp) builds 3 to 16 peers with its
+The [ring example](../examples/16_udp_ring/cases.cpp) builds 3 to 16 peers with its
 `makeRing()` helper. Each adjacent pair has its own veth link and `/30` subnet,
 and each peer forwards UDP from its `prev` interface to its `next` one; kernel
 IP forwarding stays off.
@@ -348,8 +348,8 @@ spec.topology = std::move(topology);
 // Add your programs for nodes a, b and c, then start the session.
 ```
 
-The controller in [cases.cpp](../examples/udp_ring/cases.cpp) runs one
-[Boost.Asio peer](../examples/udp_ring/peer.cpp) on each node:
+The controller in [cases.cpp](../examples/16_udp_ring/cases.cpp) runs one
+[Boost.Asio peer](../examples/16_udp_ring/peer.cpp) on each node:
 
 1. Every peer binds UDP port 5000 in its own network namespace.
 2. Peer zero seeds a fixed set of 256-byte tokens, which keep circulating until
@@ -369,8 +369,8 @@ malformed packets, and an nftables rule that breaks the ring (the sender sees
 `EPERM` and the firewall counts the drop). Every run has deadlines and fails on
 unexpected packet loss or missing progress.
 
-CMake looks for Boost (1.85 or newer) only when the example is enabled, so the
-harness libraries don't depend on it.
+Only the example uses Boost (1.85 or newer). The harness libraries don't depend
+on it.
 
 ## Run the harness tests
 
@@ -404,7 +404,6 @@ ctest --test-dir build/harness \
 | `harness_session_run_*` | `runSession()` deadlines, startup and cleanup failures, cancellation and nested sessions |
 | `harness_run_outcome_*` | What the runner reports when a `runSession()` callback skips, blocks or fails an assertion |
 | `harness_group_cleanup_*` | The `SIGTERM` and `SIGKILL` cleanup sequence with real pidfds |
-| `harness_asio_ring` | The ring example, when `GENTEST_BUILD_RING_EXAMPLE=ON` |
 
 The tests also cover partial setup, failed `exec`, abrupt peer death,
 cancellation and descendants that ignore `SIGTERM`.

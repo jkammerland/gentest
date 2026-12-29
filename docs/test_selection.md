@@ -1,17 +1,17 @@
 # Test selection
 
 Run one failing input by name, or select a group by pattern or tag. These
-commands use the [metadata example](../examples/metadata/). From the repository
+commands use the [metadata example](../examples/04_metadata/). From the repository
 root, with gentest installed and visible to CMake, build it and list its cases.
 
 ```bash
 cmake \
-  -S examples/metadata \
+  -S examples/04_metadata \
   -B build/metadata \
   -G Ninja
 cmake --build build/metadata
 cd build/metadata
-./gentest_metadata --list-tests
+./metadata_tests --list-tests
 ```
 
 ```text
@@ -26,7 +26,7 @@ Copy the name from the listing. Quote it so the shell passes parentheses,
 spaces and other punctuation through unchanged.
 
 ```bash
-./gentest_metadata --run='metadata/bounded_value(-1)'
+./metadata_tests --run='metadata/bounded_value(-1)'
 ```
 
 A full name wins. Otherwise `--run` accepts a unique, case-sensitive suffix
@@ -39,7 +39,7 @@ To see which inputs will run, add `--list-selected` to the command.
 For example, select both boundary values and leave out the negative one.
 
 ```bash
-./gentest_metadata \
+./metadata_tests \
   --filter='metadata/bounded_value(*)' \
   --exclude='*(-1)' \
   --list-selected
@@ -61,11 +61,11 @@ over `--filter`.
 ## Select by tag
 
 ```bash
-./gentest_metadata --list-tags
-./gentest_metadata --tag=fast
+./metadata_tests --list-tags
+./metadata_tests --tag=fast
 ```
 
-The [case declarations](../examples/metadata/cases.hpp) give both boundary
+The [case declarations](../examples/04_metadata/cases.hpp) give both boundary
 values the tag `fast`. The untagged case stays out of this run.
 Tags match whole labels, ignoring ASCII case. A comma is literal.
 Repeat `--tag` to accept **any** of several tags.
@@ -76,7 +76,7 @@ For a CI job that should run at least one fast test, use a positive selection
 and remove any cases that belong in a slower job.
 
 ```bash
-./gentest_metadata \
+./metadata_tests \
   --kind=test \
   --tag=fast \
   --exclude-tag=slow \

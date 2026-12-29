@@ -36,7 +36,7 @@ inline auto yield_and_return() -> awaitable<> {
 } // namespace async_examples::cases
 ```
 
-In [this example](../examples/async/01_awaitables.hpp), `yield()` gives
+In [this example](../examples/06_async/01_awaitables.hpp), `yield()` gives
 other ready tests a turn. Awaiting `answer()` starts it and returns its
 value or rethrows its exception. Dropping the returned `awaitable` without
 awaiting it leaves the helper unstarted. Compilers can warn about a discarded
@@ -57,7 +57,7 @@ For a library that delivers results through callbacks, [adapt the callback](#ada
 
 ## Run operations concurrently
 
-Use [`when_all()`](../examples/async/02_composition.hpp) to collect both results.
+Use [`when_all()`](../examples/06_async/02_composition.hpp) to collect both results.
 
 ```cpp
 auto [left, right] = co_await when_all(answer(), answer());
@@ -109,7 +109,7 @@ A wait returns a reference, so keep the event alive. Synchronize concurrent
 access if another call to `set()` could replace the value.
 
 A promise supplies a future's result. You can hand over a move-only value,
-such as a unique pointer. See [events and futures](../examples/async/05_events.hpp).
+such as a unique pointer. See [events and futures](../examples/06_async/05_events.hpp).
 
 ```cpp
 promise<int> reply;
@@ -125,7 +125,7 @@ the result available. Dropping an unfinished promise or calling
 
 ## Limit how long a test waits
 
-Use [`wait_for()`](../examples/async/03_cancellation.hpp) for a duration
+Use [`wait_for()`](../examples/06_async/03_cancellation.hpp) for a duration
 or `wait_until()` for a deadline on `std::chrono::steady_clock`.
 
 ```cpp
@@ -176,7 +176,7 @@ the process.
 
 ## Share a service between tests
 
-In [04_fixtures.hpp](../examples/async/04_fixtures.hpp), each case gets a
+In [04_fixtures.hpp](../examples/06_async/04_fixtures.hpp), each case gets a
 fresh connection and shares a server with its suite.
 
 ```cpp
@@ -198,7 +198,7 @@ For workers that borrow case data, follow the
 
 If your test drives the event loop, process one item at a time and
 yield between items. For example, an Asio application can call
-`io_context::poll_one()`. The [polling example](../examples/async/06_polling.hpp)
+`io_context::poll_one()`. The [polling example](../examples/06_async/06_polling.hpp)
 uses a queue owned by a shared fixture.
 
 ## Adapt a callback
@@ -207,7 +207,7 @@ When two tests share a loop, one test may process a reply intended for
 the other. A **guarded continuation** remembers which test is waiting
 and resumes it with that test's context.
 
-The [worker example](../examples/async/07_worker.hpp) wraps a read callback
+The [worker example](../examples/06_async/07_worker.hpp) wraps a read callback
 in an awaiter, an object you can use with `co_await`.
 
 1. In `await_suspend()`, obtain a guarded continuation with
@@ -229,7 +229,7 @@ cancelled completion instead of a dropped callback. The handoff doesn't need a
 ## Cancel a pending callback
 
 When a read never receives a reply, the worker still needs to complete
-the wait. The [cancellation example](../examples/async/08_callback_cancellation.hpp)
+the wait. The [cancellation example](../examples/06_async/08_callback_cancellation.hpp)
 registers a stop callback that completes the read with a cancellation
 result. The resumed awaiter throws `operation_cancelled` and releases
 the registration.

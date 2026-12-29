@@ -8,13 +8,13 @@ the test itself in several processes, use a [team](team.md).
 
 ## Run a worker and check its result
 
-The [process example](../examples/process_owner/) uses Python as a worker.
+The [process example](../examples/11_process_owner/) uses Python as a worker.
 From the repository root, with gentest installed and visible to CMake, run
 both the service and coroutine cases.
 
 ```bash
 cmake \
-  -S examples/process_owner \
+  -S examples/11_process_owner \
   -B build/process_owner \
   -G Ninja
 cmake --build build/process_owner
@@ -24,7 +24,7 @@ ctest \
 ```
 
 For your own test target, link `gentest::process` alongside
-`gentest::gentest_main`. The [example's CMake file](../examples/process_owner/CMakeLists.txt)
+`gentest::gentest_main`. The [example's CMake file](../examples/11_process_owner/CMakeLists.txt)
 defines `PROCESS_PYTHON` as the Python interpreter path. A standalone C++
 program can link just `gentest::process`.
 
@@ -61,7 +61,7 @@ inside a private directory on a local filesystem. Leave both files in place
 once created, including during shutdown. Remove them after the owner has
 finished waiting for the worker.
 
-In the [service case](../examples/process_owner/cases.cpp), `work` is a
+In the [service case](../examples/11_process_owner/cases.cpp), `work` is a
 `gentest::TemporaryDirectory` fixture. The Python worker in `program` creates
 the readiness file and waits for the stop file. The example's `utf8()`
 helper converts the paths for the argument list.

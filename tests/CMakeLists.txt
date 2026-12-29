@@ -563,7 +563,7 @@ gentest_add_suite(async TARGET ${PROJECT_NAME}_async_tests NO_CTEST)
 
 # Compile the public walkthrough in the default build and lint compilation database.
 gentest_add_suite(async_examples TARGET ${PROJECT_NAME}_async_examples_tests
-    CASES "${PROJECT_SOURCE_DIR}/examples/async/cases.cpp")
+    CASES "${PROJECT_SOURCE_DIR}/examples/06_async/cases.cpp")
 
 # Slow coroutine live-renderer demo target (no default suite add_test; intended for terminal inspection)
 gentest_add_suite(async_live_slow TARGET ${PROJECT_NAME}_async_live_slow_tests NO_CTEST)

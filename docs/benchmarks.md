@@ -3,7 +3,7 @@
 To estimate average cost, [write a benchmark](#write-a-benchmark).
 To see how much latency varies, [measure jitter](#jitter-sampling).
 Both run in your test executable. To try them without writing code,
-[build the sum example](../examples/measured/).
+[build the sum example](../examples/07_measured/).
 
 ## Write a benchmark
 

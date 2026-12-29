@@ -324,7 +324,7 @@ if get_option('build_self_tests')
                                dependencies: gentest_process_dep)
     udp_relay_smoke = executable('gentest_udp_relay_smoke', 'tests/udp_relay/standalone.cpp',
                                  dependencies: gentest_udp_relay_dep)
-    native_smoke = executable('gentest_notifications_native_smoke', 'examples/notifications/native.cpp',
+    native_smoke = executable('gentest_notifications_native_smoke', 'examples/13_notifications/native.cpp',
                               dependencies: gentest_notifications_native_dep)
     test('meson_process', process_smoke)
     test('meson_udp_relay', udp_relay_smoke)

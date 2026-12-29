@@ -6,12 +6,12 @@ result. It works on Linux, macOS and Windows.
 
 ## Two processes and an event
 
-The [team example](../examples/team/) tests a file that several programs append
+The [team example](../examples/12_team/) tests a file that several programs append
 to. From the repository root, with gentest installed and visible to CMake:
 
 ```bash
 cmake \
-  -S examples/team \
+  -S examples/12_team \
   -B build/team \
   -G Ninja
 cmake --build build/team

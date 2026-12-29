@@ -181,10 +181,11 @@ if(GENTEST_ENABLE_PACKAGE_TESTS)
         -DPACKAGE_NAME=${PROJECT_NAME}
         -DBUILD_CONFIG=${_gentest_package_test_config}
         -DCONSUMER_LINK_MODE=main_only
+        -DPACKAGE_TEST_BUILD_EXAMPLES=ON
         -DPACKAGE_TEST_USE_MODULES=ON
         -DPACKAGE_TEST_INJECT_CODEGEN_EXECUTABLE=ON
         ${_gentest_package_test_module_compiler_args})
-    set_property(TEST gentest_package_consumer APPEND PROPERTY LABELS "modules")
+    set_property(TEST gentest_package_consumer APPEND PROPERTY LABELS "examples" "modules")
 
     _gentest_add_cmake_helper_test(
         gentest_package_consumer_native_codegen

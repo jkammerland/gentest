@@ -107,7 +107,7 @@ class SuiteContracts(unittest.TestCase):
                     or ("--target" in command.args and "install" in command.args)]
         self.assertEqual(len(installs), 1)
         example = next(index for index, command in enumerate(commands)
-                       if "-S" in command.args and str(source / "examples/recording") in command.args)
+                       if "-S" in command.args and str(source / "examples/08_recording") in command.args)
         self.assertLess(installs[0], example)
 
         configure = ["cmake", "-S", str(source), "-B", str(self.work / "build"), "-G", "Ninja",
