@@ -4,6 +4,7 @@
 #include "gentest/detail/runtime_support.h"
 #include "gentest/diagnostics.h"
 #include "runner_debug.h"
+#include "team/team.h"
 
 #include <cstddef>
 #include <exception>
@@ -147,6 +148,7 @@ void append_failure(std::string msg, TestContextInfo::FailureLoc location, Failu
     // The no-exceptions fatal assertion is itself the expected death. Earlier failures stay on disk.
     if (outcome != FailureOutcome::Terminate)
         record_supervised_failure(buffer.failures.back());
+    team::forwardFailure(buffer.failures.back(), location.file, location.line);
     mark_context_failed(*ctx);
     buffer.failure_locations.push_back(std::move(location));
     buffer.event_lines.push_back(buffer.failures.back());

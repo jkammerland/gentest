@@ -100,7 +100,7 @@ gentest_check_run_or_fail(
 
 message(STATUS "Build runtime shared context export fixture...")
 gentest_check_run_or_fail(
-  COMMAND "${CMAKE_COMMAND}" --build "${_build_dir}" --config "${_build_config}" --target runtime_shared_context_consumer
+  COMMAND "${CMAKE_COMMAND}" --build "${_build_dir}" --config "${_build_config}" --target runtime_shared_context_consumer runtime_shared_team
   WORKING_DIRECTORY "${_work_dir}"
   STRIP_TRAILING_WHITESPACE)
 

@@ -741,11 +741,11 @@ TimedRunStatus run_measured_cases(std::span<const gentest::Case> kCases, std::sp
             ok              = false;
 
             // xfail covers what the case checks, not a directory that gentest cannot remove.
-            failure.xfail_requested = false;
+            failure.xfail_refused = true;
         }
 
         // A skip or a missing fixture decides the outcome before xfail does.
-        if (failure.xfail_requested && !failure.skip_requested && !failure.skipped) {
+        if (failure.xfail_requested && !failure.xfail_refused && !failure.skip_requested && !failure.skipped) {
             failure.xfail = !ok;
             failure.xpass = ok;
             ok            = false;

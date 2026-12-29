@@ -90,7 +90,16 @@ add_library(gentest_runtime ${_gentest_runtime_libtype}
     ${PROJECT_SOURCE_DIR}/src/runner_test_executor.cpp
     ${PROJECT_SOURCE_DIR}/src/runner_test_plan.cpp
     ${PROJECT_SOURCE_DIR}/src/temporary_directory.cpp
-    ${PROJECT_SOURCE_DIR}/src/runner_impl.cpp)
+    ${PROJECT_SOURCE_DIR}/src/runner_impl.cpp
+    ${PROJECT_SOURCE_DIR}/src/team/member.cpp
+    ${PROJECT_SOURCE_DIR}/src/team/supervisor.cpp
+    ${PROJECT_SOURCE_DIR}/src/team/team.cpp
+    ${PROJECT_SOURCE_DIR}/src/team/wire.cpp)
+if(WIN32)
+    target_sources(gentest_runtime PRIVATE ${PROJECT_SOURCE_DIR}/src/team/system_windows.cpp)
+else()
+    target_sources(gentest_runtime PRIVATE ${PROJECT_SOURCE_DIR}/src/team/system_posix.cpp)
+endif()
 
 # The fallback escape must remain opaque even in unity and IPO-enabled builds.
 # Source options follow target options, overriding inherited /GL or -flto.
@@ -133,6 +142,11 @@ if(GENTEST_RUNTIME_SHARED)
         VISIBILITY_INLINES_HIDDEN ON)
 endif()
 
+# Some of a team's processes leave without exit handlers, so they have to write their counters themselves.
+if("${CMAKE_CXX_FLAGS}" MATCHES "--coverage" AND NOT WIN32)
+    target_compile_definitions(gentest_runtime PRIVATE GENTEST_COVERAGE)
+endif()
+
 target_link_libraries(gentest_runtime
     PUBLIC
         gentest::notifications
@@ -151,6 +165,7 @@ target_include_directories(gentest_runtime
     PRIVATE
         $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
         $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third_party/include>)
+target_include_directories(gentest_runtime SYSTEM PRIVATE $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third_party/cbor_tags/include>)
 
 target_include_directories(${PROJECT_NAME}
     PUBLIC

@@ -62,6 +62,7 @@
 #include <type_traits>
 #include <typeinfo>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -82,6 +83,8 @@
 #include "gentest/notification.h"
 #include "gentest/runner.h"
 #include "gentest/runner_fmt.h"
+#include "gentest/team.h"
+#include "gentest/temporary_directory.h"
 #include "gentest/test.h"
 
 #if !defined(min) || !defined(max)

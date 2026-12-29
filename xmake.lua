@@ -163,7 +163,11 @@ target("gentest_runtime")
     add_files("src/runner_selector.cpp")
     add_files("src/runner_test_executor.cpp")
     add_files("src/runner_test_plan.cpp")
+    add_files("src/team/member.cpp", "src/team/supervisor.cpp", "src/team/team.cpp", "src/team/wire.cpp")
+    add_files(is_plat("windows", "mingw") and "src/team/system_windows.cpp" or "src/team/system_posix.cpp")
     add_files("src/temporary_directory.cpp")
+    -- Private to the runtime: a test program may use another version of it.
+    add_sysincludedirs("third_party/cbor_tags/include")
     add_includedirs(incdirs)
     add_defines(gentest_common_defines)
     add_defines("GENTEST_VERSION_STR=\"" .. gentest_version .. "\"")
@@ -221,6 +225,16 @@ gentest_suite("unit")
 gentest_suite("integration")
 gentest_suite("fixtures")
 gentest_suite("skiponly")
+
+if is_plat("linux", "macosx", "windows", "mingw") then
+    target("gentest_team_smoke")
+        set_kind("binary")
+        gentest_apply_windows_llvm_toolchain()
+        add_deps("gentest_runtime")
+        add_packages("fmt")
+        add_includedirs("include")
+        add_files("tests/team/standalone.cpp")
+end
 
 target("gentest_death_probe")
     set_kind("binary")

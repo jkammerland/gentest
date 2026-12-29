@@ -117,8 +117,9 @@ struct TestContextInfo {
     using RuntimeSkipKind = gentest::detail::RuntimeSkipKind;
     RuntimeSkipKind runtime_skip_kind{RuntimeSkipKind::User};
 
-    bool        xfail_requested{false};
-    std::string xfail_reason;
+    bool              xfail_requested{false};
+    std::atomic<bool> xfail_refused{false}; // A failure that xfail() must not cover, such as a crash in a team.
+    std::string       xfail_reason;
 };
 
 struct TestContextLocalBuffer {

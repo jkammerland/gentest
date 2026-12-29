@@ -113,6 +113,7 @@ struct MeasurementCaseFailure {
     bool        capture_logs    = false;
     bool        skip_requested  = false;
     bool        xfail_requested = false;
+    bool        xfail_refused   = false; // A phase had a failure that xfail() must not cover.
     bool        xfail           = false;
     bool        xpass           = false;
     std::string xfail_reason;

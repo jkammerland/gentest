@@ -68,7 +68,8 @@ bool async_run_needs_fail_fast_cleanup(AsyncCaseRun &run) {
     // An expected failure with a successful body may become an XPASS.
     // Cleanup can still change its outcome before the executor checks the counters.
     std::lock_guard<std::mutex> lk(run.ctxinfo->mtx);
-    return run.ctxinfo->xfail_requested != (failed || run.exception != InvokeException::None);
+    const bool                  xfail = run.ctxinfo->xfail_requested && !run.ctxinfo->xfail_refused.load(std::memory_order_relaxed);
+    return xfail != (failed || run.exception != InvokeException::None);
 }
 
 auto finish_async_run(AsyncCaseRun &run) -> InvokeResult {
