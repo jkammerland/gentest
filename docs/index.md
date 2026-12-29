@@ -16,6 +16,7 @@
 - [Fixtures](fixtures.md) — local, suite and global lifetimes, setup and teardown.
 - [Fixture allocation hooks](fixtures_allocation.md) — custom construction and ownership with `gentest_allocate`.
 - [Async tests](async.md) — C++20 coroutines, events, cancellation and event loops.
+- [Tests with several processes](team.md) — events, channels, barriers and crashes across processes.
 - [Child processes](process.md) — starting and stopping workers.
 - [UDP relay](udp_relay.md) — packet loss, delay and reordering between two programs.
 - [Linux network harness](network_harness.md) — network isolation, NAT and traffic shaping. See the [harness design](network_harness_design.md).

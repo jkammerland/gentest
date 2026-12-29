@@ -4,6 +4,9 @@
 
 ### Added
 
+- [`gentest::Team`](docs/team.md) runs functions of one test in processes of
+  their own on Linux, macOS and Windows. They share events, channels and
+  barriers, and can crash on purpose.
 - [`gentest::UdpRelay`](docs/udp_relay.md) loses, delays or reorders chosen UDP
   packets between two programs under test on Linux, Windows and macOS. Link
   `gentest::udp_relay`.

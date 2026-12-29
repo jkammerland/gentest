@@ -109,6 +109,8 @@ The [mocking example](examples/mocking/) shows how to generate `public/payment_m
 - [Generate mocks](docs/mock_generation.md) for virtual and non-virtual methods.
 - [Measure performance](docs/benchmarks.md) and [check for crashes](docs/death_tests.md).
 - [Write coroutine tests](docs/async.md) that wait for events, callbacks and deadlines.
+- [Run one test in several processes](docs/team.md) that wait for each other,
+  exchange values and crash.
 - Test network programs over a [lossy UDP link](docs/udp_relay.md) or on a
   [private Linux network](docs/network_harness.md).
 - [Publish results](docs/reports.md) to JUnit, Allure or GitHub Actions.
