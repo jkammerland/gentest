@@ -11,6 +11,10 @@
 #include <string>
 #include <string_view>
 
+#if defined(_WIN32)
+#include <io.h>
+#endif
+
 namespace {
 
 void writeGarbage([[maybe_unused]] std::string_view mode) {
@@ -25,6 +29,17 @@ void writeGarbage([[maybe_unused]] std::string_view mode) {
         ::GetOverlappedResult(handle, &request, &written, TRUE);
 #else
     (void)!::write(3, garbage, sizeof(garbage));
+#endif
+}
+
+// What the handler of SIGABRT writes. It must not format or allocate anything itself.
+std::string handled;
+
+void onAbort(int) {
+#if defined(_WIN32)
+    (void)::_write(1, handled.data(), static_cast<unsigned>(handled.size()));
+#else
+    (void)!::write(1, handled.data(), handled.size());
 #endif
 }
 
@@ -54,8 +69,10 @@ auto main(int argc, char **argv) -> int {
         gentest::detail::team::registerFunction([](const gentest::detail::team::Bytes &) { team::say("started", team::processId()); },
                                                 "other");
 #endif
-    if (!team::environment("TEAM_TEST_HANDLES_ABORT").empty())
-        (void)std::signal(SIGABRT, [](int) { team::say("handled", team::processId()); });
+    if (!team::environment("TEAM_TEST_HANDLES_ABORT").empty()) {
+        handled = "handled=" + std::to_string(team::processId()) + "\n";
+        (void)std::signal(SIGABRT, &onAbort);
+    }
     if (!team::environment("TEAM_TEST_PRINTS").empty())
         std::cout << "printed by main()\n" << std::flush;
 
