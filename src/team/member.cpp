@@ -166,8 +166,9 @@ void Member::finish(Return how, std::string reason) {
 // The end of this process would close what others are connected to, and they would fail because of that. So stay until
 // all of them have been stopped.
 void Member::fail(std::uint32_t failures) {
-    flushEverything();
+    // A flush that waits for a stream keeps the list of all streams locked, and the counters go through that list too.
     saveCoverage();
+    flushEverything();
     send({.op = Op::returned, .object = failures, .line = static_cast<std::uint32_t>(Return::failed)});
 
     // The thread that runs the function may still use the other buffer.
