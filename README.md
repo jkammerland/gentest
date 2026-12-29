@@ -271,7 +271,7 @@ features with their replacements are in [DEPRECATIONS.md](DEPRECATIONS.md).
 Start with a [single header](examples/00_hello),
 [separate source files](examples/01_hello_source_file) or a [named module](examples/10_hello_modules).
 The [examples guide](examples/README.md) runs them all and lists them in learning
-order.
+order, with projects for Meson, Xmake and Bazel.
 
 ## Contributing
 

@@ -34,9 +34,10 @@ def suite_commands(suite: str, source: Path, work: Path, *, jobs: int = 2,
     if codegen:
         common.update(GENTEST_CODEGEN=str(codegen), GENTEST_CODEGEN_HOST_CLANG=host_clang)
     commands: list[Command] = []
+    example = work / "example"
 
-    def add(*args: object, env: dict[str, str] | None = None):
-        commands.append(Command([str(a) for a in args], source, common | (env or {})))
+    def add(*args: object, env: dict[str, str] | None = None, cwd: Path = source):
+        commands.append(Command([str(a) for a in args], cwd, common | (env or {})))
 
     def downstream(script: str, *options: str):
         args = ["cmake", f"-DSOURCE_DIR={source}", f"-DBUILD_ROOT={work / 'downstream'}"]
@@ -50,10 +51,16 @@ def suite_commands(suite: str, source: Path, work: Path, *, jobs: int = 2,
                            ("log_sink", "test"), ("module_bench", "bench"), ("module_jitter", "jitter")]:
             add(*prefix, f"--run=consumer/consumer/{case}", f"--kind={kind}")
 
+    def copy_example(build_file: str):
+        # Name the sources, because a developer's folder can also hold a build or a link to this checkout.
+        origin = source / "examples" / suite
+        add("cmake", "-E", "copy_directory", origin / "tests", example / "tests")
+        add("cmake", "-E", "copy", origin / build_file, origin / "payment.hpp", example)
+
     if suite == "recording":
         if not serializers:
             raise ValueError("recording needs --serializers (installed Glaze and cbor_tags prefix)")
-        build, install, example = work / "build", work / "install", work / "example"
+        build, install = work / "build", work / "install"
         add("cmake", "--preset=debug-system", "-B", build,
             f"-DCMAKE_C_COMPILER={cc}", f"-DCMAKE_CXX_COMPILER={cxx}",
             f"-DCMAKE_PREFIX_PATH={serializers}", "-DGENTEST_ENABLE_RECORDING_ADAPTER_TESTS=ON",
@@ -95,6 +102,7 @@ def suite_commands(suite: str, source: Path, work: Path, *, jobs: int = 2,
             name = f"gentest_consumer_{style}_bazel"
             add(*bazel, "build", *flags, f"//:{name}")
             consumer([str(work / "bazel-bin" / name)])
+        add(*bazel, "test", *flags, f"--symlink_prefix={work / 'example-'}", "//...", cwd=source / "examples/bazel")
         downstream("CheckBazelBzlmodConsumer.cmake")
     elif suite == "meson":
         if not codegen:
@@ -102,6 +110,14 @@ def suite_commands(suite: str, source: Path, work: Path, *, jobs: int = 2,
         add("meson", "setup", work / "build", f"-Dcodegen_path={codegen}", f"-Dcodegen_host_clang={host_clang}")
         add("meson", "compile", "-C", work / "build", "-j", jobs)
         add("meson", "test", "-C", work / "build", "--print-errorlogs")
+        # The example takes this checkout as its subproject instead of downloading gentest.
+        copy_example("meson.build")
+        add("cmake", "-E", "make_directory", example / "subprojects")
+        add("cmake", "-E", "create_symlink", source, example / "subprojects/gentest")
+        add("meson", "setup", example / "build", example,
+            f"-Dgentest:codegen_path={codegen}", f"-Dgentest:codegen_host_clang={host_clang}")
+        add("meson", "compile", "-C", example / "build", "-j", jobs)
+        add("meson", "test", "-C", example / "build", "--print-errorlogs")
         downstream("CheckMesonWrapConsumer.cmake")
     elif suite == "xmake":
         if not codegen:
@@ -119,7 +135,14 @@ def suite_commands(suite: str, source: Path, work: Path, *, jobs: int = 2,
             consumer(["xmake", "r", "-y", f"gentest_consumer_{style}_xmake"])
         downstream("CheckXmakeHeaderConsumer.cmake", "-DREQUIRE_XMAKE=ON", f"-DC_COMPILER={cc}",
                    f"-DGENTEST_CODEGEN_HOST_CLANG={host_clang}", f"-DPython3_EXECUTABLE={sys.executable}")
-        downstream("CheckXmakeXrepoConsumer.cmake")
+        downstream("CheckXmakeXrepoConsumer.cmake", f"-DC_COMPILER={cc}", f"-DCXX_COMPILER={cxx}")
+
+        # That check leaves a gentest installation, built with the same compiler, for the example.
+        prefix = {"GENTEST_PREFIX": str(work / "downstream/xrepo_pkg/i")}
+        copy_example("xmake.lua")
+        add("xmake", "f", "-P", ".", "-c", "-y", "-m", "debug", f"--cc={cc}", f"--cxx={cxx}", env=prefix, cwd=example)
+        add("xmake", "build", "-P", ".", "-y", "-j", jobs, env=prefix, cwd=example)
+        add("xmake", "test", "-P", ".", "-y", env=prefix, cwd=example)
     else:
         raise ValueError(f"Unknown acceptance suite: {suite}")
     return commands

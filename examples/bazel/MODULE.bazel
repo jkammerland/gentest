@@ -1,0 +1,9 @@
+module(name = "shop")
+
+bazel_dep(name = "gentest", version = "2.8.0")
+
+# Point this at your own checkout of gentest.
+local_path_override(
+    module_name = "gentest",
+    path = "../..",
+)

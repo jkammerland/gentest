@@ -58,6 +58,14 @@ if(NOT _version MATCHES "([0-9]+\\.[0-9]+)\\.[0-9]+")
 endif()
 _assert_contains("${_examples_cmake}" "FIND_PACKAGE_ARGS ${CMAKE_MATCH_1} CONFIG" "examples project")
 
+foreach(_build_file IN ITEMS bazel/BUILD.bazel meson/meson.build xmake/xmake.lua)
+  if(NOT EXISTS "${SOURCE_DIR}/examples/${_build_file}")
+    message(FATAL_ERROR "Missing build system example: examples/${_build_file}")
+  endif()
+  get_filename_component(_build_system "${_build_file}" DIRECTORY)
+  _assert_contains("${_examples_readme}" "](${_build_system}/)" "examples README")
+endforeach()
+
 foreach(_token IN ITEMS
     "](examples/00_hello)"
     "](examples/01_hello_source_file)"

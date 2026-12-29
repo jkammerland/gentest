@@ -93,3 +93,14 @@ ctest \
 | [14_udp_relay](14_udp_relay/) | Test two programs over a lossy UDP link | A relay drops chosen packets. [Guide](../docs/udp_relay.md) |
 | [15_network_harness](15_network_harness/) | Test programs on a private Linux network | Each program gets its own network stack. [Guide](../docs/network_harness.md) |
 | [16_udp_ring](16_udp_ring/) | Test up to 16 peers | A topology built in a loop, with Boost.Asio programs. [Guide](../docs/network_harness.md#run-a-larger-network) |
+
+## Other build systems
+
+These projects build the same small shop: one suite without a mock, and one with
+a generated mock.
+
+| Example | Run the tests |
+| --- | --- |
+| [Meson](meson/) | `meson test -C build` |
+| [Xmake](xmake/) | `xmake test -P .` |
+| [Bazel](bazel/) | `bazel test //...` |
