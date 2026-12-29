@@ -4,6 +4,8 @@ Source packages:
 - indicators (https://github.com/p-ranav/indicators), tag v2.3,
   commit 26d39ad8fb438f5f50fb16427f554045d8431030
 - tabulate (https://github.com/p-ranav/tabulate)
+- cbor_tags (https://github.com/jkammerland/cbor_tags), tag v0.29.0,
+  commit 4e3fd9527ec294df72819a74ffd40fcce633b67c
 
 License files included in this directory:
 - indicators-MIT.txt
@@ -13,6 +15,7 @@ License files included in this directory:
 - boost-software-license-1.0.txt
 - wcwidth-Markus-Kuhn.txt
 - target_install_package-MIT.txt
+- cbor_tags-MIT.txt
 
 Mapping:
 - Most files under third_party/include/indicators are from indicators and are MIT-licensed.
@@ -34,3 +37,5 @@ Mapping:
 - Files under third_party/target_install_package are a vendored install tree from
   target_install_package.cmake, are MIT-licensed, and carry their upstream
   LICENSE file in that vendored tree.
+- Files under third_party/cbor_tags are from cbor_tags and are MIT-licensed.
+  They are compiled into the gentest runtime and aren't installed.
