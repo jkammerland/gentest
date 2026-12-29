@@ -257,6 +257,12 @@ class Checks:
         self.no_exceptions = os.path.abspath(no_exceptions)
         self.directory = directory
 
+        # Copy this while there is no other thread. A process that one of them starts could inherit the file while it is
+        # open for writing, and a system doesn't run such a file.
+        self.replaceable = Path(directory, "replaced", Path(binary).name)
+        self.replaceable.parent.mkdir()
+        shutil.copy2(self.binary, self.replaceable)
+
     def run(self, name, binary=None, environment=None, kind="test", options=()):
         """Run one case. Returns its status, its output and the failures in its JUnit report."""
         with tempfile.TemporaryDirectory(dir=self.directory) as temporary:
@@ -469,11 +475,8 @@ class Checks:
 
     def replaced(self):
         """The file was rebuilt while the tests ran: run the old program or none, but never the wrong function."""
-        program = Path(self.directory, "replaced", Path(self.binary).name)
-        program.parent.mkdir()
-        shutil.copy2(self.binary, program)
-        environment = {"TEAM_TEST_PROGRAM": str(program), "TEAM_TEST_OTHER_PROGRAM": str(self.no_exceptions)}
-        status, output, reported = self.run("runner/replaced", binary=program, environment=environment)
+        environment = {"TEAM_TEST_PROGRAM": str(self.replaceable), "TEAM_TEST_OTHER_PROGRAM": str(self.no_exceptions)}
+        status, output, reported = self.run("runner/replaced", binary=self.replaceable, environment=environment)
         refused = "the program on disk is no longer the one that is running" in "\n".join(reported)
         assert (status == 0 and "started=" in output) or (status == 1 and refused and "started=" not in output), output
         assert not sys.platform.startswith("linux") or status == 0, output
