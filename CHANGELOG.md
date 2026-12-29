@@ -34,6 +34,8 @@
 
 ### Fixed
 
+- A program that uses [`gentest::TemporaryDirectory`](docs/fixtures.md#temporary-directories)
+  links with a shared runtime.
 - Awaiting a moved-from `wait_for()`, `when_all()`, `when_any()`, event wait or
   future wait throws `std::logic_error` instead of crashing or timing out.
 - A skip, failed assertion or blocked wait in a network harness callback has that
