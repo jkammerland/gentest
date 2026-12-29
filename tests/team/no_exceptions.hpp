@@ -41,7 +41,8 @@ inline void asserts() {
 }
 [[using gentest: test("no_exceptions/skip")]]
 inline void skip_inside() {
-    gentest::Team team;
+    // Without exceptions, a skip never destroys the locals, and a leak checker would report them.
+    static gentest::Team team;
     team.add<skips>();
     team.run();
 }
@@ -52,7 +53,7 @@ inline void skips_with_library() {
 }
 [[using gentest: test("no_exceptions/skip_with_library")]]
 inline void skip_with_library() {
-    gentest::Team team;
+    static gentest::Team team;
     team.add<skips_with_library>();
     team.run();
 }
