@@ -124,8 +124,9 @@ generation.
 | `gentest_codegen_toolchain` | The toolchain that supplies `gentest_codegen` and the host Clang. See [Exec toolchain contract](#exec-toolchain-contract). |
 | `gentest_death_test` | A separate test for one [death case](#death-tests). |
 
-For a complete workspace with mocks and modules, see the
-[Bzlmod example](../../tests/downstream/bazel_bzlmod_consumer).
+The [Bazel example](../../examples/bazel) is a complete workspace with two suites
+and a mock. For modules, see the
+[Bzlmod consumer test](../../tests/downstream/bazel_bzlmod_consumer).
 
 ## Test targets
 

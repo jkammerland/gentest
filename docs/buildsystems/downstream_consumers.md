@@ -12,6 +12,9 @@ two source files to a runnable test.
 | [Xmake](xmake.md#quick-start) | Load `share/gentest/xmake/gentest.lua` from an installation. | `xmake run my_tests` |
 | [Bazel](bazel.md#quick-start) | Add the source as a Bzlmod dependency and select an exec toolchain. | `bazel test //:my_tests` |
 
+The [examples](../../examples/README.md#other-build-systems) include a small
+project for each of the four.
+
 ## What each build system supports
 
 - **Named modules.** Use [CMake with Ninja](../modules.md#requirements),

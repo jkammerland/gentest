@@ -233,8 +233,7 @@ changed:
 ```
 
 Then run the check CI runs, a dry run over the tracked C and C++ files under
-`include/`, `src/`, `tests/`, `tools/`, `examples/async/`,
-`examples/network_harness/` and `examples/udp_ring/`:
+`include/`, `src/`, `tests/`, `tools/` and `examples/`:
 
 ```bash
 scripts/check_clang_format.sh
@@ -360,7 +359,7 @@ these demos use that mode.
 
 ### Test the recording adapters
 
-Use Clang for the [Glaze and cbor_tags examples](examples/recording/README.md).
+Use Clang for the [Glaze and cbor_tags examples](examples/08_recording/README.md).
 On x64 Linux, install the pinned dependencies and run the same checks as CI.
 
 ```bash

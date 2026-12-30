@@ -150,7 +150,7 @@ fixture groups, then global fixture groups. The first shared fixture parameter
 determines the group. Shuffling changes the order within each group.
 See [how to replay a shuffled run](runner_workflows.md#shuffle-and-repeat).
 
-[Try the complete fixtures example](../examples/fixtures/).
+[Try the complete fixtures example](../examples/03_fixtures/).
 
 ## Fixture parameters
 

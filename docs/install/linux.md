@@ -268,14 +268,14 @@ installed package:
 
 | Example | What it shows |
 | --- | --- |
-| [Parameter matrices](../../examples/parameterized/) | Combinations of values, paired input/expected rows, and type/container matrices. |
-| [Fixtures](../../examples/fixtures/) | Fresh local state, shared suite setup, and several fixture parameters inferred from a free function's signature. |
-| [Mocks](../../examples/mocking/) | A mock target, argument matching, return values and call counts. |
+| [Parameter matrices](../../examples/02_parameterized/) | Combinations of values, paired input/expected rows, and type/container matrices. |
+| [Fixtures](../../examples/03_fixtures/) | Fresh local state, shared suite setup, and several fixture parameters inferred from a free function's signature. |
+| [Mocks](../../examples/05_mocking/) | A mock target, argument matching, return values and call counts. |
 
 For example, build the mocking example without changing it:
 
 ```bash
-cmake -S "$gentest_source/examples/mocking" -B build-mocking -G Ninja \
+cmake -S "$gentest_source/examples/05_mocking" -B build-mocking -G Ninja \
   -DCMAKE_CXX_COMPILER="$llvm_prefix/bin/clang++" \
   -DCMAKE_PREFIX_PATH="$gentest_prefix"
 cmake --build build-mocking --parallel 2
@@ -284,7 +284,7 @@ ctest --test-dir build-mocking --output-on-failure
 
 The example uses gentest mocks (`BACKEND gentest`, the default).
 [Mocks](../mock_generation.md) also covers the gMock and Trompeloeil backends.
-The [examples index](../../examples/README.md) lists every example.
+To build every example at once, see the [examples guide](../../examples/README.md).
 
 ## Install the runtime without the code generator
 

@@ -99,7 +99,7 @@ inline void sineLatency(SineInput &input) {
 } // namespace trig
 ```
 
-The [mocking example](examples/mocking/) shows how to generate `public/payment_mocks.hpp`.
+The [mocking example](examples/05_mocking/) shows how to generate `public/payment_mocks.hpp`.
 
 ## Why gentest
 
@@ -268,9 +268,10 @@ features with their replacements are in [DEPRECATIONS.md](DEPRECATIONS.md).
 
 ## Examples
 
-Start with a [single header](examples/hello_header_only),
-[separate source files](examples/hello) or a [named module](examples/hello_modules).
-Browse [examples by task](examples/README.md#feature-examples).
+Start with a [single header](examples/00_hello),
+[separate source files](examples/01_hello_source_file) or a [named module](examples/10_hello_modules).
+The [examples guide](examples/README.md) runs them all and lists them in learning
+order, with projects for Meson, Xmake and Bazel.
 
 ## Contributing
 

@@ -104,7 +104,7 @@ ctest --test-dir build \
     --output-on-failure
 ```
 
-See the [complete module example](../examples/hello_modules/).
+See the [complete module example](../examples/10_hello_modules/).
 
 ## Write cases in a module
 

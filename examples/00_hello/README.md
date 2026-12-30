@@ -1,0 +1,36 @@
+# Hello: a header-only test target
+
+Both tests are defined in [cases.hpp](cases.hpp). Codegen adds their
+registration to the target.
+
+Build it against an installed gentest and run it:
+
+```bash
+cmake \
+  -S examples/00_hello \
+  -B build/hello \
+  -G Ninja \
+  -DCMAKE_PREFIX_PATH=/opt/gentest
+cmake --build build/hello
+ctest \
+  --test-dir build/hello \
+  --output-on-failure
+build/hello/hello_tests
+```
+
+The last command prints:
+
+```text
+[ PASS ] hello/addition (0 ms)
+[ PASS ] hello/greeting (0 ms)
+Summary: passed 2/2; failed 0; skipped 0; blocked 0; xfail 0; xpass 0.
+```
+
+The namespace `hello` is the suite, so the cases are named `hello/addition` and
+`hello/greeting`. [CMakeLists.txt](CMakeLists.txt) links
+`gentest::gentest_main`, which provides `main()`, then calls
+`gentest_attach_codegen()` and `gentest_discover_tests()`.
+
+To declare cases in a header and define them in a `.cpp` file, see the
+[source file example](../01_hello_source_file/). For the rules on where cases live, see
+[Writing tests](../../docs/writing_tests.md).

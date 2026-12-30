@@ -96,7 +96,7 @@ ctest --test-dir build \
     --output-on-failure
 ```
 
-For a complete project using `gentest_link_mocks()`, see [examples/mocking](../examples/mocking).
+For a complete project using `gentest_link_mocks()`, see [examples/05_mocking](../examples/05_mocking).
 
 ## Expectations
 

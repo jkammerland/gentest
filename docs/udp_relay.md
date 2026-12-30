@@ -6,13 +6,13 @@ sits between them on `127.0.0.1`, inside your test process.
 
 ## Lose a request
 
-The [relay example](../examples/udp_relay/) runs a client that retries until
+The [relay example](../examples/14_udp_relay/) runs a client that retries until
 each of its requests is answered. From the repository root, with gentest
 installed and visible to CMake:
 
 ```bash
 cmake \
-  -S examples/udp_relay \
+  -S examples/14_udp_relay \
   -B build/udp_relay \
   -G Ninja
 cmake --build build/udp_relay

@@ -1,0 +1,20 @@
+load("@gentest//bazel:defs.bzl", "gentest_add_mocks", "gentest_attach_codegen")
+
+gentest_add_mocks(
+    name = "shop_mocks",
+    defs = ["tests/mocks.hpp"],
+    public_header = "shop_mocks.hpp",
+    support_hdrs = ["payment.hpp"],
+)
+
+# Each suite is one cc_test.
+gentest_attach_codegen(
+    name = "hello_tests",
+    source_hdrs = ["tests/hello.hpp"],
+)
+
+gentest_attach_codegen(
+    name = "checkout_tests",
+    mock_targets = [":shop_mocks"],
+    source_hdrs = ["tests/checkout.hpp"],
+)

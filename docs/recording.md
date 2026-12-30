@@ -38,7 +38,7 @@ Follow the record's `path` relative to that directory to read the two bytes.
 
 The C++20 API comes from `gentest/record.h`, included by `gentest/test.h`
 and `gentest/runner.h` and available through `import gentest;`.
-Use the [recording example](../examples/recording/) to share preparation
+Use the [recording example](../examples/08_recording/) to share preparation
 between tests and measurements.
 
 ## Properties and records
@@ -184,5 +184,5 @@ types fail to compile. Encoding errors and caught exceptions cause a
 nonfatal failure and append nothing. For custom options or other formats,
 encode the bytes yourself and call `record_data()`.
 
-The [recording example](../examples/recording/) shows how to enable
+The [recording example](../examples/08_recording/) shows how to enable
 each adapter separately.

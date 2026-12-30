@@ -4,7 +4,7 @@
 
 1. Install gentest on [Linux](install/linux.md), [macOS](install/macos.md) or [Windows](install/windows.md).
 2. [Build your first test](../README.md#quick-start) or [choose a build system](buildsystems/downstream_consumers.md).
-3. [Run an example](../examples/README.md).
+3. [Learn from the numbered examples](../examples/README.md).
 
 ## Write tests
 

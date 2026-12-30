@@ -83,7 +83,7 @@ Set these variables in the root `meson.build` before calling
 | `gentest_suites` | A list with one dictionary per test executable. Optional. |
 | `gentest_mocks` | A list with one dictionary per mock target. Optional. |
 
-For multiple suites, follow the [complete Meson example](../../tests/downstream/meson_wrap_consumer).
+The [Meson example](../../examples/meson) builds two suites and a mock.
 
 - Call `subdir()` once, after you have defined every entry. Meson doesn't enter
   the same directory twice.

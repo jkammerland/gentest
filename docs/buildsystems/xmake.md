@@ -88,6 +88,9 @@ library directory to the test executable's runtime search path. A target built
 under the prefix uses an executable-relative path and can move with the SDK.
 A target built elsewhere uses the configured prefix's library directory.
 
+The [Xmake example](../../examples/xmake) is a complete project with two suites and
+a mock.
+
 ## Configuration
 
 `gentest_configure({...})` sets the options that every later helper call uses.

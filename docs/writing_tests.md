@@ -47,8 +47,8 @@ Keep it outside anonymous namespaces and omit `static`.
 
 | Where you want the test body | What to write |
 |---|---|
-| [Header only](../examples/hello_header_only) | Define the function inline as in the first example. Function templates can omit `inline`. |
-| [Separate source file](../examples/hello) | Declare the case in the header and define it in a compiled `.cpp` file. |
+| [Header only](../examples/00_hello) | Define the function inline as in the first example. Function templates can omit `inline`. |
+| [Separate source file](../examples/01_hello_source_file) | Declare the case in the header and define it in a compiled `.cpp` file. |
 | [Named module](modules.md) | Export the case from the module interface and use `MODULE_REGISTRATION`. |
 
 ### Out-of-line definitions
@@ -114,7 +114,7 @@ use [`MODULE_REGISTRATION`](modules.md) with `FILE_SET`.
 
 If many source files include the same large headers, try a private
 precompiled header on an object library that builds the test bodies.
-The [declaration headers example](../examples/declaration_headers/)
+The [declaration headers example](../examples/09_declaration_headers/)
 shows that layout and how to limit parallel scans.
 
 You can also call `target_precompile_headers()` on the attached target. The
@@ -283,7 +283,7 @@ The metadata shows up here:
 - `gentest_discover_tests()` adds each tag as a CTest label, so
   `ctest -L slow` runs the slow cases. See [CTest integration](discover_tests.md).
 
-[examples/metadata](../examples/metadata) exports this metadata from a small
+[examples/04_metadata](../examples/04_metadata) exports this metadata from a small
 test target.
 
 ## Attribute reference

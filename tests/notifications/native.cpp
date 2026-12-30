@@ -1,4 +1,4 @@
-#include "../../examples/notifications/native_child.h"
+#include "../../examples/13_notifications/native_child.h"
 #include "gentest/framework_events.h"
 #include "gentest/runner.h"
 

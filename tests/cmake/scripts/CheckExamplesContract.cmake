@@ -10,32 +10,11 @@ if(NOT DEFINED SOURCE_DIR)
   message(FATAL_ERROR "CheckExamplesContract.cmake: SOURCE_DIR not set")
 endif()
 
-set(_hello_cmake "${SOURCE_DIR}/examples/hello/CMakeLists.txt")
-set(_hello_cases "${SOURCE_DIR}/examples/hello/cases.cpp")
-set(_header_only_cmake "${SOURCE_DIR}/examples/hello_header_only/CMakeLists.txt")
-set(_header_only_cases "${SOURCE_DIR}/examples/hello_header_only/cases.hpp")
-set(_module_cmake "${SOURCE_DIR}/examples/hello_modules/CMakeLists.txt")
-set(_module_cases "${SOURCE_DIR}/examples/hello_modules/cases.cppm")
-set(_readme "${SOURCE_DIR}/README.md")
+set(_examples_cmake "${SOURCE_DIR}/examples/CMakeLists.txt")
 set(_examples_readme "${SOURCE_DIR}/examples/README.md")
+set(_readme "${SOURCE_DIR}/README.md")
 set(_macos_doc "${SOURCE_DIR}/docs/install/macos.md")
 set(_modules_doc "${SOURCE_DIR}/docs/modules.md")
-
-foreach(_required IN ITEMS
-    "${_hello_cmake}"
-    "${_hello_cases}"
-    "${_header_only_cmake}"
-    "${_header_only_cases}"
-    "${_module_cmake}"
-    "${_module_cases}"
-    "${_readme}"
-    "${_examples_readme}"
-    "${_macos_doc}"
-    "${_modules_doc}")
-  if(NOT EXISTS "${_required}")
-    message(FATAL_ERROR "Missing examples contract input: ${_required}")
-  endif()
-endforeach()
 
 function(_assert_contains file token description)
   file(READ "${file}" _content)
@@ -45,74 +24,54 @@ function(_assert_contains file token description)
   endif()
 endfunction()
 
-foreach(_token IN ITEMS
-    "find_package(gentest CONFIG REQUIRED)"
-    "target_link_libraries(gentest_hello PRIVATE gentest::gentest_main)"
-    "gentest_attach_codegen(gentest_hello"
-    "gentest_discover_tests(gentest_hello)")
-  _assert_contains("${_hello_cmake}" "${_token}" "include example CMake contract")
+# The directory names give the learning order. The examples project builds each
+# numbered example, and the examples README describes it.
+file(GLOB _numbered RELATIVE "${SOURCE_DIR}/examples" "${SOURCE_DIR}/examples/[0-9][0-9]_*")
+list(SORT _numbered)
+list(LENGTH _numbered _numbered_count)
+if(_numbered_count LESS 2)
+  message(FATAL_ERROR "No numbered examples found in ${SOURCE_DIR}/examples")
+endif()
+set(_position 0)
+foreach(_example IN LISTS _numbered)
+  string(SUBSTRING "${_example}" 0 2 _number)
+  math(EXPR _number "1${_number} - 100")
+  if(NOT _number EQUAL _position)
+    message(FATAL_ERROR "Expected example number ${_position}, found ${_example}")
+  endif()
+  math(EXPR _position "${_position} + 1")
+
+  _assert_contains("${_examples_cmake}" "add_example(${_example}" "examples project")
+  _assert_contains("${_examples_readme}" "](${_example}/)" "examples README")
+
+  # Every example is also a project of its own.
+  set(_example_cmake "${SOURCE_DIR}/examples/${_example}/CMakeLists.txt")
+  foreach(_token IN ITEMS "project(" "include(CTest)" "find_package(gentest CONFIG REQUIRED)")
+    _assert_contains("${_example_cmake}" "${_token}" "standalone example")
+  endforeach()
+endforeach()
+
+# An older installed gentest may lack what the examples show.
+file(STRINGS "${SOURCE_DIR}/CMakeLists.txt" _version REGEX "^    VERSION [0-9.]+$" LIMIT_COUNT 1)
+if(NOT _version MATCHES "([0-9]+\\.[0-9]+)\\.[0-9]+")
+  message(FATAL_ERROR "No project version found in ${SOURCE_DIR}/CMakeLists.txt")
+endif()
+_assert_contains("${_examples_cmake}" "FIND_PACKAGE_ARGS ${CMAKE_MATCH_1} CONFIG" "examples project")
+
+foreach(_build_file IN ITEMS bazel/BUILD.bazel meson/meson.build xmake/xmake.lua)
+  if(NOT EXISTS "${SOURCE_DIR}/examples/${_build_file}")
+    message(FATAL_ERROR "Missing build system example: examples/${_build_file}")
+  endif()
+  get_filename_component(_build_system "${_build_file}" DIRECTORY)
+  _assert_contains("${_examples_readme}" "](${_build_system}/)" "examples README")
 endforeach()
 
 foreach(_token IN ITEMS
-    "#include \"gentest/test.h\""
-    "EXPECT_EQ")
-  _assert_contains("${_hello_cases}" "${_token}" "include example source contract")
-endforeach()
-
-foreach(_token IN ITEMS
-    "find_package(gentest CONFIG REQUIRED)"
-    "target_link_libraries(gentest_hello_header_only PRIVATE gentest::gentest_main)"
-    "gentest_attach_codegen(gentest_hello_header_only"
-    "gentest_discover_tests(gentest_hello_header_only)")
-  _assert_contains("${_header_only_cmake}" "${_token}" "header-only example CMake contract")
-endforeach()
-
-foreach(_token IN ITEMS
-    "#include \"gentest/test.h\""
-    "inline void"
-    "EXPECT_TRUE"
-    "EXPECT_EQ")
-  _assert_contains("${_header_only_cases}" "${_token}" "header-only example source contract")
-endforeach()
-
-foreach(_token IN ITEMS
-    "find_package(gentest CONFIG REQUIRED)"
-    "add_executable(gentest_hello_modules)"
-    "CXX_MODULE_SETS"
-    "FILE_SET module_cases TYPE CXX_MODULES"
-    "gentest::gentest"
-    "gentest::gentest_main"
-    "MODULE_REGISTRATION"
-    "gentest_discover_tests(gentest_hello_modules)")
-  _assert_contains("${_module_cmake}" "${_token}" "module example CMake contract")
-endforeach()
-
-foreach(_token IN ITEMS
-    "export module gentest_hello_modules.cases;"
-    "import gentest;"
-    "export namespace hello_modules {"
-    "[[gentest::test]]\nvoid addition() {"
-    "[[gentest::test]]\nvoid predicate() {"
-    "EXPECT_EQ"
-    "EXPECT_TRUE")
-  _assert_contains("${_module_cases}" "${_token}" "single-file module example")
-endforeach()
-
-# Anchor tokens to the per-example link/path syntax so a substring of one
-# example's name (e.g. "examples/hello" inside "examples/hello_header_only")
-# cannot satisfy the assertion for another example.
-foreach(_token IN ITEMS
-    "examples/hello)"
-    "examples/hello_header_only"
-    "examples/hello_modules")
+    "](examples/00_hello)"
+    "](examples/01_hello_source_file)"
+    "](examples/10_hello_modules)"
+    "](examples/README.md")
   _assert_contains("${_readme}" "${_token}" "README examples contract")
-endforeach()
-
-foreach(_token IN ITEMS
-    "examples/hello/"
-    "examples/hello_header_only/"
-    "examples/hello_modules/")
-  _assert_contains("${_examples_readme}" "${_token}" "examples README contract")
 endforeach()
 
 foreach(_token IN ITEMS

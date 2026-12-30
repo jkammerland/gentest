@@ -193,32 +193,48 @@ class ManualCiTests(unittest.TestCase):
         self.assertNotRegex(body, r"(?m)^    container:")
         self.assertIn("kernel.apparmor_restrict_unprivileged_userns=0", body)
         self.assertNotIn("continue-on-error", body)
-        for option in ("GENTEST_BUILD_HARNESS", "GENTEST_ENABLE_HARNESS_TESTS", "GENTEST_BUILD_RING_EXAMPLE"):
+        for option in ("GENTEST_BUILD_HARNESS", "GENTEST_ENABLE_HARNESS_TESTS"):
             self.assertIn(f"-D{option}=ON", body)
-        self.assertIn("--target tests/harness/all examples/udp_ring/all", body)
+        self.assertIn("--target tests/harness/all", body)
 
         # Select by label only, so a new harness test can't be left out.
         command = re.search(r"ctest --test-dir build/harness ((?:.*\\\n)*.*\n)", body)[1]
         self.assertEqual(command.replace("\\\n", " ").split(),
                          ["-L", "'^harness$'", "--no-tests=error", "--output-on-failure"])
 
-        # Every test registered by the harness and its example carries the label.
-        sources = [(ROOT / directory / "CMakeLists.txt").read_text(encoding="utf-8")
-                   for directory in ("tests/harness", "examples/udp_ring")]
-        registered = {name for text in sources for name in re.findall(r"add_test\(NAME (\S+)", text)}
+        # Every test registered by the harness carries the label.
+        text = (ROOT / "tests/harness/CMakeLists.txt").read_text(encoding="utf-8")
+        registered = set(re.findall(r"add_test\(NAME (\S+)", text))
         labels = {}
-        for text in sources:
-            for names, properties in re.findall(r"set_tests_properties\(([^)]*?) PROPERTIES ([^)]*)\)", text):
-                # A later LABELS replaces an earlier one.
-                if value := re.search(r'LABELS ("[^"]*"|\S+)', properties):
-                    labels.update(dict.fromkeys(names.split(), value[1].strip('"').split(";")))
+        for names, properties in re.findall(r"set_tests_properties\(([^)]*?) PROPERTIES ([^)]*)\)", text):
+            # A later LABELS replaces an earlier one.
+            if value := re.search(r'LABELS ("[^"]*"|\S+)', properties):
+                labels.update(dict.fromkeys(names.split(), value[1].strip('"').split(";")))
         self.assertTrue(registered)
         self.assertEqual({name for name in registered if "harness" not in labels.get(name, [])}, set())
 
-        # Users build against an installation, so the lane runs the example that way too.
+        # Users build against an installation, so the lane runs the network examples that way too.
         self.assertIn("cmake --install build/harness", body)
-        self.assertIn("cmake -S examples/network_harness", body)
-        self.assertIn("ctest --test-dir build/network_harness", body)
+        self.assertIn("cmake -S examples ", body)
+        # Without this, a broken installation would make the examples build the checkout.
+        self.assertIn("-DCMAKE_REQUIRE_FIND_PACKAGE_gentest=ON", body)
+        command = re.search(r"ctest --test-dir build/examples ((?:.*\\\n)*.*\n?)", body)[1]
+        self.assertEqual(command.replace("\\\n", " ").split(),
+                         ["-L", "'^harness$'", "--no-tests=error", "--output-on-failure"])
+
+        # Every example that uses the harness is built, and all of its tests carry the label.
+        examples = {path.parent.name: path.read_text(encoding="utf-8")
+                    for path in (ROOT / "examples").glob("[0-9][0-9]_*/CMakeLists.txt")}
+        network = {name: text for name, text in examples.items() if "gentest::harness" in text}
+        self.assertEqual(len(network), 2)
+        for name, text in network.items():
+            self.assertIn(f"{name}/all", body)
+            self.assertNotIn("add_test(", text)
+            discovered = re.findall(r"gentest_discover_tests\(([^)]*)\)", text)
+            self.assertTrue(discovered, f"{name} has no tests")
+            for call in discovered:
+                self.assertIn("FAIL_ON_EMPTY", call.split())
+                self.assertRegex(call, r"LABELS harness$")
 
     def test_xmake_resource_locks_remain(self):
         text = (ROOT / "tests/cmake/registration/Downstream.cmake").read_text()

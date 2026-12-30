@@ -7,7 +7,7 @@ case once, keeping its full name and kind. To select a specific input
 yourself, use its [listed name](test_selection.md#run-one-input).
 
 ```bash
-./gentest_metadata --run='metadata/bounded_value(-1)'
+./metadata_tests --run='metadata/bounded_value(-1)'
 ```
 
 Run these commands from the [metadata example's build directory](test_selection.md).
@@ -22,7 +22,7 @@ Windows. If a command is missing, check for duplicate case names. A
 Replace the sample input with a failing case and type `run` at the GDB prompt.
 
 ```bash
-gdb --args ./gentest_metadata \
+gdb --args ./metadata_tests \
   --run='metadata/bounded_value(-1)' \
   --break-on-failure
 ```
@@ -38,8 +38,8 @@ For a noisy suite, show failure details and the summary. Add
 `--log-output=all` when you need to see the last message before a hang.
 
 ```bash
-./gentest_metadata --output=failures-only
-./gentest_metadata \
+./metadata_tests --output=failures-only
+./metadata_tests \
   --output=compact \
   --log-output=all
 ```
@@ -58,7 +58,7 @@ To investigate an order-dependent failure, shuffle the tests on each pass.
 Use a fixed seed to reproduce the sequence.
 
 ```bash
-./gentest_metadata \
+./metadata_tests \
   --shuffle \
   --seed=123 \
   --repeat=2
@@ -69,7 +69,7 @@ Copy the printed `Replay iteration:` command for the failing pass. For
 example, to replay the second pass above, run the following.
 
 ```bash
-./gentest_metadata \
+./metadata_tests \
   --shuffle \
   --seed=11400714819323198608 \
   --repeat=1

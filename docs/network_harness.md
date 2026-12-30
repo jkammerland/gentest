@@ -9,13 +9,13 @@ and macOS, use the [UDP relay](udp_relay.md).
 
 ## Run the example
 
-The [network example](../examples/network_harness/) runs a UDP client and a
+The [network example](../examples/15_network_harness/) runs a UDP client and a
 server on two nodes, each with its own network stack, and cuts the link between
 them. From the repository root, with gentest installed and visible to CMake:
 
 ```bash
 cmake \
-  -S examples/network_harness \
+  -S examples/15_network_harness \
   -B build/network_harness \
   -G Ninja
 cmake --build build/network_harness
@@ -119,7 +119,7 @@ int main() {
 ```
 
 `Message::tag` is a number for your own use. The example's
-[peer.cpp](../examples/network_harness/peer.cpp) implements both of its programs.
+[peer.cpp](../examples/15_network_harness/peer.cpp) implements both of its programs.
 
 ### Change the network
 
@@ -223,21 +223,18 @@ cross-compiled test on a machine with another file layout.
 
 ## Run a larger network
 
-The [Boost.Asio UDP ring](../examples/udp_ring/) connects 3 to 16 peers. Install
-Boost 1.85 or newer, then build it from the gentest source tree. For a vcpkg
-build, select the `harness-asio` manifest feature.
+The [Boost.Asio UDP ring](../examples/16_udp_ring/) connects 3 to 16 peers. Install
+Boost 1.85 or newer, then build it like the first example.
 
 ```bash
-cmake --preset=debug-system \
-    -B build/harness \
-    -DGENTEST_BUILD_RING_EXAMPLE=ON \
-    -DGENTEST_ENABLE_PACKAGE_TESTS=OFF
-cmake --build build/harness \
-    --target gentest_ring_example
-ctest --test-dir build/harness \
-    -R '^harness_asio_ring$' \
-    --output-on-failure \
-    --no-tests=error
+cmake \
+  -S examples/16_udp_ring \
+  -B build/udp_ring \
+  -G Ninja
+cmake --build build/udp_ring
+ctest \
+  --test-dir build/udp_ring \
+  --output-on-failure
 ```
 
 [How the ring works](network_harness_design.md#the-ring-example) explains what

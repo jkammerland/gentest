@@ -34,7 +34,7 @@ endfunction()
 check_loaded_fmt("${_sdk}/bin/gentest_codegen" "${_sdk}")
 
 set(_consumer "${BUILD_ROOT}/consumer")
-gentest_check_run_or_fail(COMMAND "${CMAKE_COMMAND}" -S "${SOURCE_DIR}/examples/hello_header_only" -B "${_consumer}"
+gentest_check_run_or_fail(COMMAND "${CMAKE_COMMAND}" -S "${SOURCE_DIR}/examples/00_hello" -B "${_consumer}"
     ${_toolchain} "-DCMAKE_BUILD_TYPE=${_config}" "-DCMAKE_PREFIX_PATH=${_sdk}" "-Dfmt_DIR=${_sdk}/lib64/cmake/fmt")
 gentest_check_run_or_fail(COMMAND "${CMAKE_COMMAND}" --build "${_consumer}" --config "${_config}")
 gentest_check_run_or_fail(COMMAND "${CMAKE_CTEST_COMMAND}" --test-dir "${_consumer}" -C "${_config}" --output-on-failure --no-tests=error)
@@ -44,7 +44,7 @@ find_program(_xmake NAMES xmake)
 if(_xmake)
     set(_project "${BUILD_ROOT}/xmake-consumer")
     file(COPY "${SOURCE_DIR}/tests/downstream/xmake_shared_fmt/xmake.lua"
-        "${SOURCE_DIR}/examples/hello_header_only/cases.hpp" "${SOURCE_DIR}/tests/support/test_entry.cpp"
+        "${SOURCE_DIR}/examples/00_hello/cases.hpp" "${SOURCE_DIR}/tests/support/test_entry.cpp"
         DESTINATION "${_project}")
     # Both link directories exist, but only lib64 contains the installed libraries.
     file(MAKE_DIRECTORY "${_sdk}/lib")

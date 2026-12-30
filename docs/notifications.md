@@ -120,15 +120,18 @@ and the return value of `close()`.
 
 ### Run the native example
 
-The [native example](../examples/notifications/native.cpp) launches itself
-as a worker. From a repository build with tests enabled, run it once normally
-and once with `--stall`.
+The [native example](../examples/13_notifications/native.cpp) launches itself
+as a worker. From the repository root, with gentest installed and visible to
+CMake, run it once normally and once with `--stall`.
 
 ```sh
-cmake --build build/debug-system \
-    --target gentest_native_notifications_example
-build/debug-system/examples/notifications/gentest_native_notifications_example
-build/debug-system/examples/notifications/gentest_native_notifications_example --stall
+cmake \
+  -S examples/13_notifications \
+  -B build/notifications \
+  -G Ninja
+cmake --build build/notifications
+build/notifications/native_watchdog
+build/notifications/native_watchdog --stall
 ```
 
 The first run exits successfully. In the second, the worker stalls after
@@ -143,7 +146,7 @@ request validated no observed progress before inactivity deadline
 
 Include `<gentest/notification_native.h>` and link
 `gentest::notifications_native` in the parent and child. The example uses
-a small [launcher](../examples/notifications/native_child.h) called
+a small [launcher](../examples/13_notifications/native_child.h) called
 `example::Child` to transfer the producer endpoint to the worker in
 `argv[2]`. Both sides use the same nonzero producer ID and generation.
 
@@ -231,8 +234,8 @@ blocked child.
 
 Use `gentest::notifications_linux` and `<gentest/notification_linux.h>`
 when the launcher already manages Linux process descriptors or needs
-a monitor on a separate thread. The [Linux example](../examples/notifications/README.md)
-shows the commands and output. Its [launcher](../examples/notifications/service.cpp)
+a monitor on a separate thread. The [Linux example](../examples/13_notifications/README.md)
+shows the commands and output. Its [launcher](../examples/13_notifications/service.cpp)
 also demonstrates descriptor transfer and collection.
 
 1. Create a `gentest::LinuxNotificationChannel` with `create()`. Map the

@@ -224,7 +224,7 @@ can be deduced from the generated call.
 Each template combination runs with every set of value parameters.
 For example, `template(T, int, long)` and `parameters(v, 2, 4)` generate
 four cases, including `typed_values<int>(2)`. See the
-[parameterized project](../examples/parameterized) for a complete example.
+[parameterized project](../examples/02_parameterized) for a complete example.
 
 ### Strings as template arguments
 
