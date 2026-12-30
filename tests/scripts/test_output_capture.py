@@ -1,6 +1,6 @@
 """Verify the destinations of application and framework output."""
 
-import errno
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -26,45 +26,51 @@ def run(root, *args, status=0):
     return result
 
 
-def check_terminal(root):
+def terminal_output(command, env):
     import pty
 
-    # A synchronous case uses the live renderer's immediate log path. Read
-    # through EOF so the transcript is independent of renderer timing.
+    # macOS can discard unread output on the last slave close. Keep it open
+    # and put a marker behind all the child's writes while the reader drains.
+    marker = os.urandom(16).hex().encode("ascii")
+
+    def mark_exit(process, writer):
+        status = process.wait()
+        written = writer.write(marker)
+        assert written == len(marker), written
+        return status
+
+    data = bytearray()
+    deadline = time.monotonic() + 30
+    master, slave = pty.openpty()
+    # Close the reader before joining the waiter so even a full terminal
+    # cannot block the marker write during timeout cleanup.
+    with os.fdopen(slave, "wb", 0) as writer, ThreadPoolExecutor(1) as waiter, os.fdopen(master, "rb", 0) as reader:
+        process = subprocess.Popen(command, env=env, stdout=writer, stderr=writer)
+        try:
+            status = waiter.submit(mark_exit, process, writer)
+            while not data.endswith(marker):
+                remaining = deadline - time.monotonic()
+                ready, _, _ = select.select([reader], [], [], max(0, remaining))
+                assert remaining > 0 and ready, (command, data)
+                chunk = reader.read(8192)
+                assert chunk, (command, data)
+                data.extend(chunk)
+            result = status.result(timeout=5)
+            assert result == 0, (result, data)
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait()
+    return data[:-len(marker)]
+
+
+def check_terminal(root):
+    # A synchronous case uses the live renderer's immediate log path.
     command = target_command(
         sys.argv[1], "--kind=test", "--exclude=output_capture/assertion_failure", "--fail-on-empty", "--no-color"
     )
     env = dict(environment(root), GENTEST_NO_ASYNC_LIVE="0", GENTEST_ASYNC_LIVE="1", TERM="xterm")
-    master, slave = pty.openpty()
-    try:
-        process = subprocess.Popen(command, env=env, stdout=slave, stderr=slave)
-    except BaseException:
-        os.close(master)
-        raise
-    finally:
-        os.close(slave)
-
-    data = bytearray()
-    deadline = time.monotonic() + 30
-    try:
-        while True:
-            ready, _, _ = select.select([master], [], [], max(0, deadline - time.monotonic()))
-            assert ready, (command, data)
-            try:
-                chunk = os.read(master, 8192)
-            except OSError as error:
-                if error.errno == errno.EIO:
-                    break
-                raise
-            if not chunk:
-                break
-            data.extend(chunk)
-        assert process.wait(timeout=5) == 0, data
-    finally:
-        os.close(master)
-        if process.poll() is None:
-            process.kill()
-            process.wait()
+    data = terminal_output(command, env)
 
     assert b"\x1b[?25l" in data and b"\x1b[?25h" in data, data
     assert b"framework log during capture" in data and b"iostream out" not in data, data
