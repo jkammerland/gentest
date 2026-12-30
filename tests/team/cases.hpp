@@ -10,8 +10,12 @@
 #include "system.h"
 #if !defined(_WIN32)
 #include "../../src/team/protocol.h"
+
+#include <sys/ioctl.h>
+#include <sys/socket.h>
 #endif
 
+#include <algorithm>
 #include <array>
 #include <deque>
 #include <filesystem>
@@ -1292,23 +1296,52 @@ inline void fails_with_connections(const std::filesystem::path &directory) {
 }
 
 // A process that doesn't read what it waited for can't hold up the deadline.
-inline void waits_for_text(gentest::Event<std::int64_t> self, gentest::Event<std::string> text) {
-    self.set(processId());
-    EXPECT_EQ(text.wait().size(), std::size_t{8} << 20U);
+inline void waits_for_text(const std::filesystem::path &pipe, gentest::Event<std::string> text) {
+    // Submit the same request as text.wait(), but leave every byte of the reply in the socket.
+    namespace protocol = gentest::detail::team;
+    const auto request = protocol::frame(protocol::Message{.op = protocol::Op::wait, .object = protocol::HandleAccess::get(text).id});
+    ASSERT_EQ(::write(3, request.data(), request.size()), static_cast<ssize_t>(request.size()));
+
+    // Once the supervisor has served the sender too, only part of our reply should fit.
+    const int   descriptor = opened(pipe, O_RDONLY);
+    std::size_t size       = 0;
+    ASSERT_EQ(::read(descriptor, &size, sizeof(size)), static_cast<ssize_t>(sizeof(size)));
+    ASSERT_EQ(::close(descriptor), 0);
+
+    int pending = 0;
+    ASSERT_EQ(::ioctl(3, FIONREAD, &pending), 0);
+    ASSERT_GT(pending, 0);
+    ASSERT_LT(static_cast<std::size_t>(pending), size);
+
+    say("frozen", processId());
+    freezeProcess(processId());
 }
-inline void sends_to_frozen(gentest::Event<std::int64_t> receiver, gentest::Event<std::string> text) {
-    const auto process = receiver.wait();
-    nap(200); // It waits by then.
-    freezeProcess(process);
-    text.set(std::string(std::size_t{8} << 20U, 'x'));
+inline void sends_to_frozen(const std::filesystem::path &pipe, gentest::Event<std::string> text) {
+    // The reader opens the pipe only after requesting the text.
+    const int descriptor = opened(pipe, O_WRONLY);
+
+    // Exceed the default socket buffer even with rounding, up to the team's value limit.
+    int       capacity = 0;
+    socklen_t length   = sizeof(capacity);
+    ASSERT_EQ(::getsockopt(3, SOL_SOCKET, SO_SNDBUF, &capacity, &length), 0);
+    ASSERT_GT(capacity, 0);
+    const auto        size = std::min(2 * static_cast<std::size_t>(capacity), std::size_t{16} << 20U);
+    const std::string value(size, 'x');
+    text.set(value);
+    EXPECT_EQ(text.wait(), value);
+
+    ASSERT_EQ(::write(descriptor, &size, sizeof(size)), static_cast<ssize_t>(sizeof(size)));
+    ASSERT_EQ(::close(descriptor), 0);
 }
 [[using gentest: test("fails/frozen_receiver")]]
-inline void frozen_receiver() {
+inline void frozen_receiver(gentest::TemporaryDirectory &directory) {
+    const auto pipe = directory.path() / "pipe";
+    ASSERT_EQ(::mkfifo(pipe.c_str(), 0600), 0);
+
     gentest::Team team({.timeout = 5000ms});
-    auto          process = team.event<std::int64_t>("process");
-    auto          text    = team.event<std::string>("text");
-    team.add<waits_for_text>(process, text);
-    team.add<sends_to_frozen>(process, text);
+    auto          text = team.event<std::string>("text");
+    team.add<waits_for_text>(pipe, text);
+    team.add<sends_to_frozen>(pipe, text);
     team.run();
 }
 

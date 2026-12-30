@@ -299,6 +299,8 @@ class Checks:
             listed = text[text.index("issue(s)") :]
             assert "\n" + "\n".join(issues) + "\n" in listed, (issues, output)
             assert normalize("\n".join(reported)) == "\n".join(issues), (issues, reported)
+            if name == "fails/frozen_receiver":
+                assert "frozen" in processes_in(output), output
         else:
             assert f"[ PASS ] team/{name}" in text and not reported, output
         return output
