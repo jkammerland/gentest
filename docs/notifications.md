@@ -157,7 +157,7 @@ verdict. The child starts and finishes its own subject, then closes the
 sink to acknowledge cleanup.
 
 ```cpp
-#include "native_child.h"
+#include "native_child.h" // Launch helpers for this example (namespace example).
 #include <chrono>
 #include <utility>
 

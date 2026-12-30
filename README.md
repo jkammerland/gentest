@@ -60,6 +60,7 @@ inline void emplace_leaves_vector_nonempty(SharedValues &shared) {
 
 namespace payments {
 
+// The example defines shop::Checkout and shop::PaymentGateway in payment.hpp.
 [[gentest::test]]
 inline void payment_succeeds() {
     shop::mocks::PaymentGatewayMock gateway;

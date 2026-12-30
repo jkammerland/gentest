@@ -39,6 +39,8 @@ its status.
 [[gentest::test]]
 inline void worker_status() {
     using namespace gentest::asserts;
+
+    // CMake sets PROCESS_PYTHON to the Python interpreter path.
     gentest::Process child({.command = {PROCESS_PYTHON, "-c", "raise SystemExit(7)"}});
     const auto &result = child.wait();
     ASSERT_TRUE(result.exit == gentest::ProcessExit::exited);
@@ -67,6 +69,7 @@ the readiness file and waits for the stop file. The example's `utf8()`
 helper converts the paths for the argument list.
 
 ```cpp
+// The example supplies program, utf8() and the PROCESS_PYTHON path.
 const auto ready = work.path() / "ready";
 const auto stop = work.path() / "stop";
 gentest::Process child({
@@ -109,6 +112,7 @@ To keep the first 4 KiB of stderr while discarding stdout, configure the
 streams independently. `nullInput` gives the child EOF on stdin.
 
 ```cpp
+// CMake sets PROCESS_PYTHON to the Python interpreter path.
 gentest::Process tool({
     .command = {PROCESS_PYTHON, "-c", "import sys; sys.stderr.write('warning')"},
     .nullInput = true,

@@ -7,6 +7,7 @@ using namespace gentest::asserts;
 
 namespace checkout {
 
+// The example defines shop::checkout and shop::PaymentGateway in payment.hpp.
 [[gentest::test]]
 inline void charges_the_total() {
     shop::mocks::PaymentGatewayMock gateway;

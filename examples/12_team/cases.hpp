@@ -1,6 +1,6 @@
 #pragma once
 
-#include "journal.h"
+#include "journal.h" // The code under test.
 
 #include <gentest/team.h>
 #include <gentest/temporary_directory.h>

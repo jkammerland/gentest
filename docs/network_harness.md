@@ -73,6 +73,7 @@ using namespace std::chrono_literals;
 
 [[gentest::test]]
 inline auto answers_ping() -> awaitable<> {
+    // CMake sets PEER to the path of the example's udp_peer executable.
     SessionSpec spec{
         .topology = {.nodes = {{.name = "client"}, {.name = "server"}},
                      .links = {{.left  = {.node = "client", .interface = "eth0", .address = "10.0.0.1/30"},
@@ -173,7 +174,7 @@ is the path of the program:
 ```cpp
 gentest::harness::Program worker{
     .node     = "worker",
-    .command  = {WORKER},
+    .command  = {WORKER}, // Supply the path to your worker executable.
     .watchdog = gentest::WatchdogConfig{.inactivityTimeout = 2s},
 };
 ```

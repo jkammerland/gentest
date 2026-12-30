@@ -14,6 +14,7 @@ inline auto utf8(const std::filesystem::path &path) -> std::string {
     return {bytes.begin(), bytes.end()};
 }
 
+// CMake sets PYTHON to the interpreter path and PROGRAMS to the script directory.
 [[gentest::test]]
 inline void retries_lost_request(gentest::TemporaryDirectory &work) {
     // Lose the first packet that carries request 3.

@@ -73,6 +73,7 @@ that [can be sent](#what-can-be-sent), so a loop can start one function with a
 different number, port or path each time. `named()` tells them apart in reports.
 
 ```cpp
+// This example assumes you define worker(number, jobs).
 for (int number = 0; number < 3; ++number)
     team.add<worker>(number, jobs).named("worker " + std::to_string(number));
 ```
@@ -92,6 +93,7 @@ Make them in the test and pass them to the functions that need them.
 An event can carry what a process finds out, such as the port of a server:
 
 ```cpp
+// The application under test provides kv::Server and kv::get.
 inline void server(gentest::Event<int> port) {
     kv::Server kv;
     port.set(kv.port());
@@ -106,6 +108,7 @@ inline void client(gentest::Event<int> port) {
 A channel can share work. Here each job goes to one of the workers:
 
 ```cpp
+// Job and Result are the example's message types. Result holds an id and a sum.
 struct Job {
     int              id = 0;
     std::vector<int> numbers;
@@ -166,6 +169,7 @@ containers. An integer parameter that can't hold its number fails the test.
 flushed streams. `expect_crash()` tells the test that this must happen.
 
 ```cpp
+// journal::append comes from the example's journal.h.
 inline void crashing_writer(const std::filesystem::path &file, gentest::Event<> written) {
     journal::append(file, "colour=red");
     written.set();

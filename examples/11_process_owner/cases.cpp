@@ -13,6 +13,7 @@ auto utf8(const std::filesystem::path &path) -> std::string {
 }
 } // namespace
 
+// CMake sets PROCESS_PYTHON to the Python interpreter path.
 void service(gentest::TemporaryDirectory &work) {
     const auto       ready   = work.path() / "ready";
     const auto       stop    = work.path() / "stop";

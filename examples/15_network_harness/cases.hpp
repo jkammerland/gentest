@@ -20,6 +20,7 @@ inline auto recovers_from_outage() -> awaitable<> {
         .topology = {.nodes = {{.name = "client"}, {.name = "server"}},
                      .links = {{.left  = {.node = "client", .interface = "eth0", .address = "10.0.0.1/30"},
                                 .right = {.node = "server", .interface = "eth0", .address = "10.0.0.2/30"}}}},
+        // CMake sets PEER to the path of the example's udp_peer executable.
         .programs = {{.node = "client", .command = {PEER, "client", "10.0.0.2"}}, {.node = "server", .command = {PEER, "server"}}},
     };
     constexpr std::size_t client = 0, server = 1;
