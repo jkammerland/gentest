@@ -19,6 +19,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+from collections.abc import Sequence
 import hashlib
 import json
 import os
@@ -519,7 +520,9 @@ def time_framework(
     return {"elapsed_s": elapsed, "ninja_log": profile}
 
 
-def verify_scale(build_dir: Path, framework: str, layout: str, ranges: list[range], env: dict[str, str], renamed: bool) -> None:
+def verify_scale(
+    build_dir: Path, framework: str, layout: str, ranges: Sequence[Sequence[int]], env: dict[str, str], renamed: bool,
+) -> None:
     targets = framework_targets(framework, layout, len(ranges))
     expected = []
     for shard, indices in enumerate(ranges):

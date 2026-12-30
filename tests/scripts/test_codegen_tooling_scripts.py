@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from unittest.mock import patch
 
@@ -26,6 +27,7 @@ import bench_frameworks  # noqa: E402
 import bench_inventory  # noqa: E402
 import bench_mixed_suite  # noqa: E402
 import bench_module_targets  # noqa: E402
+import plot_add_case  # noqa: E402
 import verify_codegen_parallel  # noqa: E402
 
 
@@ -394,6 +396,85 @@ class FrameworkComparisonTests(unittest.TestCase):
             for name in ("boost_ut_main.cpp", "boost_ut_cases_001.cpp"):
                 self.assertIn("import boost.ut;", (src / name).read_text())
 
+    def test_add_inserts_one_equality_case_in_the_first_shard(self) -> None:
+        args = argparse.Namespace(shards=2, count=5, groups_per_file=2)
+        for variant in bench_frameworks.VARIANTS:
+            framework = variant.removesuffix("-modules")
+            for workload in ("simple", "mixed"):
+                with self.subTest(variant=variant, workload=workload), tempfile.TemporaryDirectory() as tmp:
+                    src = Path(tmp) / "src"
+                    bench_frameworks.generate(src, variant, workload, args)
+                    body = src / f"{framework}_cases_000.cpp"
+                    if workload == "mixed":
+                        body.write_text(body.read_text().replace("17 + 25", "25 + 17", 1))
+                    else:
+                        bench_case_layout_scale.edit_case(src, framework, True, "body")
+                    before = {p: p.read_text() for p in src.iterdir()}
+
+                    bench_frameworks.add_case(src, variant, workload, args.count)
+                    self.assertEqual(set(src.iterdir()), set(before))
+                    changed = {p for p in before if before[p] != p.read_text()}
+                    expected = {body}
+                    if framework == "gentest":
+                        header = body.with_suffix(".cppm" if variant.endswith("-modules") else ".hpp")
+                        expected.add(header)
+                        declaration = "void equality();" if workload == "mixed" else "void case_000005();"
+                        self.assertEqual(header.read_text().count(declaration), 1)
+                    self.assertEqual(changed, expected)
+
+                    # Removing each insertion must recover the previously edited source.
+                    for path in changed:
+                        current = path.read_text()
+                        insertion = [line for line in current.splitlines(keepends=True) if line not in before[path]]
+                        self.assertEqual(len(insertion), 1)
+                        self.assertEqual(current.replace(insertion[0], ""), before[path])
+                        if path == body:
+                            value = 42 if workload == "mixed" else 5
+                            self.assertRegex(insertion[0], f"{value}(, | == ){value}")
+                            if workload == "mixed":
+                                self.assertEqual(insertion[0].count('record("orders_000", "equality")'), 1)
+
+    def test_add_preserves_uneven_shard_assignments_in_the_inventory(self) -> None:
+        # Splitting six tests afresh would place the new case in shard 1.
+        original = [(f"ScaleShard000.Case{i:06d}", False) for i in (0, 1, 2)]
+        original.extend((f"ScaleShard001.Case{i:06d}", False) for i in (3, 4))
+        added = [*original, ("ScaleShard000.Case000005", False)]
+        args = argparse.Namespace(shards=2, count=5, jobs=1)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "build").mkdir()
+            (root / "build/settings.txt").write_text("version=1\ncompiler=clang\nflags=-O3\n")
+            with patch.object(bench_frameworks, "run"), patch.object(bench_frameworks, "account"), \
+                    patch.object(bench_case_layout_scale, "run_inventory", side_effect=[original, original, added]) as run:
+                times = bench_frameworks.measure(root, "gtest", "simple", args, {})
+            self.assertEqual(list(times), ["clean", "noop", "body", "add"])
+            self.assertEqual(run.call_count, 3)
+
+    def test_add_requires_registration_for_the_edited_gentest_shard(self) -> None:
+        for variant, kind, interface in (
+            ("gentest", "header_registration", []),
+            ("gentest-modules", "registration", ["gentest_cases_000.cppm.o", "orders000.pcm"]),
+        ):
+            first = f"tu_0000_gentest_cases_000.{kind}.gentest.cpp"
+            second = f"tu_0001_gentest_cases_001.{kind}.gentest.cpp"
+            outputs = ["gentest_scale", "gentest_cases_000.cpp.o", *interface, first, first + ".o"]
+            for extra in ([second], [second, second + ".o"]):
+                bench_frameworks.account([{"outputs": outputs + extra}], variant, "add", 2)
+            for missing in outputs:
+                with self.subTest(variant=variant, missing=missing), self.assertRaises(RuntimeError):
+                    remaining = [x for x in outputs if x != missing]
+                    bench_frameworks.account([{"outputs": remaining + [second, second + ".o"]}], variant, "add", 2)
+            for extra in ("gentest_cases_001.cpp.o", "gentest.bmi", "orders001.pcm", first + ".o"):
+                with self.subTest(variant=variant, extra=extra), self.assertRaises(RuntimeError):
+                    bench_frameworks.account([{"outputs": outputs + [extra]}], variant, "add", 2)
+
+    def test_add_reuses_boost_ut_module_and_main(self) -> None:
+        outputs = ["boost_ut_scale", "boost_ut_cases_000.cpp.o"]
+        bench_frameworks.account([{"outputs": outputs}], "boost_ut-modules", "add", 2)
+        for extra in ("boost_ut_cases_001.cpp.o", "ut.cppm.o", "boost_ut_main.cpp.o", "std.bmi"):
+            with self.subTest(extra=extra), self.assertRaises(RuntimeError):
+                bench_frameworks.account([{"outputs": outputs + [extra]}], "boost_ut-modules", "add", 2)
+
     def test_clean_requires_each_framework_interface_and_registration(self) -> None:
         std = "CMakeFiles/@cmake_cxx_std@synth_0.dir/std.bmi"
         for variant, outputs in (
@@ -449,12 +530,64 @@ class FrameworkComparisonTests(unittest.TestCase):
             bench_frameworks.account([{"outputs": ["suite"]}], "gentest-modules", "noop", 8)
 
 
+class AddCasePlotTests(unittest.TestCase):
+    def setUp(self) -> None:
+        # Distinguish the two workloads, the module variant and the preceding edit.
+        samples = []
+        for value in (5, 1, 2, 6, 4, 7, 3):
+            samples.append({
+                workload: {
+                    variant: {"body": 99, "add": value + offset + (1 if variant == "gentest-modules" else 0)}
+                    for variant in bench_frameworks.VARIANTS
+                }
+                for workload, offset in (("simple", 0), ("mixed", 2))
+            })
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.csv = Path(tmp.name) / "data" / "times.csv"
+        report = dict(count=5000, shards=8, jobs=8, groups_per_file=3, samples=samples)
+        plot_add_case.write_csv(self.csv, report)
+
+    def test_plots_only_the_add_rebuilds(self) -> None:
+        results = plot_add_case.read_csv(self.csv)
+        self.assertEqual(len(results), 14)
+        self.assertEqual(results["equality", "gentest", "headers"], (4, 1, 7))
+        self.assertEqual(results["mixed", "gentest", "modules"], (7, 4, 10))
+
+        # A fresh checkout has no build directory when redrawing from the CSV.
+        svg = self.csv.parent.parent / "build" / "times.svg"
+        with patch.object(sys, "argv", ["plot_add_case.py", "--csv", str(self.csv), "--svg", str(svg)]):
+            plot_add_case.main()
+        figure = ET.parse(svg)
+        labels = [node.text for node in figure.findall("{http://www.w3.org/2000/svg}text")]
+        self.assertIn("7.00 s", labels)
+        self.assertIn("4.00–10.00", labels)
+        self.assertNotIn("99.00 s", labels)
+
+    def test_rejects_missing_duplicate_or_inconsistent_measurements(self) -> None:
+        rows = self.csv.read_text().splitlines()
+        inconsistent = [*rows[:-1], rows[-1].rsplit(",", 1)[0] + ",123"]
+        for bad in (rows[:-1], rows + [rows[1]], inconsistent):
+            self.csv.write_text("\n".join(bad))
+            with self.assertRaises(ValueError):
+                plot_add_case.read_csv(self.csv)
+
+
 class MixedSuiteTests(unittest.TestCase):
     def test_expanded_inputs_and_types_must_each_run_once(self) -> None:
         names = ["addition/0", "basket/0", "label/0", "ordering/0", "contains/0", "bounds/0",
                  "int/0", "long/0", "subtotal/1", "subtotal/2", "subtotal/3", "subtotal/5"]
         markers = ["mixed/orders_000/" + name for name in names]
         bench_mixed_suite.check_runs("framework output\n" + "\n".join(reversed(markers)), 1)
+
+        extra = "mixed/orders_000/equality/0"
+        bench_mixed_suite.check_runs("\n".join([*markers, extra]), 1, added=True)
+        with self.assertRaises(RuntimeError):
+            bench_mixed_suite.check_runs(extra, 0, added=True)
+        for wrong in (markers, [*markers, extra, extra], [*markers[1:], extra, extra]):
+            with self.assertRaisesRegex(RuntimeError, "equality"):
+                bench_mixed_suite.check_runs("\n".join(wrong), 1, added=True)
 
         # The total count stays correct if a duplicate masks a missing input.
         for missing in ("long/0", "subtotal/5"):
