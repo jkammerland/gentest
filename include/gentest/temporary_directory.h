@@ -14,7 +14,7 @@ struct TemporaryDirectoryState;
 // Owns a private temporary directory for one test or measurement.
 class TemporaryDirectory final : public FixtureSetup, public FixtureTearDown {
   public:
-    TemporaryDirectory()                                      = default;
+    GENTEST_RUNTIME_API TemporaryDirectory();
     TemporaryDirectory(const TemporaryDirectory &)            = delete;
     TemporaryDirectory &operator=(const TemporaryDirectory &) = delete;
     GENTEST_RUNTIME_API ~TemporaryDirectory() override;

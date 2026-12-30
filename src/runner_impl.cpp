@@ -8,6 +8,7 @@
 #include "runner_entry.h"
 #include "runner_orchestrator.h"
 #include "runner_paths.h"
+#include "team/team.h"
 
 #include <algorithm>
 #include <atomic>
@@ -182,6 +183,8 @@ auto run_sorted_cases(std::span<const gentest::Case> cases, const gentest::runne
 }
 
 auto run_registered_cases(std::span<const char *> args, const gentest::RunConfiguration &configuration, bool utf8_paths = false) -> int {
+    gentest::detail::team::runPrivateMode();
+
     gentest::runner::CliOptions opt{};
     if (!gentest::runner::parse_cli(args, opt))
         return 1;
@@ -268,6 +271,8 @@ auto registered_cases() -> std::vector<Case> { return snapshot_cases(); }
 auto run_cases(std::span<const Case> cases, std::span<const char *> args) -> int { return run_cases(cases, args, {}); }
 
 auto run_cases(std::span<const Case> cases, std::span<const char *> args, const RunConfiguration &configuration) -> int {
+    detail::team::runPrivateMode();
+
     gentest::runner::CliOptions opt{};
     if (!gentest::runner::parse_cli(args, opt))
         return 1;

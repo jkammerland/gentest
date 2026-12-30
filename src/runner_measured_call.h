@@ -42,6 +42,7 @@ inline void capture_measured_logs(const std::shared_ptr<gentest::detail::TestCon
 inline void capture_outcome_requests(const std::shared_ptr<gentest::detail::TestContextInfo> &ctxinfo, MeasurementCaseFailure &failure) {
     std::scoped_lock lk(ctxinfo->mtx);
     failure.skip_requested = failure.skip_requested || ctxinfo->runtime_skip_requested.load(std::memory_order_relaxed);
+    failure.xfail_refused  = failure.xfail_refused || ctxinfo->xfail_refused.load(std::memory_order_relaxed);
     if (ctxinfo->xfail_requested) {
         failure.xfail_requested = true;
         if (!ctxinfo->xfail_reason.empty()) {

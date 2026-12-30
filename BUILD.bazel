@@ -270,6 +270,13 @@ cc_binary(
 )
 
 cc_library(
+    name = 'gentest_cbor_tags',
+    hdrs = glob(['third_party/cbor_tags/include/gentest_private_cbor/**/*.h'], allow_empty = False),
+    includes = ['third_party/cbor_tags/include'],
+    visibility = ['//visibility:private'],
+)
+
+cc_library(
     name = 'gentest_runtime',
     srcs = [
         'src/async_scheduler_core.h',
@@ -340,9 +347,19 @@ cc_library(
         'src/runner_test_executor.h',
         'src/runner_test_plan.cpp',
         'src/runner_test_plan.h',
+        'src/team/member.cpp',
+        'src/team/protocol.h',
+        'src/team/supervisor.cpp',
+        'src/team/system.h',
+        'src/team/team.cpp',
+        'src/team/team.h',
+        'src/team/wire.cpp',
         'src/temporary_directory.cpp',
         'src/temporary_directory_internal.h',
-    ],
+    ] + select({
+        '@platforms//os:windows': ['src/team/system_windows.cpp'],
+        '//conditions:default': ['src/team/system_posix.cpp'],
+    }),
     hdrs = glob([
         'include/gentest/*.h',
         'include/gentest/detail/*.h',
@@ -359,6 +376,8 @@ cc_library(
     }),
     # Defines are shell-tokenized, so the quotes of the string literal are escaped.
     local_defines = ['GENTEST_VERSION_STR=\\"' + _gentest_version + '\\"'],
+    # Not passed on, because a test program may use another version of it.
+    implementation_deps = [':gentest_cbor_tags'],
     deps = [':gentest_bench_escape', ':gentest_death_watchdog', ':gentest_notifications', '@fmt//:fmt'],
     visibility = ['//visibility:public'],
 )
@@ -587,6 +606,14 @@ cc_test(
     srcs = ['tests/udp_relay/socket.h', 'tests/udp_relay/standalone.cpp'],
     copts = _gentest_public_copts,
     deps = [':gentest_udp_relay'],
+    target_compatible_with = _gentest_native_platforms,
+)
+
+cc_test(
+    name = 'gentest_team_smoke',
+    srcs = ['tests/team/standalone.cpp'],
+    copts = _gentest_public_copts,
+    deps = [':gentest_runtime'],
     target_compatible_with = _gentest_native_platforms,
 )
 

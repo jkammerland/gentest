@@ -1,5 +1,6 @@
 #include "gentest/detail/runtime_context.h"
 #include "recording_internal.h"
+#include "team/team.h"
 
 #include <cmath>
 #include <fmt/format.h>
@@ -11,6 +12,8 @@ thread_local std::shared_ptr<RecordingTarget>  active_target;
 
 RecordingBag *destination(RecordScope scope, const std::source_location &loc) {
     require_owner_context("recording called");
+    if (team::rejectInTeamProcess("recording", loc))
+        return nullptr;
     if (bench_phase() == BenchPhase::Call) {
         record_error("recording is forbidden in a timed bench/jitter call; use fixture setup/teardown", loc);
         return nullptr;

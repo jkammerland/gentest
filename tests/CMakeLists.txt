@@ -317,7 +317,7 @@ add_test(
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_manual_ci.py)
 set_property(TEST manual_ci_contract APPEND PROPERTY LABELS "scripts;github")
 
-foreach(_gentest_validation_contract IN ITEMS full_ci ci_matrix llvm_tools llvm_dependency_shims package_fixtures fixture_prefix compiler_cache public_module_producer target_command fixture_target_command report_output_isolation tsan_death_tests backend_prerequisite_skips clang_leak_probes validate_local discovery_skip coverage_policy)
+foreach(_gentest_validation_contract IN ITEMS full_ci ci_matrix llvm_tools llvm_dependency_shims package_fixtures fixture_prefix compiler_cache public_module_producer target_command fixture_target_command report_output_isolation tsan_death_tests backend_prerequisite_skips clang_leak_probes validate_local discovery_skip coverage_policy vendored_cbor_tags)
     add_test(NAME ${_gentest_validation_contract}_contract
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_${_gentest_validation_contract}.py)
     set_property(TEST ${_gentest_validation_contract}_contract APPEND PROPERTY LABELS "scripts")
@@ -411,6 +411,72 @@ gentest_add_python_program_test(NAME measured_failure_outcomes
     ARGS "$<BOOL:${GENTEST_ENABLE_ALLURE_TESTS}>")
 set_tests_properties(measured_failure_outcomes PROPERTIES LABELS "public-api;runner;reporting")
 set_tests_properties(result_correctness_contract PROPERTIES LABELS "public-api;runner;reporting;cmake")
+
+# Many of these cases fail on purpose, so a script runs them and checks what they report.
+add_executable(gentest_team_tests team/cases.hpp team/main.cpp)
+add_executable(gentest_team_noexceptions_tests team/no_exceptions.hpp support/test_entry.cpp)
+target_compile_options(gentest_team_noexceptions_tests PRIVATE
+    $<$<STREQUAL:${CMAKE_CXX_COMPILER_FRONTEND_VARIANT},MSVC>:/EHs-c->
+    # skip() still unwinds. Clang on arm64 macOS omits the tables for that by default.
+    "$<$<NOT:$<STREQUAL:${CMAKE_CXX_COMPILER_FRONTEND_VARIANT},MSVC>>:-fno-exceptions;-funwind-tables>")
+target_compile_definitions(gentest_team_noexceptions_tests PRIVATE FMT_USE_EXCEPTIONS=0 FMT_EXCEPTIONS=0 _HAS_EXCEPTIONS=0)
+foreach(_program IN ITEMS gentest_team_tests gentest_team_noexceptions_tests)
+    target_link_libraries(${_program} PRIVATE gentest::gentest)
+    target_compile_features(${_program} PRIVATE cxx_std_20)
+    gentest_attach_codegen(${_program})
+    add_dependencies(gentest_test_suites ${_program})
+endforeach()
+add_library(gentest_team_library MODULE team/library.cpp)
+target_compile_features(gentest_team_library PRIVATE cxx_std_20)
+add_dependencies(gentest_test_suites gentest_team_library)
+if(NOT WIN32)
+    # It uses the runtime of the program that loads it. A static runtime is inside that program.
+    set_target_properties(gentest_team_tests PROPERTIES ENABLE_EXPORTS ON)
+    add_library(gentest_team_late_library MODULE team/late_library.cpp)
+    target_compile_features(gentest_team_late_library PRIVATE cxx_std_20)
+    target_include_directories(gentest_team_late_library PRIVATE $<TARGET_PROPERTY:gentest::gentest,INTERFACE_INCLUDE_DIRECTORIES>)
+    target_compile_definitions(gentest_team_late_library PRIVATE $<TARGET_PROPERTY:gentest::gentest,INTERFACE_COMPILE_DEFINITIONS>)
+    target_link_libraries(gentest_team_late_library PRIVATE
+        $<IF:$<BOOL:${GENTEST_RUNTIME_SHARED}>,gentest::gentest,gentest_team_tests>)
+    add_dependencies(gentest_test_suites gentest_team_late_library)
+
+    target_link_libraries(gentest_team_tests PRIVATE ${CMAKE_DL_LIBS})
+    target_link_libraries(gentest_team_noexceptions_tests PRIVATE ${CMAKE_DL_LIBS})
+endif()
+
+add_executable(gentest_team_smoke team/standalone.cpp)
+target_link_libraries(gentest_team_smoke PRIVATE gentest::gentest)
+target_compile_features(gentest_team_smoke PRIVATE cxx_std_20)
+if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "GNU")
+    target_compile_options(gentest_team_smoke PRIVATE -Wconversion -Wsign-conversion -Wshadow -Werror=conversion -Werror=sign-conversion -Werror=shadow)
+endif()
+add_dependencies(gentest_test_suites gentest_team_smoke)
+
+# A project that builds gentest itself may set include directories and macros for its own cbor_tags.
+add_library(gentest_team_wire_beside_cbor_tags OBJECT ${PROJECT_SOURCE_DIR}/src/team/wire.cpp)
+target_compile_features(gentest_team_wire_beside_cbor_tags PRIVATE cxx_std_20)
+target_include_directories(gentest_team_wire_beside_cbor_tags PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/team/other_cbor_tags
+    $<TARGET_PROPERTY:gentest::gentest,INTERFACE_INCLUDE_DIRECTORIES>)
+target_include_directories(gentest_team_wire_beside_cbor_tags SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party/cbor_tags/include)
+target_compile_definitions(gentest_team_wire_beside_cbor_tags PRIVATE
+    CBOR_TAGS_DEBUG=1 CBOR_TAGS_STL_ONLY=1 CBOR_TAGS_USE_STD_EXPECTED=1 CBOR_TAGS_USE_STD_REFLECTION=1)
+add_dependencies(gentest_test_suites gentest_team_wire_beside_cbor_tags)
+
+# A team starts its own program again, which an emulator doesn't do for it.
+if(NOT CMAKE_CROSSCOMPILING AND (WIN32 OR APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux"))
+    set(_gentest_team_programs $<TARGET_FILE:gentest_team_noexceptions_tests> $<TARGET_FILE:gentest_team_library>)
+    if(NOT WIN32)
+        list(APPEND _gentest_team_programs $<TARGET_FILE:gentest_team_late_library>)
+    endif()
+    gentest_add_python_program_test(NAME team_contract
+        PROG gentest_team_tests
+        SCRIPT ${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_team.py
+        ARGS ${_gentest_team_programs})
+    set_tests_properties(team_contract PROPERTIES LABELS "public-api;runner;reporting" TIMEOUT 300)
+    add_test(NAME team_smoke COMMAND gentest_team_smoke)
+    set_tests_properties(team_smoke PROPERTIES LABELS "public-api;runner")
+endif()
 
 add_executable(gentest_fixture_lifetime_tests regressions/fixture_lifetime.hpp support/test_entry.cpp)
 target_link_libraries(gentest_fixture_lifetime_tests PRIVATE gentest::gentest gentest_header_suite_mocks)

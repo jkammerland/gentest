@@ -3,7 +3,8 @@
 Use `gentest::Process` when a test needs to start a local worker, interact
 with it and check how it exited. For a helper launched by a script, use
 [`gentest_supervise run`](#supervise-a-standalone-program). To verify that
-a test body crashes, write a [death test](death_tests.md).
+a test body crashes, write a [death test](death_tests.md). To run functions of
+the test itself in several processes, use a [team](team.md).
 
 ## Run a worker and check its result
 

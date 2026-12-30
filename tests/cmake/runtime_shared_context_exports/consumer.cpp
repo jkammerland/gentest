@@ -1,6 +1,7 @@
 #include "gentest/context.h"
 #include "gentest/detail/fixture_runtime.h"
 #include "gentest/detail/runtime_support.h"
+#include "gentest/temporary_directory.h"
 
 #include <source_location>
 #include <string>
@@ -22,6 +23,8 @@ int main() {
         gentest::detail::format_failure_text("EXPECT_EQ", location, "value={}", 42) != prefix + ": value=42") {
         return 1;
     }
+
+    const gentest::TemporaryDirectory directory;
 
     auto  context                  = gentest::get_current_context();
     auto  guard                    = gentest::set_current_context(context);

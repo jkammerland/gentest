@@ -121,6 +121,8 @@ void finish_fatal_temporary_directories() noexcept {
 
 } // namespace detail
 
+// Defined here because a program can't link the vtable of a shared runtime.
+TemporaryDirectory::TemporaryDirectory()  = default;
 TemporaryDirectory::~TemporaryDirectory() = default;
 
 void TemporaryDirectory::setUp() {

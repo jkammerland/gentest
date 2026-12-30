@@ -53,6 +53,11 @@ class CoveragePolicyTests(unittest.TestCase):
                 self.assertNotIn("src/benchmark.cpp", paths)
                 self.assertIn("missing_gcda", self.policy["fail_on"].split(","))
 
+    def test_sources_that_only_windows_compiles_are_exempt(self):
+        sources = [path.relative_to(ROOT).as_posix() for root in self.policy["roots"] for path in (ROOT / root).rglob("*_windows.cpp")]
+        self.assertTrue(sources)
+        self.assertLessEqual(set(sources), set(self.policy["intentional"]))
+
     def test_known_cache_identity_precedes_a_misleading_compiler_path(self):
         for identity, expected in (("MSVC", ""), ("IntelLLVM", ""), ("Unknown", ""), ("", ""),
                                    ("Clang", "clang"), ("AppleClang", "clang"), ("GNU", "gcc")):

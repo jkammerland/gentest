@@ -151,8 +151,8 @@ file(COPY "${SOURCE_DIR}/include" DESTINATION "${_subproject_root}")
 file(COPY "${SOURCE_DIR}/src" DESTINATION "${_subproject_root}")
 file(COPY "${SOURCE_DIR}/tools/supervise" DESTINATION "${_subproject_root}/tools")
 file(MAKE_DIRECTORY "${_subproject_root}/tests")
-file(MAKE_DIRECTORY "${_subproject_root}/third_party")
-file(COPY "${SOURCE_DIR}/third_party/include" DESTINATION "${_subproject_root}/third_party")
+file(COPY "${SOURCE_DIR}/third_party/include" "${SOURCE_DIR}/third_party/cbor_tags"
+  DESTINATION "${_subproject_root}/third_party")
 
 set(_out_dir "${_scratch_root}/workspace/build")
 

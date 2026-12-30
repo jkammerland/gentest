@@ -210,6 +210,9 @@ if native_services
   )
 endif
 
+# Private to the runtime: a test program may use another version of it.
+cbor_tags_include = include_directories('third_party/cbor_tags/include', is_system: true)
+team_system_source = host_machine.system() == 'windows' ? 'src/team/system_windows.cpp' : 'src/team/system_posix.cpp'
 libgentest_runtime = static_library(
   'gentest_runtime',
   [
@@ -247,11 +250,16 @@ libgentest_runtime = static_library(
     'src/runner_selector.cpp',
     'src/runner_test_executor.cpp',
     'src/runner_test_plan.cpp',
+    'src/team/member.cpp',
+    'src/team/supervisor.cpp',
+    'src/team/team.cpp',
+    'src/team/wire.cpp',
+    team_system_source,
     'src/temporary_directory.cpp',
   ],
   objects: libgentest_bench_escape.extract_all_objects(recursive: false),
   link_with: libgentest_notifications,
-  include_directories: project_includes,
+  include_directories: [project_includes, cbor_tags_include],
   cpp_args: runtime_cargs + ['-DGENTEST_VERSION_STR="@0@"'.format(meson.project_version())],
   dependencies: runtime_deps,
 )
@@ -321,6 +329,12 @@ if get_option('build_self_tests')
     test('meson_process', process_smoke)
     test('meson_udp_relay', udp_relay_smoke)
     test('meson_notifications_native', native_smoke)
+
+    team_smoke = executable('gentest_team_smoke', 'tests/team/standalone.cpp',
+                            include_directories: project_includes,
+                            link_with: libgentest_runtime,
+                            dependencies: runtime_deps)
+    test('meson_team', team_smoke)
   endif
 
   tests_suites = ['unit', 'integration', 'fixtures', 'skiponly']

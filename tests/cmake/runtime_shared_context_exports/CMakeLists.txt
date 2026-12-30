@@ -19,6 +19,10 @@ add_executable(runtime_shared_context_consumer
 target_link_libraries(runtime_shared_context_consumer PRIVATE gentest)
 target_compile_features(runtime_shared_context_consumer PRIVATE cxx_std_20)
 
+add_executable(runtime_shared_team "${GENTEST_SOURCE_DIR}/tests/team/standalone.cpp")
+target_link_libraries(runtime_shared_team PRIVATE gentest)
+target_compile_features(runtime_shared_team PRIVATE cxx_std_20)
+
 if(NOT CMAKE_CROSSCOMPILING AND (WIN32 OR APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux"))
     add_custom_command(TARGET runtime_shared_context_consumer POST_BUILD COMMAND "${CMAKE_COMMAND}"
         "-DCONSUMER=$<TARGET_FILE:runtime_shared_context_consumer>"
@@ -28,5 +32,10 @@ if(NOT CMAKE_CROSSCOMPILING AND (WIN32 OR APPLE OR CMAKE_SYSTEM_NAME STREQUAL "L
         "-DPOSTFIX=$<TARGET_PROPERTY:gentest_runtime,$<UPPER_CASE:$<CONFIG>>_POSTFIX>"
         "-DDLL_PREFIX=${CMAKE_SHARED_LIBRARY_PREFIX}"
         -P "${GENTEST_SOURCE_DIR}/tests/cmake/scripts/CheckRuntimeLoaderIdentity.cmake"
+        VERBATIM)
+
+    add_custom_command(TARGET runtime_shared_team POST_BUILD COMMAND "${CMAKE_COMMAND}" -E env
+        --modify "PATH=path_list_prepend:$<TARGET_FILE_DIR:gentest_runtime>"
+        "$<TARGET_FILE:runtime_shared_team>"
         VERBATIM)
 endif()

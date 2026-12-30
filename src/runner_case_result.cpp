@@ -138,7 +138,7 @@ CaseResult finish_invoke_result_impl(TestRunContext &state, const gentest::Case 
         // A case built without exceptions reports an unavailable shared fixture and returns.
         should_skip  = (runtime_skipped || runtime_skip_kind == gentest::detail::TestContextInfo::RuntimeSkipKind::SharedFixtureInfra) &&
                        ctxinfo->runtime_skip_requested.load(std::memory_order_relaxed);
-        is_xfail     = ctxinfo->xfail_requested;
+        is_xfail     = ctxinfo->xfail_requested && !ctxinfo->xfail_refused.load(std::memory_order_relaxed);
         xfail_reason = ctxinfo->xfail_reason;
     }
 

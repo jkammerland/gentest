@@ -1,6 +1,7 @@
 #include "gentest/context.h"
 #include "gentest/detail/async_completion.h"
 #include "gentest/detail/runtime_context.h"
+#include "team/team.h"
 
 #include <cstdio>
 #include <exception>
@@ -127,6 +128,9 @@ void log(std::string_view message) {
     if (!detail::accepts_late_test_operation(ctx)) {
         detail::fail_without_active_context("log called");
     }
+    // The test logs it, so that its logs are together and each sink gets them once.
+    if (detail::team::forwardLog(message))
+        return;
 
     std::vector<std::string>  recent_logs;
     std::size_t               log_count      = 0;
@@ -178,8 +182,9 @@ void log(std::string_view message) {
 }
 
 void xfail(std::string_view reason, const std::source_location &loc) {
-    (void)loc;
     detail::require_owner_context("xfail called");
+    if (detail::team::rejectInTeamProcess("xfail()", loc))
+        return;
     auto                        ctx = detail::current_test_storage();
     std::lock_guard<std::mutex> lk(ctx->mtx);
     ctx->xfail_requested = true;

@@ -10,7 +10,7 @@ if(NOT _producer_fmt_dir STREQUAL "")
   list(APPEND _example_cache_args "-Dfmt_DIR=${_producer_fmt_dir}")
 endif()
 
-set(_examples parameterized fixtures mocking measured metadata recording async process_owner udp_relay)
+set(_examples parameterized fixtures mocking measured metadata recording async process_owner team udp_relay)
 
 # The package has the harness where the toolchain supports it.
 if(EXISTS "${_config_dir}/gentestHarnessTargets.cmake")

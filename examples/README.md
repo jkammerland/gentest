@@ -39,6 +39,7 @@ See the [module requirements](../docs/modules.md#requirements).
 | Save structured data with test results | [Recording](recording/) |
 | Track requirements and owners | [Metadata](metadata/) |
 | Wait for events or callbacks | [Async tests](async/) |
+| Run functions of one test in several processes | [Team](team/) |
 | Wait for a service or check a child’s exit status | [Process ownership](process_owner/) |
 | Test two programs over a lossy UDP link | [UDP relay](udp_relay/) |
 | Test programs on a private Linux network | [Network harness](network_harness/) · [UDP ring, built from the source tree](../docs/network_harness.md#run-a-larger-network) |
