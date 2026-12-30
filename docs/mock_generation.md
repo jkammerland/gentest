@@ -286,6 +286,7 @@ set `EXPECT_CALL(processor, transform)` and call `process()` through a
 For an overload such as `Logger::write(int)`, select the exact signature.
 
 ```cpp
+// Here logger is a mock of your app::Logger interface.
 using WriteInt = void (app::Logger::*)(int);
 gentest::expect(logger, static_cast<WriteInt>(&app::Logger::write));
 ```
@@ -308,6 +309,7 @@ For a method template, select the instantiation your code calls. Use the
 function form when a comma would split a macro argument.
 
 ```cpp
+// The application defines the method templates encode and name.
 EXPECT_CALL(codec, encode<int>);
 gentest::expect<&T::name<A, B>>(mock, "name");
 ```

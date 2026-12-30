@@ -45,6 +45,8 @@ auto specification(std::size_t nodes, std::size_t tokens) -> SessionSpec {
     for (std::size_t i = 0; i < nodes; ++i) {
         // Addresses come from the topology: each peer receives from prev and sends through next.
         const auto previous = (i + nodes - 1) % nodes;
+
+        // CMake sets RING_PEER to the path of the example's asio_ring_peer executable.
         spec.programs.push_back(
             {.node    = spec.topology.nodes[i].name,
              .command = {RING_PEER, std::to_string(i), std::to_string(nodes), std::to_string(tokens), std::to_string(minimumLaps),

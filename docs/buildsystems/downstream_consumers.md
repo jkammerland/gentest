@@ -137,7 +137,7 @@ the include and its test in your test header.
 #include "gentest/test.h"
 
 #ifdef HAVE_OPTIONAL
-#include "optional.hpp"
+#include "optional.hpp" // Your header declares optional_feature_available().
 
 [[gentest::test]]
 inline void optional_feature() {

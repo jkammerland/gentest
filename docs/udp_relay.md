@@ -25,6 +25,7 @@ For your own test target, link `gentest::udp_relay` and
 [`gentest::process`](process.md) alongside `gentest::gentest_main`.
 
 ```cpp
+// This example gets PYTHON and PROGRAMS from CMake and utf8() from cases.hpp.
 [[gentest::test]]
 inline void retries_lost_request(gentest::TemporaryDirectory &work) {
     // Lose the first packet that carries request 3.

@@ -1,4 +1,4 @@
-#include "native_child.h"
+#include "native_child.h" // Launch helpers for this example (namespace example).
 
 #include <chrono>
 #include <iostream>

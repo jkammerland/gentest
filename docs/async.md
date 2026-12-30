@@ -180,6 +180,7 @@ In [04_fixtures.hpp](../examples/06_async/04_fixtures.hpp), each case gets a
 fresh connection and shares a server with its suite.
 
 ```cpp
+// Connection and Server are example fixtures from 04_fixtures.hpp.
 [[gentest::test]]
 inline auto local_connection(Connection &connection, Server &server) -> awaitable<> {
     EXPECT_TRUE(connection.connected);
