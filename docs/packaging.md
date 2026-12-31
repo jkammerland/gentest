@@ -57,7 +57,7 @@ headers, the CMake package files, and `bin/gentest_codegen` unless you set
 | Path | Contents |
 | --- | --- |
 | `share/gentest/xmake/` | The [Xmake](buildsystems/xmake.md) helper. |
-| `libexec/gentest/` | On Linux, the supervisor of the [network harness](network_harness.md). Set `GENTEST_BUILD_HARNESS=OFF` to leave out the harness. |
+| `libexec/gentest/` | The [network harness](network_harness.md#run-the-example) supervisor on Linux with glibc 2.34 or newer and C++ exceptions. Set `GENTEST_BUILD_HARNESS=OFF` to omit the harness. |
 | `share/doc/gentest/` | `README.md`, the third-party `NOTICE.txt`, and the documentation under `docs/`. |
 | `share/licenses/gentest/` | `LICENSE` and, under `third_party/`, the third-party license texts. |
 

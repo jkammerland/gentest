@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.8.0 - Unreleased
+## 2.8.0 - 2026-12-31
 
 ### Added
 
@@ -10,9 +10,11 @@
 - [`gentest::UdpRelay`](docs/udp_relay.md) loses, delays or reorders chosen UDP
   packets between two programs under test on Linux, Windows and macOS. Link
   `gentest::udp_relay`.
-- CMake installations on Linux include the
-  [network harness](docs/network_harness.md), which runs programs on private
-  networks with NAT, firewall rules and packet loss. Link `gentest::harness`.
+- On Linux with glibc 2.34 or newer and C++ exceptions, CMake installs the
+  [network harness](docs/network_harness.md) by default. Link `gentest::harness`
+  to run programs on private networks with NAT, firewall rules and packet loss.
+- The [17 numbered examples](examples/README.md) build together with CMake.
+  Separate projects show how to use gentest with Meson, Xmake and Bazel.
 
 ### Changed
 
