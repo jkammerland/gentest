@@ -33,19 +33,22 @@ def expected_runs(groups: int) -> Counter[str]:
     return expected
 
 
-def check_runs(stderr: str, groups: int) -> None:
+def check_runs(stderr: str, groups: int, *, added: bool = False) -> None:
     expected = expected_runs(groups)
+    if added and expected:
+        expected["mixed/orders_000/equality/0"] += 1
+
     actual = Counter(line for line in stderr.splitlines() if line.startswith("mixed/"))
     if not expected or actual != expected:
         raise RuntimeError(f"Missing executions: {expected - actual}, unexpected: {actual - expected}")
 
 
-def verify(build: Path, framework: str, groups: int) -> None:
+def verify(build: Path, framework: str, groups: int, *, added: bool = False) -> None:
     exe = scale.executable_path(build, scale.build_target(framework, LAYOUT))
     proc = subprocess.run([str(exe)], cwd=build, capture_output=True, text=True)
     if proc.returncode:
         raise RuntimeError(f"{framework} failed ({proc.returncode})\n{proc.stdout}\n{proc.stderr}")
-    check_runs(proc.stderr, groups)
+    check_runs(proc.stderr, groups, added=added)
 
 
 def write_sources(src: Path, shards: int, per_file: int) -> dict[str, list[str]]:

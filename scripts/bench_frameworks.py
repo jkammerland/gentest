@@ -14,11 +14,12 @@ import time
 
 import bench_case_layout_scale as scale
 import bench_mixed_suite as mixed
-from bench_developer_cycle import new_ninja_lines, ninja_actions, read_ninja_log
+from bench_developer_cycle import new_ninja_lines, ninja_actions, read_ninja_log, replace_once
 from bench_module_registration import registration_plan, run, verify_registration_imports, verify_registration_outputs
 
 PROJECT = Path(__file__).parent / "bench_workloads/frameworks"
 VARIANTS = (*mixed.FRAMEWORKS, "gentest-modules", "boost_ut-modules")
+STEPS = ("clean", "noop", "body", "add")
 
 
 def without_includes(text: str) -> str:
@@ -71,6 +72,50 @@ def generate(src: Path, variant: str, workload: str, args: argparse.Namespace) -
     shutil.copyfile(PROJECT / "CMakeLists.txt", src / "CMakeLists.txt")
 
 
+def add_case(src: Path, variant: str, workload: str, count: int) -> None:
+    # Insert into an existing suite without redistributing cases or reverting the body edit.
+    framework = variant.removesuffix("-modules")
+    body = src / f"{framework}_cases_000.cpp"
+    if workload == "mixed":
+        value = 42
+        namespace = "orders_000"
+        name = "orders_000/equality"
+        gtest = "Orders_000, equality"
+        function = "equality"
+        declaration = "[[gentest::test]]"
+        marker = ' record("orders_000", "equality");'
+    else:
+        value = count
+        namespace = "scale::shard_000"
+        name = f"case/{count:06d}"
+        gtest = f"ScaleShard000, Case{count:06d}"
+        function = f"case_{count:06d}"
+        declaration = f'[[using gentest: test("{name}")]]'
+        marker = ""
+
+    end = f"}} // namespace {namespace}"
+    if framework == "gentest":
+        header = body.with_suffix(".cppm" if variant.endswith("-modules") else ".hpp")
+        replace_once(header, end, f"{declaration} void {function}();\n{end}")
+        check = "gentest::expect_eq" if workload == "mixed" else "EXPECT_EQ"
+        case = f"void {function}() {{ {check}({value}, {value});{marker} }}"
+    elif framework == "gtest":
+        case = f"TEST({gtest}) {{ EXPECT_EQ({value}, {value});{marker} }}"
+    elif framework == "boost_ut":
+        end = "};\n\n" + end if workload == "mixed" else "};"
+        case = f'    "{name}"_test = [] {{ expect(eq({value}, {value}));{marker} }};'
+    else:
+        check = f"CHECK_EQ({value}, {value})" if framework == "doctest" else f"CHECK({value} == {value})"
+        case = f'TEST_CASE("{name}") {{ {check};{marker} }}'
+
+    # The simple Catch2 source has no enclosing namespace or suite.
+    if framework == "catch2" and workload == "simple":
+        with body.open("a", encoding="utf-8") as file:
+            file.write(case + "\n")
+    else:
+        replace_once(body, "\n" + end, f"\n{case}\n{end}")
+
+
 def account(actions: list[dict], variant: str, step: str, shards: int, mode: str = "headers") -> None:
     framework = variant.removesuffix("-modules")
     outputs = [name for edge in actions for name in edge["outputs"]]
@@ -83,9 +128,24 @@ def account(actions: list[dict], variant: str, step: str, shards: int, mode: str
         return
     if f"{framework}_scale" not in outputs:
         raise RuntimeError("Missing executable link")
-    if step == "body":
+    if step == "add" and framework == "gentest":
+        # One generator edge can list every shard, even when only some wrappers recompile.
+        kind = "registration" if variant.endswith("-modules") else "header_registration"
+        wrappers = [f"tu_{i:04}_gentest_cases_{i:03}.{kind}.gentest.cpp" for i in range(shards)]
+        emitted = {Path(name).name for name in outputs if name.endswith(".gentest.cpp")}
+        compiled = [name.removesuffix(".o") for name in objects if name.endswith(".gentest.cpp.o")]
+        if wrappers[0] not in compiled or not set(compiled) <= emitted <= set(wrappers):
+            raise RuntimeError(f"Unexpected registration after adding a test: {outputs}")
+
+        expected = ["gentest_cases_000.cpp.o", *(name + ".o" for name in set(compiled))]
+        if variant.endswith("-modules"):
+            expected.extend(("gentest_cases_000.cppm.o", "orders000.pcm"))
+        if sorted(objects + [Path(name).name for name in modules]) != sorted(expected):
+            raise RuntimeError(f"Unexpected compilation after adding a test: {outputs}")
+        return
+    if step in ("body", "add"):
         if objects != [f"{framework}_cases_000.cpp.o"] or modules or generated:
-            raise RuntimeError(f"Unexpected assertion edit: {outputs}")
+            raise RuntimeError(f"Unexpected {step} rebuild: {outputs}")
         return
 
     bodies = sorted(name for name in objects if name.startswith(f"{framework}_cases_") and name.endswith(".cpp.o"))
@@ -145,7 +205,7 @@ def measure(root: Path, variant: str, workload: str, args: argparse.Namespace, s
         run([*ninja, "doctest_main"])
 
     result = {}
-    for step in ("clean", "noop", "body"):
+    for step in STEPS:
         if step == "body":
             if workload == "mixed":
                 body = src / f"{framework}_cases_000.cpp"
@@ -155,6 +215,8 @@ def measure(root: Path, variant: str, workload: str, args: argparse.Namespace, s
                 body.write_text(original.replace("17 + 25", "25 + 17", 1))
             else:
                 scale.edit_case(src, framework, True, "body")
+        elif step == "add":
+            add_case(src, variant, workload, args.count)
 
         before = read_ninja_log(build)
         start = time.perf_counter()
@@ -165,9 +227,11 @@ def measure(root: Path, variant: str, workload: str, args: argparse.Namespace, s
             if variant == "gentest-modules":
                 verify_registration_imports(build, args.shards, mode)
             if workload == "mixed":
-                mixed.verify(build, framework, args.shards * args.groups_per_file)
+                mixed.verify(build, framework, args.shards * args.groups_per_file, added=step == "add")
             else:
-                scale.verify_scale(build, framework, mixed.LAYOUT, scale.shard_ranges(args.count, args.shards), dict(os.environ), False)
+                ranges = scale.shard_ranges(args.count, args.shards)
+                expected = [[*ranges[0], args.count], *ranges[1:]] if step == "add" else ranges
+                scale.verify_scale(build, framework, mixed.LAYOUT, expected, dict(os.environ), False)
     return result
 
 
@@ -203,7 +267,7 @@ def main() -> None:
                 sample[workload][variant] = times
                 print(i + 1, workload, variant, times, flush=True)
             report["median_s"][workload] = {
-                v: {k: statistics.median(s[workload][v][k] for s in report["samples"]) for k in ("clean", "noop", "body")}
+                v: {k: statistics.median(s[workload][v][k] for s in report["samples"]) for k in STEPS}
                 for v in VARIANTS
             }
             args.output.write_text(json.dumps(report, indent=2) + "\n")

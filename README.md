@@ -204,9 +204,9 @@ runs the tests under QEMU. See also [QNX toolchains](docs/buildsystems/host_tool
 
 ## Build times
 
-gentest keeps rebuilds fast, even in large test suites. In both framework
-comparisons, gentest with named modules rebuilt fastest after an assertion
-edit. For these two suites, gentest built faster from scratch with headers.
+In both the equality and mixed suites, gentest with named modules rebuilt
+fastest after an assertion edit. For these two suites, gentest built faster
+from scratch with headers.
 
 [Individual build times (CSV)](docs/images/build-times.csv)
 
@@ -249,6 +249,19 @@ string and container comparisons, exception checks and substring matchers.
 ![Build time · 288 mixed test executions · C++23. Median seconds (min–max) over 7 builds per result. Rebuild after one assertion edit, then clean build. gentest (modules) 0.69 (0.67–0.77) and 4.47 (4.26–5.40). doctest (headers) 1.05 (1.02–1.23) and 1.10 (1.06–1.81). Catch2 (headers) 1.34 (1.29–1.61) and 1.44 (1.37–2.31). gentest (headers) 1.57 (1.49–1.83) and 2.29 (2.25–3.43). Boost.UT (modules) 1.80 (1.71–2.04) and 5.90 (5.51–6.82). GoogleTest (headers) 2.78 (2.61–3.13) and 2.89 (2.81–4.32). Boost.UT (headers) 3.57 (3.10–3.65) and 5.02 (4.90–6.22).](docs/images/mixed-build-times.svg)
 
 [Test implementations](scripts/bench_workloads/mixed_suite/) · [Module setup](scripts/bench_frameworks.py) · [Reproduce benchmark](docs/developer_build_measurements.md#compare-frameworks-with-headers-and-modules)
+
+### Adding one test case
+
+Each suite gains one integer equality test in an existing source file.
+In gentest, adding its declaration to a header or module interface also
+triggers test discovery and code generation.
+
+![Rebuild time after adding one test case · C++23. Median seconds (min–max) over 7 rebuilds per result. 5,000 → 5,001 equality tests, then 288 → 289 mixed test executions. gentest (modules) 1.59 (1.55–2.50) and 1.30 (1.24–1.96). gentest (headers) 1.73 (1.64–2.03) and 1.81 (1.72–2.88). doctest (headers) 2.28 (2.21–2.82) and 1.08 (1.03–1.84). Boost.UT (modules) 2.70 (2.49–3.63) and 1.87 (1.79–2.38). Catch2 (headers) 2.70 (2.55–4.47) and 1.47 (1.32–2.67). Boost.UT (headers) 3.88 (3.59–6.53) and 3.33 (3.14–4.56). GoogleTest (headers) 7.65 (7.14–10.68) and 2.80 (2.70–5.01).](docs/images/add-case-times.svg)
+
+This separate run used Clang 23 and libc++ on a shared Linux machine.
+Compare frameworks within this figure, since system load varied between runs.
+
+[Individual rebuild times (CSV)](docs/images/add-case-times.csv) · [Reproduce benchmark](docs/developer_build_measurements.md#compare-frameworks-with-headers-and-modules)
 
 ### Editing multiple files in a gentest suite
 

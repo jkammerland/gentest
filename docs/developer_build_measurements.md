@@ -190,10 +190,32 @@ execution happen outside the timer.
 - **Runners** are prebuilt except for Boost.UT, whose entry point compiles
   with the tests in both modes so it uses the same registry.
 
-The script checks that an unchanged build does no work and that changing
-one assertion recompiles one test file and relinks. It verifies the 5,000
-case names and the 288 mixed inputs at the default sizes. Compare the
-medians in `median_s` and individual timings in `samples`.
+After each clean build, the script checks that an unchanged build does no
+work. It then times two successive edits separately.
+
+1. **Edit one assertion** (`body`). Ninja recompiles one test file and relinks.
+2. **Add one case** (`add`). The script adds an integer equality test to the
+   first file of test bodies without moving existing tests. For gentest it
+   also adds a declaration to the corresponding header or module interface.
+   The timed rebuild includes discovery and registration.
+
+The script checks Ninja's build log and verifies the case names or mixed
+test executions after each change. At the default sizes, the equality suite
+grows from 5,000 to 5,001 cases and the mixed suite from 288 to 289 executions.
+Compare the medians in `median_s` and individual timings in `samples`.
+
+To plot the [one-case rebuilds](../README.md#adding-one-test-case) from the
+run above, extract all seven timings per result and render the figure.
+
+```bash
+python3 scripts/plot_add_case.py \
+  --report build/frameworks.json \
+  --csv build/add-case-times.csv \
+  --svg build/add-case-times.svg
+```
+
+To redraw the published figure, omit `--report` and pass
+`--csv docs/images/add-case-times.csv`.
 
 ## Compare consumer builds with prebuilt tools
 
