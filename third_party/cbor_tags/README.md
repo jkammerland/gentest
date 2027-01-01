@@ -1,4 +1,4 @@
-The part of cbor_tags that the gentest runtime needs, from master at commit e7fbd3cf43b79475c8c6f273a0313eb9ab13ea80.
+The part of cbor_tags that the gentest runtime needs, from v0.30.0 at commit bbfe8216a3f5e2c470dfc2d365bb3d6ae72e6b25.
 
 Source repository:
 https://github.com/jkammerland/cbor_tags
