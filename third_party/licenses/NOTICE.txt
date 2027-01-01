@@ -5,7 +5,7 @@ Source packages:
   commit 26d39ad8fb438f5f50fb16427f554045d8431030
 - tabulate (https://github.com/p-ranav/tabulate)
 - cbor_tags (https://github.com/jkammerland/cbor_tags), commit
-  5568bde978f17ed3b4d76ded598163e4c3b6b763
+  e7fbd3cf43b79475c8c6f273a0313eb9ab13ea80
 
 License files included in this directory:
 - indicators-MIT.txt
