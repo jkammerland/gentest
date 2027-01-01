@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.8.1 - Unreleased
+
+### Changed
+
+- Updated the bundled cbor_tags headers to the 0.30.0 source revision
+  [e7fbd3c](https://github.com/jkammerland/cbor_tags/commit/e7fbd3cf43b79475c8c6f273a0313eb9ab13ea80).
+
 ## 2.8.0 - 2026-12-31
 
 ### Added
