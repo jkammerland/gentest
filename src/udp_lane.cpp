@@ -68,6 +68,16 @@ void UdpLane::arrive(std::string_view payload, bool matched, Time now, Send send
     release(now);
 }
 
+void UdpLane::drop() {
+    ++counters_.received;
+    ++counters_.dropped;
+}
+
+void UdpLane::dropQueued() {
+    counters_.dropped += queue_.size();
+    queue_.clear();
+}
+
 void UdpLane::abandon() {
     ++counters_.received;
     ++counters_.discarded;

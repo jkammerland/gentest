@@ -28,6 +28,8 @@ class UdpLane {
     // datagram counts as discarded.
     void arrive(std::string_view payload, bool matched, Time now, Send send);
     void abandon();
+    void drop();
+    void dropQueued();
     void unexpected() { ++counters_.unexpected; }
 
     // Send everything scheduled up to now, in the order it was scheduled. A

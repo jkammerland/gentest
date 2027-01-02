@@ -43,7 +43,7 @@ struct UdpCounters {
     std::uint64_t received{};
     // The operating system accepted the packet. This doesn't prove delivery.
     std::uint64_t forwarded{};
-    // Lost because the policy asked for it.
+    // Lost to a policy or a blocked link.
     std::uint64_t dropped{};
     std::uint64_t overflowed{};
     std::uint64_t sendFailed{};
@@ -108,6 +108,58 @@ class UdpRelay {
 
     // Discard queued packets, close the ports and return the final counters.
     [[nodiscard]] auto stop() -> UdpRelayStatus;
+
+  private:
+    struct State;
+    std::unique_ptr<State> state_;
+};
+
+// One directed link, identified by the two ports returned by addPeer().
+struct UdpLinkStatus {
+    std::uint16_t from{};
+    std::uint16_t to{};
+    bool          blocked{};
+    UdpCounters   counters{};
+};
+
+struct UdpNetworkStatus {
+    std::vector<UdpLinkStatus> links;
+    // Datagrams from unknown programs or without a configured link.
+    std::uint64_t   unexpected{};
+    std::error_code error{};
+
+    // Throws std::invalid_argument if the link does not exist.
+    [[nodiscard]] auto link(std::uint16_t from, std::uint16_t to) const -> UdpCounters;
+    // As for UdpRelay, unexpected senders and intentional drops are allowed.
+    [[nodiscard]] auto success() const noexcept -> bool;
+};
+
+// A directed graph of UDP programs on 127.0.0.1. Use it from one thread;
+// status() can also be called from other threads.
+class UdpNetwork {
+  public:
+    UdpNetwork();
+    ~UdpNetwork();
+    UdpNetwork(const UdpNetwork &)            = delete;
+    UdpNetwork &operator=(const UdpNetwork &) = delete;
+
+    // Register the program's bound port. Other programs send to the returned
+    // port and see packets from this program arrive from that same port.
+    [[nodiscard]] auto addPeer(std::uint16_t programPort) -> std::uint16_t;
+
+    // Add each direction separately, using the ports returned by addPeer().
+    // Finish configuring peers and links before calling start().
+    void addLink(std::uint16_t from, std::uint16_t to, UdpPolicy policy = {});
+    void start();
+
+    // Block or restore one direction before or during forwarding. Blocking
+    // drops queued packets and packets still being matched. Packets read
+    // while blocked are dropped without advancing policy numbers. Before
+    // restoring, wait for the expected drops in status().
+    void setBlocked(std::uint16_t from, std::uint16_t to, bool blocked);
+
+    [[nodiscard]] auto status() const -> UdpNetworkStatus;
+    [[nodiscard]] auto stop() -> UdpNetworkStatus;
 
   private:
     struct State;

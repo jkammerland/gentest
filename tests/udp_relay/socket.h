@@ -29,13 +29,15 @@
 
 namespace udp_relay_tests {
 #ifdef _WIN32
-using NativeSocket = SOCKET;
-using SocketLength = int;
-inline auto socketError() -> int { return ::WSAGetLastError(); }
+using NativeSocket                   = SOCKET;
+using SocketLength                   = int;
+constexpr NativeSocket invalidSocket = INVALID_SOCKET;
+inline auto            socketError() -> int { return ::WSAGetLastError(); }
 #else
-using NativeSocket = int;
-using SocketLength = socklen_t;
-inline auto socketError() -> int { return errno; }
+using NativeSocket                   = int;
+using SocketLength                   = socklen_t;
+constexpr NativeSocket invalidSocket = -1;
+inline auto            socketError() -> int { return errno; }
 #endif
 
 inline auto loopbackAddress(std::uint16_t port) -> sockaddr_in {
@@ -66,7 +68,8 @@ class UdpSocket {
         const int buffer  = 1024 * 1024;
         auto      address = loopbackAddress(port);
         auto      length  = static_cast<SocketLength>(sizeof(address));
-        if (::setsockopt(native_, SOL_SOCKET, SO_SNDBUF, reinterpret_cast<const char *>(&buffer), sizeof(buffer)) != 0 ||
+        if (native_ == invalidSocket ||
+            ::setsockopt(native_, SOL_SOCKET, SO_SNDBUF, reinterpret_cast<const char *>(&buffer), sizeof(buffer)) != 0 ||
             ::bind(native_, reinterpret_cast<const sockaddr *>(&address), length) != 0 ||
             ::getsockname(native_, reinterpret_cast<sockaddr *>(&address), &length) != 0) {
             const int error = socketError();

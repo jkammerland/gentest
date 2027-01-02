@@ -18,7 +18,7 @@
 - [Async tests](async.md) — C++20 coroutines, events, cancellation and event loops.
 - [Tests with several processes](team.md) — events, channels, barriers and crashes across processes.
 - [Child processes](process.md) — starting and stopping workers.
-- [UDP relay](udp_relay.md) — packet loss, delay and reordering between two programs.
+- [UDP relay and network](udp_relay.md) — packet loss, delay, reordering and partitions on loopback.
 - [Linux network harness](network_harness.md) — network isolation, NAT and traffic shaping. See the [harness design](network_harness_design.md).
 - [Death tests](death_tests.md) — expected crashes, exit status and diagnostics.
 - [Mocks](mock_generation.md) — generation, expectations, matchers, gMock and Trompeloeil.

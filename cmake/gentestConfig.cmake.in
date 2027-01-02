@@ -2,6 +2,9 @@
 
 include(CMakeFindDependencyMacro)
 @PACKAGE_COMPONENT_DEPENDENCIES_CONTENT@
+if("UdpNetwork" IN_LIST gentest_FIND_COMPONENTS)
+    set(gentest_UdpNetwork_FOUND @_gentest_has_udp_network@)
+endif()
 
 # A rejected lookup must not claim global helpers or leave imported targets
 # that could be mistaken for a later successful lookup in another prefix.

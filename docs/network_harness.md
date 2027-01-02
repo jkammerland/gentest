@@ -4,8 +4,8 @@ Run real programs on one Linux machine, each with its own network stack. Put
 links, NAT, firewall rules or packet loss between them. Your test can still talk
 to the programs when the network drops every packet.
 
-To lose, delay or reorder UDP between two ordinary programs, also on Windows
-and macOS, use the [UDP relay](udp_relay.md).
+For UDP loss, delay, reordering and partitions on loopback, use the
+[UDP relay and network](udp_relay.md) on Linux, Windows or macOS.
 
 ## Run the example
 
