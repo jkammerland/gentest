@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.8.1 - Unreleased
+## 2.8.1 - 2027-01-02
 
 ### Changed
 
