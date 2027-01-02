@@ -7,10 +7,14 @@ include(FetchContent)
 # Use an installed gentest that is new enough, or else build the one in this checkout.
 option(GENTEST_BUILD_CODEGEN "Build the code generator of this checkout" ON)
 set(GENTEST_ENABLE_PUBLIC_MODULES AUTO CACHE STRING "Build the C++ modules of this checkout (AUTO, ON or OFF)")
+# Example 14 needs the multi-peer API on systems that build the UDP relay.
+if(WIN32 OR CMAKE_SYSTEM_NAME MATCHES "^(Linux|Darwin)$")
+    set(udp_component COMPONENTS UdpNetwork)
+endif()
 FetchContent_Declare(gentest
     SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/.."
     EXCLUDE_FROM_ALL
-    FIND_PACKAGE_ARGS 2.8 CONFIG)
+    FIND_PACKAGE_ARGS 2.8 CONFIG ${udp_component})
 FetchContent_MakeAvailable(gentest)
 if(gentest_FOUND)
     message(STATUS "Using the installed gentest ${gentest_VERSION} in ${gentest_DIR}")

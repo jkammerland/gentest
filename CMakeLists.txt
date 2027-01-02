@@ -281,7 +281,9 @@ if(${PROJECT_NAME}_INSTALL)
             PUBLIC_DEPENDENCIES "Threads"
             ${_gentest_package_metadata_args})
     endif()
+    set(_gentest_has_udp_network OFF)
     if(TARGET gentest_udp_relay)
+        set(_gentest_has_udp_network ON)
         target_install_package(gentest_udp_relay
             EXPORT_NAME ${PROJECT_NAME}
             PUBLIC_DEPENDENCIES "Threads"

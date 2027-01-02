@@ -112,8 +112,8 @@ The [mocking example](examples/05_mocking/) shows how to generate `public/paymen
 - [Write coroutine tests](docs/async.md) that wait for events, callbacks and deadlines.
 - [Run one test in several processes](docs/team.md) that wait for each other,
   exchange values and crash.
-- Test network programs over a [lossy UDP link](docs/udp_relay.md) or on a
-  [private Linux network](docs/network_harness.md).
+- [Drop packets or cut UDP links](docs/udp_relay.md) on Linux, Windows and
+  macOS, or test on a [private Linux network](docs/network_harness.md).
 - [Publish results](docs/reports.md) to JUnit, Allure or GitHub Actions.
 
 ## Requirements

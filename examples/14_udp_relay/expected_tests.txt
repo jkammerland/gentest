@@ -1,1 +1,2 @@
 udp_relay_examples/retries_lost_request
+udp_relay_examples/uses_backup_during_outage

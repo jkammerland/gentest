@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.31)
 project(udp_relay_example LANGUAGES CXX)
 
 include(CTest)
-find_package(gentest CONFIG REQUIRED)
+find_package(gentest CONFIG REQUIRED COMPONENTS UdpNetwork)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
 add_executable(udp_relay_tests cases.hpp)

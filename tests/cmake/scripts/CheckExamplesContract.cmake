@@ -46,7 +46,12 @@ foreach(_example IN LISTS _numbered)
 
   # Every example is also a project of its own.
   set(_example_cmake "${SOURCE_DIR}/examples/${_example}/CMakeLists.txt")
-  foreach(_token IN ITEMS "project(" "include(CTest)" "find_package(gentest CONFIG REQUIRED)")
+  if(_example STREQUAL "14_udp_relay")
+    set(_package "find_package(gentest CONFIG REQUIRED COMPONENTS UdpNetwork)")
+  else()
+    set(_package "find_package(gentest CONFIG REQUIRED)")
+  endif()
+  foreach(_token IN ITEMS "project(" "include(CTest)" "${_package}")
     _assert_contains("${_example_cmake}" "${_token}" "standalone example")
   endforeach()
 endforeach()
@@ -56,7 +61,8 @@ file(STRINGS "${SOURCE_DIR}/CMakeLists.txt" _version REGEX "^    VERSION [0-9.]+
 if(NOT _version MATCHES "([0-9]+\\.[0-9]+)\\.[0-9]+")
   message(FATAL_ERROR "No project version found in ${SOURCE_DIR}/CMakeLists.txt")
 endif()
-_assert_contains("${_examples_cmake}" "FIND_PACKAGE_ARGS ${CMAKE_MATCH_1} CONFIG" "examples project")
+_assert_contains("${_examples_cmake}" "set(udp_component COMPONENTS UdpNetwork)" "UDP example requirement")
+_assert_contains("${_examples_cmake}" "FIND_PACKAGE_ARGS ${CMAKE_MATCH_1} CONFIG \${udp_component})" "examples project")
 
 foreach(_build_file IN ITEMS bazel/BUILD.bazel meson/meson.build xmake/xmake.lua)
   if(NOT EXISTS "${SOURCE_DIR}/examples/${_build_file}")
