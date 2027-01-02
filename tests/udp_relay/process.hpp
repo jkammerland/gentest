@@ -12,6 +12,9 @@
 
 // Native programs that exchange UDP through the relay.
 namespace udp_relay_tests {
+using gentest::UdpNetwork;
+using gentest::UdpNetworkStatus;
+
 inline auto utf8(const std::filesystem::path &path) -> std::string {
     const auto bytes = path.u8string();
     return {bytes.begin(), bytes.end()};
@@ -108,12 +111,75 @@ inline void crashedPeer(gentest::TemporaryDirectory &work) {
     EXPECT_TRUE(result.exit == gentest::ProcessExit::exited);
     EXPECT_EQ(result.status, 23UL);
     left.send(relay.leftPort(), "lost");
-    ASSERT_TRUE(eventually([&] { return relay.status().leftToRight.forwarded == 2; }));
+    ASSERT_TRUE(relay.waitUntil(steady_clock::now() + 10s, [](const UdpRelayStatus &status) { return status.leftToRight.forwarded == 2; }));
 
     const UdpSocket replacement(port);
     replacement.send(relay.rightPort(), "recovered");
     expectDatagram(left, relay.leftPort(), "recovered");
     EXPECT_TRUE(!relay.stop().error);
+}
+
+[[gentest::test("process/network_peer_replacement")]]
+inline void networkPeerReplacement(gentest::TemporaryDirectory &work) {
+    // Bind every other socket before the server releases its port.
+    const UdpSocket first, second, outsider;
+    UdpNetwork      network;
+    const auto      a = network.addPeer(first.port()), c = network.addPeer(second.port());
+
+    auto options     = peerOptions(work.path(), "server", a);
+    options.stopFile = work.path() / "server.stop";
+    gentest::Process server(options);
+    ASSERT_TRUE(server.waitReady());
+    const auto port = peerPort(work.path(), "server");
+    const auto b    = network.addPeer(port);
+
+    network.addLink(a, b, {.hold = {{.packet = 2, .limit = 1h}}});
+    network.addLink(b, a);
+    network.addLink(c, b, {.hold = {{.packet = 1, .limit = 1h}}});
+    network.addLink(a, c);
+    network.start();
+
+    // Prove the original server can reply, then stop it with both requests held.
+    first.send(b, "probe");
+    expectDatagram(first, b, "reply-to-probe");
+    first.send(b, "held");
+    second.send(b, "stale");
+    ASSERT_TRUE(network.waitUntil(steady_clock::now() + 10s, [&](const UdpNetworkStatus &status) {
+        return status.link(a, b).queued == 1 && status.link(c, b).queued == 1;
+    }));
+    ASSERT_TRUE(server.stop().success());
+
+    // The remaining peers can communicate. A different port cannot stand in for B.
+    first.send(c, "still running");
+    expectDatagram(second, a, "still running");
+    outsider.send(a, "impostor");
+    ASSERT_TRUE(network.waitUntil(steady_clock::now() + 10s, [](const UdpNetworkStatus &status) { return status.unexpected == 1; }));
+
+    // Only the cut link loses its queued request before the replacement binds.
+    network.setBlocked(c, b, true);
+    const auto cut = network.status();
+    EXPECT_EQ(cut.link(a, b).queued, 1U);
+    EXPECT_EQ(cut.link(c, b).queued, 0U);
+    EXPECT_EQ(cut.link(c, b).dropped, 1U);
+
+    const UdpSocket replacement(port);
+    network.setBlocked(c, b, false);
+    first.send(b, "fresh");
+    expectDatagram(replacement, a, "fresh");
+    expectDatagram(replacement, a, "held");
+    second.send(b, "restored");
+    expectDatagram(replacement, c, "restored");
+    replacement.send(a, "back");
+    expectDatagram(first, b, "back");
+
+    const auto status = network.stop();
+    EXPECT_TRUE(status.success());
+    EXPECT_EQ(status.unexpected, 1U);
+    EXPECT_EQ(status.link(a, b).reordered, 1U);
+    EXPECT_EQ(status.link(a, b).forwarded, 3U);
+    EXPECT_EQ(status.link(c, b).forwarded, 1U);
+    EXPECT_EQ(status.link(b, a).received, 2U);
+    EXPECT_FALSE(replacement.receive(0ms).has_value());
 }
 
 [[gentest::test("process/never_ready")]]

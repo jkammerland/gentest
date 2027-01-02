@@ -3,7 +3,6 @@
 #include <exception>
 #include <gentest/udp_relay.h>
 #include <iostream>
-#include <thread>
 
 // One lost packet and one delivered packet exercise the sockets, the thread and
 // the policy without the Gentest runner.
@@ -28,27 +27,27 @@ int main() try {
     const auto a = network.addPeer(left.port()), b = network.addPeer(right.port()), c = network.addPeer(backup.port());
     network.addLink(a, b);
     network.addLink(c, b);
-    network.setBlocked(a, b, true);
+    network.addLink(b, a);
+    network.setBlocked({{.from = a, .to = b}, {.from = b, .to = a}}, true);
     network.start();
 
     left.send(b, "lost");
     backup.send(b, "backup");
     const auto viaBackup = right.receive(10s);
     const auto deadline  = std::chrono::steady_clock::now() + 10s;
-    while (network.status().link(a, b).dropped == 0) {
-        if (std::chrono::steady_clock::now() >= deadline) {
-            std::cerr << "The blocked link never dropped a packet\n";
-            return 1;
-        }
-        std::this_thread::yield();
+    if (!network.waitUntil(deadline, [&](const auto &current) { return current.link(a, b).dropped == 1; })) {
+        std::cerr << "The blocked link never dropped a packet\n";
+        return 1;
     }
 
-    network.setBlocked(a, b, false);
+    network.setPolicy(a, b, {.drop = {1}});
+    network.setBlocked({{.from = a, .to = b}, {.from = b, .to = a}}, false);
+    left.send(b, "lost after recovery");
     left.send(b, "restored");
     const auto restored    = right.receive(10s);
     const auto finalStatus = network.stop();
     if (!viaBackup || viaBackup->source != c || viaBackup->payload != "backup" || !restored || restored->source != a ||
-        restored->payload != "restored" || !finalStatus.success() || finalStatus.unexpected != 0 || finalStatus.link(a, b).dropped != 1 ||
+        restored->payload != "restored" || !finalStatus.success() || finalStatus.unexpected != 0 || finalStatus.link(a, b).dropped != 2 ||
         finalStatus.link(a, b).forwarded != 1 || finalStatus.link(c, b).forwarded != 1) {
         std::cerr << "Unexpected network result\n";
         return 1;

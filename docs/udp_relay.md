@@ -3,7 +3,8 @@
 Choose which UDP packets are lost, delayed or reordered on Linux, Windows or
 macOS. Use `gentest::UdpRelay` for two programs or
 [`gentest::UdpNetwork`](#connect-several-programs) for several peers and
-links you can cut and restore. Both run inside the test on `127.0.0.1`.
+links you can cut, restore or change as the test runs. Both forward packets
+on `127.0.0.1`.
 
 ## Lose a request
 
@@ -114,16 +115,11 @@ operating system's buffer when you restore the link can get through. Wait
 for the expected drops before restoring it.
 
 ```cpp
-// clientProgram is the example's gentest::Process with a deadline.
-while (!clientProgram.finished()) {
-    const auto status = net.status();
-    if (status.link(primary, client).dropped == 1 &&
-        status.link(backup, client).forwarded == 1) {
-        break;
-    }
-    std::this_thread::yield();
-}
-ASSERT_FALSE(clientProgram.finished());
+const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+ASSERT_TRUE(net.waitUntil(deadline, [&](const gentest::UdpNetworkStatus &status) {
+    return status.link(primary, client).dropped == 1 &&
+           status.link(backup, client).forwarded == 1;
+}));
 net.setBlocked(primary, client, false);
 ```
 
@@ -131,9 +127,30 @@ The example signals recovery over a separate `UdpRelay`. The client sends
 a request there and waits for its echo. The test starts this relay only
 after restoring the primary link.
 
-To partition two groups, block each link that crosses between them in both
-directions. Each call changes one link. For a partition in place from the
-first packet, make all the calls before `start()`.
+### Partition a network
+
+In the [five-process example](../examples/14_udp_relay/cases.hpp), A sends
+two frames to B, which forwards them to C, D and E. Isolate C until D and E
+have acknowledged the first frame. All three must receive the second.
+
+```cpp
+// b, c, d and e are the proxy ports of the corresponding programs.
+net.setBlocked({{.from = b, .to = c}, {.from = c, .to = b}}, true);
+net.start();
+
+const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+ASSERT_TRUE(net.waitUntil(deadline, [&](const gentest::UdpNetworkStatus &status) {
+    return status.link(b, c).dropped == 1 &&
+           status.link(d, b).forwarded == 1 &&
+           status.link(e, b).forwarded == 1;
+}));
+net.setBlocked({{.from = b, .to = c}, {.from = c, .to = b}}, false);
+```
+
+Pass every directed link that crosses the partition in one call. They change
+together, even during forwarding. An unknown link leaves all links and queues
+untouched. For a partition computed at runtime, pass a vector of
+`gentest::UdpLink` values.
 
 Only traffic sent to a proxy passes through it. Programs can still reach
 each other's bound ports directly. For separate network stacks, kernel NAT,
@@ -165,9 +182,26 @@ above the number of packets that arrive during it: at 1000 packets per second,
 300 ms needs more than 300.
 
 A held packet keeps its place in the queue, so `queueLimit` must exceed the
-number of holds. The `UdpRelay` constructor and `addLink()` throw
+number of holds. The `UdpRelay` constructor, `addLink()` and `setPolicy()` throw
 `std::invalid_argument` for invalid policies, such as packet number 0 or a
 packet that is both dropped and held.
+
+### Change the policy after a handshake
+
+```cpp
+// The client has finished the handshake and is waiting to send its requests.
+net.setPolicy(client, primary, {.drop = {1}, .delay = std::chrono::milliseconds(20)});
+```
+
+Let the client proceed after `setPolicy()` returns. The first request is lost
+and the rest are delayed. To clear the faults, call
+`net.setPolicy(client, primary, {})`.
+
+Each change restarts numbering at 1 for packets the network reads from then
+on. A packet already in `match` keeps its old rules. Counters accumulate and
+queued packets keep their deadlines. A new numbered packet can release an old
+hold once the original delay has elapsed. Lowering the queue limit keeps queued
+packets and counts new arrivals as `overflowed` while the queue is full.
 
 ### Deliver a request twice
 
@@ -198,6 +232,13 @@ For a network, `status.link(from, to)` returns one direction's counters.
 `status.links` lists all links with their ports, blocked state and counters.
 Check `status.unexpected` separately to catch a missing link.
 
+Both APIs provide `waitUntil(deadline, predicate)`. It checks the current
+status immediately, even at an expired deadline, then waits for changes.
+The predicate runs on the calling thread without a relay lock. Use a condition
+that stays true, such as `received >= 3`, since several changes can occur
+between checks. A timeout, stop or forwarding error ends an unsatisfied wait
+with `false`. Call `stop()` for final counts.
+
 | Counter | Meaning |
 | --- | --- |
 | `received` | Packets the relay read from the program on that side |
@@ -225,7 +266,10 @@ rather than positional initializers or structured bindings.
 
 - **A program exits.** The relay keeps running, and packets for the closed port
   count as `forwarded`. Check the program's own
-  [result](process.md#run-a-worker-and-check-its-result).
+  [result](process.md#run-a-worker-and-check-its-result). A replacement on the
+  same port can receive packets still queued for the old program. To discard
+  them, block the incoming links before restarting and restore them when the
+  replacement is ready.
 - **A send fails.** That packet counts as `sendFailed`. Forwarding continues.
 - **Forwarding stops early.** If a receive fails, memory runs out or `match`
   throws, that packet and the waiting ones count as `discarded`, and the status
@@ -242,5 +286,5 @@ starting a network.
 
 A relay or network starts once. Starting an empty network, adding peers or
 links after starting, starting twice or changing a stopped network throws
-`std::logic_error`. Except for `status()`, use the relay or network from one
-thread.
+`std::logic_error`. Only `status()` and `waitUntil()` can also run on other
+threads. Finish those calls before destroying the relay or network.

@@ -23,6 +23,7 @@
 #include "udp_lane.h"
 
 #include <algorithm>
+#include <condition_variable>
 #include <deque>
 #include <map>
 #include <mutex>
@@ -229,12 +230,42 @@ struct Link {
 struct RelayWorker {
     Network network;
     // Adding peers or links never invalidates references held by other links.
-    std::deque<Peer> peers;
-    std::deque<Link> links;
-    std::mutex       mutex;
-    std::error_code  error;
-    bool             stopping{};
-    std::thread      worker;
+    std::deque<Peer>        peers;
+    std::deque<Link>        links;
+    std::mutex              mutex;
+    std::error_code         error;
+    bool                    stopping{};
+    std::thread             worker;
+    std::condition_variable changed;
+    std::uint64_t           revision{};
+
+    void notify() {
+        ++revision;
+        changed.notify_all();
+    }
+
+    auto waitUntil(Clock::time_point deadline, const auto &condition, const auto &snapshot) -> bool {
+        std::unique_lock lock(mutex);
+        for (;;) {
+            const auto observed = revision;
+            const bool terminal = stopping || error;
+            const auto current  = snapshot();
+            lock.unlock();
+
+            // The predicate may inspect the relay itself. A change during the
+            // call must wake this waiter even if the notification has passed.
+            if (condition(current)) {
+                return true;
+            }
+            if (terminal || Clock::now() >= deadline) {
+                return false;
+            }
+            lock.lock();
+            if (!changed.wait_until(lock, deadline, [&] { return revision != observed; }) || Clock::now() >= deadline) {
+                return false;
+            }
+        }
+    }
 
     void requireConfiguring() const {
         if (worker.joinable() || stopping) {
@@ -263,7 +294,9 @@ struct RelayWorker {
                     const std::scoped_lock lock(mutex);
                     const auto             now = Clock::now();
                     for (auto &link : links) {
-                        link.lane.release(now);
+                        if (link.lane.release(now)) {
+                            notify();
+                        }
                     }
                 }
             } catch (const std::system_error &failure) { fail(failure.code()); } catch (const std::bad_alloc &) {
@@ -278,6 +311,7 @@ struct RelayWorker {
             const std::scoped_lock lock(mutex);
             stopping = true;
             discard();
+            notify();
         }
         if (worker.joinable()) {
             worker.join();
@@ -298,6 +332,7 @@ struct RelayWorker {
         const std::scoped_lock lock(mutex);
         error = reason;
         discard();
+        notify();
     }
 
     // Stop requests don't interrupt the wait, so keep it short.
@@ -313,7 +348,9 @@ struct RelayWorker {
     auto forward(Peer &peer, const auto &route, std::vector<char> &buffer) -> bool {
         // Bound each batch so a busy sender cannot starve the other peers.
         for (unsigned i = 0; i != 64; ++i) {
-            std::unique_lock lock(mutex);
+            // A replaced matcher's captures must be destroyed outside the lock.
+            std::shared_ptr<detail::UdpLane::Rules> rules;
+            std::unique_lock                        lock(mutex);
             if (stopping) {
                 return false;
             }
@@ -324,26 +361,31 @@ struct RelayWorker {
             }
             auto *link = route(peer, source);
             if (!link) {
+                notify();
                 continue;
             }
             if (link->blocked) {
                 link->lane.drop();
+                notify();
                 continue;
             }
 
-            // The test may hold a lock its matcher needs while calling status()
-            // or block and restore the link before the matcher returns.
+            // The test can replace the policy or cut and restore the link
+            // while its matcher is running. Keep the rules from the read.
             const auto cuts = link->cuts;
-            lock.unlock();
-            bool matched{};
-            try {
-                matched = link->lane.matches(*payload);
-            } catch (...) {
+            rules           = link->lane.rules();
+            bool matched    = true;
+            if (rules->match) {
+                lock.unlock();
+                try {
+                    matched = rules->match(*payload);
+                } catch (...) {
+                    lock.lock();
+                    link->lane.abandon();
+                    throw std::system_error(std::make_error_code(std::errc::operation_canceled), "match UDP packet");
+                }
                 lock.lock();
-                link->lane.abandon();
-                throw std::system_error(std::make_error_code(std::errc::operation_canceled), "match UDP packet");
             }
-            lock.lock();
 
             // Send and count together so the recipient sees an up-to-date status.
             // A cut during match took effect before any subsequent stop.
@@ -351,10 +393,10 @@ struct RelayWorker {
                 link->lane.drop();
             } else if (stopping) {
                 link->lane.abandon();
-                return false;
             } else {
-                link->lane.arrive(*payload, matched, Clock::now(), link->sender());
+                link->lane.arrive(*rules, *payload, matched, Clock::now(), link->sender());
             }
+            notify();
         }
         return true;
     }
@@ -398,6 +440,10 @@ struct UdpRelay::State {
             return nullptr;
         });
     }
+
+    auto snapshot() const -> UdpRelayStatus {
+        return {.leftToRight = leftToRight.lane.counters(), .rightToLeft = rightToLeft.lane.counters(), .error = relay.error};
+    }
 };
 
 UdpRelay::UdpRelay(UdpPolicy leftToRight, UdpPolicy rightToLeft)
@@ -413,9 +459,11 @@ void UdpRelay::start(std::uint16_t leftProgram, std::uint16_t rightProgram) { st
 
 auto UdpRelay::status() const -> UdpRelayStatus {
     const std::scoped_lock lock(state_->relay.mutex);
-    return {.leftToRight = state_->leftToRight.lane.counters(),
-            .rightToLeft = state_->rightToLeft.lane.counters(),
-            .error       = state_->relay.error};
+    return state_->snapshot();
+}
+
+auto UdpRelay::waitUntil(Clock::time_point deadline, const std::function<bool(const UdpRelayStatus &)> &condition) const -> bool {
+    return state_->relay.waitUntil(deadline, condition, [this] { return state_->snapshot(); });
 }
 
 auto UdpRelay::stop() -> UdpRelayStatus {
@@ -449,6 +497,25 @@ struct UdpNetwork::State {
         }
         return nullptr;
     }
+
+    auto requireLink(std::uint16_t from, std::uint16_t to) -> Link & {
+        if (auto *link = findLink(from, to)) {
+            return *link;
+        }
+        throw std::invalid_argument("unknown UDP link");
+    }
+
+    auto snapshot() const -> UdpNetworkStatus {
+        UdpNetworkStatus result;
+        result.unexpected = unexpected;
+        result.error      = relay.error;
+        result.links.reserve(relay.links.size());
+        for (const auto &link : relay.links) {
+            result.links.push_back(
+                {.from = link.from.proxy.port(), .to = link.to.proxy.port(), .blocked = link.blocked, .counters = link.lane.counters()});
+        }
+        return result;
+    }
 };
 
 UdpNetwork::UdpNetwork() : state_(std::make_unique<State>()) {}
@@ -475,13 +542,15 @@ auto UdpNetwork::addPeer(std::uint16_t programPort) -> std::uint16_t {
 }
 
 void UdpNetwork::addLink(std::uint16_t from, std::uint16_t to, UdpPolicy policy) {
+    detail::UdpLane        lane(std::move(policy));
     auto                  &relay = state_->relay;
     const std::scoped_lock lock(relay.mutex);
     relay.requireConfiguring();
     if (from == to || state_->findLink(from, to)) {
         throw std::invalid_argument("UDP links must be unique and connect distinct peers");
     }
-    relay.links.push_back({.from = state_->peer(from), .to = state_->peer(to), .lane = detail::UdpLane(std::move(policy))});
+    relay.links.push_back({.from = state_->peer(from), .to = state_->peer(to), .lane = std::move(lane)});
+    relay.notify();
 }
 
 void UdpNetwork::start() {
@@ -509,35 +578,56 @@ void UdpNetwork::start() {
     });
 }
 
-void UdpNetwork::setBlocked(std::uint16_t from, std::uint16_t to, bool blocked) {
+void UdpNetwork::setBlocked(std::uint16_t from, std::uint16_t to, bool blocked) { setBlocked({{.from = from, .to = to}}, blocked); }
+
+void UdpNetwork::setBlocked(std::span<const UdpLink> links, bool blocked) {
+    std::vector<Link *> selected;
+    selected.reserve(links.size());
+
     auto                  &relay = state_->relay;
     const std::scoped_lock lock(relay.mutex);
     if (relay.stopping) {
         throw std::logic_error("UDP network was already stopped");
     }
-    auto *link = state_->findLink(from, to);
-    if (!link) {
-        throw std::invalid_argument("unknown UDP link");
+
+    // Validate the entire cut before dropping any queued packets.
+    for (const auto &link : links) {
+        selected.push_back(&state_->requireLink(link.from, link.to));
     }
-    if (blocked && !link->blocked) {
-        ++link->cuts;
-        link->lane.dropQueued();
+    bool changed = false;
+    for (auto *link : selected) {
+        if (link->blocked == blocked) {
+            continue;
+        }
+        if (blocked) {
+            ++link->cuts;
+            link->lane.dropQueued();
+        }
+        link->blocked = blocked;
+        changed       = true;
     }
-    link->blocked = blocked;
+    if (changed) {
+        relay.notify();
+    }
+}
+
+void UdpNetwork::setPolicy(std::uint16_t from, std::uint16_t to, UdpPolicy policy) {
+    // Validate before locking, and release the old matcher after unlocking.
+    auto                   rules = std::make_shared<detail::UdpLane::Rules>(std::move(policy));
+    const std::scoped_lock lock(state_->relay.mutex);
+    if (state_->relay.stopping) {
+        throw std::logic_error("UDP network was already stopped");
+    }
+    state_->requireLink(from, to).lane.swapRules(rules);
 }
 
 auto UdpNetwork::status() const -> UdpNetworkStatus {
-    auto                  &relay = state_->relay;
-    const std::scoped_lock lock(relay.mutex);
-    UdpNetworkStatus       result;
-    result.unexpected = state_->unexpected;
-    result.error      = relay.error;
-    result.links.reserve(relay.links.size());
-    for (const auto &link : relay.links) {
-        result.links.push_back(
-            {.from = link.from.proxy.port(), .to = link.to.proxy.port(), .blocked = link.blocked, .counters = link.lane.counters()});
-    }
-    return result;
+    const std::scoped_lock lock(state_->relay.mutex);
+    return state_->snapshot();
+}
+
+auto UdpNetwork::waitUntil(Clock::time_point deadline, const std::function<bool(const UdpNetworkStatus &)> &condition) const -> bool {
+    return state_->relay.waitUntil(deadline, condition, [this] { return state_->snapshot(); });
 }
 
 auto UdpNetwork::stop() -> UdpNetworkStatus {

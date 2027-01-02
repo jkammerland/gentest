@@ -3,6 +3,7 @@
 #include "gentest/test.h"
 #include "udp_lane.h"
 
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -32,7 +33,10 @@ struct LaneRun {
             return result;
         };
     }
-    void arrive(std::string_view payload, std::chrono::nanoseconds time) { lane.arrive(payload, lane.matches(payload), at(time), send()); }
+    void arrive(std::string_view payload, std::chrono::nanoseconds time) {
+        const auto rules = lane.rules();
+        lane.arrive(*rules, payload, !rules->match || rules->match(payload), at(time), send());
+    }
     void release(std::chrono::nanoseconds time) { lane.release(at(time)); }
 };
 
@@ -105,6 +109,32 @@ inline void laneCombinedFaults() {
     EXPECT_EQ(run.sent, (Payloads{"1", "4", "2"}));
     EXPECT_EQ(run.lane.counters().dropped, 1U);
     EXPECT_EQ(run.lane.counters().reordered, 1U);
+}
+
+[[gentest::test("lane/policy_change")]]
+inline void lanePolicyChange() {
+    LaneRun run({.delay = 20ms, .hold = {{.packet = 1}}});
+    run.arrive("old hold", 0ms);
+    run.arrive("old delayed", 0ms);
+
+    // New packet 1 can overtake old packet 1, but the original delay remains.
+    auto rules = std::make_shared<detail::UdpLane::Rules>(UdpPolicy{.hold = {{.packet = 2}}});
+    run.lane.swapRules(rules);
+    run.arrive("fast", 1ms);
+    run.arrive("new hold", 2ms);
+    ASSERT_TRUE(run.lane.next() == LaneRun::at(20ms));
+    run.release(20ms - 1ns);
+    EXPECT_EQ(run.sent, (Payloads{"fast"}));
+
+    // The two older packets leave together in arrival order. Neither can
+    // release a newer hold, independent of their policy numbers.
+    run.release(20ms);
+    EXPECT_EQ(run.sent, (Payloads{"fast", "old hold", "old delayed"}));
+    EXPECT_EQ(run.lane.counters().queued, 1U);
+    run.arrive("last", 21ms);
+    EXPECT_EQ(run.sent, (Payloads{"fast", "old hold", "old delayed", "last", "new hold"}));
+    EXPECT_EQ(run.lane.counters().reordered, 2U);
+    EXPECT_EQ(run.lane.counters().holdsExpired, 0U);
 }
 
 [[gentest::test("lane/hold_limit")]]

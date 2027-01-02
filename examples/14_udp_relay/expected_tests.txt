@@ -1,2 +1,3 @@
+udp_relay_examples/isolates_one_subscriber
 udp_relay_examples/retries_lost_request
 udp_relay_examples/uses_backup_during_outage

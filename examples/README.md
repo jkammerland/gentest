@@ -90,7 +90,7 @@ ctest \
 | [11_process_owner](11_process_owner/) | Run a program from a test | `gentest::Process` starts, watches and stops it. [Guide](../docs/process.md) |
 | [12_team](12_team/) | Run one test in several processes | Processes wait for each other and may crash. [Guide](../docs/team.md) |
 | [13_notifications](13_notifications/) | Stop a stalled worker | A watchdog acts when reported progress stops. |
-| [14_udp_relay](14_udp_relay/) | Test retries and a backup server on loopback | Drop a chosen UDP packet or block replies from one server. [Guide](../docs/udp_relay.md) |
+| [14_udp_relay](14_udp_relay/) | Test retries, failover and fan-out on loopback | Drop a UDP packet, block replies or isolate one of three subscribers. [Guide](../docs/udp_relay.md) |
 | [15_network_harness](15_network_harness/) | Test programs on a private Linux network | Each program gets its own network stack. [Guide](../docs/network_harness.md) |
 | [16_udp_ring](16_udp_ring/) | Test up to 16 peers | A topology built in a loop, with Boost.Asio programs. [Guide](../docs/network_harness.md#run-a-larger-network) |
 

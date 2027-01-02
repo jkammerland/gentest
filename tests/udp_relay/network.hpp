@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <future>
 #include <mutex>
 #include <stdexcept>
 #include <string>
@@ -15,6 +16,8 @@
 
 namespace udp_relay_tests {
 using gentest::UdpNetwork;
+using gentest::UdpNetworkStatus;
+using std::chrono::steady_clock;
 
 [[gentest::test("network/ring")]]
 inline void networkRing() {
@@ -69,7 +72,7 @@ inline void networkBlockedReply() {
     ASSERT_EQ(request->source, a);
     EXPECT_EQ(request->payload, std::string("request"));
     server.send(request->source, "blocked");
-    ASSERT_TRUE(eventually([&] { return network.status().link(b, a).dropped == 1; }));
+    ASSERT_TRUE(network.waitUntil(steady_clock::now() + 10s, [&](const auto &status) { return status.link(b, a).dropped == 1; }));
 
     // Other links with the same sender or receiver still work.
     server.send(c, "report");
@@ -113,10 +116,8 @@ inline void networkPartitionAndRecovery() {
     // Blocking a single link drains only its queue.
     first.send(c, "held from A");
     second.send(c, "held from B");
-    ASSERT_TRUE(eventually([&] {
-        const auto status = network.status();
-        return status.link(a, c).queued == 1 && status.link(b, c).queued == 1;
-    }));
+    ASSERT_TRUE(network.waitUntil(steady_clock::now() + 10s,
+                                  [&](const auto &status) { return status.link(a, c).queued == 1 && status.link(b, c).queued == 1; }));
     network.setBlocked(a, c, true);
     const auto partition = network.status();
     EXPECT_EQ(partition.link(a, c).queued, 0U);
@@ -124,7 +125,7 @@ inline void networkPartitionAndRecovery() {
     EXPECT_EQ(partition.link(b, c).queued, 1U);
 
     first.send(c, "blocked");
-    ASSERT_TRUE(eventually([&] { return network.status().link(a, c).dropped == 2; }));
+    ASSERT_TRUE(network.waitUntil(steady_clock::now() + 10s, [&](const auto &status) { return status.link(a, c).dropped == 2; }));
     second.send(c, "overtaking");
     expectDatagram(sink, b, "overtaking");
     expectDatagram(sink, b, "held from B");
@@ -146,6 +147,53 @@ inline void networkPartitionAndRecovery() {
     expectBalanced(status.link(a, c));
     expectBalanced(status.link(b, c));
     EXPECT_FALSE(sink.receive(0ms).has_value());
+}
+
+[[gentest::test("network/multi_link_partition")]]
+inline void networkMultiLinkPartition() {
+    const UdpSocket first, second, observer;
+    UdpNetwork      network;
+    const auto      a = network.addPeer(first.port()), b = network.addPeer(second.port()), c = network.addPeer(observer.port());
+    network.addLink(a, b, {.hold = {{.packet = 1, .limit = 1h}}});
+    network.addLink(b, a, {.hold = {{.packet = 1, .limit = 1h}}});
+    network.addLink(b, c);
+    network.start();
+
+    first.send(b, "held from A");
+    second.send(a, "held from B");
+    ASSERT_TRUE(network.waitUntil(steady_clock::now() + 10s,
+                                  [&](const auto &status) { return status.link(a, b).queued == 1 && status.link(b, a).queued == 1; }));
+
+    // An unknown final link must leave both earlier queues intact.
+    EXPECT_THROW(network.setBlocked({{.from = a, .to = b}, {.from = b, .to = a}, {.from = a, .to = c}}, true), std::invalid_argument);
+    const auto unchanged = network.status();
+    EXPECT_EQ(unchanged.link(a, b).queued, 1U);
+    EXPECT_EQ(unchanged.link(b, a).queued, 1U);
+    for (const auto &link : unchanged.links) {
+        EXPECT_FALSE(link.blocked);
+    }
+
+    const std::array<gentest::UdpLink, 3> cut{{{.from = a, .to = b}, {.from = b, .to = a}, {.from = a, .to = b}}};
+    network.setBlocked(cut, true);
+    first.send(b, "blocked from A");
+    second.send(a, "blocked from B");
+    second.send(c, "unaffected");
+    expectDatagram(observer, b, "unaffected");
+    ASSERT_TRUE(network.waitUntil(steady_clock::now() + 10s,
+                                  [&](const auto &status) { return status.link(a, b).dropped == 2 && status.link(b, a).dropped == 2; }));
+
+    network.setBlocked({{.from = a, .to = b}, {.from = b, .to = a}}, false);
+    first.send(b, "restored from A");
+    second.send(a, "restored from B");
+    expectDatagram(second, a, "restored from A");
+    expectDatagram(first, b, "restored from B");
+    const auto status = network.stop();
+    EXPECT_TRUE(status.success());
+    for (const auto &link : status.links) {
+        EXPECT_FALSE(link.blocked);
+        EXPECT_EQ(link.counters.forwarded, 1U);
+        expectBalanced(link.counters);
+    }
 }
 
 [[gentest::test("network/partition_during_match")]]
@@ -195,12 +243,13 @@ inline void networkStopAfterBlock() {
     network.addLink(b, a, {.delay = 1h});
     network.addLink(a, b, {.match = [&](std::string_view) {
                         matching = true;
-                        sawStop  = eventually([&] { return network.status().link(b, a).discarded == 1; });
+                        sawStop  = network.waitUntil(steady_clock::now() + 10s,
+                                                     [&](const auto &status) { return status.link(b, a).discarded == 1; });
                         return true;
                     }});
     network.start();
     second.send(a, "queued");
-    ASSERT_TRUE(eventually([&] { return network.status().link(b, a).queued == 1; }));
+    ASSERT_TRUE(network.waitUntil(steady_clock::now() + 10s, [&](const auto &status) { return status.link(b, a).queued == 1; }));
 
     first.send(b, "in flight");
     ASSERT_TRUE(eventually([&] { return matching.load(); }));
@@ -211,6 +260,105 @@ inline void networkStopAfterBlock() {
     EXPECT_EQ(status.link(a, b).dropped, 1U);
     EXPECT_EQ(status.link(a, b).discarded, 0U);
     EXPECT_EQ(status.link(b, a).discarded, 1U);
+    expectBalanced(status.link(a, b));
+}
+
+[[gentest::test("network/replace_policy")]]
+inline void networkReplacePolicy() {
+    const UdpSocket first, second;
+    UdpNetwork      network;
+    const auto      a = network.addPeer(first.port()), b = network.addPeer(second.port());
+    network.addLink(a, b, {.drop = {1, 2}, .hold = {{.packet = 3, .limit = 1h}}});
+    network.start();
+
+    first.send(b, "old drop");
+    ASSERT_TRUE(network.waitUntil(steady_clock::now() + 10s, [&](const auto &status) { return status.link(a, b).dropped == 1; }));
+    EXPECT_THROW(network.setPolicy(a, b, {.queueLimit = 0}), std::invalid_argument);
+    first.send(b, "still dropped");
+    first.send(b, "held");
+    ASSERT_TRUE(network.waitUntil(steady_clock::now() + 10s, [&](const auto &status) { return status.link(a, b).queued == 1; }));
+
+    // New packet 2 overtakes old packet 3. Neither an unnumbered packet
+    // nor a dropped packet can release the hold.
+    network.setPolicy(a, b, {.match = [](std::string_view payload) { return payload != "plain"; }, .drop = {1}});
+    first.send(b, "plain");
+    first.send(b, "new drop");
+    first.send(b, "overtaking");
+    expectDatagram(second, a, "plain");
+    expectDatagram(second, a, "overtaking");
+    expectDatagram(second, a, "held");
+
+    const auto status = network.stop();
+    EXPECT_TRUE(status.success());
+    const auto counters = status.link(a, b);
+    EXPECT_EQ(counters.received, 6U);
+    EXPECT_EQ(counters.dropped, 3U);
+    EXPECT_EQ(counters.forwarded, 3U);
+    EXPECT_EQ(counters.reordered, 1U);
+    expectBalanced(counters);
+}
+
+[[gentest::test("network/reduce_queue_limit")]]
+inline void networkReduceQueueLimit() {
+    const UdpSocket first, second;
+    UdpNetwork      network;
+    const auto      a = network.addPeer(first.port()), b = network.addPeer(second.port());
+    network.addLink(a, b, {.delay = 1h});
+    network.start();
+    first.send(b, "one");
+    first.send(b, "two");
+    ASSERT_TRUE(network.waitUntil(steady_clock::now() + 10s, [&](const auto &status) { return status.link(a, b).queued == 2; }));
+
+    // Both old packets keep their deadlines and occupy slots in the new queue.
+    network.setPolicy(a, b, {.queueLimit = 1});
+    first.send(b, "overflow");
+    ASSERT_TRUE(network.waitUntil(steady_clock::now() + 10s, [&](const auto &status) { return status.link(a, b).received == 3; }));
+    const auto reduced = network.status().link(a, b);
+    EXPECT_EQ(reduced.queued, 2U);
+    EXPECT_EQ(reduced.overflowed, 1U);
+
+    network.setPolicy(a, b, {.queueLimit = 3});
+    first.send(b, "immediate");
+    expectDatagram(second, a, "immediate");
+    const auto status = network.stop();
+    EXPECT_FALSE(status.success());
+    EXPECT_EQ(status.link(a, b).discarded, 2U);
+    EXPECT_EQ(status.link(a, b).overflowed, 1U);
+    EXPECT_EQ(status.link(a, b).forwarded, 1U);
+    expectBalanced(status.link(a, b));
+}
+
+[[gentest::test("network/policy_during_match")]]
+inline void networkPolicyDuringMatch() {
+    const UdpSocket    first, second;
+    std::promise<void> matching;
+    std::mutex         mutex;
+    UdpNetwork         network;
+    const auto         a = network.addPeer(first.port()), b = network.addPeer(second.port());
+    const auto         match = [&](std::string_view) {
+        matching.set_value();
+        const std::scoped_lock lock(mutex);
+        return true;
+    };
+    network.addLink(a, b, {.match = match, .drop = {1}});
+    network.start();
+
+    // The packet being matched still belongs to the old policy.
+    {
+        const std::scoped_lock lock(mutex);
+        first.send(b, "old drop");
+        ASSERT_TRUE(matching.get_future().wait_for(10s) == std::future_status::ready);
+        network.setPolicy(a, b, {.drop = {2}});
+    }
+    first.send(b, "new first");
+    first.send(b, "new drop");
+    first.send(b, "new third");
+    expectDatagram(second, a, "new first");
+    expectDatagram(second, a, "new third");
+    const auto status = network.stop();
+    EXPECT_TRUE(status.success());
+    EXPECT_EQ(status.link(a, b).dropped, 2U);
+    EXPECT_EQ(status.link(a, b).forwarded, 2U);
     expectBalanced(status.link(a, b));
 }
 
@@ -226,11 +374,14 @@ inline void networkOverflow() {
     // A full queue in one direction must not prevent a timed release in the other.
     second.send(a, "queued");
     second.send(a, "overflow");
-    ASSERT_TRUE(eventually([&] { return network.status().link(b, a).overflowed == 1; }));
-    const auto sent = std::chrono::steady_clock::now();
+    ASSERT_TRUE(network.waitUntil(steady_clock::now() + 10s, [&](const auto &status) { return status.link(b, a).overflowed == 1; }));
+    const auto sent = steady_clock::now();
     first.send(b, "delayed");
+
+    // Only the timer can wake this wait once the packet has been queued.
+    ASSERT_TRUE(network.waitUntil(steady_clock::now() + 10s, [&](const auto &status) { return status.link(a, b).forwarded == 1; }));
     expectDatagram(second, a, "delayed");
-    EXPECT_TRUE(std::chrono::steady_clock::now() - sent >= 5ms);
+    EXPECT_TRUE(steady_clock::now() - sent >= 5ms);
 
     const auto status = network.stop();
     EXPECT_FALSE(status.success());
@@ -263,7 +414,7 @@ inline void networkUnexpected() {
     second.send(a, "no reverse");
     third.send(b, "no reverse");
     first.send(a, "self");
-    ASSERT_TRUE(eventually([&] { return network.status().unexpected == 4; }));
+    ASSERT_TRUE(network.waitUntil(steady_clock::now() + 10s, [](const auto &status) { return status.unexpected == 4; }));
 
     first.send(b, "first");
     first.send(b, "second");
@@ -289,7 +440,7 @@ inline void networkSendFailure() {
     network.start();
 
     first.send(b, "cannot be sent");
-    ASSERT_TRUE(eventually([&] { return network.status().link(a, b).sendFailed == 1; }));
+    ASSERT_TRUE(network.waitUntil(steady_clock::now() + 10s, [&](const auto &status) { return status.link(a, b).sendFailed == 1; }));
 
     // The failed send on A's proxy must leave its receive side usable.
     second.send(a, "still running");
@@ -312,11 +463,11 @@ inline void networkMatchFailure() {
     network.addLink(b, c, {.match = [](std::string_view payload) { return payload.at(0) == 'x'; }});
     network.start();
     first.send(b, "queued");
-    ASSERT_TRUE(eventually([&] { return network.status().link(a, b).queued == 1; }));
+    ASSERT_TRUE(network.waitUntil(steady_clock::now() + 10s, [&](const auto &status) { return status.link(a, b).queued == 1; }));
 
     // A throwing match stops all links, including the one with queued traffic.
     second.send(c, "");
-    ASSERT_TRUE(eventually([&] { return static_cast<bool>(network.status().error); }));
+    ASSERT_TRUE(network.waitUntil(steady_clock::now() + 10s, [](const auto &status) { return static_cast<bool>(status.error); }));
     const auto status = network.stop();
     EXPECT_FALSE(status.success());
     EXPECT_TRUE(status.error == std::errc::operation_canceled);
@@ -325,6 +476,51 @@ inline void networkMatchFailure() {
         EXPECT_EQ(counters.discarded, 1U);
         expectBalanced(counters);
     }
+}
+
+[[gentest::test("network/wait_until")]]
+inline void networkWaitUntil() {
+    const UdpSocket first, second;
+    UdpNetwork      network;
+    const auto      a = network.addPeer(first.port()), b = network.addPeer(second.port());
+    network.addLink(a, b);
+    network.start();
+
+    const UdpNetwork &view    = network;
+    const auto        blocked = [](const UdpNetworkStatus &status) { return status.links.at(0).blocked; };
+    const auto        expired = steady_clock::now();
+    EXPECT_FALSE(view.waitUntil(expired, blocked));
+    EXPECT_THROW((void)view.waitUntil(expired, [](const UdpNetworkStatus &) -> bool { throw std::runtime_error("predicate"); }),
+                 std::runtime_error);
+
+    // The change happens between the first snapshot and the wait. No other
+    // traffic will wake a waiter that misses this notification.
+    const auto deadline = steady_clock::now() + 10s;
+    ASSERT_TRUE(view.waitUntil(deadline, [&](const UdpNetworkStatus &status) {
+        if (!blocked(status)) {
+            network.setBlocked(a, b, true);
+        }
+        return blocked(status);
+    }));
+    EXPECT_TRUE(steady_clock::now() < deadline);
+    EXPECT_TRUE(view.waitUntil(expired, blocked));
+
+    // A slow predicate can change the status after the outer deadline.
+    // Only the initial snapshot is eligible in that case.
+    const auto timeout = steady_clock::now() + 5ms;
+    EXPECT_FALSE(view.waitUntil(timeout, [&](const UdpNetworkStatus &status) {
+        if (blocked(status)) {
+            EXPECT_FALSE(view.waitUntil(timeout, [](const auto &) { return false; }));
+            network.setBlocked(a, b, false);
+        }
+        return !blocked(status);
+    }));
+    EXPECT_FALSE(blocked(view.status()));
+    network.setBlocked(a, b, true);
+
+    (void)network.stop();
+    EXPECT_FALSE(view.waitUntil(deadline, [&](const UdpNetworkStatus &status) { return !blocked(status); }));
+    EXPECT_TRUE(steady_clock::now() < deadline);
 }
 
 [[gentest::test("network/lifecycle")]]
@@ -347,6 +543,7 @@ inline void networkLifecycle() {
     network.addLink(a, b);
     EXPECT_THROW(network.addLink(a, b), std::invalid_argument);
     EXPECT_THROW(network.setBlocked(b, a, true), std::invalid_argument);
+    EXPECT_THROW(network.setPolicy(b, a, {}), std::invalid_argument);
     EXPECT_THROW((void)network.status().link(b, a), std::invalid_argument);
     network.start();
     EXPECT_THROW(network.start(), std::logic_error);
@@ -360,6 +557,8 @@ inline void networkLifecycle() {
     EXPECT_EQ(network.stop().link(a, b).received, 1U);
     EXPECT_THROW(network.start(), std::logic_error);
     EXPECT_THROW(network.setBlocked(a, b, true), std::logic_error);
+    EXPECT_THROW(network.setBlocked({{.from = a, .to = b}}, true), std::logic_error);
+    EXPECT_THROW(network.setPolicy(a, b, {}), std::logic_error);
     const UdpSocket reusedA(a), reusedB(b);
     EXPECT_EQ(reusedA.port(), a);
     EXPECT_EQ(reusedB.port(), b);
