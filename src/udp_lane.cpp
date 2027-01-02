@@ -20,42 +20,43 @@ void require(bool valid, const char *message) {
 }
 } // namespace
 
-UdpLane::UdpLane(UdpPolicy policy)
-    : match_(std::move(policy.match)), drop_(policy.drop.begin(), policy.drop.end()), delay_(policy.delay), limit_(policy.queueLimit) {
-    require(limit_ >= 1 && limit_ <= maximumQueue, "UDP queue limit must be between 1 and 1024");
-    require(delay_ >= 0ms && delay_ <= maximumWait, "UDP delay must fit in a non-negative int of milliseconds");
-    require(!drop_.contains(0) && drop_.size() == policy.drop.size(), "dropped UDP packets must be unique numbers from 1");
+UdpLane::Rules::Rules(UdpPolicy policy)
+    : match(std::move(policy.match)), drop(policy.drop.begin(), policy.drop.end()), delay(policy.delay), limit(policy.queueLimit) {
+    require(limit >= 1 && limit <= maximumQueue, "UDP queue limit must be between 1 and 1024");
+    require(delay >= 0ms && delay <= maximumWait, "UDP delay must fit in a non-negative int of milliseconds");
+    require(!drop.contains(0) && drop.size() == policy.drop.size(), "dropped UDP packets must be unique numbers from 1");
 
     // A held datagram keeps its queue slot. Leave one for those that overtake it.
-    require(policy.hold.size() < limit_, "UDP queue limit must exceed the number of held packets");
-    for (const auto &hold : policy.hold) {
-        require(hold.packet != 0 && !drop_.contains(hold.packet) && hold_.emplace(hold.packet, hold).second,
+    require(policy.hold.size() < limit, "UDP queue limit must exceed the number of held packets");
+    for (const auto &rule : policy.hold) {
+        require(rule.packet != 0 && !drop.contains(rule.packet) && hold.emplace(rule.packet, rule).second,
                 "held UDP packets must be unique numbers from 1 that are not dropped");
-        require(hold.behind != 0, "a held UDP packet must follow at least one other");
-        require(hold.limit > 0ms && hold.limit <= maximumWait, "UDP hold limit must fit in a positive int of milliseconds");
+        require(rule.behind != 0, "a held UDP packet must follow at least one other");
+        require(rule.limit > 0ms && rule.limit <= maximumWait, "UDP hold limit must fit in a positive int of milliseconds");
     }
 }
 
-void UdpLane::arrive(std::string_view payload, bool matched, Time now, Send send) {
+void UdpLane::arrive(Rules &rules, std::string_view payload, bool matched, Time now, Send send) {
     // Datagrams that are already due must not make this one overflow.
     release(now);
 
     ++counters_.received;
-    const auto number = matched ? ++matched_ : 0;
-    if (drop_.contains(number)) {
+    const auto number = matched ? ++rules.matched : 0;
+    if (rules.drop.contains(number)) {
         ++counters_.dropped;
-    } else if (queue_.size() == limit_) {
+    } else if (queue_.size() >= rules.limit) {
         ++counters_.overflowed;
     } else {
         // Queuing can run out of memory.
         try {
-            Entry entry{.arrival = counters_.received,
-                        .number  = number,
-                        .payload = std::string(payload),
-                        .send    = std::move(send),
-                        .at      = now + delay_,
-                        .behind  = 0};
-            if (const auto hold = hold_.find(number); hold != hold_.end()) {
+            Entry entry{.arrival  = counters_.received,
+                        .numbered = matched,
+                        .payload  = std::string(payload),
+                        .send     = std::move(send),
+                        .due      = now + rules.delay,
+                        .at       = now + rules.delay,
+                        .behind   = 0};
+            if (const auto hold = rules.hold.find(number); hold != rules.hold.end()) {
                 entry.at += hold->second.limit;
                 entry.behind = hold->second.behind;
             }
@@ -83,11 +84,12 @@ void UdpLane::abandon() {
     ++counters_.discarded;
 }
 
-void UdpLane::release(Time now) {
+auto UdpLane::release(Time now) -> bool {
+    const auto waiting = queue_.size();
     for (;;) {
         const auto next = std::ranges::min_element(queue_, {}, [](const Entry &entry) { return std::tie(entry.at, entry.arrival); });
         if (next == queue_.end() || next->at > now) {
-            return;
+            return queue_.size() != waiting;
         }
         const auto entry = std::move(*next);
         queue_.erase(next);
@@ -102,15 +104,18 @@ void UdpLane::release(Time now) {
         }
         ++counters_.forwarded;
 
-        // This datagram overtook every earlier one that is still held. One
-        // without a number is 0 here, so it never counts towards a hold.
+        // Policy numbers restart on a change. Arrival order spans policies.
+        if (!entry.numbered) {
+            continue;
+        }
         for (auto &held : queue_) {
-            if (held.number > entry.number || held.behind == 0) {
+            if (held.arrival > entry.arrival || held.behind == 0) {
                 continue;
             }
             --held.behind;
             if (held.behind == 0) {
-                held.at = entry.at;
+                // A faster replacement policy cannot shorten the old delay.
+                held.at = std::max(held.due, entry.at);
                 ++counters_.reordered;
             }
         }

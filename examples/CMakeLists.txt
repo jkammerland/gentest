@@ -14,7 +14,7 @@ endif()
 FetchContent_Declare(gentest
     SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/.."
     EXCLUDE_FROM_ALL
-    FIND_PACKAGE_ARGS 2.8 CONFIG ${udp_component})
+    FIND_PACKAGE_ARGS 2.9 CONFIG ${udp_component})
 FetchContent_MakeAvailable(gentest)
 if(gentest_FOUND)
     message(STATUS "Using the installed gentest ${gentest_VERSION} in ${gentest_DIR}")

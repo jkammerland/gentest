@@ -14,6 +14,8 @@
 // these sockets sent and received.
 namespace udp_relay_tests {
 using gentest::UdpRelay;
+using gentest::UdpRelayStatus;
+using std::chrono::steady_clock;
 
 [[gentest::test("relay/bidirectional")]]
 inline void relayBidirectional() {
@@ -37,6 +39,32 @@ inline void relayBidirectional() {
     EXPECT_EQ(status.rightToLeft.received, 1U);
     EXPECT_EQ(status.rightToLeft.forwarded, 1U);
     EXPECT_TRUE(!status.error);
+}
+
+[[gentest::test("relay/wait_until")]]
+inline void relayWaitUntil() {
+    const UdpSocket left, right;
+    UdpRelay        relay({.drop = {1}});
+    relay.start(left.port(), right.port());
+
+    const UdpRelay &view    = relay;
+    const auto      dropped = [](const UdpRelayStatus &status) { return status.leftToRight.dropped == 1; };
+    const auto      timeout = steady_clock::now() + 5ms;
+    EXPECT_FALSE(view.waitUntil(timeout, dropped));
+    EXPECT_TRUE(steady_clock::now() >= timeout);
+
+    // Send only after the first snapshot, then reenter status() on the next.
+    bool       sent     = false;
+    const auto deadline = steady_clock::now() + 10s;
+    ASSERT_TRUE(view.waitUntil(deadline, [&](const UdpRelayStatus &status) {
+        if (!sent) {
+            left.send(relay.leftPort(), "drop");
+            sent = true;
+        }
+        return dropped(status) && dropped(view.status());
+    }));
+    EXPECT_TRUE(steady_clock::now() < deadline);
+    EXPECT_TRUE(view.waitUntil(timeout, dropped));
 }
 
 [[gentest::test("relay/before_start")]]
@@ -76,7 +104,7 @@ inline void relayLeftProgramMoves() {
 
     // The right program on the left port is a mistake, not a new left program.
     right.send(relay.leftPort(), "wrong side");
-    ASSERT_TRUE(eventually([&] { return relay.status().leftToRight.unexpected == 1; }));
+    ASSERT_TRUE(relay.waitUntil(steady_clock::now() + 10s, [](const auto &status) { return status.leftToRight.unexpected == 1; }));
     right.send(relay.rightPort(), "reply three");
     expectDatagram(replacement, relay.leftPort(), "reply three");
 
@@ -93,7 +121,7 @@ inline void relayLeftProgramUnknown() {
     UdpRelay        relay;
     relay.start(right.port());
     right.send(relay.rightPort(), "nobody to send to");
-    ASSERT_TRUE(eventually([&] { return relay.status().rightToLeft.received == 1; }));
+    ASSERT_TRUE(relay.waitUntil(steady_clock::now() + 10s, [](const auto &status) { return status.rightToLeft.received == 1; }));
     auto status = relay.status();
     EXPECT_EQ(status.rightToLeft.sendFailed, 1U);
     EXPECT_TRUE(status.rightToLeft.sendError == std::errc::destination_address_required);
@@ -116,7 +144,7 @@ inline void relayLateReply() {
     original.send(relay.leftPort(), "original");
     expectDatagram(right, relay.rightPort(), "original");
     right.send(relay.rightPort(), "reply 1");
-    ASSERT_TRUE(eventually([&] { return relay.status().rightToLeft.queued == 1; }));
+    ASSERT_TRUE(relay.waitUntil(steady_clock::now() + 10s, [](const auto &status) { return status.rightToLeft.queued == 1; }));
 
     replacement.send(relay.leftPort(), "replacement");
     expectDatagram(right, relay.rightPort(), "replacement");
@@ -158,7 +186,8 @@ inline void relayStopDuringMatch() {
                                  [&](std::string_view payload) {
                             if (payload == "second") {
                                 matching = true;
-                                return eventually([&] { return running->status().leftToRight.discarded == 1; });
+                                return running->waitUntil(steady_clock::now() + 10s,
+                                                          [](const auto &status) { return status.leftToRight.discarded == 1; });
                             }
                             return true;
                                  },
@@ -203,13 +232,15 @@ inline void relayMatchFailure() {
     relay.start(left.port(), right.port());
     left.send(relay.leftPort(), "queued");
     right.send(relay.rightPort(), "queued");
-    ASSERT_TRUE(eventually([&] {
-        const auto status = relay.status();
-        return status.leftToRight.queued == 1 && status.rightToLeft.queued == 1;
-    }));
+    ASSERT_TRUE(relay.waitUntil(steady_clock::now() + 10s,
+                                [](const auto &status) { return status.leftToRight.queued == 1 && status.rightToLeft.queued == 1; }));
 
+    // A worker failure ends the wait even if the predicate remains false.
+    const auto deadline = steady_clock::now() + 10s;
     left.send(relay.leftPort(), "");
-    ASSERT_TRUE(eventually([&] { return static_cast<bool>(relay.status().error); }));
+    EXPECT_FALSE(relay.waitUntil(deadline, [](const UdpRelayStatus &status) { return status.leftToRight.forwarded != 0; }));
+    EXPECT_TRUE(steady_clock::now() < deadline);
+    ASSERT_TRUE(relay.waitUntil(steady_clock::now(), [](const auto &status) { return static_cast<bool>(status.error); }));
     const auto status = relay.stop();
     EXPECT_TRUE(status.error == std::errc::operation_canceled);
     EXPECT_FALSE(status.success());
@@ -259,8 +290,7 @@ inline void relayUnexpectedSource() {
     stranger.send(relay.leftPort(), "stranger");
     right.send(relay.leftPort(), "wrong side");
     stranger.send(relay.rightPort(), "stranger");
-    ASSERT_TRUE(eventually([&] {
-        const auto status = relay.status();
+    ASSERT_TRUE(relay.waitUntil(steady_clock::now() + 10s, [](const auto &status) {
         return status.leftToRight.unexpected == 2 && status.rightToLeft.unexpected == 1;
     }));
 
@@ -288,10 +318,8 @@ inline void relayOverflowAndStop() {
     for (int i = 0; i != 10; ++i) {
         left.send(relay.leftPort(), "x");
     }
-    ASSERT_TRUE(eventually([&] {
-        const auto status = relay.status();
-        return status.leftToRight.received == 10 && status.rightToLeft.queued == 1;
-    }));
+    ASSERT_TRUE(relay.waitUntil(steady_clock::now() + 10s,
+                                [](const auto &status) { return status.leftToRight.received == 10 && status.rightToLeft.queued == 1; }));
     const auto running = relay.status();
     EXPECT_EQ(running.leftToRight.queued, 4U);
     EXPECT_EQ(running.leftToRight.overflowed, 6U);
@@ -320,8 +348,8 @@ inline void relayStopBeforeDue() {
         relay.start(left.port(), right.port());
         left.send(relay.leftPort(), "x");
 
-        const auto deadline = std::chrono::steady_clock::now() + 10s;
-        while (relay.status().leftToRight.received == 0 && std::chrono::steady_clock::now() < deadline) {
+        const auto deadline = steady_clock::now() + 10s;
+        while (relay.status().leftToRight.received == 0 && steady_clock::now() < deadline) {
             std::this_thread::yield();
         }
 
@@ -341,13 +369,11 @@ inline void relayReceiveFailure() {
     relay.start(left.port(), right.port());
     left.send(relay.leftPort(), "queued");
     right.send(relay.rightPort(), "queued");
-    ASSERT_TRUE(eventually([&] {
-        const auto status = relay.status();
-        return status.leftToRight.queued == 1 && status.rightToLeft.queued == 1;
-    }));
+    ASSERT_TRUE(relay.waitUntil(steady_clock::now() + 10s,
+                                [](const auto &status) { return status.leftToRight.queued == 1 && status.rightToLeft.queued == 1; }));
 
     breakReceive(relay.rightPort());
-    ASSERT_TRUE(eventually([&] { return static_cast<bool>(relay.status().error); }));
+    ASSERT_TRUE(relay.waitUntil(steady_clock::now() + 10s, [](const auto &status) { return static_cast<bool>(status.error); }));
     const auto failed = relay.status();
 #ifdef _WIN32
     EXPECT_EQ(failed.error.value(), WSAESHUTDOWN);
@@ -373,7 +399,7 @@ inline void relaySendFailure() {
     relay.start(left.port(), right.port());
 
     left.send(relay.leftPort(), "cannot be sent");
-    ASSERT_TRUE(eventually([&] { return relay.status().leftToRight.received == 1; }));
+    ASSERT_TRUE(relay.waitUntil(steady_clock::now() + 10s, [](const auto &status) { return status.leftToRight.received == 1; }));
     const auto status = relay.status();
     EXPECT_EQ(status.leftToRight.sendFailed, 1U);
     EXPECT_EQ(status.leftToRight.forwarded, 0U);
@@ -414,7 +440,7 @@ inline void relayClosedPeer() {
     for (int i = 0; i != 3; ++i) {
         left.send(relay.leftPort(), "nobody listens");
     }
-    ASSERT_TRUE(eventually([&] { return relay.status().leftToRight.forwarded == 3; }));
+    ASSERT_TRUE(relay.waitUntil(steady_clock::now() + 10s, [](const auto &status) { return status.leftToRight.forwarded == 3; }));
 
     // A new program on the same port can still talk through the relay.
     const UdpSocket right(closed);

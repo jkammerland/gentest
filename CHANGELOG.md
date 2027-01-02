@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.9.0 - Unreleased
+
+### Added
+
+- [`gentest::UdpNetwork`](docs/udp_relay.md#connect-several-programs) connects
+  UDP programs on loopback on Linux, Windows and macOS. Cut and restore a set
+  of links together or change a link's loss, delay and reordering rules while
+  the programs run.
+- `UdpRelay::waitUntil()` and `UdpNetwork::waitUntil()` wait for a status
+  condition with a deadline. The [UDP examples](examples/14_udp_relay/)
+  use them to test failover and recovery in a five-process fan-out.
+
 ## 2.8.1 - 2027-01-02
 
 ### Changed

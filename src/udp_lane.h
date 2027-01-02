@@ -4,10 +4,12 @@
 
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace gentest::detail {
 
@@ -19,14 +21,26 @@ class UdpLane {
     using Time = std::chrono::steady_clock::time_point;
     using Send = std::function<std::error_code(std::string_view)>;
 
-    explicit UdpLane(UdpPolicy policy);
+    // A packet keeps the rules in effect when it was read, even while a
+    // user matcher runs without the relay lock.
+    struct Rules {
+        explicit Rules(UdpPolicy policy);
 
-    // Runs the test's own function, so call it without holding a lock.
-    [[nodiscard]] auto matches(std::string_view payload) const -> bool { return !match_ || match_(payload); }
+        std::function<bool(std::string_view)> match;
+        std::set<std::uint64_t>               drop;
+        std::map<std::uint64_t, UdpHold>      hold;
+        std::chrono::milliseconds             delay;
+        std::size_t                           limit;
+        std::uint64_t                         matched{};
+    };
+
+    explicit UdpLane(UdpPolicy policy) : rules_(std::make_shared<Rules>(std::move(policy))) {}
+    [[nodiscard]] auto rules() const -> std::shared_ptr<Rules> { return rules_; }
+    void               swapRules(std::shared_ptr<Rules> &replacement) { rules_.swap(replacement); }
 
     // Only a matched datagram has a number in the policy. If this throws, the
     // datagram counts as discarded.
-    void arrive(std::string_view payload, bool matched, Time now, Send send);
+    void arrive(Rules &rules, std::string_view payload, bool matched, Time now, Send send);
     void abandon();
     void drop();
     void dropQueued();
@@ -34,7 +48,7 @@ class UdpLane {
 
     // Send everything scheduled up to now, in the order it was scheduled. A
     // late call produces the same order as a punctual one.
-    void               release(Time now);
+    auto               release(Time now) -> bool;
     [[nodiscard]] auto next() const -> std::optional<Time>;
 
     void               discard();
@@ -43,21 +57,17 @@ class UdpLane {
   private:
     struct Entry {
         std::uint64_t arrival;
-        std::uint64_t number; // In the policy, or 0.
+        bool          numbered;
         std::string   payload;
         Send          send;
+        Time          due;
         Time          at;
         std::size_t   behind;
     };
 
-    std::function<bool(std::string_view)> match_;
-    std::set<std::uint64_t>               drop_;
-    std::map<std::uint64_t, UdpHold>      hold_;
-    std::chrono::milliseconds             delay_;
-    std::size_t                           limit_;
-    std::vector<Entry>                    queue_;
-    std::uint64_t                         matched_{};
-    UdpCounters                           counters_;
+    std::shared_ptr<Rules> rules_;
+    std::vector<Entry>     queue_;
+    UdpCounters            counters_;
 };
 
 } // namespace gentest::detail

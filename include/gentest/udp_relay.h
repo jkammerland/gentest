@@ -4,7 +4,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <initializer_list>
 #include <memory>
+#include <span>
 #include <string_view>
 #include <system_error>
 #include <vector>
@@ -78,7 +80,7 @@ struct UdpRelayStatus {
 };
 
 // Forwards UDP between two programs on 127.0.0.1 and applies a policy to each
-// direction. Use it from one thread; only status() is safe to call from others.
+// direction. Only status() and waitUntil() may also run on other threads.
 class UdpRelay {
   public:
     // Bind both ports. Throws std::invalid_argument for an invalid policy and
@@ -106,6 +108,12 @@ class UdpRelay {
 
     [[nodiscard]] auto status() const -> UdpRelayStatus;
 
+    // Test the current status, then wait for changes until the deadline.
+    // The predicate runs on the caller's thread without a relay lock.
+    // Returns false if time runs out or forwarding ends without a match.
+    [[nodiscard]] auto waitUntil(std::chrono::steady_clock::time_point              deadline,
+                                 const std::function<bool(const UdpRelayStatus &)> &condition) const -> bool;
+
     // Discard queued packets, close the ports and return the final counters.
     [[nodiscard]] auto stop() -> UdpRelayStatus;
 
@@ -115,6 +123,11 @@ class UdpRelay {
 };
 
 // One directed link, identified by the two ports returned by addPeer().
+struct UdpLink {
+    std::uint16_t from{};
+    std::uint16_t to{};
+};
+
 struct UdpLinkStatus {
     std::uint16_t from{};
     std::uint16_t to{};
@@ -134,8 +147,8 @@ struct UdpNetworkStatus {
     [[nodiscard]] auto success() const noexcept -> bool;
 };
 
-// A directed graph of UDP programs on 127.0.0.1. Use it from one thread;
-// status() can also be called from other threads.
+// A directed graph of UDP programs on 127.0.0.1. Only status() and
+// waitUntil() may also run on other threads.
 class UdpNetwork {
   public:
     UdpNetwork();
@@ -158,7 +171,23 @@ class UdpNetwork {
     // restoring, wait for the expected drops in status().
     void setBlocked(std::uint16_t from, std::uint16_t to, bool blocked);
 
+    // Change all listed links together. Unknown links throw
+    // std::invalid_argument before any link changes.
+    void setBlocked(std::span<const UdpLink> links, bool blocked);
+    void setBlocked(std::initializer_list<UdpLink> links, bool blocked) {
+        setBlocked(std::span<const UdpLink>(links.begin(), links.size()), blocked);
+    }
+
+    // Apply new rules to subsequently read packets, starting again at
+    // packet 1. Counters, queued packets and their deadlines are preserved.
+    void setPolicy(std::uint16_t from, std::uint16_t to, UdpPolicy policy);
+
     [[nodiscard]] auto status() const -> UdpNetworkStatus;
+
+    // As for UdpRelay, check the current status and wait for changes.
+    [[nodiscard]] auto waitUntil(std::chrono::steady_clock::time_point                deadline,
+                                 const std::function<bool(const UdpNetworkStatus &)> &condition) const -> bool;
+
     [[nodiscard]] auto stop() -> UdpNetworkStatus;
 
   private:
